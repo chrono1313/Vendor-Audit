@@ -64,7 +64,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 
 
-__version__ = "3.5.32"
+__version__ = "3.5.33"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -2793,7 +2793,7 @@ def _render_tls_section(data):
             parts.append(_status("pass", f"Post-quantum key exchange offered ({legacy.get('pq_group')}, RFC 10024)",
                                  check="Post-quantum key exchange"))
         elif po == "not_offered":
-            parts.append(_status("info", "No post-quantum key exchange (X25519MLKEM768, RFC 10024) — optional today",
+            parts.append(_status("warn", "No post-quantum key exchange (X25519MLKEM768, RFC 10024)",
                                  check="Post-quantum key exchange"))
 
         ko, so = _cert_key_outcome(tls), _cert_sig_outcome(tls)
@@ -3658,8 +3658,8 @@ def _render_security_txt_section(data):
     elif sectxt.get("present") and sectxt.get("contact"):
         found_at = sectxt.get("found_at", "")
         if found_at and "/security.txt" in found_at and "/.well-known/" not in found_at:
-            parts.append(_status("info",
-                f"Found at legacy path: {found_at} (RFC 9116 places it at /.well-known/security.txt)",
+            parts.append(_status("warn",
+                f"Found at legacy path: {found_at} (RFC 9116 requires /.well-known/security.txt)",
                 check="security.txt location"))
         else:
             parts.append(_status("pass", f"Found at {found_at}", check="security.txt location"))

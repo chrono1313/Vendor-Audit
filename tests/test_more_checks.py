@@ -230,7 +230,7 @@ def test_cipher_and_pq_ratings():
             ({"cbc": "refused"}, "TLS 1.2 CBC ciphers", ("pass", "aead_only")),
             ({"cbc": "unreachable"}, "TLS 1.2 CBC ciphers", None),
             ({"pq": "offered"}, "Post-quantum key exchange", ("pass", "offered")),
-            ({"pq": "not_offered"}, "Post-quantum key exchange", ("info", "not_offered"))):
+            ({"pq": "not_offered"}, "Post-quantum key exchange", ("low", "not_offered"))):   # 3.5.33: was info
         d = dict(base, tls_legacy={**base.get("tls_legacy", {}), **legacy})
         got = findings(d).get(label)
         check(got == want, f"{label} for {legacy}: {got}, want {want}")
@@ -993,6 +993,55 @@ def test_slow_site_checks():
     check(v["error"] == "asked", f"a homepage over http:// isn't used: {v}")
 
 
+
+def test_info_promoted_to_low():
+    """3.5.33: six outcomes rated Info are now Low, and every place they
+    show says so: the rubric, the finding, the report line's word, and the
+    outcome's own explanation where it has one."""
+    import copy
+    import re
+    from vendor_audit import audit_records as ar
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+    promoted = {("DANE TLSA on MX", "some_mx"), ("Post-quantum key exchange", "not_offered"),
+                ("security.txt", "present_no_expiry"), ("security.txt", "expired"),
+                ("security.txt location", "legacy_path"), ("Page language declared", "missing")}
+    rub = ac._RUBRIC["findings"] if hasattr(ac, "_RUBRIC") else None
+    if rub is None:
+        import json, os
+        rub = json.load(open(os.path.join(os.path.dirname(ac.__file__), "rubric.json")))["findings"]
+    for label, outcome in sorted(promoted):
+        check(rub[label][outcome][0] == "low", f"{label} / {outcome} is Low: {rub[label][outcome]}")
+    check("optional" not in rub["Post-quantum key exchange"]["not_offered"][1], "post-quantum no longer 'optional'")
+
+    base = sample()
+    base["tls_legacy"] = {"tls10": "refused", "tls11": "refused", "static_rsa": "refused", "null": "refused",
+                          "rc4": "refused", "des3": "refused", "cbc": "refused", "pq": "not_offered"}
+    base["dane"] = {"mx_count": 2, "with_tlsa": ["mx1.example.com"], "without_tlsa": ["mx2.example.com"]}
+    base["security_txt"] = {"present": True, "contact": ["mailto:s@example.com"], "expires": None, "expired": None,
+                            "found_at": "https://example.com/security.txt", "canonical": []}
+    base["page_signals"] = {**(base.get("page_signals") or {}), "a11y": {
+        "html_lang_set": False, "html_lang": None, "images_total": 0, "images_missing_alt": 0,
+        "inputs_total": 0, "inputs_unlabeled": 0}}
+    expired = copy.deepcopy(base)
+    expired["security_txt"].update(expires="2020-01-01T00:00:00Z", expired=True,
+                                   found_at="https://example.com/.well-known/security.txt")
+    seen = {}
+    for d in (base, expired):
+        for f in ac.assess_results(d):
+            seen.setdefault((f["label"], f.get("outcome")), f["severity"])
+    for key in sorted(promoted):
+        check(seen.get(key) == "low", f"{key} rated low in a report: {seen.get(key)}")
+
+    txt = atr.strip_tags(atr.render_detail_sections(
+        atr._ReportData("example.com", "example.com", base, "2026-11-28T00:00:00Z", "3.5.33")))
+    for phrase in ("No post-quantum key exchange", "Found at legacy path", "Expires field missing",
+                   "DANE/TLSA on 1/2 MX hosts", "has no lang attribute"):
+        check(re.search(rf"^\s+LOW\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line says LOW: {phrase}")
+    for key in (("DANE TLSA on MX", "some_mx"), ("security.txt", "expired"), ("security.txt", "present_no_expiry")):
+        check(ar.outcome_explanation(*key), f"{key} has its own explanation")
+
+
 def test_ns_health_and_security_txt_speed():
     """3.5.25: measured on the server, Amazon Route 53 never answers
     version.bind, so the nameserver check waited its full 2 s, and the two
@@ -1100,7 +1149,8 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
          test_ripestat_shared_connection, test_infra_routing_one_round, test_slow_site_limit,
-         test_http_redirect_hops, test_slow_site_checks, test_ns_health_and_security_txt_speed]
+         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low,
+         test_ns_health_and_security_txt_speed]
 
 
 def run():

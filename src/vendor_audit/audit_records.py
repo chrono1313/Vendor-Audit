@@ -472,7 +472,7 @@ _CHECK_TEXT = {
         "Offer only ECDHE suites with AES-GCM or ChaCha20-Poly1305 in TLS 1.2, as in Mozilla's intermediate configuration."),
     "Post-quantum key exchange": (
         "Hybrid key exchange (X25519MLKEM768, RFC 10024) combines classic elliptic-curve key agreement with ML-KEM, a post-quantum algorithm (NIST FIPS 203). This asks, in one connection, whether the server offers it in TLS 1.3.",
-        "Traffic recorded today could be decrypted once large quantum computers exist. Hybrid key exchange protects it now, and stays as strong as today's key exchange if ML-KEM is ever broken. Current Chrome, Firefox and Safari offer it by default; it is optional for servers.",
+        "Traffic recorded today can be decrypted later, once its key exchange is broken: by a large quantum computer, or by an advance against elliptic curves. Hybrid key exchange protects it now, and stays as strong as today's key exchange if ML-KEM is ever broken. Current Chrome, Firefox and Safari offer it by default, and OpenSSL 3.5 supports it.",
         "Upgrade to a TLS library that supports it (OpenSSL 3.5 or later, BoringSSL, recent Go and Java), or enable it at the CDN. Most turn it on by default."),
     "Forward secrecy": (
         "Whether the server accepts TLS 1.2 key exchanges without forward secrecy, or ciphers without encryption.",
@@ -495,7 +495,7 @@ _CHECK_TEXT = {
         "Without it, an injected <base href> makes every relative script and link on the page load from the attacker's server, even under a nonce-based script-src.",
         "Add base-uri 'none' (or 'self' if the site uses a <base> element)."),
     "security.txt location": (
-        "RFC 9116 places security.txt at /.well-known/security.txt; /security.txt is a fallback.",
+        "RFC 9116 requires web services to place security.txt at /.well-known/security.txt; /security.txt is allowed only as a legacy fallback.",
         "Tools and researchers look in /.well-known/ first, and some look only there.",
         "Serve the file at /.well-known/security.txt; the root copy can stay as a redirect."),
     "security.txt Canonical": (
@@ -537,6 +537,23 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
                  "through, and apps and scripts that skip the check, lose the protection a certificate gives "
                  "against someone on the network impersonating the site.")
 _OUTCOME_TEXT = {
+    # 3.5.33: rated Low (were Info).
+    ("DANE TLSA on MX", "some_mx"): (
+        "DANE publishes a mail server's certificate fingerprint in DNSSEC-signed TLSA records, one MX host at a time.",
+        "A sending server that checks DANE protects only the mail it delivers to hosts with TLSA records. "
+        "An attacker who blocks those hosts pushes mail to one without them, where STARTTLS can be stripped "
+        "and the mail read or changed in transit.",
+        "Publish a TLSA record for every MX host, or remove the hosts that can't have one."),
+    ("security.txt", "expired"): (
+        "The Expires field says until when the file's contents may be relied on.",
+        "RFC 9116 says that after that date the contents are considered stale and should not be used, so "
+        "researchers may treat the site as having no security contact.",
+        "Update the file and set Expires to a date less than a year ahead; renew it before it passes."),
+    ("security.txt", "present_no_expiry"): (
+        "The Expires field says until when the file's contents may be relied on.",
+        "RFC 9116 requires it in every security.txt. Without it, researchers can't tell whether the contact "
+        "details are still current, and tools that check the file report it as invalid.",
+        "Add an Expires line, for example Expires: 2027-11-30T23:59:59Z, less than a year ahead."),
     ("SPF policy", "missing_covered"): (
         "SPF lists the servers allowed to send mail for one exact name; subdomains don't inherit it.",
         "A subdomain that sends no mail rarely has its own SPF record. Its parent's DMARC policy still "

@@ -633,9 +633,11 @@ def test_security_txt_subchecks():
                          "canonical": ["https://example.com/.well-known/security.txt"]}
     f = findings(d)
     text = {x["label"]: x["text"] for x in ac.assess_results(d)}
-    check(f.get("security.txt") == "info" and text["security.txt"] == "security.txt has expired",
-          f"expired gets its own wording: {text.get('security.txt')}")
-    check(f.get("security.txt location") == "info", "legacy path → info")
+    # 3.5.33: both Low (were Info), per RFC 9116.
+    check(f.get("security.txt") == "low"
+          and text["security.txt"] == "security.txt has expired — RFC 9116 says its contents should no longer be used",
+          f"expired gets its own wording: {f.get('security.txt')}, {text.get('security.txt')}")
+    check(f.get("security.txt location") == "low", "legacy path → low")
     check(f.get("security.txt Canonical") == "low", "Canonical mismatch → low")
     txt = detail(d)
     check(line(txt, "LOW", "Canonical: does not list where the file was found"), "Canonical line reads LOW")
@@ -668,7 +670,7 @@ def test_deprecated_headers_and_lang():
     d["page_signals"] = {"parsed": True, "sri_outcome": "none_needed", "mixed_outcome": "none",
                          "a11y": {"html_lang_set": False, "html_lang": None, "images_total": 0,
                                   "images_missing_alt": 0, "inputs_total": 0, "inputs_unlabeled": 0}}
-    check(findings(d).get("Page language declared") == "info", "no lang → info")
+    check(findings(d).get("Page language declared") == "low", "no lang → low (3.5.33; WCAG Level A, as alt text and labels)")
 
 
 def test_slow_upstreams_are_bounded():
