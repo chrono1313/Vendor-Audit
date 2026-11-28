@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.29"
+__version__ = "3.5.30"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -2097,8 +2097,8 @@ def _parent_delegation(domain, timeout=2.5):
 # 0.16 s. Every request used to open its own. So:
 #   - the first copy of a request goes over a connection the worker process
 #     keeps open (kept between audits, see netguard.untracked); a hedged or
-#     retried copy goes over a new connection of its own, so a stalled
-#     kept connection can't hold up both.
+#     retried copy went over a new connection of its own, so a stalled
+#     kept connection couldn't hold up both (until 3.5.30, below).
 #   - 3.5.28: HTTP/1.1, one request per connection at a time, up to
 #     RIPE_MAX_IN_FLIGHT kept open. 3.5.27 sent them all over one HTTP/2
 #     connection; measured on the server, requests there waited on each
@@ -2116,9 +2116,17 @@ def _parent_delegation(domain, timeout=2.5):
 #     RIPE_SLOT_WAIT seconds, then goes anyway, so a slot lost with a killed
 #     worker can't stop audits. The hedge waits from when a copy went out,
 #     not from when it started waiting for a slot.
+#   - 3.5.30, measured on the server with 3.5.29: a request on a kept
+#     connection answers in 0.15-0.3 s, on a new one 0.5-0.6 s; about 1 in
+#     12 took over 0.8 s, RIPEstat being slow on that one question (the
+#     same ASNs, run after run), and the hedged copy then answered at
+#     normal speed. So the hedge goes out after 0.8 s, not 1.2 s (about 8%
+#     more requests), and over another kept connection rather than a new
+#     one: each lent client is a connection of its own, so the reason for
+#     a new one (one shared HTTP/2 connection, 3.5.27) is gone.
 RIPESTAT_BASE = "https://stat.ripe.net/data"
 RIPESTAT_SOURCEAPP = "vendoraudit-org"     # polite-usage id; no dots allowed
-RIPE_HEDGE_AFTER = 1.2
+RIPE_HEDGE_AFTER = 0.8
 RIPE_CACHE_TTL = 3600
 RIPE_CACHE_MAX = 4000
 RIPE_MAX_IN_FLIGHT = 8
@@ -2195,15 +2203,15 @@ def ripestat_json(endpoint, params, timeout):
             if shared:
                 went_out_at.append(time.monotonic())
                 went_out.set()
-                client = _ripe_borrow()
-                try:
-                    with netguard.untracked():
-                        resp = _request_capped(client, "GET", url,
-                                               max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
-                finally:
-                    _ripe_return(client)
-            else:
-                resp = _http_get(url, max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
+            # 3.5.30: every copy on a kept connection; the first is still
+            # lent out, so a hedged copy gets another.
+            client = _ripe_borrow()
+            try:
+                with netguard.untracked():
+                    resp = _request_capped(client, "GET", url,
+                                           max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
+            finally:
+                _ripe_return(client)
             resp.raise_for_status()
             answers.put((True, resp.json(), len(resp.content)))
         except Exception as e:          # noqa: BLE001 — reported below
@@ -2533,8 +2541,10 @@ def _run_bounded(jobs, budget, workers):
 #
 # Bounded on purpose: the first 4 nameservers and 3 MX hosts, one IPv4 and
 # one IPv6 address each, at most 8 RIPEstat lookups (prefix + RPKI) — one
-# per /24 or /48, since addresses in the same block share a route — run 6
-# at a time. It runs alongside check_ip_routing, which takes about as long.
+# per /24 or /48, since addresses in the same block share a route — all at
+# once (3.5.30; 6 at a time before, which made a second round of two
+# requests each on domains with 7-8 blocks), RIPEstat's limit kept by
+# RIPE_MAX_IN_FLIGHT. It runs alongside check_ip_routing, which takes about as long.
 # Hard budget: 1.5 s for the address lookups and 5 s for RIPEstat; lookups
 # still running then are reported as failed rather than holding the audit.
 
@@ -2652,7 +2662,7 @@ def check_infra_routing(domain):
             blocks.append(lookup_for[t])
     blocks = blocks[:_INFRA_MAX_LOOKUPS]
     if blocks:
-        got = _run_bounded({b: (_ripe_prefix_rpki, (rep[b],)) for b in blocks}, _INFRA_RIPE_BUDGET, 6)
+        got = _run_bounded({b: (_ripe_prefix_rpki, (rep[b],)) for b in blocks}, _INFRA_RIPE_BUDGET, _INFRA_MAX_LOOKUPS)
         for kind, host, ip in interleaved:
             b = lookup_for[(kind, host, ip)]
             if b not in blocks:

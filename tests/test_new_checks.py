@@ -658,7 +658,11 @@ def test_slow_ripestat_routing():
         def stream(self, *a, **k):
             time.sleep(10)
     z = {("example.com", "A"): ["192.0.2.1"], ("example.com", "AAAA"): ["2001:db8::1"]}
-    with zone(z), mock.patch.object(ac, "_get_client", return_value=Slow()), \
+    # 3.5.30: every RIPEstat copy goes over a kept connection (_ripe_borrow),
+    # so that is what is slow here; not cached from another test either.
+    ac.ripe_cache_clear()
+    with zone(z), mock.patch.object(ac, "_ripe_borrow", return_value=Slow()), \
+         mock.patch.object(ac, "_ripe_return"), \
          mock.patch.object(ac, "_IP_ROUTING_RIPE_BUDGET", 1.0):
         t = time.monotonic()
         r = ac.check_ip_routing("example.com")

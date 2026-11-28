@@ -697,16 +697,32 @@ def test_ripestat_shared_connection():
           f"two kept (the limit), and the next request reuses one: kept {kept}, ports {seen.ports}")
     check(other_closed, "the cleanup still closes every other connection")
 
-    # The hedged copy goes over a new connection: the shared one is stalled.
+    # The hedged copy goes over another kept connection (3.5.30): not the
+    # stalled one, and not a new one. Two are opened first, at once.
     ac.ripe_cache_clear()
-    base, seen, stop = _fake_ripestat(lambda n, p: "stall" if n == 1 else data)
+    warm = threading.Barrier(2, timeout=5)
+
+    def script(n, p):
+        if n <= 2:
+            warm.wait()
+            return data
+        return "stall" if n == 3 else data
+    base, seen, stop = _fake_ripestat(script)
     try:
         with mock.patch.object(ac, "RIPESTAT_BASE", base), mock.patch.object(ac, "RIPE_HEDGE_AFTER", 0.3):
+            ts = [threading.Thread(target=ac.ripestat_json, args=("prefix-overview", {"resource": f"192.0.2.{i}"}, 3))
+                  for i in (7, 8)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
             got = ac.ripestat_json("prefix-overview", {"resource": "192.0.2.1"}, 3)
     finally:
         stop()
-    check(got[0] == data and got[1] == 2 and len(set(seen.ports)) == 2,
-          f"the hedged copy answered over its own connection: sent {got[1]}, ports {seen.ports}")
+    warm_ports = set(seen.ports[:2])
+    check(got[0] == data and got[1] == 2 and len(warm_ports) == 2 and len(seen.ports) == 4
+          and set(seen.ports[2:]) == warm_ports,
+          f"the hedged copy answered over the other kept connection: sent {got[1]}, ports {seen.ports}")
 
     # In flight at once: never over the limit; waiting for a slot is not
     # waiting for an answer, so it sends no hedged copies.
@@ -756,6 +772,42 @@ def test_ripestat_shared_connection():
         stop()
     check(got[0] == data and got[1] == 1 and took < 0.8,
           f"no free slot: sent after the wait, not stuck: sent {got[1]}, {took:.2f}s")
+
+
+
+def test_infra_routing_one_round():
+    """3.5.30: the nameserver and mail server lookups run all at once. 6 at
+    a time made a second round on domains with 7-8 address blocks: zoom.us's
+    last ones started at 1.5 s, measured on the server."""
+    import time as _t
+    ns = [f"ns{i}.example.net." for i in range(4)]
+    mx = [f"10 mx{i}.example.net." for i in range(3)]
+    addr = {f"ns{i}.example.net": f"198.51.{100 + i}.1" for i in range(4)}
+    addr.update({f"mx{i}.example.net": f"203.0.{110 + i}.1" for i in range(3)})
+    addr6 = {"ns0.example.net": "2001:db8:1::1"}
+
+    def fake_resolve(name, rtype, lifetime=None):
+        name = name.rstrip(".")
+        if rtype == "NS":
+            return ns
+        if rtype == "MX":
+            return mx
+        if rtype == "A":
+            return [addr[name]] if name in addr else []
+        return [addr6[name]] if name in addr6 else []
+
+    def slow_lookup(ip):
+        _t.sleep(0.3)
+        return {"address": ip, "prefix": ip + "/24", "asn": 64500, "rpki_status": "valid", "error": None}
+    with mock.patch.object(ac, "resolve", side_effect=fake_resolve), \
+         mock.patch.object(ac, "_ripe_prefix_rpki", side_effect=slow_lookup):
+        t0 = _t.monotonic()
+        out = ac.check_infra_routing("example.com")
+        took = _t.monotonic() - t0
+    looked = out["ns"]["lookups"] + out["mx"]["lookups"]
+    check(len(looked) == 8 and all(x["rpki_status"] == "valid" for x in looked),
+          f"8 blocks looked up: {len(looked)}")
+    check(took < 0.5, f"8 lookups of 0.3 s each in one round: {took:.2f}s (two rounds: 0.6 s)")
 
 
 def test_ns_health_and_security_txt_speed():
@@ -864,7 +916,7 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_mail_server_certificates, test_wildcard_dns, test_dmarc_alignment, test_cache_control_on_cookies,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
-         test_ripestat_shared_connection, test_ns_health_and_security_txt_speed]
+         test_ripestat_shared_connection, test_infra_routing_one_round, test_ns_health_and_security_txt_speed]
 
 
 def run():
