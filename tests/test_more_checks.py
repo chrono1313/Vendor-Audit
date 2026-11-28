@@ -653,6 +653,12 @@ def test_ripestat_shared_connection():
         stop()
     check(len(seen) == 4 and len(set(seen.ports)) == 1,
           f"4 requests over one connection, kept through the cleanup: ports {seen.ports}")
+    # 3.5.28: HTTP/1.1 only. Over one shared HTTP/2 connection (3.5.27)
+    # requests waited on each other and a stalled one outlived its timeout.
+    pool = ac._ripe_shared_client()._transport._pool
+    check(pool._http1 and not pool._http2 and pool._max_keepalive_connections == ac.RIPE_MAX_IN_FLIGHT,
+          f"kept connections: HTTP/1.1, up to {ac.RIPE_MAX_IN_FLIGHT}: "
+          f"http2={pool._http2}, keep {pool._max_keepalive_connections}")
     check(other_closed, "the cleanup still closes every other connection")
 
     # The hedged copy goes over a new connection: the shared one is stalled.

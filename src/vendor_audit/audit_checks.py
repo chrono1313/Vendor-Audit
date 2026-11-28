@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.27"
+__version__ = "3.5.28"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -2095,10 +2095,17 @@ def _parent_delegation(domain, timeout=2.5):
 # 3.5.27, measured on the server: a request on a new connection took 0.45 s
 # (DNS, TCP and TLS before the request itself); on an open HTTP/2 connection,
 # 0.16 s. Every request used to open its own. So:
-#   - the first copy of a request goes over one HTTP/2 connection the worker
-#     process keeps open (kept between audits, see netguard.untracked); a
-#     hedged or retried copy goes over a new connection of its own, so a
-#     stalled shared connection can't hold up both.
+#   - the first copy of a request goes over a connection the worker process
+#     keeps open (kept between audits, see netguard.untracked); a hedged or
+#     retried copy goes over a new connection of its own, so a stalled
+#     kept connection can't hold up both.
+#   - 3.5.28: HTTP/1.1, one request per connection at a time, up to
+#     RIPE_MAX_IN_FLIGHT kept open. 3.5.27 sent them all over one HTTP/2
+#     connection; measured on the server, requests there waited on each
+#     other, and a stalled one never reached its read timeout (data for the
+#     others kept arriving), holding its slot for 14 s. Under audit load
+#     (8 at once, 5 rounds), HTTP/1.1 kept-open: 90th percentile 0.55 s,
+#     1 of 40 over 1 s; HTTP/2: 0.99 s, 4 of 40.
 #   - RIPEstat allows 8 requests at a time from one IP address. At most
 #     RIPE_MAX_IN_FLIGHT are in flight, across all the web service's worker
 #     processes (set_ripe_slots). A request waits for a free slot for at most
@@ -2133,9 +2140,13 @@ def _ripe_shared_client():
     with _ripe_client_lock:
         if _ripe_client is None:
             _ripe_client = httpx.Client(
-                http2=True, http1=True,
+                http2=False, http1=True,
                 headers={"User-Agent": USER_AGENT},
-                limits=httpx.Limits(keepalive_expiry=RIPE_KEEPALIVE),
+                # Room past the limit for a request sent without a slot
+                # (RIPE_SLOT_WAIT); only RIPE_MAX_IN_FLIGHT kept when idle.
+                limits=httpx.Limits(max_connections=2 * RIPE_MAX_IN_FLIGHT,
+                                    max_keepalive_connections=RIPE_MAX_IN_FLIGHT,
+                                    keepalive_expiry=RIPE_KEEPALIVE),
                 timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout),
             )
         return _ripe_client
