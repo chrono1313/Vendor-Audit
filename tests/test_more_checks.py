@@ -613,10 +613,87 @@ def test_ripestat_hedged_and_cached():
     ac.ripe_cache_clear()
 
 
+def test_ns_health_and_security_txt_speed():
+    """3.5.25: measured on the server, Amazon Route 53 never answers
+    version.bind, so the nameserver check waited its full 2 s, and the two
+    security.txt addresses (each 0.4-0.8 s behind a redirect) were fetched
+    one after the other. Now: the follow-up DNS questions go out together
+    with timeouts scaled to the server's own answer time, and both
+    security.txt addresses are fetched at once, still judged in order."""
+    import time as _t
+    import dns.exception
+    import dns.flags
+    import dns.message
+    import dns.rdataclass
+    import dns.rdatatype
+    import dns.rrset
+    import httpx
+    waits = {}
+
+    def fake_udp(q, where, timeout=None):
+        name = q.question[0].name.to_text()
+        chaos = dns.rdataclass.to_text(q.question[0].rdclass) == "CH"
+        kind = "version" if chaos else "recursion" if q.flags & dns.flags.RD else \
+            dns.rdatatype.to_text(q.question[0].rdtype)
+        waits[kind] = timeout
+        if chaos:                                   # Route 53: no answer at all
+            _t.sleep(timeout)
+            raise dns.exception.Timeout()
+        r = dns.message.make_response(q)
+        if name == "example.com." and not q.flags & dns.flags.RD:
+            r.flags |= dns.flags.AA
+            if kind == "SOA":
+                r.answer.append(dns.rrset.from_text("example.com.", 3600, "IN", "SOA",
+                                                    "ns1.example.net. h.example.com. 7 7200 3600 1209600 3600"))
+        return r
+
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: ["192.0.2.1"] if t == "A" else []), \
+         mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
+         mock.patch.object(ac, "_is_public_ip", return_value=True), \
+         mock.patch.object(ac, "_parent_delegation", return_value={}):
+        t0 = _t.monotonic()
+        h = ac.check_ns_health("example.com", ns_list=["ns1.example.net"])
+        took = _t.monotonic() - t0
+    check(took < 0.9, f"a server that ignores version.bind cost {took:.2f}s (was 2 s)")
+    check(abs(waits.get("version", 9) - 0.4) < 0.01, f"version.bind waits 0.4 s for a fast server: {waits}")
+    check(waits.get("recursion", 0) >= 1.0, f"the recursion probe still gets at least 1 s: {waits}")
+    check(h["serials"] == {"ns1.example.net": 7} and not h["lame_ns"] and not h.get("versions"),
+          f"the results are the same: {h['serials']}, {h['lame_ns']}, {h.get('versions')}")
+
+    # security.txt: both addresses at once; /.well-known/ still decides first.
+    real = "Contact: mailto:security@example.com\nExpires: 2030-01-01T00:00:00Z\n"
+
+    def fetcher(answers, delay=0.5):
+        def get(url, **kw):
+            _t.sleep(delay)
+            status, body = answers[url.rsplit("example.com", 1)[1]]
+            return httpx.Response(status, text=body, request=httpx.Request("GET", url))
+        return get
+    cases = (
+        ("/.well-known/ wins even when both are real",
+         {"/.well-known/security.txt": (200, real), "/security.txt": (200, real.replace("security@", "other@"))},
+         True, "https://example.com/.well-known/security.txt"),
+        ("/security.txt when /.well-known/ is missing",
+         {"/.well-known/security.txt": (404, ""), "/security.txt": (200, real)},
+         True, "https://example.com/security.txt"),
+        ("a page swallowing /.well-known/ still means none",
+         {"/.well-known/security.txt": (200, "<html>home</html>"), "/security.txt": (200, real)},
+         False, None),
+    )
+    for what, answers, present, at in cases:
+        with mock.patch.object(ac, "_http_get", side_effect=fetcher(answers)):
+            t0 = _t.monotonic()
+            r = ac.check_security_txt("example.com")
+            took = _t.monotonic() - t0
+        check(r["present"] is present and r.get("found_at") == at, f"{what}: {r.get('present')}, {r.get('found_at')}")
+        check(took < 0.8, f"{what}: {took:.2f}s for two 0.5 s fetches (were one after the other)")
+
+
 TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl, test_cipher_and_pq_ratings,
          test_mail_server_certificates, test_wildcard_dns, test_dmarc_alignment, test_cache_control_on_cookies,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
-         test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached]
+         test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
+         test_ns_health_and_security_txt_speed]
 
 
 def run():

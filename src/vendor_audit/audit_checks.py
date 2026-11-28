@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.24"
+__version__ = "3.5.25"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -926,7 +926,7 @@ def _parse_dmarc_record(record):
     sp     = None  # absent means subdomain inherits p=
     rua    = []    # aggregate report destinations (RFC 7489 §6.2)
     ruf    = []    # forensic report destinations (less common)
-    adkim  = "r"   # 3.5.24: alignment modes, relaxed unless set (RFC 7489 §6.3)
+    adkim  = "r"   # 3.5.25: alignment modes, relaxed unless set (RFC 7489 §6.3)
     aspf   = "r"
     for part in record.split(";"):
         part = part.strip()
@@ -1856,9 +1856,12 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     results_lock = threading.Lock()
 
     def _probe_one(ns_host):
-        # Step 1: resolve NS hostname to an IP we can query.
-        a    = resolve(ns_host, "A",    lifetime=2.0)
-        aaaa = resolve(ns_host, "AAAA", lifetime=2.0)
+        # Step 1: resolve NS hostname to an IP we can query. 3.5.25: A and
+        # AAAA at the same time.
+        with ThreadPoolExecutor(max_workers=2) as rx:
+            fa = rx.submit(resolve, ns_host, "A", lifetime=2.0)
+            f6 = rx.submit(resolve, ns_host, "AAAA", lifetime=2.0)
+        a, aaaa = fa.result(), f6.result()
         addrs = []
         for r in a + aaaa:
             if not r.startswith("ERROR:"):
@@ -1878,7 +1881,9 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
         try:
             q1 = dns.message.make_query(domain, "NS")
             q1.flags &= ~dns.flags.RD  # clear RD — authoritative answer wanted
+            t_q1 = time.monotonic()
             r1 = dns.query.udp(q1, ns_ip, timeout=timeout)
+            rtt = time.monotonic() - t_q1
             aa_set = bool(r1.flags & dns.flags.AA)
             if not aa_set:
                 with results_lock:
@@ -1896,14 +1901,23 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 unprobed.append((ns_host, "lame_probe_failed"))
             return
 
+        # 3.5.25: the server has just answered, so its response time is
+        # known. The three questions below go out together, each waiting a
+        # few times that long rather than the full timeout: a server that
+        # answered in 30 ms and ignores a question (Amazon Route 53 never
+        # answers version.bind) would otherwise cost 2 s an audit. Recursion
+        # gets longer: a resolver may have to look the answer up first.
+        quick = min(timeout, max(0.4, 5 * rtt))
+        recursion_wait = min(timeout, max(1.0, 5 * rtt))
+
         # Step 2b (3.5.12): the SOA serial this server serves. Every
         # authoritative server should serve the same one (RFC 1996; IANA's
         # name server requirements); a lagging one serves an old zone.
-        if aa_set:
+        def _soa():
             try:
                 qs = dns.message.make_query(domain, "SOA")
                 qs.flags &= ~dns.flags.RD
-                rs = dns.query.udp(qs, ns_ip, timeout=timeout)
+                rs = dns.query.udp(qs, ns_ip, timeout=quick)
                 if rs.flags & dns.flags.AA:
                     for rrset in rs.answer:
                         if rrset.rdtype == dns.rdatatype.SOA:
@@ -1919,37 +1933,38 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
         # happens to also be authoritative for the probe target zone is
         # NOT an open resolver — it just answered authoritatively from
         # its own data. The AA-clear check filters that out.
-        try:
-            q2 = dns.message.make_query(RECURSION_PROBE_ZONE, "A")
-            q2.flags |= dns.flags.RD
-            r2 = dns.query.udp(q2, ns_ip, timeout=timeout)
-            ra_set     = bool(r2.flags & dns.flags.RA)
-            aa_set     = bool(r2.flags & dns.flags.AA)
-            has_answer = len(r2.answer) > 0
-            # RFC 5358 / BCP 140: an open resolver is one that recursively
-            # serves arbitrary clients. RA + non-empty answer + NOERROR
-            # AND not-authoritative = it actually recursed for us. If AA
-            # is set the NS was authoritative for the probe target, which
-            # is benign.
-            if (ra_set and has_answer
-                    and r2.rcode() == dns.rcode.NOERROR
-                    and not aa_set):
-                with results_lock:
-                    open_recur.append(ns_host)
-        except (dns.exception.DNSException, OSError):
-            # Open-resolver probe failing isn't a finding either way:
-            # it just means we couldn't conclude. We still scored the
-            # lame check (which succeeded above).
-            pass
+        def _recursion():
+            try:
+                q2 = dns.message.make_query(RECURSION_PROBE_ZONE, "A")
+                q2.flags |= dns.flags.RD
+                r2 = dns.query.udp(q2, ns_ip, timeout=recursion_wait)
+                ra_set     = bool(r2.flags & dns.flags.RA)
+                aa_set     = bool(r2.flags & dns.flags.AA)
+                has_answer = len(r2.answer) > 0
+                # RFC 5358 / BCP 140: an open resolver is one that recursively
+                # serves arbitrary clients. RA + non-empty answer + NOERROR
+                # AND not-authoritative = it actually recursed for us. If AA
+                # is set the NS was authoritative for the probe target, which
+                # is benign.
+                if (ra_set and has_answer
+                        and r2.rcode() == dns.rcode.NOERROR
+                        and not aa_set):
+                    with results_lock:
+                        open_recur.append(ns_host)
+            except (dns.exception.DNSException, OSError):
+                # Open-resolver probe failing isn't a finding either way:
+                # it just means we couldn't conclude. We still scored the
+                # lame check (which succeeded above).
+                pass
 
         # Step 4 (3.5.9): version.bind, CHAOS class. BIND gives its version
         # unless told not to; most providers refuse or give a placeholder.
         # One small query, only to a public address.
-        if _is_public_ip(ns_ip):
+        def _version():
             try:
                 q3 = dns.message.make_query("version.bind", "TXT", "CH")
                 q3.flags &= ~dns.flags.RD
-                r3 = dns.query.udp(q3, ns_ip, timeout=min(timeout, 2.0))
+                r3 = dns.query.udp(q3, ns_ip, timeout=quick)
                 for rrset in r3.answer:
                     for rd in rrset:
                         text = b"".join(getattr(rd, "strings", ())).decode("ascii", "replace")[:120]
@@ -1960,6 +1975,11 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                     break
             except (dns.exception.DNSException, OSError, ValueError):
                 pass
+
+        steps = [_recursion] + ([_soa] if aa_set else []) + ([_version] if _is_public_ip(ns_ip) else [])
+        with ThreadPoolExecutor(max_workers=len(steps)) as qx:
+            for f in [qx.submit(step) for step in steps]:
+                f.result()
 
     def _probe_parent():
         # 3.5.12: the delegation as the parent zone hands it out. One NS
@@ -2059,7 +2079,7 @@ def _parent_delegation(domain, timeout=2.5):
 
 # ── IP routing / RPKI ─────────────────────────────────────────────────────────
 
-# ── RIPEstat: hedged requests and a short cache (3.5.24) ─────────────────────
+# ── RIPEstat: hedged requests and a short cache (3.5.25) ─────────────────────
 # Measured on the server (tools/time_audits.sh, 20 audits): a RIPEstat answer
 # takes about 0.5 s, but now and then one request gets no answer at all, and
 # waiting out its timeout before retrying was most of the time in the slow
@@ -2189,7 +2209,7 @@ def check_ip_routing(domain):
         legitimately means "too slow."
       - Two attempts per call: RIPEstat is reliable when healthy, but
         occasional transient slowness and 5xx errors do happen, and a
-        single retry recovers most of them. Since 3.5.24 the second
+        single retry recovers most of them. Since 3.5.25 the second
         attempt doesn't wait for the first to time out: it is sent after
         RIPE_HEDGE_AFTER seconds without an answer (ripestat_json), and
         answers are cached for RIPE_CACHE_TTL.
@@ -2201,7 +2221,7 @@ def check_ip_routing(domain):
     # the hyphenated form of the public deployment hostname rather than
     # 'vendoraudit.org' verbatim. See
     # https://stat.ripe.net/docs/data-api/ripestat-data-api/#regular-usage
-    # (RIPESTAT_SOURCEAPP, sent by ripestat_json since 3.5.24)
+    # (RIPESTAT_SOURCEAPP, sent by ripestat_json since 3.5.25)
     timeout = RIPESTAT_TIMEOUT
     RETRIES = 2
 
@@ -2232,7 +2252,7 @@ def check_ip_routing(domain):
             return self._data
 
     def _ripe_get(url, params):
-        # 3.5.24: hedged and cached (ripestat_json).
+        # 3.5.25: hedged and cached (ripestat_json).
         t0 = time.monotonic()
         try:
             data, attempts, cached = ripestat_json(_short_name(url), params, timeout)
@@ -2448,7 +2468,7 @@ def _ripe_prefix_rpki(ip):
     out = {"address": ip, "prefix": None, "asn": None, "rpki_status": None, "error": None}
 
     def get(endpoint, params):
-        # 3.5.24: hedged and cached (ripestat_json).
+        # 3.5.25: hedged and cached (ripestat_json).
         return ripestat_json(endpoint, params, 2.5)[0].get("data", {})
 
     try:
@@ -2641,7 +2661,7 @@ def check_https_rr(domain):
 
 
 def check_wildcard_dns(domain):
-    """3.5.24: does a name that can't exist under the domain resolve?
+    """3.5.25: does a name that can't exist under the domain resolve?
 
     Looks up one random label (A and AAAA) under the domain. An answer
     means a wildcard record (RFC 4592): every name under the domain
@@ -2788,7 +2808,7 @@ def _tls_host(results):
 
 
 def cert_covers_other_form(domain, names):
-    """3.5.24: True when a certificate that doesn't cover `domain` covers
+    """3.5.25: True when a certificate that doesn't cover `domain` covers
     its other form: www.<domain> for a bare name, the bare name for www.<…>.
     Chrome and Firefox then switch to that name instead of warning."""
     d = (domain or "").lower().rstrip(".")
@@ -2910,7 +2930,7 @@ def _cert_key_info(der):
 
 
 def _cert_aki(der):
-    """3.5.24: the Authority Key Identifier (RFC 5280 §4.2.1.1) of a DER
+    """3.5.25: the Authority Key Identifier (RFC 5280 §4.2.1.1) of a DER
     certificate, as upper-case hex: the Subject Key Identifier of the CA
     certificate that issued it. None when it has none."""
     _t, cs, ce = _der(der, 0)
@@ -3004,7 +3024,7 @@ def _cert_failure(domain, port, err):
 #   TLS 1.0 only, TLS 1.1 only (RFC 8996 deprecates both),
 #   TLS 1.2 with only static-RSA key exchange (no forward secrecy),
 #   TLS 1.2 with only NULL ciphers (no encryption).
-# OpenSSL 3 can no longer offer RC4 or 3DES at all; since 3.5.24 those are
+# OpenSSL 3 can no longer offer RC4 or 3DES at all; since 3.5.25 those are
 # asked with hand-built ClientHellos (tls_hello.py), as are CBC cipher suites
 # in TLS 1.2 and post-quantum key exchange. Each probe is one connection with a 1.5-second cap,
 # run in parallel; a server that drops the handshake silently costs at most
@@ -3069,7 +3089,7 @@ def check_tls_legacy(domain, port=443):
     "accepted", "refused", "unreachable", "unprobed"; {"rc4", "des3", "cbc"},
     each "accepted", "refused" or "unreachable", with "<key>_suite" naming
     the suite the server chose; and "pq": "offered", "not_offered" or
-    "unreachable", with "pq_group" naming the group (3.5.24)."""
+    "unreachable", with "pq_group" naming the group (3.5.25)."""
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -3080,7 +3100,7 @@ def check_tls_legacy(domain, port=443):
             "static_rsa":  _probe_context(V.TLSv1_2, V.TLSv1_2, "kRSA:@SECLEVEL=0"),
             "null_cipher": _probe_context(V.TLSv1_2, V.TLSv1_2, "eNULL:@SECLEVEL=0"),
         }
-    # 3.5.24: hand-built ClientHellos (tls_hello.py) for what OpenSSL 3 and
+    # 3.5.25: hand-built ClientHellos (tls_hello.py) for what OpenSSL 3 and
     # Python's ssl can't offer: RC4, 3DES, and the key-exchange group. One
     # connection each, alongside the four above.
     raw = {
@@ -3178,7 +3198,7 @@ def check_tls(domain, port=443):
                 try:
                     der = ssock.getpeercert(binary_form=True)
                     result.update(_cert_key_info(der))
-                    result["cert_aki"] = _cert_aki(der)     # 3.5.24: which CA certificate issued it
+                    result["cert_aki"] = _cert_aki(der)     # 3.5.25: which CA certificate issued it
                 except Exception:       # noqa: BLE001 — an odd certificate, not a TLS failure
                     pass
                 if cert:
@@ -3853,13 +3873,14 @@ def check_security_txt(domain):
     last_err = None
     https_all_connect_failed = True   # if all HTTPS errors are connect-level, try http://
 
-    def _process(url):
+    def _process(url, fetched=None):
         # Helper that returns:
         #   ("found", result_filled) on success
         #   ("notfound", None)       on 2xx-not-real or non-success status
         #   ("err", err_tuple)       on exception
+        # fetched: (resp, err) already fetched for this url (3.5.25).
         nonlocal last_err
-        resp, err = _try_url(url)
+        resp, err = fetched if fetched is not None else _try_url(url)
         if err is not None:
             last_err = err[1]
             return ("err", err)
@@ -3890,11 +3911,21 @@ def check_security_txt(domain):
                 result["expired"] = None
         return ("found", None)
 
-    # Phase 1: HTTPS candidates.
+    # Phase 1: HTTPS candidates. 3.5.25: both fetched at the same time and
+    # judged in order, /.well-known/ first, as before. Measured on the
+    # server, each is 0.4-0.8 s behind a redirect, so one after the other
+    # was most of this check's time.
+    from concurrent.futures import wait as _wait
+    fx = ThreadPoolExecutor(max_workers=len(https_candidates))
+    try:
+        futs = {url: fx.submit(_try_url, url) for url in https_candidates}
+        _wait(list(futs.values()), timeout=max(0.0, _budget_remaining()))
+    finally:
+        fx.shutdown(wait=False, cancel_futures=True)
+    fetched = {url: (f.result() if f.done() else (None, ("connect", "no answer within the check's time")))
+               for url, f in futs.items()}
     for url in https_candidates:
-        if _budget_remaining() <= 0:
-            break
-        outcome, info = _process(url)
+        outcome, info = _process(url, fetched[url])
         if outcome == "found":
             return result
         if outcome == "notfound" and info == "html_landing":
@@ -5522,7 +5553,7 @@ def check_versioned_libraries(html: str) -> dict:
             "vulnerable": check_vulnerable_libraries(html, raw_hits)}
 
 
-# ── Known-vulnerable libraries (3.5.24) ──────────────────────────────────────
+# ── Known-vulnerable libraries (3.5.25) ──────────────────────────────────────
 # library_vulns.json is built from retire.js by tools/update_vuln_data.py.
 # Versions come from two places, both already in hand: the libraries the
 # patterns above found, and retire.js's own patterns matched against each
@@ -6539,7 +6570,7 @@ class _DeepHTMLParser(HTMLParser):
         self._anchor_text   = []
         self._labels        = set()  # all `for=` attribute values
         self._inputs_with_id = []     # input ids that need a matching label
-        self._label_depth   = 0      # 3.5.24: inside <label>…</label> (implicit label)
+        self._label_depth   = 0      # 3.5.25: inside <label>…</label> (implicit label)
 
     def handle_starttag(self, tag, attrs):
         a = dict((k.lower(), (v or "").strip()) for k, v in attrs)
@@ -6582,7 +6613,7 @@ class _DeepHTMLParser(HTMLParser):
             if tag == "input" and a.get("type", "text").lower() in ("hidden", "submit", "button", "reset", "image"):
                 return  # not a form field that needs a label
             self.inputs_total += 1
-            # 3.5.24: an accessible name from aria-label / aria-labelledby /
+            # 3.5.25: an accessible name from aria-label / aria-labelledby /
             # title, or a <label> wrapped around the field (HTML §4.10.4),
             # counts; a placeholder does not. select and textarea count too.
             if a.get("aria-label") or a.get("aria-labelledby") or a.get("title") or self._label_depth:
@@ -6761,7 +6792,7 @@ def check_page_security_signals(html, page_url, audit_domain):
         "external_scripts":     len(external_scripts),
         "external_styles":      len(external_styles),
         "third_party_origins":  sorted(third_party_origins),
-        # 3.5.24: the other sites the page runs scripts from.
+        # 3.5.25: the other sites the page runs scripts from.
         "third_party_script_origins": sorted({_origin_of(x["src"]) for x in external_scripts} - {None, ""}),
         "sri_protected":        sri_protected,
         "sri_external_total":   external_total,
@@ -6824,7 +6855,7 @@ def check_starttls_mx(mx_entries):
     many residential ISPs and cloud providers — partial results are normal.
 
     Returns a dict mx_host -> {tls_version, cert_subject, cert_issuer,
-    cert_expires, cert_lifetime_days, error}. Since 3.5.24 also
+    cert_expires, cert_lifetime_days, error}. Since 3.5.25 also
     cert_verified (the chain validated against the system CAs and the
     dates are current; the name is not checked), cert_verify_reason when it
     didn't, and cert_remaining_pct.
@@ -6877,7 +6908,7 @@ def check_starttls_mx(mx_entries):
                     ver = ssl_sock.version() if hasattr(ssl_sock, "version") else None
                     cert = ssl_sock.getpeercert() if hasattr(ssl_sock, "getpeercert") else None
                     if not verify and hasattr(ssl_sock, "getpeercert"):
-                        # 3.5.24: unverified, getpeercert() is empty; read the
+                        # 3.5.25: unverified, getpeercert() is empty; read the
                         # dates and names from the certificate itself.
                         der = ssl_sock.getpeercert(binary_form=True)
                         cert = {"_der": _cert_details(der)} if der else None
@@ -7023,7 +7054,7 @@ def _forward_secrecy_outcome(legacy):
     return None
 
 
-# ── CAA and the current certificate's CA (3.5.24) ────────────────────────────
+# ── CAA and the current certificate's CA (3.5.25) ────────────────────────────
 # caa_identifiers.json is built from CCADB by tools/update_caa_data.py.
 _CAA_IDS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "caa_identifiers.json")
 with open(_CAA_IDS_PATH, encoding="utf-8") as _f:
@@ -7073,7 +7104,7 @@ def _caa_issuer_outcome(caa, tls):
 
 
 def _mail_cert_outcome(starttls_mx, dane):
-    """3.5.24: the certificates the mail servers presented over STARTTLS.
+    """3.5.25: the certificates the mail servers presented over STARTTLS.
 
     "invalid" when one failed verification (expired, self-signed, unknown
     CA) on a server with no TLSA record (DANE authenticates its own way,
@@ -7096,7 +7127,7 @@ def _mail_cert_outcome(starttls_mx, dane):
 
 
 def _shared_cacheable(srv):
-    """3.5.24: may a shared cache store this response (RFC 9111 §3, §5.2.2)?
+    """3.5.25: may a shared cache store this response (RFC 9111 §3, §5.2.2)?
     Only explicit permission counts: public, s-maxage, max-age above 0, or
     an Expires date. private or no-store forbids it; no-cache makes every
     reuse wait for the origin, so the cookie isn't handed to someone else."""
@@ -7127,7 +7158,7 @@ def _shared_cacheable(srv):
 
 
 def dmarc_alignment_outcome(dmarc, spf, dkim):
-    """3.5.24: "strict", "mixed" or "relaxed", or None when the domain
+    """3.5.25: "strict", "mixed" or "relaxed", or None when the domain
     sends no mail. Alignment only matters for mail that passes SPF or DKIM;
     a domain whose SPF is just "v=spf1 -all" and that has no DKIM key at
     the selectors checked has none (RFC 7489 §3.1, RFC 7208 §8.4)."""
@@ -7140,7 +7171,7 @@ def dmarc_alignment_outcome(dmarc, spf, dkim):
 
 
 def _obsolete_cipher_outcome(legacy):
-    """3.5.24: RC4 (RFC 7465: must not) is worse than 3DES (RFC 9325 §4.1:
+    """3.5.25: RC4 (RFC 7465: must not) is worse than 3DES (RFC 9325 §4.1:
     112-bit, should not); None when the probes couldn't tell."""
     rc4, des3 = legacy.get("rc4"), legacy.get("des3")
     if rc4 == "accepted":
@@ -7153,12 +7184,12 @@ def _obsolete_cipher_outcome(legacy):
 
 
 def _cbc_outcome(legacy):
-    """3.5.24: CBC suites in TLS 1.2 (RFC 9325 §4.2)."""
+    """3.5.25: CBC suites in TLS 1.2 (RFC 9325 §4.2)."""
     return {"accepted": "cbc", "refused": "aead_only"}.get(legacy.get("cbc"))
 
 
 def _pq_outcome(legacy):
-    """3.5.24: hybrid post-quantum key exchange offered in TLS 1.3."""
+    """3.5.25: hybrid post-quantum key exchange offered in TLS 1.3."""
     return {"offered": "offered", "not_offered": "not_offered"}.get(legacy.get("pq"))
 
 
@@ -7413,7 +7444,7 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         if present:
             rua = dmarc.get("rua") or []
             _p("DMARC rua reporting", "present" if rua else "missing")
-            # 3.5.24: identifier alignment modes (RFC 7489 §3.1).
+            # 3.5.25: identifier alignment modes (RFC 7489 §3.1).
             outcome = dmarc_alignment_outcome(dmarc, spf, dkim)
             if outcome:
                 _p("DMARC alignment", outcome)
@@ -7641,7 +7672,7 @@ def _collect_outcomes(results):
             outcome = _forward_secrecy_outcome(legacy)
             if outcome:
                 _p("Forward secrecy", outcome)
-            # 3.5.24: weak ciphers and post-quantum key exchange (tls_hello.py).
+            # 3.5.25: weak ciphers and post-quantum key exchange (tls_hello.py).
             for label, fn in (("Obsolete ciphers", _obsolete_cipher_outcome),
                               ("TLS 1.2 CBC ciphers", _cbc_outcome),
                               ("Post-quantum key exchange", _pq_outcome)):
@@ -7897,7 +7928,7 @@ def _collect_outcomes(results):
             _p("CAA records", "with_iodef" if caa.get("iodef") else "present")
         else:
             _p("CAA records", "missing")
-    # 3.5.24: do those records still allow the CA that issued the current certificate?
+    # 3.5.25: do those records still allow the CA that issued the current certificate?
     outcome = _caa_issuer_outcome(caa, tls) if not no_web_presence else None
     if outcome:
         _p("CAA allows current CA", outcome)
@@ -7945,7 +7976,7 @@ def _collect_outcomes(results):
     if ends and any(e != "error" for e in ends):
         _p("Dangling CNAME", "dangling" if dangling.get("dangling") else "none")
 
-    # 3.5.24: wildcard records (RFC 4592).
+    # 3.5.25: wildcard records (RFC 4592).
     wild = results.get("wildcard_dns") or {}
     if wild.get("wildcard") is not None:
         _p("Wildcard DNS", "wildcard" if wild["wildcard"] else "none")
@@ -8121,7 +8152,7 @@ def _collect_outcomes(results):
             else:
                 worst = "unprobed"
             _p("STARTTLS-MX", worst)
-            # 3.5.24: the certificates those servers presented.
+            # 3.5.25: the certificates those servers presented.
             outcome = _mail_cert_outcome(starttls_mx, results.get("dane") or {})
             if outcome:
                 _p("Mail server certificates", outcome)
@@ -8244,7 +8275,7 @@ def _collect_outcomes(results):
                         invalid.append(ck["name"])
             _p("Cookie name prefixes", "invalid_prefix" if invalid else "valid")
         # If no prefixed cookies exist, we don't score — possible=0 in rubric
-        # 3.5.24: may shared caches store the response that sets them?
+        # 3.5.25: may shared caches store the response that sets them?
         if cookies:
             _p("Cache-Control on cookie responses",
                "shared_cacheable" if _shared_cacheable(srv) else "not_shared")
@@ -8294,7 +8325,7 @@ def _collect_outcomes(results):
         a11y = page.get("a11y") or {}
         if "html_lang_set" in a11y:
             _p("Page language declared", "set" if a11y["html_lang_set"] else "missing")
-        # 3.5.24: images, form fields and other sites' scripts.
+        # 3.5.25: images, form fields and other sites' scripts.
         if a11y.get("images_total"):
             _p("Image alt text", "missing" if a11y.get("images_missing_alt") else "all")
         if a11y.get("inputs_total"):
@@ -8319,7 +8350,7 @@ def _collect_outcomes(results):
     # row in the breakdown, and they all map to the Website category via
     # the prefix-aware category lookup in audit_render.
     vlibs = (results.get("versioned_libs") or {}).get("libraries") or []
-    # 3.5.24: library versions with known vulnerabilities (retire.js data).
+    # 3.5.25: library versions with known vulnerabilities (retire.js data).
     vuln = (results.get("versioned_libs") or {}).get("vulnerable")
     if vuln is not None and not no_web_presence:
         _p("Known-vulnerable libraries", vuln.get("worst") or "none")
@@ -8504,7 +8535,7 @@ _DNS_BASED_WEB_CHECKS = {"HTTPS DNS record", "www and apex resolve"}
 # Everything else in rubric.json runs on every scan where it applies.
 DEEP_ONLY_CHECKS = {"DANE TLSA on MX", "STARTTLS-MX", "Subresource Integrity",
                     "Mixed content (in-page)", "Page language declared",
-                    # 3.5.24
+                    # 3.5.25
                     "Mail server certificates", "Third-party scripts", "Image alt text", "Form labels"}
 SSL_ONLY_CHECKS = {"SSL Labs grade"}
 
