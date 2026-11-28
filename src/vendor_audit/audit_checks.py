@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.31"
+__version__ = "3.5.32"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -55,6 +55,7 @@ import logging
 import smtplib
 import ipaddress
 import threading
+import contextlib
 import urllib.parse
 from html.parser import HTMLParser
 from collections import defaultdict
@@ -509,6 +510,56 @@ def _request_capped(client, method, url, max_bytes=_FETCH_MAX_BYTES,
     return resp
 
 
+# ── A slow site gets few requests at a time (3.5.32) ─────────────────────────
+# Measured on the server (ksacademiaprep.com.sg, a WordPress site in
+# Singapore): its homepage took 1.6 s on its own; the 9 requests the checks
+# then sent it at once nearly all timed out, and five checks reported what
+# our own load caused (port 80 "not reachable", security.txt and CORS "could
+# not" be checked, www/apex not rated). So when the homepage, fetched first
+# and alone, takes SLOW_SITE_AFTER_MS or longer, audit.py names the site's
+# hosts here and every request to them waits for one of SLOW_SITE_IN_FLIGHT
+# slots. A fast site is unaffected. Waiting for a slot isn't counted by a
+# request's own timeouts; checks with a budget of their own lengthen it for
+# a slow site (site_is_slow).
+SLOW_SITE_AFTER_MS = 1000
+SLOW_SITE_IN_FLIGHT = 2
+_slow_site: tuple = (frozenset(), None)        # (hosts, slots), replaced whole
+
+
+def set_slow_site(hosts):
+    """Limit requests to `hosts` to SLOW_SITE_IN_FLIGHT at a time."""
+    names = frozenset(h.lower().rstrip(".") for h in hosts if h)
+    global _slow_site
+    _slow_site = (names, threading.BoundedSemaphore(SLOW_SITE_IN_FLIGHT))
+
+
+def clear_slow_site():
+    global _slow_site
+    _slow_site = (frozenset(), None)
+
+
+def site_is_slow(host):
+    return (host or "").lower().rstrip(".") in _slow_site[0]
+
+
+def _site_slots(url):
+    hosts, slots = _slow_site
+    if not hosts:
+        return None
+    try:
+        host = (httpx.URL(str(url)).host or "").lower()
+    except Exception:                   # noqa: BLE001 — not a URL we gate
+        return None
+    return slots if host in hosts else None
+
+
+@contextlib.contextmanager
+def _stream_in_slot(slots, url, kwargs):
+    with slots:
+        with _get_client().stream("GET", url, **kwargs) as resp:
+            yield resp
+
+
 def _http_get(url, max_bytes=_FETCH_MAX_BYTES, **kwargs):
     """HTTP GET via the thread-local httpx client, with the body read under
     the fetch limits above (max_bytes; _API_MAX_BYTES for API calls).
@@ -524,7 +575,11 @@ def _http_get(url, max_bytes=_FETCH_MAX_BYTES, **kwargs):
         kwargs["follow_redirects"] = kwargs.pop("allow_redirects")
     kwargs.pop("verify", None)
     kwargs.pop("stream", None)
-    return _request_capped(_get_client(), "GET", url, max_bytes=max_bytes, **kwargs)
+    slots = _site_slots(url)
+    if slots is None:
+        return _request_capped(_get_client(), "GET", url, max_bytes=max_bytes, **kwargs)
+    with slots:
+        return _request_capped(_get_client(), "GET", url, max_bytes=max_bytes, **kwargs)
 
 
 def _http_stream(url, **kwargs):
@@ -542,6 +597,9 @@ def _http_stream(url, **kwargs):
     if "allow_redirects" in kwargs:
         kwargs["follow_redirects"] = kwargs.pop("allow_redirects")
     kwargs.pop("verify", None)
+    slots = _site_slots(url)
+    if slots is not None:
+        return _stream_in_slot(slots, url, kwargs)
     return _get_client().stream("GET", url, **kwargs)
 
 
@@ -2942,13 +3000,22 @@ def cert_covers_other_form(domain, names):
     return False
 
 
-def check_http_version(domain):
+def check_http_version(domain, _cached_response=None):
     """Detect the highest HTTP version the server will negotiate using httpx.
 
     httpx natively advertises h2 in ALPN and speaks HTTP/2, giving an accurate
     result through CDNs. HTTP/3 is detected separately via Alt-Svc.
+
+    3.5.32: the homepage response the audit fetched first, when it came over
+    https, already shows the version (the same client settings negotiated
+    it), so no request of its own. On a slow site this HEAD took 5.5 s.
     """
     result = {"version": None, "error": None}
+    cached = _cached_response
+    if cached is not None and getattr(cached, "url", None) is not None \
+            and cached.url.scheme == "https" and getattr(cached, "http_version", None):
+        result["version"] = cached.http_version
+        return result
     try:
         with httpx.Client(
             http2=True,
@@ -3628,12 +3695,21 @@ def check_redirect(domain, body_cap=None):
     return {"redirected": False, "original": domain, "final": domain, "error": "unreachable"}
 
 
-def check_http_redirect(domain):
-    """Check whether http:// ultimately lands on an HTTP or HTTPS page.
+HTTP_REDIRECT_MAX_HOPS = 8
 
-    Uses _http_stream so the body isn't downloaded just to read the
-    final URL — on slow servers with large default landing pages this
-    saves significant time.
+
+def check_http_redirect(domain):
+    """Check whether http:// leads to HTTPS.
+
+    3.5.32: follows the redirects one hop at a time and stops at the first
+    https:// address, without fetching it: that is all this check needs to
+    know. It used to follow the whole chain, so on a slow site it loaded the
+    https page again, timed out, and reported port 80 as "not reachable".
+
+    status: "https_only" (a hop leads to https://), "http_available" (a page
+    is served over http://), "http_error" (http:// answers 4xx/5xx without
+    redirecting), "unreachable" (no connection to port 80), "no_answer"
+    (connected, but no answer in time). The last two are not rated.
     """
     result = {
         "status":      None,
@@ -3641,39 +3717,41 @@ def check_http_redirect(domain):
         "status_code": None,
         "detail":      None,
     }
-
+    url = f"http://{domain}"
     try:
-        # Use streaming to avoid downloading the body — we only need
-        # status and final URL. The `with` ensures the connection is
-        # closed even though we never iterate the body.
-        with _http_stream(
-            f"http://{domain}",
-            follow_redirects=True,
-        ) as resp:
-            final_url = str(resp.url)
-            result["final_url"]   = final_url
-            result["status_code"] = resp.status_code
-
-            if urlparse(final_url).scheme == "https":
-                result["status"] = "https_only"
-                result["detail"] = f"http:// redirects to HTTPS (final: {final_url})"
-            elif resp.status_code >= 400:
+        for _hop in range(HTTP_REDIRECT_MAX_HOPS):
+            # Streamed, so the body isn't downloaded just to read the status.
+            with _http_stream(url, follow_redirects=False) as resp:
+                code = resp.status_code
+                location = resp.headers.get("location")
+            if 300 <= code < 400 and location:
+                nxt = str(httpx.URL(url).join(location))
+                if urlparse(nxt).scheme == "https":
+                    result.update(status="https_only", final_url=nxt, status_code=code,
+                                  detail=f"http:// redirects to HTTPS ({nxt})")
+                    return result
+                url = nxt
+                continue
+            result["final_url"], result["status_code"] = url, code
+            if code >= 400:
                 result["status"] = "http_error"
-                result["detail"] = (
-                    f"HTTP port 80 open but returned {resp.status_code} "
-                    f"with no HTTPS redirect (final: {final_url})"
-                )
+                result["detail"] = (f"HTTP port 80 open but returned {code} "
+                                    f"with no HTTPS redirect (final: {url})")
             else:
                 result["status"] = "http_available"
-                result["detail"] = f"Page is accessible over plain HTTP (final: {final_url})"
-
-    except (httpx.ConnectError, httpx.NetworkError):
+                result["detail"] = f"Page is accessible over plain HTTP (final: {url})"
+            return result
+        result["status"] = "unreachable"
+        result["detail"] = f"More than {HTTP_REDIRECT_MAX_HOPS} redirects over http:// without reaching HTTPS"
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError):
         result["status"] = "unreachable"
         result["detail"] = "HTTP port 80 not reachable"
+    except httpx.TimeoutException:
+        result["status"] = "no_answer"
+        result["detail"] = f"{url} accepted the connection but did not answer in time"
     except Exception as e:
         result["status"] = "unreachable"
         result["detail"] = f"HTTP port 80 error: {e}"
-
     return result
 
 
@@ -3814,8 +3892,11 @@ def check_www_apex_unification(domain):
     # DNS at least *might* resolve (True or None).
     probes: dict = {}
 
+    slow = site_is_slow(apex_host) or site_is_slow(www_host)
+    probe_timeout, join_timeout = (float(_http_timeout), 12.0) if slow else (2.0, 4.0)
+
     def _do_probe(key, host):
-        probes[key] = _probe_final_host(f"https://{host}")
+        probes[key] = _probe_final_host(f"https://{host}", timeout=probe_timeout)
 
     threads = []
     if apex_resolves is not False:
@@ -3826,8 +3907,9 @@ def check_www_apex_unification(domain):
         t = threading.Thread(target=_do_probe, args=("www", www_host), daemon=True)
         t.start()
         threads.append(t)
+    deadline = time.monotonic() + join_timeout
     for t in threads:
-        t.join(timeout=4.0)  # belt-and-braces; per-probe budget is ~3.5s
+        t.join(timeout=max(0.0, deadline - time.monotonic()))  # belt-and-braces
 
     apex_final, apex_err = probes.get("apex", (None, None))
     www_final,  www_err  = probes.get("www",  (None, None))
@@ -3953,6 +4035,11 @@ def check_security_txt(domain):
 
     SECURITY_TXT_READ_TIMEOUT = 2.0
     SECURITY_TXT_TOTAL_BUDGET = 4.0
+    if site_is_slow(domain):
+        # 3.5.32: requests to a slow site wait for a slot (set_slow_site),
+        # and the site itself answers slowly.
+        SECURITY_TXT_READ_TIMEOUT = float(_http_timeout)
+        SECURITY_TXT_TOTAL_BUDGET = 12.0
     t_start = time.monotonic()
 
     def _budget_remaining():
@@ -3967,10 +4054,14 @@ def check_security_txt(domain):
                              timeout=httpx.Timeout(SECURITY_TXT_READ_TIMEOUT,
                                                     connect=_http_connect_timeout))
             return resp, None
-        except (httpx.ConnectError, httpx.ConnectTimeout,
-                httpx.ReadTimeout, httpx.NetworkError) as e:
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as e:
             # Connection-level error. http:// fallback may help.
             return None, ("connect", str(e))
+        except httpx.TimeoutException as e:
+            # 3.5.32: connected but no answer in time. The server is there,
+            # just slow; http:// can't help (it was tried, measured on the
+            # server, and timed out too).
+            return None, ("timeout", str(e) or "timed out")
         except Exception as e:
             # TLS error / unexpected. http:// fallback won't help for TLS
             # errors and we're not in a hurry to try plaintext on hosts

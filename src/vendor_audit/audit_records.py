@@ -973,7 +973,10 @@ def _ev_http_version(G):
 
 def _ev_http_redirect(G):
     r = G("http_redirect")
-    return _kv(("Result", r.get("detail")), ("Final address", r.get("final_url")),
+    # 3.5.32: for a redirect to HTTPS, the first https:// address (the check
+    # stops there); otherwise where http:// ends up.
+    where = "Redirects to" if r.get("status") == "https_only" else "Final address"
+    return _kv(("Result", r.get("detail")), (where, r.get("final_url")),
                ("Final status", r.get("status_code")))
 
 

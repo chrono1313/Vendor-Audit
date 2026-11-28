@@ -64,7 +64,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 
 
-__version__ = "3.5.31"
+__version__ = "3.5.32"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3055,6 +3055,11 @@ def _render_http_section(data):
         parts.append(_status("pass",
             f"HTTP port 80 refuses plaintext (status {sc} from http://{data.audit_domain})",
             note_lines=[verify], check="HTTP→HTTPS redirect"))
+    elif hr_status == "no_answer":
+        # 3.5.32: connected, but no answer in time: not "not reachable".
+        parts.append(_status("info",
+            "HTTP port 80 accepted the connection but did not answer in time",
+            note_lines=[f"Verify with: curl -v http://{data.audit_domain}"], check="HTTP→HTTPS redirect"))
     elif hr_status == "unreachable":
         # 3.4.5: the detail often repeats the headline word for word.
         same = (hr_detail or "").strip().rstrip(".").lower() == "http port 80 not reachable"

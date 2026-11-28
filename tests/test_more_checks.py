@@ -810,6 +810,189 @@ def test_infra_routing_one_round():
     check(took < 0.5, f"8 lookups of 0.3 s each in one round: {took:.2f}s (two rounds: 0.6 s)")
 
 
+
+def _fake_site(handler_fn):
+    """A local web server: handler_fn(handler) answers each GET. Returns
+    (host:port, seen paths, stats {"now", "peak"}, stop)."""
+    import http.server
+    seen, lock, stats = [], threading.Lock(), {"now": 0, "peak": 0}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            with lock:
+                seen.append(self.path)
+                stats["now"] += 1
+                stats["peak"] = max(stats["peak"], stats["now"])
+            try:
+                handler_fn(self)
+            finally:
+                with lock:
+                    stats["now"] -= 1
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def stop():
+        srv.shutdown()
+    return f"127.0.0.1:{srv.server_address[1]}", seen, stats, stop
+
+
+def _reply(h, code=200, body=b"ok", headers=()):
+    h.send_response(code)
+    for k, v in headers:
+        h.send_header(k, v)
+    h.send_header("Content-Length", str(len(body)))
+    h.end_headers()
+    h.wfile.write(body)
+
+
+def test_slow_site_limit():
+    """3.5.32, measured on the server: ksacademiaprep.com.sg's homepage took
+    1.6 s alone; the 9 requests the checks then sent it at once nearly all
+    timed out, and five checks reported what our own load caused. A site
+    named slow gets SLOW_SITE_IN_FLIGHT requests at a time; others don't."""
+    import time as _t
+    from vendor_audit import audit as audit_mod
+
+    def slow(h):
+        _t.sleep(0.3)
+        _reply(h)
+    host, seen, stats, stop = _fake_site(slow)
+    hostname = host.split(":")[0]
+
+    def burst():
+        def one(i):
+            if i % 2:
+                with ac._http_stream(f"http://{host}/s{i}") as r:
+                    r.read()
+            else:
+                ac._http_get(f"http://{host}/g{i}")
+        ts = [threading.Thread(target=one, args=(i,)) for i in range(6)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(10)
+    try:
+        ac.clear_slow_site()
+        burst()
+        free_peak = stats["peak"]
+        stats["peak"] = 0
+        ac.set_slow_site({hostname})
+        burst()
+        slow_peak = stats["peak"]
+    finally:
+        ac.clear_slow_site()
+        stop()
+    check(len(seen) == 12, f"every request answered: {len(seen)}")
+    check(free_peak > ac.SLOW_SITE_IN_FLIGHT, f"a site not named slow gets them all at once: peak {free_peak}")
+    check(slow_peak <= ac.SLOW_SITE_IN_FLIGHT, f"a slow site gets at most {ac.SLOW_SITE_IN_FLIGHT}: peak {slow_peak}")
+    check(ac.site_is_slow("x") is False, "cleared: nothing is slow")
+    check(audit_mod._site_hosts("Example.com", "www.example.com", "shop.example.net") ==
+          {"example.com", "www.example.com", "shop.example.net", "www.shop.example.net"},
+          f"the limit covers each host, bare and www: {audit_mod._site_hosts('example.com', 'shop.example.net')}")
+    import inspect
+    src = inspect.getsource(audit_mod.run_audit)
+    check("clear_slow_site()" in src and "SLOW_SITE_AFTER_MS" in src and "set_slow_site(" in src,
+          "run_audit clears the limit, then sets it for a slow homepage")
+
+
+def test_http_redirect_hops():
+    """3.5.32: http:// is followed one hop at a time and the check stops at
+    the first https:// address without fetching it. A connection with no
+    answer is "no_answer", not "not reachable"."""
+    import time as _t
+
+    def chain(h):
+        if h.path == "/":
+            _reply(h, 301, b"", [("Location", "/next")])
+        elif h.path == "/next":
+            _reply(h, 302, b"", [("Location", "https://127.0.0.1:9/landing")])   # never fetched
+        else:
+            _reply(h, 200)
+    host, seen, _stats, stop = _fake_site(chain)
+    try:
+        r = ac.check_http_redirect(host)
+    finally:
+        stop()
+    check(r["status"] == "https_only" and r["final_url"] == "https://127.0.0.1:9/landing",
+          f"stops at the first https address: {r}")
+    check(seen == ["/", "/next"], f"two hops over http, the https page not fetched: {seen}")
+
+    def plain(h):
+        _reply(h, 200, b"<html>hi</html>")
+    host, seen, _stats, stop = _fake_site(plain)
+    try:
+        r = ac.check_http_redirect(host)
+    finally:
+        stop()
+    check(r["status"] == "http_available", f"a page over http: {r['status']}")
+
+    def never(h):
+        _t.sleep(3)
+    host, seen, _stats, stop = _fake_site(never)
+    out = {}
+    try:
+        with mock.patch.object(ac, "_http_timeout", 1):
+            t = threading.Thread(target=lambda: out.update(r=ac.check_http_redirect(host)))   # its own client
+            t.start()
+            t.join(10)
+    finally:
+        stop()
+    check(out.get("r", {}).get("status") == "no_answer", f"connected, no answer: {out.get('r')}")
+
+    import socket as _socket
+    s = _socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()                                   # nothing listens there now
+    r = ac.check_http_redirect(f"127.0.0.1:{port}")
+    check(r["status"] == "unreachable", f"no connection: {r['status']}")
+
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+    d = sample()
+    d["http_redirect"] = {"status": "no_answer", "detail": "x"}
+    txt = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+                                                                    "2026-11-28T00:00:00Z", "3.5.32")))
+    check("accepted the connection but did not answer in time" in txt and "not reachable" not in txt,
+          "the report says it connected but got no answer")
+    check("HTTP→HTTPS redirect" not in {f["label"] for f in ac.assess_results(d)}, "and doesn't rate it")
+
+
+def test_slow_site_checks():
+    """3.5.32: security.txt doesn't fall back to http:// after an https
+    timeout; http_version reads the homepage response already fetched."""
+    import httpx
+    asked = []
+
+    def get(url, **kw):
+        asked.append(url)
+        raise httpx.ReadTimeout("timed out", request=httpx.Request("GET", url))
+    with mock.patch.object(ac, "_http_get", side_effect=get):
+        r = ac.check_security_txt("example.com")
+    check(all(u.startswith("https://") for u in asked) and len(asked) == 2,
+          f"no http:// after an https timeout: {asked}")
+    check(r["error"] and not r["present"], f"reported as an error: {r['error']}")
+
+    class Cached:
+        url = httpx.URL("https://example.com/")
+        http_version = "HTTP/2"
+    with mock.patch.object(ac.httpx, "Client", side_effect=AssertionError("no request")):
+        v = ac.check_http_version("example.com", _cached_response=Cached())
+    check(v == {"version": "HTTP/2", "error": None}, f"version from the homepage response: {v}")
+
+    class OverHttp(Cached):
+        url = httpx.URL("http://example.com/")
+    with mock.patch.object(ac.httpx, "Client", side_effect=RuntimeError("asked")):
+        v = ac.check_http_version("example.com", _cached_response=OverHttp())
+    check(v["error"] == "asked", f"a homepage over http:// isn't used: {v}")
+
+
 def test_ns_health_and_security_txt_speed():
     """3.5.25: measured on the server, Amazon Route 53 never answers
     version.bind, so the nameserver check waited its full 2 s, and the two
@@ -916,7 +1099,8 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_mail_server_certificates, test_wildcard_dns, test_dmarc_alignment, test_cache_control_on_cookies,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
-         test_ripestat_shared_connection, test_infra_routing_one_round, test_ns_health_and_security_txt_speed]
+         test_ripestat_shared_connection, test_infra_routing_one_round, test_slow_site_limit,
+         test_http_redirect_hops, test_slow_site_checks, test_ns_health_and_security_txt_speed]
 
 
 def run():

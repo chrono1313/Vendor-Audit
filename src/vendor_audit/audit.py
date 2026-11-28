@@ -103,7 +103,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.31"
+__version__ = "3.5.32"
 
 log = logging.getLogger(__name__)
 
@@ -200,6 +200,19 @@ def normalize_domain(raw: str) -> str:
 
 # ── Single-domain audit ──────────────────────────────────────────────────────
 
+def _site_hosts(*hosts) -> set:
+    """Each host in its bare and www forms (3.5.32: the hosts a slow site's
+    limit covers: what the user typed, where the checks went, where the
+    homepage redirected)."""
+    names = set()
+    for h in hosts:
+        h = (h or "").lower().rstrip(".")
+        if h:
+            bare = h[4:] if h.startswith("www.") else h
+            names.update((bare, "www." + bare))
+    return names
+
+
 def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     """Run all checks for a single domain. Thread-safe.
 
@@ -248,6 +261,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # network call is dominating wall time.
     check_timings: dict = {}
     scan_t0 = time.monotonic()
+    # 3.5.32: no limit left over from an earlier audit in this process; the
+    # homepage fetch below runs alone and decides this audit's.
+    audit_checks.clear_slow_site()
 
     # ── Pre-flight: www fallback for apex-less domains (1.1) ─────────────
     # If the apex has no A/AAAA but www.<apex> does, route the web/TLS
@@ -349,6 +365,17 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # serialisable through pickle / process-pool boundaries).
     cached_resp = redirect.pop("_response", None)
 
+    # 3.5.32: a site whose homepage, fetched alone, took a second or more
+    # gets at most audit_checks.SLOW_SITE_IN_FLIGHT requests at a time from
+    # the checks below, rather than all of them at once (audit_checks,
+    # set_slow_site, has the measurements).
+    if (redirect.get("elapsed_ms") or 0) >= audit_checks.SLOW_SITE_AFTER_MS:
+        names = _site_hosts(domain, web_host, audit_domain)
+        audit_checks.set_slow_site(names)
+        redirect["slow_site"] = True
+        log.info("%s answered in %.0f ms: at most %d requests at a time to %s",
+                 web_host, redirect["elapsed_ms"], audit_checks.SLOW_SITE_IN_FLIGHT, ", ".join(sorted(names)))
+
     results: dict = {
         "redirect":      redirect,
         "_audit_domain": audit_domain,
@@ -376,7 +403,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         ("tls",              lambda d: check_tls(d)),
         # 3.4: deprecated protocols and weak key exchange, one handshake each.
         ("tls_legacy",       lambda d: check_tls_legacy(d)),
-        ("http_version",     lambda d: check_http_version(d)),
+        ("http_version",     lambda d: check_http_version(d, _cached_response=cached_resp)),
         ("hsts",             lambda d: check_hsts(d, _cached_response=cached_resp)),
         ("http_redirect",    lambda d: check_http_redirect(d)),
         ("server_header",    lambda d: check_server_header(d, _cached_response=cached_resp)),
