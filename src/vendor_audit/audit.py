@@ -103,7 +103,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.26"
+__version__ = "3.5.27"
 
 log = logging.getLogger(__name__)
 

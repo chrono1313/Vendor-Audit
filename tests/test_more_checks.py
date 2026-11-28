@@ -498,20 +498,30 @@ def test_cert_covers_other_form():
 def _fake_ripestat(script):
     """A local stand-in for stat.ripe.net. script(n, path) is called for the
     n-th request (from 1) and returns ("stall" | "fail" | dict). Returns
-    (base URL, list of requests seen, stop)."""
+    (base URL, list of requests seen, stop). seen.ports has the client port
+    of each request: one port for several requests is one connection."""
     import http.server
     import json as _json
-    seen, stalls = [], threading.Event()
+
+    class _Seen(list):
+        pass
+    seen, stalls = _Seen(), threading.Event()
+    seen.ports = []
 
     class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"    # keep-alive, as RIPEstat does (3.5.27)
+
         def do_GET(self):
             seen.append(self.path)
+            seen.ports.append(self.client_address[1])
             what = script(len(seen), self.path)
             if what == "stall":
                 stalls.wait(10)          # never answers before the test ends
+                self.close_connection = True
                 return
             if what == "fail":
                 self.send_response(503)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             body = _json.dumps(what).encode()
@@ -611,6 +621,99 @@ def test_ripestat_hedged_and_cached():
               f"infra lookup through the hedged path: {r}")
         check(took < 1.5, f"infra lookup with one stalled request took {took:.2f}s")
     ac.ripe_cache_clear()
+
+
+def test_ripestat_shared_connection():
+    """3.5.27, measured on the server: a RIPEstat request on a new
+    connection took 0.45 s, on an open one 0.16 s, and every request opened
+    its own. Now: one connection the worker keeps (netguard's end-of-audit
+    cleanup leaves it open), hedged copies on a new connection of their own,
+    and at most RIPE_MAX_IN_FLIGHT requests in flight (RIPEstat allows 8
+    from one address), the hedge timed from when a copy went out."""
+    import socket as _socket
+    import time as _t
+    from vendor_audit import netguard
+    data = {"data": {"resource": "192.0.2.0/24", "asns": [{"asn": 64500}], "status": "valid"}}
+
+    # One connection for one request after another, and it survives the
+    # cleanup after an audit; a connection opened for anything else doesn't.
+    ac.ripe_cache_clear()
+    base, seen, stop = _fake_ripestat(lambda n, p: data)
+    try:
+        with mock.patch.object(ac, "RIPESTAT_BASE", base), \
+             mock.patch.object(_socket, "create_connection", netguard._tracked_create_connection):
+            for i in range(3):
+                ac.ripestat_json("prefix-overview", {"resource": f"192.0.2.{i}"}, 3)
+            other = _socket.create_connection(("127.0.0.1", int(base.split(":")[2].split("/")[0])))
+            netguard.close_leftover_connections()
+            ac.ripestat_json("prefix-overview", {"resource": "192.0.2.9"}, 3)
+            other_closed = other.recv(1) == b""
+            other.close()
+    finally:
+        stop()
+    check(len(seen) == 4 and len(set(seen.ports)) == 1,
+          f"4 requests over one connection, kept through the cleanup: ports {seen.ports}")
+    check(other_closed, "the cleanup still closes every other connection")
+
+    # The hedged copy goes over a new connection: the shared one is stalled.
+    ac.ripe_cache_clear()
+    base, seen, stop = _fake_ripestat(lambda n, p: "stall" if n == 1 else data)
+    try:
+        with mock.patch.object(ac, "RIPESTAT_BASE", base), mock.patch.object(ac, "RIPE_HEDGE_AFTER", 0.3):
+            got = ac.ripestat_json("prefix-overview", {"resource": "192.0.2.1"}, 3)
+    finally:
+        stop()
+    check(got[0] == data and got[1] == 2 and len(set(seen.ports)) == 2,
+          f"the hedged copy answered over its own connection: sent {got[1]}, ports {seen.ports}")
+
+    # In flight at once: never over the limit; waiting for a slot is not
+    # waiting for an answer, so it sends no hedged copies.
+    lock, now, peak = threading.Lock(), [0], [0]
+
+    def slow(n, p):
+        with lock:
+            now[0] += 1
+            peak[0] = max(peak[0], now[0])
+        _t.sleep(0.3)
+        with lock:
+            now[0] -= 1
+        return data
+    ac.ripe_cache_clear()
+    base, seen, stop = _fake_ripestat(slow)
+    saved = ac._ripe_slots
+    try:
+        ac.set_ripe_slots(threading.BoundedSemaphore(2))
+        with mock.patch.object(ac, "RIPESTAT_BASE", base), mock.patch.object(ac, "RIPE_HEDGE_AFTER", 0.5):
+            out = []
+            ts = [threading.Thread(target=lambda i=i: out.append(
+                ac.ripestat_json("prefix-overview", {"resource": f"192.0.2.{i}"}, 3))) for i in range(6)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
+    finally:
+        ac.set_ripe_slots(saved)
+        stop()
+    check(len(out) == 6 and all(o[0] == data for o in out), f"all six answered: {len(out)}")
+    check(peak[0] <= 2, f"at most 2 in flight with a limit of 2: {peak[0]}")
+    check(len(seen) == 6, f"no hedged copies for time spent waiting for a slot: {len(seen)} requests")
+
+    # A slot that is never given back (a killed worker) doesn't stop requests.
+    ac.ripe_cache_clear()
+    base, seen, stop = _fake_ripestat(lambda n, p: data)
+    lost = threading.BoundedSemaphore(1)
+    lost.acquire()
+    try:
+        ac.set_ripe_slots(lost)
+        with mock.patch.object(ac, "RIPESTAT_BASE", base), mock.patch.object(ac, "RIPE_SLOT_WAIT", 0.2):
+            t0 = _t.monotonic()
+            got = ac.ripestat_json("prefix-overview", {"resource": "192.0.2.1"}, 3)
+            took = _t.monotonic() - t0
+    finally:
+        ac.set_ripe_slots(saved)
+        stop()
+    check(got[0] == data and got[1] == 1 and took < 0.8,
+          f"no free slot: sent after the wait, not stuck: sent {got[1]}, {took:.2f}s")
 
 
 def test_ns_health_and_security_txt_speed():
@@ -719,7 +822,7 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_mail_server_certificates, test_wildcard_dns, test_dmarc_alignment, test_cache_control_on_cookies,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
-         test_ns_health_and_security_txt_speed]
+         test_ripestat_shared_connection, test_ns_health_and_security_txt_speed]
 
 
 def run():

@@ -48,6 +48,7 @@ import base64
 import functools
 import hashlib
 import logging
+import multiprocessing
 import os
 import re
 import time
@@ -390,8 +391,13 @@ async def lifespan(app: FastAPI):
     # longer (still correct, just bigger memory ceiling).
     # Each worker guards its own connections (netguard): no audit can reach
     # a non-public address, whatever DNS answers after input validation.
-    pool = ProcessPoolExecutor(max_workers=WORKERS, max_tasks_per_child=50,
-                               initializer=netguard.install)
+    # 3.5.27: the workers share one limit on RIPEstat requests in flight
+    # (RIPEstat allows 8 from one IP address). "spawn" is what the pool used
+    # already: max_tasks_per_child rules out "fork".
+    ctx = multiprocessing.get_context("spawn")
+    ripe_slots = ctx.BoundedSemaphore(audit_checks.RIPE_MAX_IN_FLIGHT)
+    pool = ProcessPoolExecutor(max_workers=WORKERS, max_tasks_per_child=50, mp_context=ctx,
+                               initializer=_worker_init, initargs=(ripe_slots,))
     app.state.pool = pool
     try:
         yield
@@ -401,6 +407,12 @@ async def lifespan(app: FastAPI):
 
 
 # ── Worker entry point (runs in a child process) ─────────────────────────────
+
+def _worker_init(ripe_slots) -> None:
+    """Run once in each worker process as it starts."""
+    netguard.install()
+    audit_checks.set_ripe_slots(ripe_slots)
+
 
 def _worker_audit(domain: str, *, deep: bool = False) -> dict:
     """Top-level function for the process pool. Must be picklable.

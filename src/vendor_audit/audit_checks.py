@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.26"
+__version__ = "3.5.27"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -74,7 +74,7 @@ import dns.name
 import httpx
 import tldextract as _tldextract
 
-from . import tls_hello
+from . import netguard, tls_hello
 
 # ── tldextract: bundled PSL only, no network and no cache writes ──────────────
 # suffix_list_urls=() prevents tldextract from fetching the PSL over HTTP.
@@ -2091,14 +2091,54 @@ def _parent_delegation(domain, timeout=2.5):
 #   - answers are kept for RIPE_CACHE_TTL seconds in this process. BGP and
 #     RPKI data changes rarely, and many domains share the same DNS and mail
 #     providers, so a repeat lookup doesn't reach RIPEstat at all.
+#
+# 3.5.27, measured on the server: a request on a new connection took 0.45 s
+# (DNS, TCP and TLS before the request itself); on an open HTTP/2 connection,
+# 0.16 s. Every request used to open its own. So:
+#   - the first copy of a request goes over one HTTP/2 connection the worker
+#     process keeps open (kept between audits, see netguard.untracked); a
+#     hedged or retried copy goes over a new connection of its own, so a
+#     stalled shared connection can't hold up both.
+#   - RIPEstat allows 8 requests at a time from one IP address. At most
+#     RIPE_MAX_IN_FLIGHT are in flight, across all the web service's worker
+#     processes (set_ripe_slots). A request waits for a free slot for at most
+#     RIPE_SLOT_WAIT seconds, then goes anyway, so a slot lost with a killed
+#     worker can't stop audits. The hedge waits from when a copy went out,
+#     not from when it started waiting for a slot.
 RIPESTAT_BASE = "https://stat.ripe.net/data"
 RIPESTAT_SOURCEAPP = "vendoraudit-org"     # polite-usage id; no dots allowed
 RIPE_HEDGE_AFTER = 1.2
 RIPE_CACHE_TTL = 3600
 RIPE_CACHE_MAX = 4000
+RIPE_MAX_IN_FLIGHT = 8
+RIPE_SLOT_WAIT = 2.0
+RIPE_KEEPALIVE = 60                         # seconds an idle shared connection stays open
 _RIPE_CACHE_MAX_BYTES = 256 * 1024          # bigger answers aren't kept
 _ripe_cache: dict = {}
 _ripe_cache_lock = threading.Lock()
+_ripe_slots = threading.BoundedSemaphore(RIPE_MAX_IN_FLIGHT)
+_ripe_client = None
+_ripe_client_lock = threading.Lock()
+
+
+def set_ripe_slots(slots):
+    """Use `slots` (a semaphore shared by the web service's worker
+    processes) for the in-flight limit instead of this process's own."""
+    global _ripe_slots
+    _ripe_slots = slots
+
+
+def _ripe_shared_client():
+    global _ripe_client
+    with _ripe_client_lock:
+        if _ripe_client is None:
+            _ripe_client = httpx.Client(
+                http2=True, http1=True,
+                headers={"User-Agent": USER_AGENT},
+                limits=httpx.Limits(keepalive_expiry=RIPE_KEEPALIVE),
+                timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout),
+            )
+        return _ripe_client
 
 
 def ripe_cache_clear():
@@ -2122,31 +2162,49 @@ def ripestat_json(endpoint, params, timeout):
             return hit[1], 0, True
     url = f"{RIPESTAT_BASE}/{endpoint}/data.json"
     answers = queue.Queue()
+    went_out = threading.Event()
+    went_out_at = []
 
-    def attempt():
+    def attempt(shared):
+        slots = _ripe_slots
+        held = slots.acquire(timeout=RIPE_SLOT_WAIT)
+        if not held:
+            log.warning("RIPEstat: no free request slot after %.1fs; sending anyway", RIPE_SLOT_WAIT)
         try:
-            resp = _http_get(url, max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
+            if shared:
+                went_out_at.append(time.monotonic())
+                went_out.set()
+                with netguard.untracked():
+                    resp = _request_capped(_ripe_shared_client(), "GET", url,
+                                           max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
+            else:
+                resp = _http_get(url, max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
             resp.raise_for_status()
             answers.put((True, resp.json(), len(resp.content)))
         except Exception as e:          # noqa: BLE001 — reported below
             answers.put((False, e, 0))
+        finally:
+            if held:
+                slots.release()
 
-    def start():
-        threading.Thread(target=attempt, daemon=True).start()
+    def start(shared):
+        threading.Thread(target=attempt, args=(shared,), daemon=True).start()
 
-    start()
+    start(True)
+    went_out.wait(RIPE_SLOT_WAIT + 0.5)
+    first = went_out_at[0] if went_out_at else time.monotonic()
     sent, outstanding, last_exc = 1, 1, None
-    deadline = now + RIPE_HEDGE_AFTER + timeout
+    deadline = first + RIPE_HEDGE_AFTER + timeout
     while outstanding:
         if sent == 1:
-            wait = RIPE_HEDGE_AFTER - (time.monotonic() - now)
+            wait = first + RIPE_HEDGE_AFTER - time.monotonic()
         else:
             wait = deadline - time.monotonic()
         try:
             ok, value, size = answers.get(timeout=max(0.01, wait))
         except queue.Empty:
             if sent == 1:               # no answer yet: send the second copy
-                start()
+                start(False)
                 sent, outstanding = 2, outstanding + 1
                 continue
             break                       # both copies out of time
@@ -2162,7 +2220,7 @@ def ripestat_json(endpoint, params, timeout):
             return value, sent, False
         last_exc = value
         if sent == 1:                   # failed outright: retry at once
-            start()
+            start(False)
             sent, outstanding = 2, outstanding + 1
     raise last_exc or TimeoutError(f"RIPEstat {endpoint} did not answer in time")
 

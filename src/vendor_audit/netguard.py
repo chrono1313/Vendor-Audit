@@ -37,6 +37,7 @@ import socket
 import ssl
 import threading
 import weakref
+from contextlib import contextmanager
 from typing import Iterable
 
 # IP networks we consider non-public. These are checked against EVERY address
@@ -147,7 +148,26 @@ _real_create_connection = socket.create_connection
 _real_wrap_socket = ssl.SSLContext.wrap_socket
 
 
+_untracked = threading.local()
+
+
+@contextmanager
+def untracked():
+    """Connections this thread opens inside the block are not closed by
+    close_leftover_connections() (3.5.27). For a connection the worker keeps
+    between audits on purpose: the one to RIPEstat. The address guard above
+    still applies to them."""
+    before = getattr(_untracked, "on", False)
+    _untracked.on = True
+    try:
+        yield
+    finally:
+        _untracked.on = before
+
+
 def _track(sock):
+    if getattr(_untracked, "on", False):
+        return sock
     with _open_lock:
         _open_sockets.add(sock)
     return sock

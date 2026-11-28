@@ -85,10 +85,31 @@ def test_workers_guard_connections():
     if _skip():
         return
     import inspect
-    check("initializer=netguard.install" in inspect.getsource(appmod.lifespan),
+    check("initializer=_worker_init" in inspect.getsource(appmod.lifespan)
+          and "netguard.install()" in inspect.getsource(appmod._worker_init),
           "the process pool should install netguard in each worker")
     check("netguard.install()" in inspect.getsource(appmod._worker_audit),
           "_worker_audit should install netguard before auditing")
+
+
+def test_workers_share_ripestat_limit():
+    """3.5.27: the worker processes share one limit on RIPEstat requests in
+    flight. Started the way lifespan starts the pool: spawn, recycled after
+    max_tasks_per_child, the semaphore handed over by the initializer."""
+    if _skip():
+        return
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    ctx = multiprocessing.get_context("spawn")
+    slots = ctx.BoundedSemaphore(2)
+    ask = ("__import__('vendor_audit.audit_checks', fromlist=['x'])._ripe_slots"
+           ".acquire(timeout=0.5)")
+    with ProcessPoolExecutor(max_workers=2, max_tasks_per_child=1, mp_context=ctx,
+                             initializer=appmod._worker_init, initargs=(slots,)) as pool:
+        got = [pool.submit(eval, ask).result(timeout=60) for _ in range(3)]
+    # Each task takes a slot and keeps it: two slots for three tasks, in
+    # three different processes (one task each), means the limit is shared.
+    check(got == [True, True, False], f"three workers, two slots between them: {got}")
 
 
 def test_cache_compressed():
@@ -453,7 +474,7 @@ def test_learn_pages():
 
 def run():
     for fn in (test_no_duplicate_definitions, test_routes_registered_once,
-               test_workers_guard_connections, test_cache_compressed, test_slow_dns_does_not_stall_other_requests,
+               test_workers_guard_connections, test_workers_share_ripestat_limit, test_cache_compressed, test_slow_dns_does_not_stall_other_requests,
                test_csp_styles, test_front_page_counts, test_head, test_fast_clicks_share_one_audit, test_downloads,
                test_learn_pages, test_own_pages_pass_page_checks, test_learn_pages_show_result_text):
         before = len(_failures)
