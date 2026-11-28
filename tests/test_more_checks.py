@@ -495,10 +495,128 @@ def test_cert_covers_other_form():
     check("Chrome and Firefox" in (ev.get("Why a browser may look fine") or ""), f"evidence line: {ev}")
 
 
+def _fake_ripestat(script):
+    """A local stand-in for stat.ripe.net. script(n, path) is called for the
+    n-th request (from 1) and returns ("stall" | "fail" | dict). Returns
+    (base URL, list of requests seen, stop)."""
+    import http.server
+    import json as _json
+    seen, stalls = [], threading.Event()
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            what = script(len(seen), self.path)
+            if what == "stall":
+                stalls.wait(10)          # never answers before the test ends
+                return
+            if what == "fail":
+                self.send_response(503)
+                self.end_headers()
+                return
+            body = _json.dumps(what).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def stop():
+        stalls.set()
+        srv.shutdown()
+    return f"http://127.0.0.1:{srv.server_address[1]}/data", seen, stop
+
+
+def test_ripestat_hedged_and_cached():
+    """3.5.24: a RIPEstat request that hasn't answered gets a second copy
+    after RIPE_HEDGE_AFTER; a failed one is retried at once; answers are
+    reused for RIPE_CACHE_TTL. Measured on the server, the stall this
+    replaces cost 4-5 s an audit."""
+    import time as _t
+    data = {"data": {"resource": "192.0.2.0/24", "asns": [{"asn": 64500, "holder": "TEST"}], "status": "valid"}}
+    cases = (
+        ("first stalls, second answers", lambda n, p: "stall" if n == 1 else data, 2),
+        ("first fails, retried at once", lambda n, p: "fail" if n == 1 else data, 2),
+        ("answers at once", lambda n, p: data, 1),
+    )
+    with mock.patch.object(ac, "RIPE_HEDGE_AFTER", 0.4):
+        for what, script, want_sent in cases:
+            ac.ripe_cache_clear()
+            base, seen, stop = _fake_ripestat(script)
+            try:
+                with mock.patch.object(ac, "RIPESTAT_BASE", base):
+                    t0 = _t.monotonic()
+                    got, sent, cached = ac.ripestat_json("prefix-overview", {"resource": "192.0.2.1"}, 3)
+                    took = _t.monotonic() - t0
+            finally:
+                stop()
+            check(got == data and sent == want_sent and not cached, f"{what}: sent {sent}, want {want_sent}")
+            limit = 1.4 if want_sent == 2 and "stalls" in what else 1.0
+            check(took < limit, f"{what}: took {took:.2f}s, should be under {limit}s (not the 3s timeout)")
+            check(all("sourceapp=vendoraudit-org" in p for p in seen), "every request names vendoraudit-org")
+
+        # The cache: the same question again reaches nobody; another one does.
+        ac.ripe_cache_clear()
+        base, seen, stop = _fake_ripestat(lambda n, p: data)
+        try:
+            with mock.patch.object(ac, "RIPESTAT_BASE", base):
+                ac.ripestat_json("prefix-overview", {"resource": "192.0.2.1"}, 3)
+                again = ac.ripestat_json("prefix-overview", {"resource": "192.0.2.1"}, 3)
+                ac.ripestat_json("prefix-overview", {"resource": "192.0.2.9"}, 3)
+                with mock.patch.object(ac, "RIPE_CACHE_TTL", -1):
+                    ac.ripe_cache_clear()
+                    ac.ripestat_json("rpki-validation", {"resource": "64500", "prefix": "192.0.2.0/24"}, 3)
+                    ac.ripestat_json("rpki-validation", {"resource": "64500", "prefix": "192.0.2.0/24"}, 3)
+        finally:
+            stop()
+        check(again == (data, 0, True), f"a repeat is answered from the cache: {again[1:]}")
+        check(len(seen) == 4, f"requests: {len(seen)} (want 4: first, other address, expired twice)")
+
+        # Both copies fail: an error, within hedge + timeout, not twice the timeout.
+        ac.ripe_cache_clear()
+        base, seen, stop = _fake_ripestat(lambda n, p: "stall")
+        try:
+            with mock.patch.object(ac, "RIPESTAT_BASE", base):
+                t0 = _t.monotonic()
+                try:
+                    ac.ripestat_json("prefix-overview", {"resource": "192.0.2.1"}, 1)
+                    raised = False
+                except Exception:       # noqa: BLE001
+                    raised = True
+                took = _t.monotonic() - t0
+        finally:
+            stop()
+        check(raised and len(seen) == 2 and took < 1.4 + 0.4,
+              f"no answer at all: raised={raised}, {len(seen)} copies, {took:.2f}s")
+        check(not ac._ripe_cache, "errors are not cached")
+
+        # The nameserver and mail server lookups go through it too.
+        ac.ripe_cache_clear()
+        base, seen, stop = _fake_ripestat(lambda n, p: "stall" if n == 1 else data)
+        try:
+            with mock.patch.object(ac, "RIPESTAT_BASE", base):
+                t0 = _t.monotonic()
+                r = ac._ripe_prefix_rpki("192.0.2.1")
+                took = _t.monotonic() - t0
+        finally:
+            stop()
+        check(r["prefix"] == "192.0.2.0/24" and r["asn"] == 64500 and r["rpki_status"] == "valid",
+              f"infra lookup through the hedged path: {r}")
+        check(took < 1.5, f"infra lookup with one stalled request took {took:.2f}s")
+    ac.ripe_cache_clear()
+
+
 TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl, test_cipher_and_pq_ratings,
          test_mail_server_certificates, test_wildcard_dns, test_dmarc_alignment, test_cache_control_on_cookies,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
-         test_caa_allows_current_ca, test_cert_covers_other_form]
+         test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached]
 
 
 def run():
