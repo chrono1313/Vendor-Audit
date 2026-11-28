@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.25"
+__version__ = "3.5.26"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -3937,6 +3937,13 @@ def check_security_txt(domain):
             if kind != "connect":
                 # TLS error or similar — http:// fallback wouldn't help.
                 https_all_connect_failed = False
+        else:
+            # 3.5.26: the server answered over https (a 404, a 500): https
+            # works, so http:// can't add anything. Before, only a TLS error
+            # cleared the flag, so every site without a security.txt also
+            # got two plain-http requests, one after the other: about 1.1 s
+            # on oregon.gov, measured on the server.
+            https_all_connect_failed = False
 
     # Phase 2: http:// fallback. Only run if all HTTPS errors were
     # connection-level (so the server's HTTPS endpoint is reachable

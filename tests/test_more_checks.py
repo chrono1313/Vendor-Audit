@@ -688,6 +688,32 @@ def test_ns_health_and_security_txt_speed():
         check(r["present"] is present and r.get("found_at") == at, f"{what}: {r.get('present')}, {r.get('found_at')}")
         check(took < 0.8, f"{what}: {took:.2f}s for two 0.5 s fetches (were one after the other)")
 
+    # 3.5.26: http:// is tried only when https:// didn't connect at all.
+    # Measured on the server: oregon.gov answers 500 and 404 over https, and
+    # the check then also fetched both http:// addresses (+1.1 s).
+    def scheme_fetcher(https_fails):
+        seen = []
+
+        def get(url, **kw):
+            seen.append(url)
+            path = url.rsplit("example.com", 1)[1]
+            if url.startswith("https://") and path in https_fails:
+                raise httpx.ConnectError("refused", request=httpx.Request("GET", url))
+            status = 200 if url.startswith("http://") else (500 if "well-known" in path else 404)
+            return httpx.Response(status, text=real if status == 200 else "", request=httpx.Request("GET", url))
+        return get, seen
+    for what, fails, http_tried in (
+        ("https answers 500 and 404", set(), False),
+        ("one https address answers, the other doesn't connect", {"/security.txt"}, False),
+        ("neither https address connects", {"/.well-known/security.txt", "/security.txt"}, True),
+    ):
+        get, seen = scheme_fetcher(fails)
+        with mock.patch.object(ac, "_http_get", side_effect=get):
+            r = ac.check_security_txt("example.com")
+        tried = any(u.startswith("http://") for u in seen)
+        check(tried is http_tried, f"{what}: http:// tried = {tried}: {seen}")
+        check(r["present"] is http_tried, f"{what}: present = {r['present']}")
+
 
 TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl, test_cipher_and_pq_ratings,
          test_mail_server_certificates, test_wildcard_dns, test_dmarc_alignment, test_cache_control_on_cookies,

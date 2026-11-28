@@ -64,7 +64,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 
 
-__version__ = "3.5.25"
+__version__ = "3.5.26"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
