@@ -653,12 +653,48 @@ def test_ripestat_shared_connection():
         stop()
     check(len(seen) == 4 and len(set(seen.ports)) == 1,
           f"4 requests over one connection, kept through the cleanup: ports {seen.ports}")
-    # 3.5.28: HTTP/1.1 only. Over one shared HTTP/2 connection (3.5.27)
-    # requests waited on each other and a stalled one outlived its timeout.
-    pool = ac._ripe_shared_client()._transport._pool
-    check(pool._http1 and not pool._http2 and pool._max_keepalive_connections == ac.RIPE_MAX_IN_FLIGHT,
-          f"kept connections: HTTP/1.1, up to {ac.RIPE_MAX_IN_FLIGHT}: "
-          f"http2={pool._http2}, keep {pool._max_keepalive_connections}")
+    # 3.5.29: HTTP/2, one connection per client and one request per client
+    # at a time. Over one shared HTTP/2 connection (3.5.27) requests waited
+    # on each other and a stalled one outlived its timeout.
+    c = ac._ripe_borrow()
+    pool = c._transport._pool
+    check(pool._http2 and pool._max_connections == 1,
+          f"kept connections: HTTP/2, one per client: http2={pool._http2}, max {pool._max_connections}")
+    ac._ripe_return(c)
+
+    # Requests at the same time each get a connection of their own; the
+    # idle ones are kept up to the limit, and used again.
+    with ac._ripe_idle_lock:
+        idle_before = list(ac._ripe_idle)
+        ac._ripe_idle.clear()
+    gate = threading.Barrier(3, timeout=5)
+
+    def together(n, p):
+        if n <= 3:
+            gate.wait()                     # all three in flight at once
+        return data
+    ac.ripe_cache_clear()
+    base, seen, stop = _fake_ripestat(together)
+    try:
+        with mock.patch.object(ac, "RIPESTAT_BASE", base), mock.patch.object(ac, "RIPE_MAX_IN_FLIGHT", 2):
+            ts = [threading.Thread(target=ac.ripestat_json, args=("prefix-overview", {"resource": f"192.0.2.{i}"}, 3))
+                  for i in range(3)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
+            kept = len(ac._ripe_idle)
+            ac.ripestat_json("prefix-overview", {"resource": "192.0.2.9"}, 3)
+    finally:
+        stop()
+        with ac._ripe_idle_lock:
+            for k in ac._ripe_idle:
+                k.close()
+            ac._ripe_idle[:] = idle_before
+    check(len(seen) == 4 and len(set(seen.ports[:3])) == 3,
+          f"three at once, three connections: ports {seen.ports}")
+    check(kept == 2 and seen.ports[3] in seen.ports[:3],
+          f"two kept (the limit), and the next request reuses one: kept {kept}, ports {seen.ports}")
     check(other_closed, "the cleanup still closes every other connection")
 
     # The hedged copy goes over a new connection: the shared one is stalled.

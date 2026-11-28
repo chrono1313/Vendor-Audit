@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.28"
+__version__ = "3.5.29"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -2106,6 +2106,10 @@ def _parent_delegation(domain, timeout=2.5):
 #     others kept arriving), holding its slot for 14 s. Under audit load
 #     (8 at once, 5 rounds), HTTP/1.1 kept-open: 90th percentile 0.55 s,
 #     1 of 40 over 1 s; HTTP/2: 0.99 s, 4 of 40.
+#   - 3.5.29: HTTP/2 again, but never two requests on one connection: each
+#     kept connection is its own client, lent to one request at a time
+#     (_ripe_borrow), so its read timeout works as on HTTP/1.1. Up to
+#     RIPE_MAX_IN_FLIGHT kept when idle, most recently used lent first.
 #   - RIPEstat allows 8 requests at a time from one IP address. At most
 #     RIPE_MAX_IN_FLIGHT are in flight, across all the web service's worker
 #     processes (set_ripe_slots). A request waits for a free slot for at most
@@ -2124,8 +2128,8 @@ _RIPE_CACHE_MAX_BYTES = 256 * 1024          # bigger answers aren't kept
 _ripe_cache: dict = {}
 _ripe_cache_lock = threading.Lock()
 _ripe_slots = threading.BoundedSemaphore(RIPE_MAX_IN_FLIGHT)
-_ripe_client = None
-_ripe_client_lock = threading.Lock()
+_ripe_idle: list = []                       # kept clients not lent out, last used at the end
+_ripe_idle_lock = threading.Lock()
 
 
 def set_ripe_slots(slots):
@@ -2135,21 +2139,27 @@ def set_ripe_slots(slots):
     _ripe_slots = slots
 
 
-def _ripe_shared_client():
-    global _ripe_client
-    with _ripe_client_lock:
-        if _ripe_client is None:
-            _ripe_client = httpx.Client(
-                http2=False, http1=True,
-                headers={"User-Agent": USER_AGENT},
-                # Room past the limit for a request sent without a slot
-                # (RIPE_SLOT_WAIT); only RIPE_MAX_IN_FLIGHT kept when idle.
-                limits=httpx.Limits(max_connections=2 * RIPE_MAX_IN_FLIGHT,
-                                    max_keepalive_connections=RIPE_MAX_IN_FLIGHT,
-                                    keepalive_expiry=RIPE_KEEPALIVE),
-                timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout),
-            )
-        return _ripe_client
+def _ripe_borrow():
+    """A client with one HTTP/2 connection to RIPEstat, for one request.
+    Give it back with _ripe_return."""
+    with _ripe_idle_lock:
+        if _ripe_idle:
+            return _ripe_idle.pop()
+    return httpx.Client(
+        http2=True, http1=True,
+        headers={"User-Agent": USER_AGENT},
+        limits=httpx.Limits(max_connections=1, max_keepalive_connections=1,
+                            keepalive_expiry=RIPE_KEEPALIVE),
+        timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout),
+    )
+
+
+def _ripe_return(client):
+    with _ripe_idle_lock:
+        if len(_ripe_idle) < RIPE_MAX_IN_FLIGHT:
+            _ripe_idle.append(client)
+            return
+    client.close()
 
 
 def ripe_cache_clear():
@@ -2185,9 +2195,13 @@ def ripestat_json(endpoint, params, timeout):
             if shared:
                 went_out_at.append(time.monotonic())
                 went_out.set()
-                with netguard.untracked():
-                    resp = _request_capped(_ripe_shared_client(), "GET", url,
-                                           max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
+                client = _ripe_borrow()
+                try:
+                    with netguard.untracked():
+                        resp = _request_capped(client, "GET", url,
+                                               max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
+                finally:
+                    _ripe_return(client)
             else:
                 resp = _http_get(url, max_bytes=_API_MAX_BYTES, params=params, timeout=timeout)
             resp.raise_for_status()

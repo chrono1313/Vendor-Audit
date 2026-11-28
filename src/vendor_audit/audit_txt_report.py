@@ -64,7 +64,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 
 
-__version__ = "3.5.28"
+__version__ = "3.5.29"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -775,11 +775,11 @@ EXPLANATIONS = {
     },
     "http_version": {
         "what": "The HTTP versions the site offers: HTTP/1.1, HTTP/2 or HTTP/3.",
-        "why":  "HTTP/1.1 marks where a request ends in two ambiguous ways, so when a proxy or CDN and the server behind it disagree, an attacker can smuggle a hidden request through (request smuggling, or desync) to hijack other visitors' responses, poison caches or slip past security controls. HTTP/2 and HTTP/3 frame every request exactly; HTTP/3 is also faster on mobile and high-latency links.",
+        "why":  "A site that offers only HTTP/1.1 is running older software, or has never turned HTTP/2 on, and misses the speed of the newer versions. It can also point to a security risk this audit can't see directly: HTTP/1.1 marks where a request ends in two ambiguous ways, so where a proxy or CDN passes requests to the server behind it over HTTP/1.1 and the two disagree, an attacker can smuggle a hidden request through (request smuggling, or desync) to hijack other visitors' responses, poison caches or slip past security controls. HTTP/2 and HTTP/3 frame every request exactly; HTTP/3 is also faster on mobile and high-latency links.",
         "fix":  "Enable HTTP/2 and HTTP/3 at the web server or CDN, and use HTTP/2 between any proxy or CDN and the origin server as well.",
         "details": [
             "HTTP/2 (originally RFC 7540 in 2015, current revision RFC 9113 in 2022) and HTTP/3 (RFC 9114, 2022) are the modern HTTP transports. HTTP/2 multiplexes many requests over a single TCP connection, eliminating the connection-pool overhead of HTTP/1.1 and the artificial sharding workarounds (multiple subdomains, sprite sheets) sites used to need. HTTP/3 takes the same idea to UDP via QUIC, improving handshake latency and resilience to packet loss.",
-            "PortSwigger's 2025 research \"HTTP/1.1 must die: the desync endgame\" (http1mustdie.com) showed request-smuggling attacks still working against major CDNs and sites, and concluded that the only reliable fix is to stop using HTTP/1.1 between proxies and servers. This audit sees only the connection visitors make, so a site offering HTTP/2 here may still use HTTP/1.1 behind its CDN; a site offering only HTTP/1.1 almost certainly does.",
+            "PortSwigger's 2025 research \"HTTP/1.1 must die: the desync endgame\" (http1mustdie.com) showed request-smuggling attacks still working against major CDNs and sites, and concluded that the only reliable fix is to stop using HTTP/1.1 between proxies and the servers behind them. That hop is where the risk is: HTTP/1.1 between visitors and the site is not the problem in itself, and a site with no proxy in front of it is much less exposed. This audit sees only the connection visitors make, so it can't tell whether a site is open to request smuggling. What it can see is that a site offers only HTTP/1.1, which means older software or HTTP/2 never turned on (Apache, for one, needs it switched on), and a proxy in front of such a site is likely to use HTTP/1.1 behind it too. A site offering HTTP/2 here may still use HTTP/1.1 behind its CDN.",
             "Vendor Audit detects HTTP/2 by the negotiated ALPN protocol on the TLS handshake, and HTTP/3 by the presence of an Alt-Svc header on the response advertising h3. Some servers support HTTP/3 but don't advertise it via Alt-Svc — in those cases the audit will report HTTP/3 as not advertised even though it works. An HTTPS DNS record (RFC 9460) can also tell browsers before they connect that the site offers HTTP/2 and HTTP/3, so even the first visit can use them; it's optional, so its absence is only noted.",
             "Enabling them in your server stack is usually trivial: nginx 1.25+ ships HTTP/3 behind a flag; Apache supports HTTP/2 through mod_http2 but has no HTTP/3, so Apache sites usually get HTTP/3 from a CDN or a proxy in front; Caddy enables both by default; and every major CDN (Cloudflare, Fastly, Akamai, AWS CloudFront) supports both transparently. There's no compatibility risk: clients negotiate down to HTTP/1.1 if needed.",
         ],
@@ -2999,7 +2999,7 @@ def _render_http_section(data):
         parts.append(_status("warn", "HTTP/2 supported, HTTP/3 not advertised", check="HTTP version"))
     elif hv_ver == "HTTP/1.1":
         parts.append(_status("fail",
-            "HTTP/1.1 detected — server does not support HTTP/2 or HTTP/3 (http1mustdie.com)", check="HTTP version"))
+            "HTTP/1.1 only — the server offers neither HTTP/2 nor HTTP/3", check="HTTP version"))
     elif hv.get("error"):
         parts.append(_status("info",
             f"HTTP version check failed: {hv['error']}", check="HTTP version"))

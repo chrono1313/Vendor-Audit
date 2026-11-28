@@ -172,7 +172,7 @@ PAGES = {
         "group": "HTTP", "name": "HTTP/2 and HTTP/3", "topics": ["http_version"],
         "title": "HTTP/2, HTTP/3, request smuggling, and the HTTPS DNS record",
         "h1": "HTTP versions",
-        "description": ("Why HTTP/1.1 invites request smuggling, how to enable HTTP/2 and HTTP/3, the HTTPS DNS "
+        "description": ("Why HTTP/1.1 behind a proxy invites request smuggling, how to enable HTTP/2 and HTTP/3, the HTTPS DNS "
                         "record (RFC 9460), and what Vendor Audit checks."),
         "related": ["tls", "www-and-apex"],
     },
