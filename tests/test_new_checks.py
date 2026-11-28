@@ -32,10 +32,15 @@ def check(cond, msg):
 def zone(records):
     """Answer resolve() from `records`: {(name, TYPE): [values] | "ERROR:..."}.
     Names not listed answer nothing (NXDOMAIN / no data)."""
-    def fake(name, rtype, lifetime=None):
+    def fake(name, rtype, lifetime=None, canonical=None):
         key = (name.rstrip(".").lower(), rtype.upper())
         val = records.get(key, [])
-        return [val] if isinstance(val, str) else list(val)
+        out = [val] if isinstance(val, str) else list(val)
+        if canonical is not None and not (out and out[0].startswith("ERROR:")):
+            # 3.5.31: as a resolver does, report the CNAME's target.
+            target = records.get((key[0], "CNAME"))
+            canonical.append((target[0] if isinstance(target, list) else target or key[0]).rstrip(".").lower())
+        return out
     with mock.patch.object(ac, "resolve", side_effect=fake):
         ac._spf_cache.clear()
         yield
@@ -122,6 +127,70 @@ def test_dmarc_records_and_external_reports():
     check(f.get("DMARC external reports") == "low", "unauthorized reports → low")
     txt = detail(d)
     check(line(txt, "LOW", "Reports to reports.vendor.net are not authorized"), "unauthorized line should read LOW")
+
+
+
+def test_mx_cname_from_address_answer():
+    """3.5.31: an MX host that is a CNAME is found from its A/AAAA answer;
+    no CNAME query. Measured on the server, Microsoft 365's mail hosts never
+    answer a CNAME query properly (2.1 s timeout on oregon.gov)."""
+    import time
+    import dns.message
+    import dns.name
+    import dns.rdataclass
+    import dns.rdatatype
+    import dns.resolver
+
+    # resolve(): the canonical name dnspython reports for a real answer.
+    def answer(qname, chain):
+        # Parsed from text, as a real answer is from the wire (a section
+        # appended to directly isn't indexed, and chaining finds nothing).
+        r = dns.message.from_text("id 1\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\n"
+                                  f"{qname}. IN A\n;ANSWER\n" + "\n".join(" ".join(map(str, rr)) for rr in chain))
+        return dns.resolver.Answer(dns.name.from_text(qname), dns.rdatatype.A, dns.rdataclass.IN, r)
+
+    class R:
+        lifetime = 5.0
+
+        def __init__(self, ans):
+            self.ans = ans
+
+        def resolve(self, *a, **k):
+            return self.ans
+    for what, ans, want_ip, want_name in (
+        ("a CNAME", answer("mx.example.com", [("mx.example.com.", 300, "IN", "CNAME", "mail.provider.net."),
+                                              ("mail.provider.net.", 300, "IN", "A", "192.0.2.5")]),
+         ["192.0.2.5"], "mail.provider.net"),
+        ("an address", answer("mx.example.com", [("mx.example.com.", 300, "IN", "A", "192.0.2.6")]),
+         ["192.0.2.6"], "mx.example.com"),
+    ):
+        names = []
+        with mock.patch.object(ac, "_get_resolver", return_value=R(ans)):
+            got = ac.resolve("mx.example.com", "A", canonical=names)
+        check(got == want_ip and names == [want_name], f"{what}: {got}, canonical {names}")
+
+    # check_mx: the CNAME is caught, nothing asks for type CNAME, and a
+    # provider that never answers one costs nothing.
+    asked = []
+    z = {("example.com", "MX"): ["10 mx1.example.com.", "20 mx2.example.com."],
+         ("mx1.example.com", "CNAME"): ["mail.provider.net."],
+         ("mx1.example.com", "A"): ["192.0.2.10"],
+         ("mx2.example.com", "A"): ["192.0.2.11"]}
+    with zone(z):
+        real = ac.resolve
+
+        def watch(name, rtype, lifetime=None, canonical=None):
+            asked.append(rtype)
+            if rtype == "CNAME":
+                time.sleep(2.0)
+            return real(name, rtype, lifetime=lifetime, canonical=canonical)
+        with mock.patch.object(ac, "resolve", side_effect=watch):
+            t0 = time.monotonic()
+            r = ac.check_mx("example.com")
+            took = time.monotonic() - t0
+    check(r["mx_targets_cname"] == ["mx1.example.com"], f"the CNAME host is flagged: {r['mx_targets_cname']}")
+    check("CNAME" not in asked, f"no CNAME query: {asked}")
+    check(took < 0.5, f"a provider that never answers CNAME queries costs nothing: {took:.2f}s")
 
 
 def test_mx_hosts_and_reverse_dns():
@@ -1510,7 +1579,7 @@ def test_delegation_serials_and_ds_digest():
 
 
 TESTS = [test_spf_records_and_mechanisms, test_dmarc_records_and_external_reports,
-         test_mx_hosts_and_reverse_dns, test_null_mx, test_mta_sts_mx_match_and_max_age,
+         test_mx_hosts_and_reverse_dns, test_mx_cname_from_address_answer, test_null_mx, test_mta_sts_mx_match_and_max_age,
          test_dangling_cname, test_dnssec_algorithm_and_soa, test_infra_routing, test_https_rr,
          test_cert_key_parser, test_certificate_failures_named, test_legacy_tls_probes,
          test_csp_subchecks, test_security_txt_subchecks, test_deprecated_headers_and_lang,

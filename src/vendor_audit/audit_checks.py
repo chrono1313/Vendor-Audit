@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.30"
+__version__ = "3.5.31"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -547,7 +547,7 @@ def _http_stream(url, **kwargs):
 
 # ── DNS helpers ───────────────────────────────────────────────────────────────
 
-def resolve(name, rtype, lifetime=None):
+def resolve(name, rtype, lifetime=None, canonical=None):
     """Return list of record strings, or []. Never raises.
     For TXT records, joins multi-string chunks via r.strings to avoid
     quoted-chunk artifacts from to_text().
@@ -561,6 +561,11 @@ def resolve(name, rtype, lifetime=None):
     one query. Useful for absence-likely probes (TLSA, DKIM common selectors)
     where a 5-second wait per failed query becomes the audit's bottleneck.
     Reverts to the resolver's default after the call.
+
+    `canonical` (3.5.31): a list; when the lookup succeeds, the name the
+    answer is for after following any CNAMEs is appended (lower case, no
+    trailing dot). It differs from `name` when `name` is a CNAME. Read from
+    the same answer, so finding a CNAME costs no extra query.
     """
     resolver = _get_resolver()
     saved_lifetime = resolver.lifetime
@@ -568,6 +573,8 @@ def resolve(name, rtype, lifetime=None):
         resolver.lifetime = lifetime
     try:
         answers = resolver.resolve(name, rtype, raise_on_no_answer=False)
+        if canonical is not None:
+            canonical.append(answers.canonical_name.to_text().rstrip(".").lower())
         result = []
         for r in answers:
             if hasattr(r, "strings"):
@@ -1055,8 +1062,12 @@ def check_mx(domain):
         names referenced by other DNS records (NS, MX, etc.). Postfix and
         Exim warn; some receivers may bounce.
 
-    Both are detected via an extra A/AAAA-then-CNAME lookup per MX target,
-    parallelised. Cost: ~2 DNS queries per MX, ~100ms typical.
+    3.5.31: a CNAME shows in the answer to the host's A or AAAA lookup (its
+    canonical name differs), so there's no separate CNAME query. Measured
+    on the server: Microsoft 365's mail hosts (*.mail.protection.outlook.com)
+    answer A and AAAA in 0.08 s but never answer a CNAME query properly
+    (a 2.1 s timeout, or a failure after 0.4-0.5 s), which was most of this
+    check's time. A and AAAA, and the reverse lookups, run in parallel.
 
     mx_hosts (3.4): for each MX host (first five), its addresses and
     whether they have reverse DNS that maps back:
@@ -1115,17 +1126,22 @@ def check_mx(domain):
 
     mx_hosts: dict = {}
 
+    def _note_cname(host, names):
+        if any(n != host.lower() for n in names):
+            with cname_lock:
+                mx_targets_cname.append(host)
+
     def _probe_cname(host):
-        # Skip IP-literal targets; they can't be CNAMEs.
+        # MX hosts past the first five: only the CNAME question, answered
+        # by an A lookup. IP-literal targets can't be CNAMEs.
         try:
             ipaddress.ip_address(host)
             return
         except (ValueError, TypeError):
             pass
-        recs = resolve(host, "CNAME", lifetime=2.0)
-        if recs and not resolve_error(recs):
-            with cname_lock:
-                mx_targets_cname.append(host)
+        names = []
+        resolve(host, "A", lifetime=1.5, canonical=names)
+        _note_cname(host, names)
 
     def _probe_host(host):
         try:
@@ -1134,7 +1150,12 @@ def check_mx(domain):
         except (ValueError, TypeError):
             pass
         info = {"v4": [], "v6": [], "resolves": None, "ptr": []}
-        a, aaaa = resolve(host, "A", lifetime=1.5), resolve(host, "AAAA", lifetime=1.5)
+        n4, n6 = [], []
+        with ThreadPoolExecutor(max_workers=2) as px:
+            fa = px.submit(resolve, host, "A", lifetime=1.5, canonical=n4)
+            f6 = px.submit(resolve, host, "AAAA", lifetime=1.5, canonical=n6)
+        a, aaaa = fa.result(), f6.result()
+        _note_cname(host, n4 + n6)
         a_err, aaaa_err = resolve_error(a), resolve_error(aaaa)
         info["v4"] = [] if a_err else a
         info["v6"] = [] if aaaa_err else aaaa
@@ -1142,13 +1163,15 @@ def check_mx(domain):
             info["resolves"] = True
         elif not a_err and not aaaa_err:
             info["resolves"] = False
-        for addr in info["v4"][:1] + info["v6"][:1]:
-            info["ptr"].append(_reverse_dns(addr))
+        addrs = info["v4"][:1] + info["v6"][:1]
+        if addrs:
+            with ThreadPoolExecutor(max_workers=len(addrs)) as px:
+                info["ptr"] = list(px.map(_reverse_dns, addrs))
         with cname_lock:
             mx_hosts[host] = info
 
     threads = []
-    for entry in parsed:
+    for entry in parsed[5:]:
         t = threading.Thread(target=_probe_cname, args=(entry["host"],),
                              daemon=True)
         t.start()
