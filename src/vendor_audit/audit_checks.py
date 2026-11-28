@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.33"
+__version__ = "3.5.34"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -7371,6 +7371,25 @@ def _shared_cacheable(srv):
     return False
 
 
+# 3.5.34: what a domain that sends no email should publish as DMARC
+# (M3AAWG Protecting Parked Domains BCP, 2022; GOV.UK guidance for domains
+# that don't send email).
+NO_MAIL_DMARC = "v=DMARC1; p=reject"
+
+
+def sends_and_receives_no_mail(spf, dkim, mx):
+    """3.5.34: True when the domain plainly sends and receives no mail: its
+    SPF is just "v=spf1 -all", no DKIM key was found at the selectors
+    checked, and it has a null MX (RFC 7505) or no MX records. Unknown
+    (an MX lookup error) counts as False."""
+    if (spf or {}).get("status") != "null_sender" or (dkim or {}).get("found"):
+        return False
+    mx = mx or {}
+    if mx.get("error"):
+        return False
+    return bool(mx.get("null_mx")) or not mx.get("entries")
+
+
 def dmarc_alignment_outcome(dmarc, spf, dkim):
     """3.5.25: "strict", "mixed" or "relaxed", or None when the domain
     sends no mail. Alignment only matters for mail that passes SPF or DKIM;
@@ -7657,7 +7676,11 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         # legitimate mail.
         if present:
             rua = dmarc.get("rua") or []
-            _p("DMARC rua reporting", "present" if rua else "missing")
+            # 3.5.34: reports are optional for a domain that sends and
+            # receives no mail (M3AAWG parked domains BCP), so a missing
+            # rua= isn't a finding there.
+            if rua or not sends_and_receives_no_mail(spf, dkim, mx):
+                _p("DMARC rua reporting", "present" if rua else "missing")
             # 3.5.25: identifier alignment modes (RFC 7489 §3.1).
             outcome = dmarc_alignment_outcome(dmarc, spf, dkim)
             if outcome:

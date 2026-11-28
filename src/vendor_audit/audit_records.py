@@ -722,10 +722,15 @@ def _ev_spf(G):
 
 
 def _ev_dmarc(G):
+    from .audit_checks import NO_MAIL_DMARC, sends_and_receives_no_mail
     d = G("dmarc")
+    # 3.5.34: what a domain that sends and receives no mail should publish.
+    note = ([("note", f"This domain sends and receives no mail (SPF is v=spf1 -all, no DKIM key, no mail servers): "
+                      f"publish {NO_MAIL_DMARC}")]
+            if d.get("policy") != "reject" and sends_and_receives_no_mail(G("spf"), G("dkim"), G("mx")) else [])
     if not d.get("present"):
-        return _kv(("DMARC record", "none published"), ("Lookup error", d.get("error")))
-    return (_kv(("Policy", f'p={d.get("policy")}' if d.get("policy") else None),
+        return note + _kv(("DMARC record", "none published"), ("Lookup error", d.get("error")))
+    return note + (_kv(("Policy", f'p={d.get("policy")}' if d.get("policy") else None),
                 ("Subdomain policy", f'sp={d["sp"]}' if d.get("sp") else "not set (subdomains follow p=)"),
                 ("Applies to", None if d.get("pct") is None else f'{d["pct"]}% of failing mail'),
                 ("Aggregate reports", ", ".join(d.get("rua") or []) or "no rua= address"),

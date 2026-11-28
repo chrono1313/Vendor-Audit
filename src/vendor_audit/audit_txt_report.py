@@ -64,7 +64,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 
 
-__version__ = "3.5.33"
+__version__ = "3.5.34"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -622,7 +622,7 @@ EXPLANATIONS = {
     "dmarc": {
         "what": "DMARC tells receiving mail servers what to do when an email claiming to be from your domain fails SPF or DKIM checks.",
         "why":  "Without DMARC at p=reject, receivers cannot reliably reject spoofed mail claiming to be from your domain — exactly the foothold phishing campaigns rely on.",
-        "fix":  "Publish a DMARC record with p=reject, pct=100, and a rua= reporting address so you also get visibility into spoofing attempts.",
+        "fix":  "Publish a DMARC record with p=reject, pct=100, and a rua= reporting address so you also get visibility into spoofing attempts.\nA domain that sends no mail needs \"v=DMARC1; p=reject\".",
         "details": [
             "Domain-based Message Authentication, Reporting, and Conformance (DMARC, RFC 7489) is published as a DNS TXT record at _dmarc.<domain>. It binds together SPF and DKIM and tells receivers what to do when a message fails both — reject it, quarantine it, or just observe (none).",
             "Deployment is typically a progression. Operators start at p=none with rua= reporting enabled to gather data on what's sending mail under their domain (legitimate or otherwise). After a few weeks of reports, they identify and authorise legitimate senders, then move to p=quarantine (spam-folder) and finally p=reject (drop). Jumping straight to p=reject without observation usually breaks something legitimate — newsletters, ticketing systems, payroll mail.",
@@ -1736,11 +1736,17 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
     out.extend(_subheading_with_explanation(
         f"DMARC — {domain_label} (RFC 7489)", "dmarc"))
     if dmarc:
+        # 3.5.34: for a domain that plainly sends and receives no mail,
+        # say exactly what to publish.
+        from .audit_checks import NO_MAIL_DMARC, sends_and_receives_no_mail
+        no_mail = sends_and_receives_no_mail(spf, results.get(f"{prefix}dkim"), results.get(f"{prefix}mx"))
+        no_mail_note = ([f"This domain sends and receives no mail (SPF is v=spf1 -all, no DKIM key, no mail "
+                         f"servers): publish {NO_MAIL_DMARC}"] if no_mail else None)
         if dmarc.get("error"):
             out.append(_status("info",
                 f"DNS query failed: {dmarc['error']}", check=chk + "DMARC policy"))
         elif not dmarc.get("present"):
-            out.append(_status("fail", "No DMARC record", check=chk + "DMARC policy"))
+            out.append(_status("fail", "No DMARC record", note_lines=no_mail_note, check=chk + "DMARC policy"))
         else:
             inherited = dmarc.get("inherited_from")
             if inherited:
@@ -1752,10 +1758,10 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     "Policy: reject — strongest enforcement", check=chk + "DMARC policy"))
             elif pol == "quarantine":
                 out.append(_status("warn",
-                    "Policy: quarantine — partial enforcement", check=chk + "DMARC policy"))
+                    "Policy: quarantine — partial enforcement", note_lines=no_mail_note, check=chk + "DMARC policy"))
             elif pol == "none":
                 out.append(_status("fail",
-                    "Policy: none — monitoring only, no enforcement", check=chk + "DMARC policy"))
+                    "Policy: none — monitoring only, no enforcement", note_lines=no_mail_note, check=chk + "DMARC policy"))
 
             if pol in ("reject", "quarantine"):
                 pct = dmarc.get("pct")
@@ -1782,6 +1788,10 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     out.append(_status("pass",
                         f"rua= aggregate reports collected at {len(rua)} destinations",
                         sub_lines=rua, check=chk + "DMARC rua reporting"))
+            elif no_mail:
+                # 3.5.34: optional here; noted, not rated.
+                out.append(_status("info",
+                    "No rua= tag — optional for a domain that sends and receives no mail"))
             else:
                 out.append(_status("warn",
                     "No rua= tag — no aggregate reporting destination set; operator cannot see spoofing attempts or legit-mail rejections", check=chk + "DMARC rua reporting"))

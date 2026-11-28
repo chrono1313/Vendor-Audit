@@ -1042,6 +1042,63 @@ def test_info_promoted_to_low():
         check(ar.outcome_explanation(*key), f"{key} has its own explanation")
 
 
+
+def test_no_mail_domain_dmarc():
+    """3.5.34: a domain that plainly sends and receives no mail (SPF is
+    v=spf1 -all, no DKIM key, null MX or none) gets no "rua= missing"
+    finding (M3AAWG: optional for parked domains), and its DMARC lines say
+    what to publish."""
+    import copy
+    from vendor_audit import audit_records as ar
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+    base = sample()
+    base["spf"] = {"present": True, "status": "null_sender", "record": "v=spf1 -all", "lookup_count": 0}
+    base["dkim"] = {"checked": ["default"], "found": []}
+    base["mx"] = {"entries": [], "null_mx": True, "mx_targets_ip": [], "mx_targets_cname": []}
+    base["dmarc"] = {"present": True, "policy": "none", "record": "v=DMARC1; p=none;", "rua": [],
+                     "adkim": "r", "aspf": "r", "record_count": 1}
+
+    def labels(d):
+        return {f["label"]: f["severity"] for f in ac.assess_results(d)}
+
+    def txt(d):
+        return atr.strip_tags(atr.render_detail_sections(
+            atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.34")))
+    check("DMARC rua reporting" not in labels(base), f"no rua finding for a no-mail domain: {labels(base)}")
+    check(labels(base).get("DMARC policy") == "high", "p=none is still rated")
+    t = txt(base)
+    check("publish v=DMARC1; p=reject" in t, "the DMARC section says what to publish")
+    check("optional for a domain that sends and receives no mail" in t and "No rua= tag — no aggregate" not in t,
+          "the rua line says it's optional")
+    ev = ar.evidence_for("DMARC policy", base)
+    check(any(i[0] == "note" and "v=DMARC1; p=reject" in i[1] for i in ev), f"the evidence says so too: {ev}")
+
+    no_record = copy.deepcopy(base)
+    no_record["dmarc"] = {"present": False}
+    check("publish v=DMARC1; p=reject" in txt(no_record), "and when no DMARC record is published")
+
+    # Not plainly no-mail: the finding stays and nothing is suggested.
+    for what, change in (("it has mail servers", ("mx", {"entries": [{"priority": 10, "host": "mx.example.com"}],
+                                                         "null_mx": False, "mx_targets_ip": [], "mx_targets_cname": []})),
+                         ("it has a DKIM key", ("dkim", {"checked": ["default"], "found": ["default"]})),
+                         ("its SPF lists senders", ("spf", {"present": True, "status": "pass",
+                                                            "record": "v=spf1 include:_spf.example.net -all"})),
+                         ("its MX lookup failed", ("mx", {"error": "timeout", "entries": []}))):
+        d = copy.deepcopy(base)
+        d[change[0]] = change[1]
+        check(labels(d).get("DMARC rua reporting") == "low", f"{what}: rua finding kept")
+        check("publish v=DMARC1; p=reject" not in txt(d), f"{what}: no no-mail advice")
+
+    reject = copy.deepcopy(base)
+    reject["dmarc"]["policy"] = "reject"
+    reject["dmarc"]["record"] = "v=DMARC1; p=reject"
+    check(not any(i[0] == "note" for i in ar.evidence_for("DMARC policy", reject)),
+          "already at p=reject: nothing to suggest")
+    check('A domain that sends no mail needs "v=DMARC1; p=reject"' in atr.EXPLANATIONS["dmarc"]["fix"],
+          "the general fix text names the record too")
+
+
 def test_ns_health_and_security_txt_speed():
     """3.5.25: measured on the server, Amazon Route 53 never answers
     version.bind, so the nameserver check waited its full 2 s, and the two
@@ -1149,7 +1206,7 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
          test_ripestat_shared_connection, test_infra_routing_one_round, test_slow_site_limit,
-         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low,
+         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc,
          test_ns_health_and_security_txt_speed]
 
 
