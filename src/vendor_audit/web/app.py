@@ -613,8 +613,16 @@ def _style_hashes() -> str:
 _STYLE_SRC = f"style-src 'self' {_style_hashes()}"
 
 
-# 3.5.44: the host Cloudflare Web Analytics loads its beacon script from.
-CF_INSIGHTS = "https://static.cloudflareinsights.com"
+# 3.5.45: Cloudflare Web Analytics' beacon, allowed by the hash in the
+# integrity attribute of the <script> tag Cloudflare inserts (a hash in
+# script-src matches an external script's integrity: Chrome 59, Edge 79,
+# Firefox 116, Safari 15.6). Beacon version 2024.11.0. When Cloudflare
+# updates the beacon, browsers block it (analytics stop, the console logs
+# a CSP error) until this is updated. Cloudflare only inserts the tag for
+# browser-like requests, so read the current value with:
+#   curl -s --compressed -A 'Mozilla/5.0 Chrome/131.0' -H 'Accept: text/html' \
+#     https://vendoraudit.org/ | grep -o 'integrity="[^"]*"'
+CF_BEACON_HASH = "'sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw=='"
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -633,15 +641,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     /static/result.js for the check filters and the check detail panel.
     The CSP for the result page allows script-src 'self' (own-origin
     only, no inline, no eval); every other page allows no script of its
-    own. Every page also allows Cloudflare Web Analytics' beacon host
-    (3.5.44), which Cloudflare inserts at the edge.
+    own. Every page also allows Cloudflare Web Analytics' beacon, which
+    Cloudflare inserts at the edge, by its hash (3.5.45).
     """
 
     async def dispatch(self, request: Request, call_next):
         response: Response = await call_next(request)
 
         # Most pages are JS-free: no script of their own (until 3.5.44,
-        # script-src 'none'; now only the Cloudflare beacon host). The
+        # script-src 'none'; now only the Cloudflare beacon's hash). The
         # result page loads /static/result.js for the check filters and
         # detail panel, so for that path we allow script-src
         # 'self' — own-origin scripts only, no inline, no 'unsafe-eval',
@@ -657,14 +665,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             path in ("/audit/result", example.PATH) or path == "/static/result.js"
         )
         # 3.5.44: Cloudflare Web Analytics inserts its beacon script into
-        # every HTML page at the edge (automatic setup), so its host is
-        # allowed on every page. It reports to /cdn-cgi/rum on this origin,
-        # which default-src 'self' already covers (Cloudflare's CSP guidance:
-        # developers.cloudflare.com/web-analytics/faq/).
+        # every HTML page at the edge (automatic setup). 3.5.45: it is
+        # allowed by its hash, not its host (see CF_BEACON_HASH). It reports
+        # to /cdn-cgi/rum on this origin, which default-src 'self' already
+        # covers (developers.cloudflare.com/web-analytics/faq/).
         if is_result_page:
-            script_src = f"script-src 'self' {CF_INSIGHTS}"
+            script_src = f"script-src 'self' {CF_BEACON_HASH}"
         else:
-            script_src = f"script-src {CF_INSIGHTS}"
+            script_src = f"script-src {CF_BEACON_HASH}"
 
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
