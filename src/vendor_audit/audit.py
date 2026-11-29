@@ -104,7 +104,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.52"
+__version__ = "3.5.53"
 
 log = logging.getLogger(__name__)
 

@@ -613,6 +613,23 @@ def _style_hashes() -> str:
 _STYLE_SRC = f"style-src 'self' {_style_hashes()}"
 
 
+@functools.lru_cache(maxsize=1)
+def front_page_figures():
+    """3.5.53: the headline numbers on the front page, from the code itself:
+    every check, every rated result, the distinct RFCs the checks cite, and
+    the known library vulnerabilities in the bundled retire.js data."""
+    import re
+    from .. import audit_records
+    labels = [l for ls in audit_checks.RUBRIC["categories"].values() for l in ls]
+    standards = " ".join(audit_records._STANDARD.get(l) or "" for l in labels)
+    return {
+        "checks": len(labels),
+        "results": sum(len(audit_checks.RUBRIC["findings"][l]) for l in labels),
+        "rfcs": len(set(re.findall(r"RFC\s*(\d{3,5})", standards))),
+        "library_vulns": sum(len(v.get("vulnerabilities") or []) for v in audit_checks.LIBRARY_VULNS.values()),
+    }
+
+
 # 3.5.45: Cloudflare Web Analytics' beacon, allowed by the hash in the
 # integrity attribute of the <script> tag Cloudflare inserts (a hash in
 # script-src matches an external script's integrity: Chrome 59, Edge 79,
@@ -760,7 +777,8 @@ async def form_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="form.html",
-        context={"version": audit.__version__, "counts": audit_checks.check_counts()},
+        context={"version": audit.__version__, "counts": audit_checks.check_counts(),
+                 "figures": front_page_figures()},
     )
 
 

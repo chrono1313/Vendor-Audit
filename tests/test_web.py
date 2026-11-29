@@ -267,8 +267,17 @@ def test_front_page_counts():
     from vendor_audit import audit_checks as ac
     n = ac.check_counts()
     text = re.sub(r"<[^>]+>", "", _request("GET", "/").text)
-    check(f"The audit runs {n['standard']} checks in six categories" in text, "front page check count")
-    check(f"Deep checks add {n['deep_extra']} more" in text, "front page deep count")
+    # 3.5.53: headline figures, computed from the code.
+    from vendor_audit.web import app as appmod
+    fig = appmod.front_page_figures()
+    check(fig["checks"] == n["total"] and fig["results"] > fig["checks"] and fig["rfcs"] >= 40
+          and fig["library_vulns"] > 100, f"figures look right: {fig}")
+    flat = " ".join(text.split())
+    for want in (f"{fig['checks']} checks", f"{fig['results']} rated results", f"{fig['rfcs']} RFCs",
+                 f"{fig['library_vulns']} known JavaScript library vulnerabilities"):
+        check(want in flat, f"front page states: {want}")
+    check("A fast, passive check of a domain's best-practice alignment" in flat, "the tagline")
+    check("doesn't look for vulnerabilities" not in flat, "no claim that it ignores vulnerabilities")
     check("about 60 checks" not in text, "the old count is gone")
     heads = re.findall(r"<h2>([^<]+)</h2>", _request("GET", "/").text)
     want = ["What it's for", "Share it with the vendor", "What it checks", "How it checks"]
@@ -370,8 +379,8 @@ def test_downloads():
         check('href="/audit/dl-test.example.md"' in page and ">Download text report (.md)<" in page
               and ">Download web page (.html)<" in page, "the page links to both downloads")
         form = _request("GET", "/").text
-        check("Every report can be downloaded as a text file or a web page." in form
-              and "Please share the text report with the vendor." in form
+        # 3.5.53: shorter front page, same two downloads.
+        check("Send the text report to the vendor." in form and "web page and send it" not in form
               and ".txt" not in form.replace("security.txt", ""),
               "the front page describes the two downloads")
     finally:

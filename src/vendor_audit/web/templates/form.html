@@ -70,6 +70,27 @@
     margin: 0 0 0.4rem;
     color: var(--fg);
   }
+  .lede a { color: var(--accent); }
+  .lede a:hover { color: var(--accent-hover); }
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem 1.4rem;
+    margin: 0.2rem 0 0.7rem;
+    font-size: 1.25rem;
+    font-weight: 650;
+    color: var(--fg);
+  }
+  .stats span + span::before {
+    content: "·";
+    color: var(--accent);
+    margin-right: 1.4rem;
+  }
+  @media (max-width: 600px) {
+    .stats { font-size: 1rem; gap: 0.3rem 0.7rem; }
+    .stats span + span::before { margin-right: 0.7rem; }
+  }
   .lede {
     color: var(--muted);
     margin: 0 0 1.6rem;
@@ -212,7 +233,8 @@
 </div>
 <h1>Vendor Audit</h1>
 </a>
-<p class="lede">A passive check of a domain's best-practice alignment. <a href="/learn/example-report">See an example report</a>.</p>
+<p class="stats"><span>{{ figures.checks }} checks</span><span>{{ figures.results }} rated results</span><span>{{ figures.rfcs }} RFCs</span></p>
+<p class="lede">A fast, passive check of a domain's best-practice alignment, from email and DNS to routing, TLS and the website itself, with every rating backed by the standard that defines it. <a href="/learn/example-report">See an example report</a>.</p>
 
 <form method="get" action="/audit">
   <input type="text" name="domain" placeholder="example.com"
@@ -229,34 +251,20 @@
   <div class="options">
     <label>
       <input type="checkbox" name="deep" value="1">
-      <span><span class="opt-label">Deep checks</span> <span class="opt-note">— DANE, STARTTLS-MX, page parse for SRI / mixed content / accessibility. Adds 3–5 seconds.</span></span>
+      <span><span class="opt-label">Deep checks</span> <span class="opt-note">— mail server encryption, and a full read of the home page's scripts, forms and accessibility. Adds 3–5 seconds.</span></span>
     </label>
   </div>
 </form>
 
 <section class="what">
   <h2>What it's for</h2>
-
-  <p>Vendor Audit is a due-diligence tool. Run it on a vendor's domain before purchasing a product or service, or on your own, to get a quick, evidence-based read on how the configuration aligns with current best practices. Findings aren't a deal-breaker on their own, but they're a useful conversation starter and a data point alongside everything else you're evaluating.</p>
-
-  <p>Vendor Audit measures how closely a domain follows published best practices for email, DNS, TLS, and web delivery. Many of these practices are security controls, but this is not a security assessment: it doesn't look for vulnerabilities, and a clean report doesn't mean a vendor is secure. It shows how a domain's public configuration compares with current published standards.</p>
-
+  <p>Vendor Audit is a due-diligence tool. Run it on a vendor's domain before you buy, or on your own, for a quick, evidence-based read on how closely its configuration follows current best practice. A clean report doesn't mean a vendor is secure, but the findings are a useful data point alongside everything else you're weighing, and often a sign of how mature their IT practices are.</p>
   <h2>Share it with the vendor</h2>
-
-  <p>Every report can be downloaded as a text file or a web page. <strong>Please share the text report with the vendor.</strong> Every section cites the RFC, W3C spec, OWASP guidance, or CA/Browser Forum baseline it's measured against — so the report reads as feedback, not as an accusation. Most vendors appreciate a heads-up they can act on; the text report gives them one in a form they can take straight to the people who can address it. When more than one prospect shares these reports with the same vendor, they're more likely to prioritize the issues raised.</p>
-
+  <p><strong>Send the text report to the vendor.</strong> Every finding in it cites the RFC or standard it's measured against, so it reads as feedback.</p>
   <h2>What it checks</h2>
-
-  {% set words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] %}
-  <p>The audit runs {{ counts.standard }} checks in {{ words[counts.categories | length] }} categories — {{ counts.categories[:-1] | join(", ") }} and {{ counts.categories[-1] }} — and Deep checks add {{ counts.deep_extra }} more. They cover <a href="/learn/spf">SPF</a>, <a href="/learn/dmarc">DMARC</a>, <a href="/learn/dkim">DKIM</a>, <a href="/learn/mx">MX</a>, <a href="/learn/mta-sts">MTA-STS</a>, <a href="/learn/tls-rpt">TLS-RPT</a>, <a href="/learn/dnssec">DNSSEC</a>, <a href="/learn/caa">CAA</a>, <a href="/learn/rpki">RPKI</a>, <a href="/learn/ipv6">IPv6</a>, <a href="/learn/tls">TLS versions and certificates</a>, <a href="/learn/hsts">HSTS</a>, <a href="/learn/http-versions">HTTP/2 and HTTP/3</a>, <a href="/learn/security-headers">security headers</a>, <a href="/learn/cookies">cookies</a> and <a href="/learn/security-txt">security.txt</a>, each against a published standard, plus an <a href="/learn/end-of-life">end-of-life check</a> for every operating system, server or library version detected. Checks that don't apply are skipped, such as mail checks for a domain that receives no mail. Each finding is rated Critical, High, Medium or Low. Optional practices are listed as informational and are never counted.</p>
-
-  <p><a href="/learn/">How each check works</a>: what it looks for, why it matters, the standard behind it, and how to fix what fails. The <a href="/learn/example-report">example report</a> shows a full audit of a fictional vendor.</p>
-
+  <p><a href="/learn/spf">SPF</a>, <a href="/learn/dmarc">DMARC</a>, <a href="/learn/dkim">DKIM</a>, <a href="/learn/mx">MX</a>, <a href="/learn/mta-sts">MTA-STS</a>, <a href="/learn/tls-rpt">TLS-RPT</a>, <a href="/learn/dnssec">DNSSEC</a>, <a href="/learn/caa">CAA</a>, <a href="/learn/rpki">RPKI</a>, <a href="/learn/ipv6">IPv6</a>, <a href="/learn/tls">TLS and certificates</a>, <a href="/learn/hsts">HSTS</a>, <a href="/learn/http-versions">HTTP/2 and HTTP/3</a>, <a href="/learn/security-headers">security headers</a>, <a href="/learn/cookies">cookies</a> and <a href="/learn/security-txt">security.txt</a>, plus <a href="/learn/end-of-life">end-of-life software</a> and {{ figures.library_vulns }} known JavaScript library vulnerabilities. <a href="/learn/">How each check works</a>.</p>
   <h2>How it checks</h2>
-
-  <p>This service is passive: it reads what the domain voluntarily publishes — DNS records, a handful of ordinary web requests and TLS handshakes, and public routing data. With Deep checks it also connects to the domain's mail servers. It does not port-scan, brute-force, or probe for vulnerabilities.</p>
-
-  <p>The full source is on <a href="https://github.com/chrono1313/Vendor-Audit">GitHub</a>; a CLI is also available for batch use, SSL Labs integration, and bulk audits.</p>
+  <p>Passively: it reads what the domain publishes and makes a few ordinary web requests. No port scans, no brute force. The source is on <a href="https://github.com/chrono1313/Vendor-Audit">GitHub</a>, with a CLI for bulk audits.</p>
 </section>
 
 <p class="privacy"><strong>Privacy.</strong> Visitor IP and submitted domain are logged for 30 days for abuse prevention. Traffic passes through Cloudflare, whose privacy policy also applies.</p>
