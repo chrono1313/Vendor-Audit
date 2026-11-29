@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.49"
+__version__ = "3.5.50"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -8219,7 +8219,7 @@ def _collect_outcomes(results):
         elif v6.get("rpki_status") in ("valid", "not-found", "invalid"):
             _p("IPv6", "routed")
         else:
-            _p("IPv6", "present")
+            _p("IPv6", "present")          # 3.5.50: unverified, so Info
 
     # 3.4: HTTPS (SVCB) DNS record, RFC 9460. Optional, so Informational
     # when absent.

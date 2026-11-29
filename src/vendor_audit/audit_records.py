@@ -258,6 +258,11 @@ _CHECK_TEXT = {
         "Your website's domain should have an IPv6 address (an AAAA record) that is routed on the internet, as well as an IPv4 one.",
         "More and more networks, mobile ones especially, give users IPv6 first, and some reach IPv4-only sites only through translation (NAT64), which is slower and less reliable. An AAAA record whose address isn't routed is worse than none: clients that try IPv6 first wait for it to fail before falling back to IPv4, or don't reach you at all.",
         "Turn on IPv6 with your hosting or CDN provider and publish the AAAA record it gives you, for both yourdomain.com and www. If an AAAA record points at an address that isn't routed, remove it until IPv6 works."),
+    # 3.5.50
+    "TLS 1.3": (
+        "The highest TLS version your site agrees to. TLS 1.3 (RFC 8446) is current; TLS 1.2 is still acceptable.",
+        "TLS 1.3 removed the older ciphers and key exchanges with known weaknesses, makes forward secrecy mandatory and connects faster, in one round trip. With TLS 1.2 those protections depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996).",
+        "Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (Windows Server 2022 or later), Caddy and the major CDNs support it."),
     "MX targets not CNAMEs": (
         "Each MX record must point to a host name with its own A or AAAA records, not to an alias (a CNAME). RFC 2181 §10.3 says the name in an MX record \"must not be an alias\".",
         "Most mail servers follow the CNAME anyway, but not all do, so some email sent to you can be delayed or bounced back to its sender, and you won't see it happen. RFC 2181 §10.3 also notes that a CNAME costs extra DNS lookups on every delivery, because the server's address can't come back with the MX answer.",
@@ -296,26 +301,23 @@ _CHECK_TEXT = {
         "Ask your hosting or network provider to check how the prefix is announced. If the addresses are yours, check your BGP configuration and route objects."),
     "Certificate lifetime": (
         "How long the site's TLS certificate is valid, from issue to expiry.",
-        "A long-lived certificate usually means renewal is done by hand, and a stolen key stays useful for longer. "
-        "The CA/Browser Forum is lowering the maximum lifetime in steps, to 47 days by 2029.",
+        "A long-lived certificate usually means renewal is done by hand, and a stolen key stays useful for longer. The maximum lifetime public CAs may issue drops to 100 days on March 15, 2027 and to 47 days on March 15, 2029 (CA/Browser Forum Ballot SC081v3), so manual renewal will soon mean doing it every few weeks, and one missed renewal makes browsers block your site.",
         "Issue certificates through an automated client (ACME) with a lifetime of 90 days or less."),
     "Certificate renewal": (
         "How much of the certificate's lifetime is left.",
-        "Automated renewal replaces a certificate well before it expires. One that is nearly spent suggests "
-        "renewal is manual or has failed, and browsers block a site whose certificate has expired.",
+        "Automated renewal replaces a certificate well before it expires. One that is nearly spent suggests renewal is manual or has failed, and once it expires, browsers block your site with a full-page warning.",
         "Renew the certificate now, then automate renewal so it happens well before expiry."),
     "Certificate name match": (
         "The certificate must list the name the visitor asked for.",
-        "When it does not, clients refuse the connection, and browsers show a full-page warning instead of the "
-        "site, except when the certificate covers the other form of the name (www or bare).",
+        "When it doesn't, browsers show a full-page warning in place of your site, and apps and scripts refuse to connect, unless the certificate covers the other form of the name (www or bare), which browsers quietly accept.",
         "Reissue the certificate with every name the site answers on."),
     "Cert covers www variant": (
         "The certificate should cover both the bare domain and its www form.",
-        "A visitor who types the form that is not covered gets a certificate warning before any redirect can happen.",
+        "A visitor who types the form that isn't covered gets a certificate warning before your redirect can run, because the encrypted connection is set up first.",
         "Reissue the certificate with both names."),
     "Cert chain completeness": (
         "The server should send its certificate together with the intermediate certificates that link it to a trusted root.",
-        "Some clients cannot fetch a missing intermediate and fail the connection, even where browsers recover.",
+        "Browsers usually fetch or remember a missing intermediate, so your site looks fine in them, but apps, scripts, API clients and some devices can't, and refuse to connect. RFC 8446 §4.4.2 has the server send the chain itself.",
         "Install the full chain file from the certificate authority, not only the site's own certificate."),
     "SSL Labs grade": (
         "Qualys SSL Labs grades a server's TLS setup from A+ to F.",
@@ -340,11 +342,11 @@ _CHECK_TEXT = {
         "Redirect one form to the other with a 301, or serve both with <link rel=\"canonical\"> naming the same one on each (MDN, Choosing between www and non-www URLs)."),
     "HSTS max-age": (
         "max-age tells browsers how many seconds to keep using HTTPS only for the site.",
-        "A short value lapses between visits, and the first visit after it lapses can be intercepted before the header is seen again. 180 days is the common minimum, and the preload list asks for a year.",
-        "Set max-age=31536000 (one year)."),
+        "A short value lapses between visits, and the first visit after it lapses can be intercepted before the header is seen again. 180 days is the common minimum, and the preload list asks for at least a year.",
+        "Set max-age to at least 31536000 (one year); 63072000 (two years) is common."),
     "HSTS includeSubDomains": (
         "includeSubDomains applies the HSTS policy to every subdomain as well.",
-        "Without it, an attacker on the network can use a plain-HTTP subdomain to plant cookies for the main site, and the domain can't join the preload list.",
+        "Without it, an attacker on the network can use a plain-HTTP subdomain to plant cookies for your main site, for example to fix a visitor's session, and your domain can't join the preload list.",
         "Add includeSubDomains once every subdomain, including internal and legacy names, works over HTTPS."),
     "Server clock accuracy": (
         "The Date header shows the server's clock.",
@@ -525,7 +527,7 @@ _CHECK_TEXT = {
         "Many DNS providers publish it automatically; otherwise add an HTTPS record with alpn=\"h2,h3\"."),
     "Legacy TLS disabled": (
         "Whether the server still accepts TLS 1.0 or 1.1 when a client asks for them.",
-        "Both are deprecated (RFC 8996) and fail PCI DSS. A server that accepts them lets an attacker who can interfere with the connection push clients down to the weaker protocol.",
+        "Both \"MUST NOT be used\" (RFC 8996), and accepting them fails PCI DSS. Current browsers no longer offer them, so the clients still connecting this way are old devices and software, and their traffic gets weak protection.",
         "Set the server's minimum TLS version to 1.2."),
     "Obsolete ciphers": (
         "RC4 and 3DES are old ciphers. This asks the server, in one connection each, whether it will use either.",
@@ -541,15 +543,15 @@ _CHECK_TEXT = {
         "Upgrade to a TLS library that supports it (OpenSSL 3.5 or later, BoringSSL, recent Go and Java), or enable it at the CDN. Most turn it on by default."),
     "Forward secrecy": (
         "Whether the server accepts TLS 1.2 key exchanges without forward secrecy, or ciphers without encryption.",
-        "With static RSA key exchange, anyone who later obtains the server's private key can decrypt recorded traffic. RFC 9325 says these cipher suites should not be used.",
+        "With static RSA key exchange, anyone who later obtains your server's private key, from a breach or an old backup, can decrypt traffic recorded today, including passwords and session cookies. RFC 9325 §4.1 says these cipher suites should not be used.",
         "Allow only ECDHE (or DHE) key exchange with AES-GCM or ChaCha20-Poly1305 for TLS 1.2, and remove NULL ciphers."),
     "Certificate key size": (
         "The size of the certificate's public key.",
-        "An RSA key under 2048 bits can be factored; public CAs stopped issuing them years ago, so one usually means a private CA or a very old certificate.",
+        "An attacker who factors a short RSA key can impersonate your site with a certificate browsers accept. Public CAs stopped issuing keys under 2048 bits years ago (CA/Browser Forum Baseline Requirements §6.1.5), so one usually means a private CA or a very old certificate.",
         "Issue a new certificate with an RSA 2048-bit or larger key, or ECDSA P-256."),
     "Certificate signature": (
         "The hash the certificate authority signed the certificate with.",
-        "A SHA-1 or MD5 signature can be forged, and browsers reject both; public CAs stopped using them years ago, so one usually means a private CA or a very old certificate.",
+        "A SHA-1 or MD5 signature can be forged, and browsers reject both, so visitors see a warning in place of your site. Public CAs stopped using them years ago, so one usually means a private CA or a very old certificate.",
         "Get a new certificate from a CA that signs with SHA-256 or stronger."),
     "CSP object-src": (
         "object-src controls what <object> and <embed> elements may load.",
@@ -735,7 +737,7 @@ _OUTCOME_TEXT = {
     ("TLS connection", "cert_untrusted"): (
         "The certificate does not chain to a certificate authority browsers trust. Usually the server leaves "
         "out its intermediate certificate, or the certificate comes from a private CA.",
-        "Clients that cannot complete the chain refuse the connection, and browsers may block the site.",
+        "Browsers, apps and scripts that can't complete the chain refuse to connect, so visitors see a warning in place of your site. Some browsers fill in a missing intermediate certificate themselves, which can hide the problem from you.",
         "Configure the server to send the full chain (certificate plus intermediates). Replace a certificate "
         "from a private CA with one from a public CA."),
     ("TLS connection", "cert_error"): (

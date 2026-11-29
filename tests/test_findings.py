@@ -197,7 +197,7 @@ def test_one_cause_one_finding():
     md = atr.render_markdown(atr._ReportData("example.com", "example.com", sample() | {"hsts": {
         "present": True, "includes_subdomains": True, "preloaded": False, "max_age": 63072000}},
         "2026-11-20T00:00:00Z", "3.5.8"))
-    check("- **LOW** Not in HSTS preload list\n    - Before submitting at hstspreload.org" in md,
+    check("- **LOW** Not on the HSTS preload list — a browser's first visit to your site isn't protected\n    - Before submitting at hstspreload.org" in md,
           "the text report lists the steps to take before submitting")
 
     d = sample(); d["server_header"]["x_frame_options"] = "DENY"

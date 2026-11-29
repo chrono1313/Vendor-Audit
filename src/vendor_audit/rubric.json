@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.49",
+  "rubric_version": "3.5.50",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -584,8 +584,8 @@
         "Your website has an IPv6 address, and it's routed"
       ],
       "present": [
-        "pass",
-        "Your website has an IPv6 address (whether it's routed couldn't be checked)"
+        "info",
+        "Your website has an IPv6 address, but whether it's routed couldn't be checked"
       ],
       "unrouted": [
         "medium",
@@ -663,31 +663,31 @@
     "TLS connection": {
       "ok": [
         "pass",
-        "TLS connection successful"
+        "HTTPS connection works, with a valid certificate"
       ],
       "cert_expired": [
         "critical",
-        "TLS certificate has expired — browsers block the site"
+        "Your TLS certificate has expired — browsers block your site with a full-page warning"
       ],
       "cert_not_yet_valid": [
         "critical",
-        "TLS certificate is not valid yet — browsers block the site"
+        "Your TLS certificate isn't valid yet — browsers block your site with a full-page warning"
       ],
       "cert_self_signed": [
         "critical",
-        "TLS certificate is self-signed — browsers block the site"
+        "Your TLS certificate is self-signed — browsers block your site, and visitors can't tell it from an impostor's"
       ],
       "cert_untrusted": [
         "critical",
-        "TLS certificate does not chain to a trusted authority — browsers block the site"
+        "Your TLS certificate doesn't chain to a trusted authority — browsers and apps refuse to connect to your site"
       ],
       "cert_error": [
         "critical",
-        "TLS certificate failed verification — browsers block the site"
+        "Your TLS certificate failed verification — browsers block your site with a full-page warning"
       ],
       "no_tls": [
         "critical",
-        "No HTTPS — the TLS connection failed"
+        "No HTTPS — the TLS connection to your site failed, so pages, passwords and cookies travel unprotected"
       ]
     },
     "TLS 1.3": {
@@ -697,11 +697,11 @@
       ],
       "tls_1_2": [
         "low",
-        "TLS 1.2 only — TLS 1.3 not negotiated"
+        "Your site uses TLS 1.2 at best — still secure with good ciphers, but not the current TLS 1.3"
       ],
       "older": [
         "high",
-        "TLS 1.0/1.1 negotiated — obsolete protocol version"
+        "Your site negotiates TLS 1.0 or 1.1 — retired versions with known weaknesses (RFC 8996), so visitors' traffic is poorly protected"
       ]
     },
     "Certificate lifetime": {
@@ -711,7 +711,7 @@
       ],
       "long_lived": [
         "medium",
-        "TLS certificate lifetime exceeds 91 days — may indicate manual renewal"
+        "Your TLS certificate is valid for more than 91 days — usually a sign of manual renewal, which the shrinking maximum lifetime will make hard to keep up"
       ]
     },
     "Certificate renewal": {
@@ -721,47 +721,47 @@
       ],
       "overdue": [
         "medium",
-        "Certificate renewal overdue — under 10% of its lifetime left"
+        "Your certificate has under 10% of its lifetime left — renewal looks overdue, and if it expires, browsers block your site"
       ]
     },
     "Certificate name match": {
       "match": [
         "pass",
-        "Certificate name matches domain"
+        "Certificate name matches your domain"
       ],
       "other_form_only": [
         "high",
-        "Certificate is missing the bare or www name — browsers hide the error, other clients fail"
+        "Your certificate is missing the bare or www name — browsers hide the error, but apps, scripts and email scanners fail"
       ],
       "no_match": [
         "critical",
-        "TLS certificate does not cover this domain"
+        "Your TLS certificate doesn't cover your domain — browsers block your site with a full-page warning"
       ]
     },
     "Cert covers www variant": {
       "covers": [
         "pass",
-        "Certificate covers www / apex variant"
+        "Certificate covers both your bare and www names"
       ],
       "missing_variant": [
         "medium",
-        "Certificate does not cover the www / apex variant"
+        "Your certificate doesn't cover the other form of your name (www or bare) — visitors who type that form get a certificate warning before any redirect"
       ]
     },
     "Cert chain completeness": {
       "complete": [
         "pass",
-        "Server sends complete certificate chain (no AIA fallback needed)"
+        "Server sends the complete certificate chain"
       ],
       "incomplete": [
         "medium",
-        "Server does not send its intermediate certificate (incomplete chain)"
+        "Your server doesn't send its intermediate certificate — browsers usually recover, but apps, scripts and some devices fail to connect"
       ]
     },
     "HSTS": {
       "ok_preloaded": [
         "pass",
-        "HSTS set; domain is preloaded"
+        "HSTS set, and your domain is on the preload list"
       ],
       "ok": [
         "pass",
@@ -769,7 +769,7 @@
       ],
       "missing": [
         "high",
-        "HTTP Strict Transport Security (HSTS) not set"
+        "No HSTS — an attacker on the network can intercept a visitor's first plain-HTTP request and keep them on an unencrypted copy of your site"
       ]
     },
     "HSTS max-age": {
@@ -779,7 +779,7 @@
       ],
       "short": [
         "low",
-        "HSTS max-age is under 180 days"
+        "HSTS max-age is under 180 days — browsers forget it between visits, leaving those visits open to interception"
       ]
     },
     "HSTS includeSubDomains": {
@@ -789,7 +789,7 @@
       ],
       "unset": [
         "low",
-        "HSTS is missing the includeSubDomains directive"
+        "HSTS doesn't include subdomains — an attacker can use a plain-HTTP subdomain to plant cookies for your site, and you can't join the preload list"
       ]
     },
     "HSTS preload": {
@@ -799,15 +799,15 @@
       ],
       "preload_directive": [
         "low",
-        "HSTS preload directive present but the domain has not been submitted to hstspreload.org"
+        "HSTS preload directive set, but your domain hasn't been submitted to hstspreload.org — first visits aren't protected yet"
       ],
       "not_preloaded": [
         "low",
-        "Domain is not on the HSTS preload list — a browser's first visit is not protected"
+        "Your domain isn't on the HSTS preload list — a browser's first visit to your site isn't protected"
       ],
       "not_ready": [
         "info",
-        "Not on the HSTS preload list; the HSTS header needs fixing first"
+        "Not on the HSTS preload list; your HSTS header needs fixing first"
       ]
     },
     "SSL Labs grade": {
@@ -1491,15 +1491,15 @@
       ],
       "tls1_1_accepted": [
         "high",
-        "TLS 1.1 still accepted (deprecated by RFC 8996)"
+        "Your site still accepts TLS 1.1 — retired by RFC 8996, so old clients connect with weak protection, and it fails PCI DSS"
       ],
       "tls1_0_accepted": [
         "high",
-        "TLS 1.0 still accepted (deprecated by RFC 8996)"
+        "Your site still accepts TLS 1.0 — retired by RFC 8996, so old clients connect with weak protection, and it fails PCI DSS"
       ],
       "unprobed": [
         "info",
-        "TLS 1.0 / 1.1 could not be tested from this system"
+        "TLS 1.0 and 1.1 couldn't be tested from this system"
       ]
     },
     "Forward secrecy": {
@@ -1509,15 +1509,15 @@
       ],
       "static_rsa": [
         "medium",
-        "Static RSA key exchange accepted — those connections have no forward secrecy"
+        "Your site accepts static RSA key exchange — anyone who later gets your server's private key can decrypt recorded traffic from those connections"
       ],
       "null_cipher": [
         "high",
-        "NULL cipher accepted — traffic can be sent unencrypted"
+        "Your site accepts a NULL cipher — traffic can be sent unencrypted"
       ],
       "unprobed": [
         "info",
-        "Key exchange could not be tested from this system"
+        "Key exchange couldn't be tested from this system"
       ]
     },
     "Certificate key size": {
@@ -1527,7 +1527,7 @@
       ],
       "weak_key": [
         "high",
-        "Certificate key is too short (under 2048-bit RSA or 256-bit EC)"
+        "Your certificate's key is too short (under 2048-bit RSA or 256-bit EC) — an attacker who factors it can impersonate your site"
       ]
     },
     "Certificate signature": {
@@ -1537,7 +1537,7 @@
       ],
       "weak_signature": [
         "high",
-        "Certificate is signed with SHA-1 or MD5"
+        "Your certificate is signed with SHA-1 or MD5 — browsers reject it, and such signatures can be forged"
       ]
     },
     "CSP object-src": {
@@ -1663,11 +1663,11 @@
       ],
       "3des": [
         "medium",
-        "3DES cipher suites accepted — 112-bit security, open to the Sweet32 attack (RFC 9325 §4.1)"
+        "Your site accepts 3DES — 112-bit security, open to the Sweet32 attack on long connections (RFC 9325 §4.1)"
       ],
       "rc4": [
         "high",
-        "RC4 cipher suites accepted — forbidden by RFC 7465"
+        "Your site accepts RC4 — forbidden by RFC 7465, and attacks can recover data from connections that use it"
       ]
     },
     "TLS 1.2 CBC ciphers": {
@@ -1677,7 +1677,7 @@
       ],
       "cbc": [
         "low",
-        "CBC cipher suites accepted — RFC 9325 §4.2 says not to use them without encrypt-then-MAC"
+        "Your site accepts CBC cipher suites — open to padding-oracle attacks; RFC 9325 §4.2 says not to use them without encrypt-then-MAC"
       ]
     },
     "Post-quantum key exchange": {

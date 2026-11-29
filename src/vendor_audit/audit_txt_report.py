@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.49"
+__version__ = "3.5.50"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -742,9 +742,9 @@ EXPLANATIONS = {
         ],
     },
     "tls": {
-        "what": "Modern TLS (1.3 preferred, 1.2 acceptable) protects all HTTPS traffic between visitors and your server.",
-        "why":  "Older TLS versions and weak ciphers leave traffic vulnerable to interception and tampering by anyone on the network path.",
-        "fix":  "Enable TLS 1.3 in your web server; disable TLS 1.0/1.1 and any cipher suites flagged by SSL Labs as weak.",
+        "what": "TLS (RFC 8446) is the encryption under HTTPS. It protects everything between your visitors and your website, and its certificate proves to them that they've reached your real site.",
+        "why":  "Old TLS versions and weak ciphers let someone on the network path (public Wi-Fi, a compromised router or internet provider) read or change what your visitors send and receive: passwords, session cookies, payment details. A certificate problem makes browsers block your site, or lets an impostor pass as you.",
+        "fix":  "Use TLS 1.3 and 1.2 only, with the cipher suites in Mozilla's intermediate configuration, and a certificate from a public CA that renews automatically.",
         "details": [
             "Transport Layer Security (TLS) is the encryption layer underneath HTTPS. TLS 1.3 (RFC 8446, 2018) is the current standard — it removed every cipher suite the older versions had cryptographic weaknesses in, simplified the handshake to a single round-trip, and made forward secrecy mandatory. TLS 1.2 (RFC 5246) is still widely deployed and acceptable; TLS 1.0 and 1.1 are formally deprecated by RFC 8996 and should be disabled.",
             "Vendor Audit checks the TLS version negotiated, whether TLS 1.0 and 1.1 are still accepted, forward secrecy, whether RC4, 3DES or CBC cipher suites are accepted, whether post-quantum key exchange is offered, and the certificate: name match, key size, signature, lifetime, renewal headroom and chain. Each cipher question is one connection that offers only the suites being asked about. A full inventory of cipher suites and named vulnerabilities (POODLE, ROBOT and the like) is left to the Qualys SSL Labs assessment, which a deep scan can include.",
@@ -753,13 +753,13 @@ EXPLANATIONS = {
         ],
     },
     "hsts": {
-        "what": "HTTP Strict Transport Security tells browsers to only ever connect to your site over HTTPS, even if the user types http://.",
-        "why":  "Without HSTS, attackers can intercept the first plain-HTTP request and downgrade the user to an unencrypted session (SSL stripping).",
-        "fix":  "Send Strict-Transport-Security: max-age=63072000; includeSubDomains; preload and submit your domain to hstspreload.org.",
+        "what": "HTTP Strict Transport Security (RFC 6797) tells browsers to connect to your site only over HTTPS, even when someone types http:// or follows an old link.",
+        "why":  "Without it, a visitor's first plain-HTTP request can be intercepted on the network (public Wi-Fi, for example), and the attacker can keep them on an unencrypted copy of your site and read what they type, logins included (SSL stripping).",
+        "fix":  "Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses (63072000, two years, is common). Once every subdomain works over HTTPS, add preload and submit your domain at hstspreload.org.",
         "details": [
             "HTTP Strict Transport Security (HSTS, RFC 6797) closes a small but important gap: the first plain-HTTP request from a user who types example.com instead of https://example.com. Without HSTS, that request goes out unencrypted; an attacker on the network path can intercept the redirect to HTTPS, strip it, and serve the site over HTTP indefinitely. HSTS tells the browser to remember a domain as HTTPS-only for a configurable period, so subsequent visits skip the plaintext step entirely.",
             "Deployment has three components. max-age sets how long the browser remembers (in seconds; 63072000 = two years is the modern recommendation). includeSubDomains extends the policy to every subdomain — important, but only safe to enable if every subdomain genuinely supports HTTPS. preload requests inclusion in the HSTS Preload List, which ships with Chrome, Firefox, Safari, and Edge — meaning even the very first visit to your domain gets HSTS protection without ever having visited.",
-            "Preload is one-way: once your domain is on the list, removing it is slow (months) and reaching every browser version is impossible. Before submitting to hstspreload.org, make absolutely sure every subdomain works over HTTPS, your renewal process is solid, and you don't plan to ever revert. For most production domains this is fine; for development or experimental subdomains it can be a footgun.",
+            "Preload is one-way: once your domain is on the list, removing it is slow (months) and reaching every browser version is impossible. Before submitting to hstspreload.org, make absolutely sure every subdomain works over HTTPS, your renewal process is solid, and you don't plan to ever revert. For most production domains this is fine; for development or experimental subdomains it can be a trap.",
             "A common HSTS configuration error is sending the header only after a redirect from http://. Browsers respect HSTS only when received over HTTPS — so the header on the post-redirect HTTPS response works, but if the user's plain-HTTP request hits a server that doesn't redirect (or that serves the header on the HTTP response and not the HTTPS response), the policy never lands. Verify with curl -I https://<domain> that the header appears on the HTTPS response itself.",
         ],
     },
@@ -2909,20 +2909,24 @@ def _render_tls_section(data):
             f"Issued by {c['issuer_cn']}" if c.get("issuer_cn") else None,
             f"OpenSSL: {tls['error']}",
         ) if s]
-        parts.append(_status("fail", head + " — browsers block the site", sub_lines=sub, check="TLS connection"))
+        parts.append(_status("fail", head + " — browsers block your site with a full-page warning", sub_lines=sub,
+                             check="TLS connection"))
     elif tls.get("error"):
         parts.append(_status("fail",
-            f"Could not connect on port 443: {tls['error']}", check="TLS connection"))
+            f"Couldn't connect on port 443: {tls['error']} — without HTTPS, pages, passwords and cookies travel "
+            "unprotected", check="TLS connection"))
     else:
         ver = tls.get("version", "unknown")
         if ver == "TLSv1.3":
             parts.append(_status("pass", f"Negotiated {ver}", check="TLS 1.3"))
         elif ver == "TLSv1.2":
             parts.append(_status("warn",
-                f"Negotiated {ver} — TLS 1.3 not supported", check="TLS 1.3"))
+                f"Negotiated {ver} — still secure with good ciphers, but TLS 1.3 isn't supported (RFC 8446)",
+                check="TLS 1.3"))
         else:
             parts.append(_status("fail",
-                f"Negotiated {ver} — upgrade required", check="TLS 1.3"))
+                f"Negotiated {ver} — a retired version (RFC 8996), so visitors' traffic is poorly protected",
+                check="TLS 1.3"))
 
         # 3.4: what else the server accepts when asked for it.
         from .audit_checks import (_legacy_tls_outcome, _forward_secrecy_outcome, _cert_key_outcome,
@@ -2931,43 +2935,49 @@ def _render_tls_section(data):
         lo = _legacy_tls_outcome(legacy) if legacy else None
         if lo in ("tls1_0_accepted", "tls1_1_accepted"):
             accepted = [v for k, v in (("tls1_0", "TLS 1.0"), ("tls1_1", "TLS 1.1")) if legacy.get(k) == "accepted"]
-            parts.append(_status("fail", f"{' and '.join(accepted)} still accepted — deprecated by RFC 8996",
+            parts.append(_status("fail", f"{' and '.join(accepted)} still accepted — retired by RFC 8996, so old "
+                                 "clients connect with weak protection, and it fails PCI DSS",
                                  check="Legacy TLS disabled"))
         elif lo == "disabled":
             parts.append(_status("pass", "TLS 1.0 and 1.1 refused", check="Legacy TLS disabled"))
         elif lo == "unprobed":
-            parts.append(_status("info", "TLS 1.0 / 1.1 not tested — this system's OpenSSL cannot offer them",
+            parts.append(_status("info", "TLS 1.0 and 1.1 not tested — this system's OpenSSL can't offer them",
                                  check="Legacy TLS disabled"))
         elif legacy:
-            parts.append(_status("info", "TLS 1.0 / 1.1 not determined — the probe got no answer",
+            parts.append(_status("info", "TLS 1.0 and 1.1 not determined — the probe got no answer",
                                  check="Legacy TLS disabled"))
         fo = _forward_secrecy_outcome(legacy) if legacy else None
         if fo == "null_cipher":
             parts.append(_status("fail", "NULL cipher accepted — traffic can be sent unencrypted",
                                  check="Forward secrecy"))
         elif fo == "static_rsa":
-            parts.append(_status("fail", "Static RSA key exchange accepted — no forward secrecy for those connections",
-                                 sub_lines=["A stolen server key decrypts recorded traffic"], check="Forward secrecy"))
+            parts.append(_status("fail", "Static RSA key exchange accepted — no forward secrecy for those connections "
+                                 "(RFC 9325 §4.1)",
+                                 sub_lines=["Anyone who later gets your server's private key can decrypt recorded "
+                                            "traffic, passwords and cookies included"], check="Forward secrecy"))
         elif fo == "required":
             parts.append(_status("pass", "Forward secrecy required (static RSA and NULL ciphers refused)",
                                  check="Forward secrecy"))
         elif fo == "unprobed":
-            parts.append(_status("info", "Key exchange not tested — this system's OpenSSL cannot offer it",
+            parts.append(_status("info", "Key exchange not tested — this system's OpenSSL can't offer it",
                                  check="Forward secrecy"))
         # 3.5.25: hand-built ClientHello probes (tls_hello.py).
         from .audit_checks import _obsolete_cipher_outcome, _cbc_outcome, _pq_outcome
         oc = _obsolete_cipher_outcome(legacy) if legacy else None
         if oc == "rc4":
-            parts.append(_status("fail", f"RC4 cipher suites accepted ({legacy.get('rc4_suite')}) — forbidden by RFC 7465",
+            parts.append(_status("fail", f"RC4 cipher suites accepted ({legacy.get('rc4_suite')}) — forbidden by "
+                                 "RFC 7465; attacks can recover data from connections that use it",
                                  check="Obsolete ciphers"))
         elif oc == "3des":
             parts.append(_status("warn", f"3DES cipher suites accepted ({legacy.get('des3_suite')}) — "
-                                 "112-bit security, open to Sweet32 (RFC 9325 §4.1)", check="Obsolete ciphers"))
+                                 "112-bit security, open to the Sweet32 attack on long connections (RFC 9325 §4.1)",
+                                 check="Obsolete ciphers"))
         elif oc == "refused":
             parts.append(_status("pass", "RC4 and 3DES cipher suites refused", check="Obsolete ciphers"))
         co = _cbc_outcome(legacy) if legacy else None
         if co == "cbc":
-            parts.append(_status("warn", f"CBC cipher suites accepted in TLS 1.2 ({legacy.get('cbc_suite')})",
+            parts.append(_status("warn", f"CBC cipher suites accepted in TLS 1.2 ({legacy.get('cbc_suite')}) — open "
+                                 "to padding-oracle attacks",
                                  sub_lines=["RFC 9325 §4.2: not without encrypt-then-MAC; offer AES-GCM / ChaCha20-Poly1305 only"],
                                  check="TLS 1.2 CBC ciphers"))
         elif co == "aead_only":
@@ -2977,19 +2987,22 @@ def _render_tls_section(data):
             parts.append(_status("pass", f"Post-quantum key exchange offered ({legacy.get('pq_group')}, RFC 10024)",
                                  check="Post-quantum key exchange"))
         elif po == "not_offered":
-            parts.append(_status("warn", "No post-quantum key exchange (X25519MLKEM768, RFC 10024)",
+            parts.append(_status("warn", "No post-quantum key exchange (X25519MLKEM768, RFC 10024) — traffic recorded "
+                                 "today can be decrypted once its key exchange is broken",
                                  check="Post-quantum key exchange"))
 
         ko, so = _cert_key_outcome(tls), _cert_sig_outcome(tls)
         kind, bits, sig = tls.get("cert_key_type"), tls.get("cert_key_bits"), tls.get("cert_sig_alg") or "?"
         key = f"{kind} {bits}-bit" if bits else str(kind)
         if ko == "weak_key":
-            parts.append(_status("fail", f"Certificate key {key} — below 2048-bit RSA / 256-bit EC",
+            parts.append(_status("fail", f"Certificate key {key} — below 2048-bit RSA or 256-bit EC; an attacker who "
+                                 "factors it can impersonate your site",
                                  check="Certificate key size"))
         elif ko:
             parts.append(_status("pass", f"Certificate key {key}", check="Certificate key size"))
         if so == "weak_signature":
-            parts.append(_status("fail", f"Certificate signed with {sig} — SHA-1/MD5 signatures are broken",
+            parts.append(_status("fail", f"Certificate signed with {sig} — SHA-1 and MD5 signatures can be forged, and "
+                                 "browsers reject them",
                                  check="Certificate signature"))
         elif so:
             parts.append(_status("pass", f"Certificate signed with {sig}", check="Certificate signature"))
@@ -3004,14 +3017,15 @@ def _render_tls_section(data):
                         or (n.startswith("*.") and audit_domain_lc.endswith("." + n[2:]))]
             note = ([f"Matched by: {', '.join(covering)}"]
                     if covering else None)
-            parts.append(_status("pass", "Certificate name matches domain",
+            parts.append(_status("pass", "Certificate name matches your domain",
                                  note_lines=note, check="Certificate name match"))
         elif names_match is False:
             from .audit_checks import cert_covers_other_form
             other_form = cert_covers_other_form(data.audit_domain, san_names)
             parts.append(_status("fail",
-                f"Certificate name mismatch — cert does not cover {data.audit_domain}"
-                + (" (browsers hide this; other clients fail)" if other_form else ""),
+                f"Certificate name mismatch — it doesn't cover {data.audit_domain}"
+                + (" (browsers hide this, but apps, scripts and email scanners fail)" if other_form
+                   else ", so browsers block your site with a full-page warning"),
                 note_lines=_mismatch_notes(data, san_names), check="Certificate name match"))
 
         lifetime = tls.get("cert_lifetime_days")
@@ -3025,7 +3039,8 @@ def _render_tls_section(data):
                     note_lines=date_note, check="Certificate lifetime"))
             else:
                 parts.append(_status("warn",
-                    f"Certificate lifetime: {lifetime} days — may indicate manual renewal",
+                    f"Certificate lifetime: {lifetime} days — usually a sign of manual renewal; the maximum drops to "
+                    "100 days in March 2027 and 47 days in March 2029 (CA/B Forum SC081v3)",
                     note_lines=date_note, check="Certificate lifetime"))
 
         renewal = _cert_renewal_text(tls)
@@ -3035,11 +3050,12 @@ def _render_tls_section(data):
         cv_outcome = cert_var.get("outcome")
         if cv_outcome == "covers":
             parts.append(_status("pass",
-                "Certificate covers the redirect source/target variant", check="Cert covers www variant"))
+                "Certificate covers both your bare and www names", check="Cert covers www variant"))
         elif cv_outcome == "missing_variant":
             missing = cert_var.get("missing", []) or []
             parts.append(_status("warn",
-                f"Certificate missing coverage for: {', '.join(missing)} — users typing the uncovered name see a TLS error before the redirect", check="Cert covers www variant"))
+                f"Certificate doesn't cover: {', '.join(missing)} — visitors who type that name get a certificate warning "
+                "before your redirect can run", check="Cert covers www variant"))
 
         # Chain completeness — only emit a row when chain inspection actually
         # ran (Python 3.13+). On older Pythons (chain_status='unsupported')
@@ -3052,11 +3068,10 @@ def _render_tls_section(data):
                 f"Server sends complete certificate chain (sent {sent}, verified {ver_n})", check="Cert chain completeness"))
         elif cs == "incomplete":
             parts.append(_status("warn",
-                f"Incomplete chain: server sent {sent} cert(s) but {ver_n} were needed",
+                f"Incomplete chain: your server sent {sent} certificate(s) but {ver_n} were needed — browsers usually "
+                "recover, but apps, scripts and some devices fail to connect (RFC 8446 §4.4.2)",
                 note_lines=_OneNote([
-                    "Clients fall back to AIA fetching (some clients don't",
-                    "AIA-fetch; captive portals break it; latency suffers).",
-                    "Server should send leaf + every needed intermediate.",
+                    "Install the CA's full chain file: your certificate plus every intermediate.",
                 ]), check="Cert chain completeness"))
 
     if not tls.get("error"):
@@ -3282,7 +3297,9 @@ def _render_hsts_section(data):
         parts.append(_status("info",
             f"Could not fetch HTTPS response: {hsts['error']}", check="HSTS"))
     elif not hsts.get("present"):
-        parts.append(_status("fail", "Strict-Transport-Security header not set", check="HSTS"))
+        parts.append(_status("fail", "Strict-Transport-Security header not set — a visitor's first plain-HTTP request "
+                             "can be intercepted, and they can be kept on an unencrypted copy of your site (RFC 6797)",
+                             check="HSTS"))
     else:
         parts.append(_status("pass", "Strict-Transport-Security header present", check="HSTS"))
 
@@ -3290,7 +3307,7 @@ def _render_hsts_section(data):
         min_age = 15552000  # 180 days — OWASP/Qualys minimum
         if ma is None:
             parts.append(_status("warn",
-                "max-age missing — header has no expiry directive", check="HSTS max-age"))
+                "max-age missing — browsers ignore an HSTS header without it (RFC 6797 §6.1.1)", check="HSTS max-age"))
         elif ma >= min_age:
             days = ma // 86400
             parts.append(_status("pass",
@@ -3299,12 +3316,14 @@ def _render_hsts_section(data):
             days = ma // 86400
             min_days = min_age // 86400
             parts.append(_status("warn",
-                f"max-age={int(ma):,} ({days} days) — below the {min_days}-day minimum (OWASP/Qualys)", check="HSTS max-age"))
+                f"max-age={int(ma):,} ({days} days) — below the {min_days}-day minimum (OWASP, Qualys), so browsers "
+                "forget it between visits", check="HSTS max-age"))
 
         if hsts.get("includes_subdomains"):
             parts.append(_status("pass", "includeSubDomains set", check="HSTS includeSubDomains"))
         else:
-            parts.append(_status("warn", "includeSubDomains not set", check="HSTS includeSubDomains"))
+            parts.append(_status("warn", "includeSubDomains not set — a plain-HTTP subdomain can be used to plant "
+                                 "cookies for your site (RFC 6797 §6.1.2)", check="HSTS includeSubDomains"))
 
     if hsts.get("preload_error") and hsts.get("preloaded") is None:
         parts.append(_status("info",
@@ -3323,14 +3342,15 @@ def _render_hsts_section(data):
             note_lines=["hstspreload.org needs max-age of at least 31536000 (one year) and includeSubDomains"],
             check="HSTS preload"))
     elif hsts.get("present") and hsts.get("preloaded") is False and not _hsts_preload_ready(hsts):
-        parts.append(_status("info", "Not in HSTS preload list (fix the HSTS header first)",
+        parts.append(_status("info", "Not on the HSTS preload list (fix your HSTS header first)",
                              check="HSTS preload"))
     elif hsts.get("present") and hsts.get("preload_directive"):
         parts.append(_status("warn",
             "preload directive present in header but domain not submitted to "
             "hstspreload.org", check="HSTS preload", note_lines=_HSTS_PRELOAD_STEPS))
     elif hsts.get("present") and hsts.get("preloaded") is False:
-        parts.append(_status("warn", "Not in HSTS preload list", check="HSTS preload",
+        parts.append(_status("warn", "Not on the HSTS preload list — a browser's first visit to your site isn't "
+                             "protected", check="HSTS preload",
                              note_lines=_HSTS_PRELOAD_STEPS))
 
     if hsts.get("present") and hsts.get("raw"):

@@ -614,7 +614,7 @@ def test_certificate_failures_named():
     flat = str(ev)
     check("2020-02-01" in flat and "days ago" in flat and "Test CA" in flat, f"evidence shows when and who: {ev}")
     txt = detail(d)
-    check(line(txt, "CRITICAL", "Certificate has expired (on 2020-02-01) — browsers block the site"),
+    check(line(txt, "CRITICAL", "Certificate has expired (on 2020-02-01) — browsers block your site"),
           "the .txt names the cause and date")
     from vendor_audit.web import render_html
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
@@ -806,7 +806,7 @@ def test_slow_ripestat_routing():
     d = sample()
     d["ip_routing"] = r
     f = findings(d)
-    check(f.get("IPv6") == "pass", f"IPv6 present despite slow RIPEstat: {f.get('IPv6')}")
+    check(f.get("IPv6") == "info", f"IPv6 present but unverified (slow RIPEstat) → info: {f.get('IPv6')}")
     check(f.get("IPv6 RPKI") == "info" and f.get("IPv4 RPKI") == "info", "RPKI not determined → info")
     check(line(detail(d), "INFO", "RPKI check failed: RIPEstat did not answer in time"), "the .txt says why")
 
@@ -1133,7 +1133,7 @@ def test_bare_name_certificate_mismatch():
                              "apex_resolves": True, "www_resolves": True,
                              "apex_final": "www.example.com", "www_final": "www.example.com"}
     txt = detail(d)
-    check(line(txt, "CRITICAL", "Certificate name mismatch — cert does not cover example.com"), "mismatch still Critical")
+    check(line(txt, "CRITICAL", "Certificate name mismatch — it doesn't cover example.com"), "mismatch still Critical")
     check("presents a certificate for *.cloudfront.net, cloudfront.net" in txt, "names the wrong certificate")
     check("The site itself is at www.example.com" in txt, "names where the site lives")
     check("usually start on http://" not in txt, "no browser explanation unless http:// redirects")
