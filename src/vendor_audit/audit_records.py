@@ -253,6 +253,11 @@ _CHECK_TEXT = {
         "An authoritative nameserver should answer only for your own domains. One that also looks up any domain for anyone is an open resolver (RFC 5358, BCP 140).",
         "Attackers send it small lookups with a forged source address, and it sends much larger answers to their victim (DNS amplification), so your server takes part in attacks on others and its network may block or limit it. An open resolver is also a target for cache poisoning.",
         "Turn off recursion on the nameserver, or limit it to your own network (in BIND, recursion no; or allow-recursion { your networks; };). Managed DNS providers don't offer recursion on their authoritative servers."),
+    # 3.5.49
+    "IPv6": (
+        "Your website's domain should have an IPv6 address (an AAAA record) that is routed on the internet, as well as an IPv4 one.",
+        "More and more networks, mobile ones especially, give users IPv6 first, and some reach IPv4-only sites only through translation (NAT64), which is slower and less reliable. An AAAA record whose address isn't routed is worse than none: clients that try IPv6 first wait for it to fail before falling back to IPv4, or don't reach you at all.",
+        "Turn on IPv6 with your hosting or CDN provider and publish the AAAA record it gives you, for both yourdomain.com and www. If an AAAA record points at an address that isn't routed, remove it until IPv6 works."),
     "MX targets not CNAMEs": (
         "Each MX record must point to a host name with its own A or AAAA records, not to an alias (a CNAME). RFC 2181 §10.3 says the name in an MX record \"must not be an alias\".",
         "Most mail servers follow the CNAME anyway, but not all do, so some email sent to you can be delayed or bounced back to its sender, and you won't see it happen. RFC 2181 §10.3 also notes that a CNAME costs extra DNS lookups on every delivery, because the server's address can't come back with the MX answer.",
@@ -286,9 +291,9 @@ _CHECK_TEXT = {
         "Anyone who factors your RSA key can sign email that passes DKIM as yours. Keys of 512 bits have been factored in practice, and mail servers \"MUST NOT consider signatures using RSA keys of less than 1024 bits as valid\" (RFC 8301 §3.2), so email signed with one fails DKIM. 1024-bit keys are still accepted but are below the recommendation, and NIST SP 800-131A has disallowed them for new signatures since 2014.",
         "Generate a 2048-bit key under a new selector, switch signing to it, then remove the old selector's record. If a provider signs for you, use its option for a 2048-bit key."),
     "IPv4 IRR/RIS": (
-        "The address prefix the site sits in should be visible in the global routing table.",
-        "A prefix that route collectors do not see may be unreachable from parts of the internet.",
-        "Ask the hosting or network provider to confirm the prefix is announced and registered."),
+        "RIPE's Routing Information Service (RIS) collects route announcements from hundreds of networks. This checks that it sees your website's address prefix announced by the network that holds it. The Internet Routing Registry (IRR) isn't consulted; the RPKI checks cover route origin.",
+        "A prefix that route collectors don't see announced by its own network is either badly announced, so parts of the internet can't reach your site, or announced by someone else, so traffic for your site can go astray.",
+        "Ask your hosting or network provider to check how the prefix is announced. If the addresses are yours, check your BGP configuration and route objects."),
     "Certificate lifetime": (
         "How long the site's TLS certificate is valid, from issue to expiry.",
         "A long-lived certificate usually means renewal is done by hand, and a stolen key stays useful for longer. "
@@ -503,9 +508,9 @@ _CHECK_TEXT = {
         "Nameservers in one network (ASN) share its outages and routing problems, so one failure there can make your domain unresolvable. RFC 2182 §3.1 asks for diversity, though a large anycast network is resilient in practice, which is why this is Info.",
         "Add a secondary DNS provider on a different network, or accept the risk of a well-run anycast provider."),
     "Nameserver RPKI": (
-        "Whether the routes to the nameservers' addresses are covered by a Route Origin Authorization.",
-        "A hijacked route to the nameservers lets someone answer DNS for the whole domain: web, mail and certificates.",
-        "Ask the DNS provider to publish ROAs for its prefixes, or move to one that does."),
+        "RPKI lets the holder of an IP address range publish a Route Origin Authorization (ROA) saying which network may announce it (RFC 6480). This checks the routes to your nameservers' addresses against those ROAs (RFC 6811).",
+        "Whoever answers DNS for your domain controls where your website, email and certificate checks go. Without a ROA, a network that announces your nameservers' addresses can answer those lookups itself, and other networks have no way to reject the false route; it could even get a valid certificate issued for your domain, since CAs check domain control through DNS. With a ROA, networks that check RPKI drop routes from any other origin.",
+        "Ask your DNS provider whether it publishes ROAs for its nameserver addresses; most large managed DNS providers do. If it doesn't, that's worth weighing when you choose one."),
     "Mail servers on IPv6": (
         "Each mail server (the hosts your MX records name) should have an IPv6 address, an AAAA record, as well as an IPv4 one.",
         "A sending server that has only IPv6 can't connect to a mail server that has only IPv4, so its email to you can't be delivered. Few sending servers are IPv6-only today, which is why this is Low, but IPv6-only networks are growing as IPv4 addresses run out.",
@@ -652,6 +657,11 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
                  "through, and apps and scripts that skip the check, lose the protection a certificate gives "
                  "against someone on the network impersonating the site.")
 _OUTCOME_TEXT = {
+    # 3.5.49
+    ("CAA records", "no_issue"): (
+        "Your CAA records have no issue tag: only iodef= (a reporting address) or issuewild= (which covers only wildcard certificates such as *.yourdomain.com).",
+        "Without an issue tag, CAA puts no limit on ordinary certificates (RFC 8659 §4.2), so any of the hundreds of publicly trusted CAs can still issue one for your domain, and one CA that is fooled or compromised is enough for an attacker to impersonate your website. The records look like protection but give none.",
+        "Add an issue record for each CA you use, for example 0 issue \"letsencrypt.org\", or 0 issue \";\" on a domain that needs no certificates. Keep the issuewild and iodef records you have."),
     # 3.5.47
     ("Null MX on no-mail domain", "sends_mail"): (
         "Your domain publishes a null MX, which says it receives no email, but it also sends email: its SPF record lists servers allowed to send for it, or it publishes a DKIM key.",

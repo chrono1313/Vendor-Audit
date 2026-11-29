@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.48",
+  "rubric_version": "3.5.49",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -529,6 +529,10 @@
         "pass",
         "CAA records limit which CAs can issue certificates for your domain (no iodef= contact for CAs to report problems to)"
       ],
+      "no_issue": [
+        "medium",
+        "CAA records published, but none limits who can issue ordinary certificates — any public CA can still issue them for your domain"
+      ],
       "missing": [
         "medium",
         "No CAA records — any public CA can issue certificates for your domain"
@@ -577,83 +581,83 @@
     "IPv6": {
       "routed": [
         "pass",
-        "IPv6 address published and routed"
+        "Your website has an IPv6 address, and it's routed"
       ],
       "present": [
         "pass",
-        "IPv6 address published (routing could not be checked)"
+        "Your website has an IPv6 address (whether it's routed couldn't be checked)"
       ],
       "unrouted": [
         "medium",
-        "IPv6 address published but not routed — unreachable from the internet"
+        "Your website's IPv6 address isn't routed — visitors on IPv6 can't reach it that way, and clients that try IPv6 first can stall or fail"
       ],
       "missing": [
         "medium",
-        "IPv6 not configured"
+        "Your website has no IPv6 address — visitors on IPv6-only networks reach it only through translation (NAT64), which is slower and less reliable"
       ]
     },
     "IPv4 RPKI": {
       "valid": [
         "pass",
-        "IPv4 (legacy IP) RPKI valid"
+        "Your website's IPv4 (legacy IP) route is RPKI-valid"
       ],
       "not-found": [
         "medium",
-        "IPv4 (legacy IP) prefix has no Route Origin Authorization (RPKI)"
+        "Your website's IPv4 (legacy IP) route has no RPKI ROA — networks can't tell a hijacked route from the real one, so visitors could be sent elsewhere"
       ],
       "invalid": [
         "high",
-        "IPv4 (legacy IP) route conflicts with its Route Origin Authorization (RPKI invalid)"
+        "Your website's IPv4 (legacy IP) route conflicts with its RPKI ROA — networks that check RPKI drop it, so many visitors can't reach your site, or someone else is announcing it"
       ],
       "lookup_failed": [
         "info",
-        "IPv4 (legacy IP) RPKI check could not run (RIPEstat lookup failed)"
+        "RPKI for your website's IPv4 (legacy IP) route couldn't be checked (RIPEstat lookup failed)"
       ]
     },
     "IPv4 IRR/RIS": {
       "in_ris": [
         "pass",
-        "IPv4 (legacy IP) route seen in global routing, originated by its own network (RIPE RIS)"
+        "Your website's IPv4 (legacy IP) route is seen in global routing, announced by the network that holds it (RIPE RIS)"
       ],
       "not_in_ris": [
         "low",
-        "IPv4 (legacy IP) route not seen originated by its own network in RIPE RIS"
+        "Your website's IPv4 (legacy IP) route isn't seen announced by the network that holds it (RIPE RIS) — parts of the internet may not reach your site, or someone else may be announcing it"
       ],
       "lookup_failed": [
         "info",
-        "IPv4 (legacy IP) IRR/RIS check could not run (RIPEstat lookup failed)"
+        "Global routing for your website's IPv4 (legacy IP) route couldn't be checked (RIPEstat lookup failed)"
       ]
     },
     "IPv6 RPKI": {
       "valid": [
         "pass",
-        "IPv6 RPKI valid"
+        "Your website's IPv6 route is RPKI-valid"
       ],
       "not-found": [
         "medium",
-        "IPv6 prefix has no Route Origin Authorization (RPKI)"
+        "Your website's IPv6 route has no RPKI ROA — networks can't tell a hijacked route from the real one, so visitors could be sent elsewhere"
       ],
       "invalid": [
         "high",
-        "IPv6 route conflicts with its Route Origin Authorization (RPKI invalid)"
+        "Your website's IPv6 route conflicts with its RPKI ROA — networks that check RPKI drop it, so many visitors can't reach your site, or someone else is announcing it"
       ],
       "lookup_failed": [
         "info",
-        "IPv6 RPKI check could not run (RIPEstat lookup failed)"
+        "RPKI for your website's IPv6 route couldn't be checked (RIPEstat lookup failed)"
       ]
     },
     "IPv6 IRR/RIS": {
       "in_ris": [
         "pass",
-        "IPv6 route seen in global routing, originated by its own network (RIPE RIS)"
+        "Your website's IPv6 route is seen in global routing, announced by the network that holds it (RIPE RIS)"
       ],
       "not_in_ris": [
         "low",
-        "IPv6 route not seen originated by its own network in RIPE RIS"
+        "Your website's IPv6 route isn't seen announced by the network that holds it (RIPE RIS) — parts of the internet may not reach your site, or someone else may be announcing it"
       ],
       "lookup_failed": [
         "info",
-        "IPv6 IRR/RIS check could not run (RIPEstat lookup failed)"
+        "Global routing for your website's IPv6 route couldn't be checked (RIPEstat lookup failed)"
       ]
     },
     "TLS connection": {
@@ -1423,19 +1427,19 @@
     "Nameserver RPKI": {
       "valid": [
         "pass",
-        "Nameserver routes are RPKI-valid"
+        "Routes to your nameservers are RPKI-valid"
       ],
       "not-found": [
         "medium",
-        "A nameserver route has no RPKI ROA — it can be hijacked"
+        "A route to your nameservers has no RPKI ROA — someone who hijacks it can answer DNS for your whole domain: website, email and certificates"
       ],
       "invalid": [
         "high",
-        "A nameserver route is RPKI-invalid"
+        "A route to your nameservers is RPKI-invalid — networks that check RPKI drop it, so some resolvers can't reach your nameservers, or someone else is announcing it"
       ],
       "lookup_failed": [
         "info",
-        "Nameserver RPKI could not be checked"
+        "RPKI for your nameservers couldn't be checked"
       ]
     },
     "Mail servers on IPv6": {

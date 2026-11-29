@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.48"
+__version__ = "3.5.49"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -931,12 +931,12 @@ EXPLANATIONS = {
         ],
     },
     "rpki": {
-        "what": "RPKI (Route Origin Authorization) lets you cryptographically declare which Autonomous Systems are allowed to announce your IP prefixes.",
-        "why":  "Without ROAs, anyone can hijack your IP space via BGP — sending your traffic through their network and impersonating your services.",
-        "fix":  "Ask your hosting provider or RIR (ARIN/RIPE/APNIC/etc) to create ROAs covering each prefix you announce.",
+        "what": "RPKI (Resource Public Key Infrastructure, RFC 6480) lets the holder of an IP address range publish Route Origin Authorizations (ROAs): signed statements saying which network may announce it on the internet.",
+        "why":  "Without ROAs, any network can announce your addresses, by mistake or on purpose, and draw your traffic (your website, email or DNS) to itself, and other networks have no way to reject the false route. With ROAs, networks that check RPKI drop announcements from any other network.",
+        "fix":  "Ask whoever holds your IP addresses (your hosting or internet provider) to publish ROAs for them through its regional internet registry (ARIN, RIPE NCC, APNIC, LACNIC or AFRINIC).",
         "details": [
-            "Resource Public Key Infrastructure (RPKI, RFC 6480 and follow-ons) is the routing-layer counterpart to DNSSEC. The Border Gateway Protocol (BGP) that connects the world's networks has historically been an honour system: any ISP can announce any prefix, and other ISPs simply trust the announcement. Misconfigurations and deliberate hijacks have repeatedly redirected major services to the wrong networks — sometimes for hours.",
-            "A Route Origin Authorization (ROA) is a cryptographically signed statement, published by the legitimate holder of a prefix, declaring which Autonomous System (AS) numbers are authorised to originate that prefix. Networks that do RPKI validation reject announcements that don't match a published ROA — closing off the hijack path for any prefix with a ROA in place.",
+            "Resource Public Key Infrastructure (RPKI, RFC 6480 and follow-ons) is the routing-layer counterpart to DNSSEC. The Border Gateway Protocol (BGP) that connects the world's networks has historically been an honor system: any ISP can announce any prefix, and other ISPs simply trust the announcement. Misconfigurations and deliberate hijacks have repeatedly redirected major services to the wrong networks — sometimes for hours.",
+            "A Route Origin Authorization (ROA) is a cryptographically signed statement, published by the legitimate holder of a prefix, declaring which Autonomous System (AS) numbers are authorized to originate that prefix. Networks that do RPKI validation reject announcements that don't match a published ROA — closing off the hijack path for any prefix with a ROA in place.",
             "Adoption has accelerated significantly. Most large networks (Cloudflare, Telia, NTT, Cogent, AT&T among them) drop RPKI-invalid routes today, so a hijack that announces a ROA-covered prefix from the wrong network is filtered out by much of the internet. RPKI checks only the origin network; it doesn't stop every kind of route manipulation. Publishing ROAs is a quick conversation with whoever holds your IP allocation: AWS, GCP, and Azure publish ROAs for their own address space; smaller hosters often need an explicit request to the RIR (ARIN, RIPE, APNIC, AFRINIC, LACNIC).",
             "Vendor Audit checks the validation state via RIPEstat for each prefix the audit's IPs fall into. Valid means a ROA exists and matches the announcement. NotFound means no ROA covers the prefix — the announcement is technically still routed, but the prefix is unprotected against hijacks. Invalid means a ROA exists and doesn't match — usually a misconfiguration that should be fixed urgently.",
         ],
@@ -944,8 +944,8 @@ EXPLANATIONS = {
     "routing": {
         # 3.5.14: describes what the IRR/RIS check does (RIPE RIS origin
         # visibility); RPKI and IPv6 have their own topics.
-        "what": "Whether the internet's routing tables show the site's IPv4 and IPv6 addresses announced by the network that holds them, as seen by RIPE's route collectors (RIS).",
-        "why":  "A prefix that the global routing table doesn't show as originated by its own network is either badly announced or announced by someone else, and traffic to it can go astray.",
+        "what": "Whether the internet's routing tables show your website's IPv4 and IPv6 addresses announced by the network that holds them, as seen by RIPE's route collectors (RIS).",
+        "why":  "A prefix that the global routing table doesn't show as announced by its own network is either badly announced, so parts of the internet can't reach your site, or announced by someone else, so traffic for your site can go astray.",
         "fix":  "Ask the hosting provider to check the announcement of the prefix; if it is yours, check your BGP configuration and route objects.",
         "details": [
             "Routing-layer reachability is usually invisible — until it isn't. Every address on the internet sits in a prefix that some network (an Autonomous System, AS) announces in BGP. RIPE's Routing Information Service (RIS) collects those announcements from hundreds of networks worldwide, and RIPEstat publishes them.",
@@ -953,7 +953,7 @@ EXPLANATIONS = {
         ],
     },
     "ipv6": {
-        "what": "IPv6 connectivity makes your site directly reachable for the growing share of users on IPv6-first networks (mobile, enterprise, some ISPs).",
+        "what": "IPv6 makes your website, nameservers and mail servers directly reachable for the growing share of people on IPv6-first networks (mobile, enterprise and many internet providers).",
         "why":  "IPv4 (legacy IP) addresses have run out, so more networks give users IPv6 first and reach IPv4-only sites only through translation (NAT64), which is slower and less reliable.",
         "fix":  "Add AAAA records pointing to IPv6 addresses on your hosting; most CDNs and cloud providers offer this with a single config flag.",
         "details": [
@@ -2600,8 +2600,11 @@ def _render_dns_section(data):
                 parts.append(_status("pass",
                     f"CAA records published — no CA may issue{inh_str}", check="CAA records"))
             elif not issuers:
-                parts.append(_status("pass",
-                    f"CAA records published, but no issue records, so any CA may issue{inh_str}", check="CAA records"))
+                parts.append(_status("fail",
+                    f"CAA records published{inh_str}, but none limits who can issue ordinary certificates — any public "
+                    "CA can still issue them for your domain (RFC 8659 §4.2)",
+                    sub_lines=["Add an issue record, for example 0 issue \"letsencrypt.org\"; issuewild covers only "
+                               "wildcard certificates"], check="CAA records"))
             else:
                 parts.append(_status("pass",
                     f"CAA records published — {len(issuers)} authorized CA{'s' if len(issuers) != 1 else ''}{inh_str}",
@@ -2714,7 +2717,7 @@ def _render_routing_section(data):
             sub.append(_kv([("Address", addr)]))
             sub.append("")
             sub.append(_status("fail" if af_label == "IPv6" else "info",
-                f"{af_display} address is not announced in BGP — unreachable from the internet",
+                f"{af_display} address isn't announced in BGP — visitors can't reach your site at it",
                 sub_lines=["Usually a stale record after a move, or a prefix the provider stopped announcing"],
                 check="IPv6" if af_label == "IPv6" else None))
             return sub
@@ -2757,22 +2760,25 @@ def _render_routing_section(data):
 
         if rpki == "valid":
             sub.append(_status("pass",
-                "RPKI: valid — origin AS authorised by ROA", check=af_label + " RPKI"))
+                "RPKI: valid — the network announcing your route is the one its ROA authorizes", check=af_label + " RPKI"))
         elif rpki == "invalid":
             sub.append(_status("fail",
-                "RPKI: invalid — ROA exists but origin AS mismatch (possible route hijack)", check=af_label + " RPKI"))
+                "RPKI: invalid — the route is announced by a network its ROA doesn't authorize, so networks that "
+                "check RPKI drop it; a misconfiguration or a hijack (RFC 6811)", check=af_label + " RPKI"))
         elif rpki == "not-found":
             sub.append(_status("warn",
-                "RPKI: not-found — no Route Origin Authorization published for this prefix", check=af_label + " RPKI"))
+                "RPKI: not-found — no ROA for this prefix, so networks can't tell a hijacked route from the real "
+                "one (RFC 6480)", check=af_label + " RPKI"))
         elif rpki == "error" or (rpki is None and af_err):
             err_str = f": {af_err}" if af_err else ""
             sub.append(_status("info", f"RPKI check failed{err_str}", check=af_label + " RPKI"))
 
         if af.get("irr_in_ris"):
-            sub.append(_status("pass", "RIS: prefix seen originated by its network", check=af_label + " IRR/RIS"))
+            sub.append(_status("pass", "RIS: prefix seen announced by its own network", check=af_label + " IRR/RIS"))
         elif prefix:
             sub.append(_status("info",
-                "RIS: prefix not seen originated by its network (may be filtered or new)", check=af_label + " IRR/RIS"))
+                "RIS: prefix not seen announced by its own network (it may be filtered, or newly announced)",
+                check=af_label + " IRR/RIS"))
 
         return sub
 
@@ -2812,10 +2818,12 @@ def _render_routing_section(data):
             if st == "valid":
                 rows.append(_status("pass", f"{label} RPKI valid: {where}", check=f"{label} RPKI"))
             elif st == "invalid":
-                rows.append(_status("fail", f"{label} RPKI invalid: {where} — the route contradicts its ROA",
-                                    check=f"{label} RPKI"))
+                rows.append(_status("fail", f"{label} RPKI invalid: {where} — the route contradicts its ROA, so "
+                                    "networks that check RPKI drop it (RFC 6811)", check=f"{label} RPKI"))
             elif st == "not-found":
-                rows.append(_status("warn", f"{label} RPKI not-found: {where} — no ROA published",
+                rows.append(_status("warn", f"{label} RPKI not-found: {where} — no ROA, so "
+                                    + ("someone who hijacks the route can answer DNS for your domain" if kind == "ns"
+                                       else "email sent to you could be diverted by a hijacked route"),
                                     check=f"{label} RPKI"))
             else:
                 rows.append(_status("info", f"{label} RPKI check failed: {l['host']} {l['address']}"

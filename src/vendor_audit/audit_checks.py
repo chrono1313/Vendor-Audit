@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.48"
+__version__ = "3.5.49"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -8560,7 +8560,11 @@ def _collect_outcomes(results):
     # ── CAA records ───────────────────────────────────────────────────────────
     caa = results.get("caa", {})
     if not caa.get("error"):
-        if caa.get("present"):
+        if caa.get("present") and not caa.get("issue"):
+            # 3.5.49: only iodef= or issuewild= — ordinary certificates are
+            # unrestricted (RFC 8659 §4.2), so as weak as no CAA at all.
+            _p("CAA records", "no_issue")
+        elif caa.get("present"):
             _p("CAA records", "with_iodef" if caa.get("iodef") else "present")
         else:
             _p("CAA records", "missing")

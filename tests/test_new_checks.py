@@ -249,6 +249,19 @@ def test_null_mx():
     check("Null MX on no-mail domain" not in findings(d), "a domain with MX is not rated")
 
 
+def test_caa_without_issue_tag():
+    """3.5.49: CAA records with no issue tag (only iodef= or issuewild=)
+    restrict no ordinary certificate (RFC 8659 §4.2): Medium, as no CAA is."""
+    d = sample()
+    d["caa"] = {"present": True, "issue": [], "issue_wild": ["letsencrypt.org"], "iodef": ["mailto:s@example.com"]}
+    check(findings(d).get("CAA records") == "medium", f"issuewild only: {findings(d).get('CAA records')}")
+    check(line(detail(d), "MEDIUM", "but none limits who can issue ordinary certificates"), "report line")
+    d["caa"] = {"present": True, "issue": [";"], "iodef": []}
+    check(findings(d).get("CAA records") == "pass", "issue \";\" (no CA) passes")
+    d["caa"] = {"present": True, "issue": ["letsencrypt.org"], "iodef": []}
+    check(findings(d).get("CAA records") == "pass", "an issue record passes")
+
+
 def test_bimi_needs_full_dmarc_enforcement():
     """3.5.47: the BIMI draft (-15 §1, §7.1) needs p=quarantine or reject,
     no sp=none, no pct under 100 with quarantine, and one DMARC record."""
@@ -901,10 +914,10 @@ def test_unrouted_ipv6():
     check(f.get("IPv6") == "medium", f"AAAA with no route → medium, got {f.get('IPv6')}")
     check("IPv6 RPKI" not in f and "IPv6 IRR/RIS" not in f, "nothing to protect: RPKI/IRR not rated")
     check(f.get("IPv4 RPKI") == "pass", "IPv4 unaffected")
-    check(line(detail(d), "MEDIUM", "IPv6 address is not announced in BGP"), "the .txt says not routed")
+    check(line(detail(d), "MEDIUM", "IPv6 address isn't announced in BGP"), "the .txt says not routed")
     d["ip_routing"]["v6"] = dict(d["ip_routing"]["v4"], address="2001:db8::1", prefix="2001:db8::/32")
     text = {x["label"]: x["text"] for x in ac.assess_results(d)}
-    check(text.get("IPv6") == "IPv6 address published and routed", f"routed wording: {text.get('IPv6')}")
+    check(text.get("IPv6") == "Your website has an IPv6 address, and it's routed", f"routed wording: {text.get('IPv6')}")
     d["ip_routing"]["v4"]["error"] = ac._UNROUTED
     d["ip_routing"]["v4"]["rpki_status"] = None
     f = findings(d)
