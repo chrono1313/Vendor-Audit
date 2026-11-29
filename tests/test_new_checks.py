@@ -1224,7 +1224,8 @@ def test_email_card_opens_worst_finding():
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
     href = re.search(r'<a class="stat-card" href="#check-([\w-]+)">\s*<span class="stat-title">Email authentication', page)
     check(href and href.group(1) == ar.slug("SPF policy"), f"card opens {href and href.group(1)}")
-    d["spf"] = {**sample()["spf"], "status": "hardfail", "record": "v=spf1 -all x", "lookup_count": 1}
+    # 3.5.38: ~all is the recommended ending beside DMARC (-all there is Low).
+    d["spf"] = {**sample()["spf"], "status": "softfail", "record": "v=spf1 include:_spf.example.net ~all", "lookup_count": 1}
     d["dmarc"] = {"present": True, "policy": "reject", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
@@ -1236,12 +1237,15 @@ def test_spf_fix_line_break():
     """3.5.1: the no-mail SPF fix is on its own line, in quotes."""
     from vendor_audit.web import render_html
     d = sample()
+    # 3.5.38: a finding that shows the general SPF text (the sample's ~all
+    # now passes, and the new SPF outcomes have explanations of their own).
+    d["spf"] = {**d["spf"], "status": "neutral", "record": "v=spf1 include:_spf.example.net ?all"}
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    check("ends with -all.<br>A domain that sends no mail needs &quot;v=spf1 -all&quot;.</p>" in page,
+    check("ends with ~all.<br>A domain that sends no mail needs &quot;v=spf1 -all&quot;.</p>" in page,
           "the page breaks the line before the no-mail fix")
     md = atr.render_markdown(atr._ReportData("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.5.1"))
-    check("**Fix:** Publish a v=spf1 record that lists your senders and ends with -all.\n\n"
+    check("**Fix:** Publish a v=spf1 record that lists your senders and ends with ~all.\n\n"
           "A domain that sends no mail needs \"v=spf1 -all\".\n" in md, "the text report gives it its own line")
 
 

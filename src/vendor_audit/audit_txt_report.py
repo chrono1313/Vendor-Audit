@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.37"
+__version__ = "3.5.38"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -611,13 +611,13 @@ def _criticality_rank(label):
 EXPLANATIONS = {
     "spf": {
         "what": "SPF is a DNS record that lists which mail servers are allowed to send email using your domain.",
-        "why":  "Without enforcement, anyone can spoof your domain in phishing emails — recipients can't tell a forgery from a real message.",
+        "why":  "Receivers use SPF to check whether mail comes from a server the domain allows. With DMARC, it's one of the two ways mail proves it really comes from the domain; without it, forged mail is harder to tell from real mail.",
         # 3.5.1: the no-mail case on a line of its own (the page shows the
         # line break; the text report gives it its own line).
-        "fix":  "Publish a v=spf1 record that lists your senders and ends with -all.\nA domain that sends no mail needs \"v=spf1 -all\".",
+        "fix":  "Publish a v=spf1 record that lists your senders and ends with ~all.\nA domain that sends no mail needs \"v=spf1 -all\".",
         "details": [
             "Sender Policy Framework (SPF, RFC 7208) is published as a DNS TXT record on your domain. When a receiving mail server gets a message claiming to be from your domain, it can read the SPF record and check whether the sending IP appears on your authorised list. If it doesn't, the receiver applies whatever policy your record's qualifier specifies.",
-            "The qualifier — the symbol before all at the end of the record — says what receivers should do with mail from a server that isn't listed. -all is a hard fail (reject it). ~all is a soft fail (accept it but treat it as suspicious, often the spam folder). ?all is neutral (no opinion). +all authorises every server on the internet, which is almost always a mistake. Only -all, or v=spf1 -all on a domain that sends no mail, fully enforces SPF.",
+            "The qualifier — the symbol before all at the end of the record — says what receivers should do with mail from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 says receivers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. A domain that sends mail should end with ~all and enforce with DMARC: DMARC counts only an SPF pass, so ~all and -all give it the same answer, and RFC 7489 §10.1 warns that some receivers act on -all before DMARC runs, rejecting mail such as forwarded messages that DKIM would have passed. M3AAWG recommends ~all for domains that send mail for the same reason, and v=spf1 -all for domains that send none.",
             # 3.4.6: a (heading, text) pair renders as a short titled paragraph.
             ("Domains that don't send email.",
              "A domain that never sends email still needs SPF. Parked, redirect-only and brand-protection domains look legitimate to recipients, and attackers pick them because nobody watches them. Publish three records: v=spf1 -all as SPF (no server may send for the domain), a null MX of 0 . (RFC 7505: the domain accepts no mail), and a DMARC record of v=DMARC1; p=reject (receivers reject anything claiming to come from it). Together they tell every receiver that mail from this domain is always forged."),
@@ -1632,16 +1632,29 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 f"DNS query failed: {spf.get('error')}", check=chk + "SPF policy"))
         elif s == "null_sender":
             out.append(_status("pass",
-                "Null sender (v=spf1 -all) — domain explicitly declares it sends no mail", check=chk + "SPF policy"))
+                "Sends no mail (v=spf1 -all) — the domain says no server may send for it", check=chk + "SPF policy"))
         elif s == "hardfail":
-            out.append(_status("pass",
-                "Hard fail (-all) — strict policy", check=chk + "SPF policy"))
+            # 3.5.38: ~all is recommended with DMARC; see spf_policy_outcome.
+            from .audit_checks import spf_policy_outcome
+            if spf_policy_outcome(spf, dmarc) == "hardfail_with_dmarc":
+                out.append(_status("warn", "Hard fail (-all) — with DMARC published, ~all is recommended",
+                    note_lines=["RFC 7489 §10.1: some receivers check SPF before DMARC, so -all can reject mail "
+                                "before DMARC runs, including forwarded mail DKIM would have passed. M3AAWG "
+                                "recommends ~all for a domain that sends mail; DMARC then does the rejecting."],
+                    check=chk + "SPF policy"))
+            else:
+                out.append(_status("pass", "Hard fail (-all)", check=chk + "SPF policy"))
         elif s == "softfail":
-            out.append(_status("warn",
-                "Soft fail (~all) — receivers will accept-and-mark, not reject", check=chk + "SPF policy"))
+            from .audit_checks import spf_policy_outcome
+            if spf_policy_outcome(spf, dmarc) == "softfail_no_mail":
+                out.append(_status("warn", "Soft fail (~all) on a domain that sends no mail — publish v=spf1 -all",
+                                   check=chk + "SPF policy"))
+            else:
+                out.append(_status("pass", "Soft fail (~all) — the recommended ending for a domain that sends mail",
+                                   check=chk + "SPF policy"))
         elif s == "pass_all_DANGEROUS":
             out.append(_status("fail",
-                "+all — anyone on the internet can spoof this domain", check=chk + "SPF policy"))
+                "+all — every server on the internet may send as this domain", check=chk + "SPF policy"))
         elif s == "neutral":
             out.append(_status("warn",
                 "Neutral (?all) — no enforcement", check=chk + "SPF policy"))
@@ -1667,7 +1680,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         else:
             if has_mx:
                 out.append(_status("fail",
-                    "No SPF record — domain receives mail (MX present); spoofing trivially easy", check=chk + "SPF policy"))
+                    "No SPF record — receivers have no list of servers allowed to send for this domain",
+                    check=chk + "SPF policy"))
             else:
                 out.append(_status("fail",
                     "No SPF record — any server can send mail as this domain",

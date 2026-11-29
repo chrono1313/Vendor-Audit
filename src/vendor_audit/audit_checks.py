@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.37"
+__version__ = "3.5.38"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -7463,6 +7463,39 @@ def _shared_cacheable(srv):
     return False
 
 
+# ── 3.5.38: ~all for domains that send mail, -all for those that don't ───────
+# M3AAWG's Email Authentication Recommended Best Practices (2020): "SPF
+# records should end in ~all" for domains that send mail, and "-all" on
+# domains that do not. RFC 7489 §10.1: "Some receiver architectures might
+# implement SPF in advance of any DMARC operations", so "-all" "could cause
+# that rejection to go into effect early in handling ... before any DMARC
+# processing takes place". DMARC counts only an aligned SPF pass, so to it
+# ~all and -all give the same answer.
+_SPF_AUTHORIZING = ("include:", "a", "mx", "ip4:", "ip6:", "exists:", "ptr", "redirect=")
+
+
+def spf_sends_no_mail(record):
+    """True when an SPF record authorizes no sender at all (no include:,
+    a, mx, ip4:, ip6:, exists:, ptr or redirect=)."""
+    for term in (record or "").lower().split()[1:]:
+        t = term.lstrip("+-~?")
+        if t.startswith("redirect=") or any(t == m or t.startswith(m + ":") or t.startswith(m + "/") or
+                                            (m.endswith(":") and t.startswith(m)) for m in _SPF_AUTHORIZING):
+            return False
+    return True
+
+
+def spf_policy_outcome(spf, dmarc):
+    """The SPF policy outcome: the record's own ending, refined by whether
+    the domain sends mail and whether it publishes DMARC (3.5.38)."""
+    s = (spf or {}).get("status", "")
+    if s == "hardfail" and (dmarc or {}).get("present"):
+        return "hardfail_with_dmarc"
+    if s == "softfail" and spf_sends_no_mail((spf or {}).get("record")):
+        return "softfail_no_mail"
+    return s
+
+
 # ── 3.5.35: eight checks ─────────────────────────────────────────────────────
 
 def _live_dkim_keys(dkim):
@@ -7874,7 +7907,7 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         # for the eight non-null-sender outcomes. Default to 'missing' for
         # an unrecognised status to keep the denominator stable.
         if spf_s in _FINDINGS["SPF policy"]:
-            _p("SPF policy", spf_s)
+            _p("SPF policy", spf_policy_outcome(spf, dmarc))
         else:
             _p("SPF policy", "missing")
 

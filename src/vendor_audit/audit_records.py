@@ -599,6 +599,19 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
                  "through, and apps and scripts that skip the check, lose the protection a certificate gives "
                  "against someone on the network impersonating the site.")
 _OUTCOME_TEXT = {
+    # 3.5.38
+    ("SPF policy", "hardfail_with_dmarc"): (
+        "The record ends in -all: mail from any server not listed fails SPF.",
+        "RFC 7489 §10.1: some receivers check SPF before DMARC, so -all can reject mail before DMARC runs, "
+        "including forwarded mail that DKIM would have passed. DMARC counts only an SPF pass, so ~all gives "
+        "it the same answer without that risk.",
+        "Change the ending to ~all and let DMARC at quarantine or reject do the rejecting (M3AAWG's "
+        "recommendation for a domain that sends mail)."),
+    ("SPF policy", "softfail_no_mail"): (
+        "The record lists no server that may send for the domain, and ends in ~all.",
+        "A domain that sends no mail should say so firmly: -all tells receivers that every message claiming "
+        "to come from it is forged. ~all only says it probably is, and receivers shouldn't reject on that alone.",
+        "Publish \"v=spf1 -all\" (M3AAWG and GOV.UK guidance for domains that send no email)."),
     # 3.5.33: rated Low (were Info).
     ("DANE TLSA on MX", "some_mx"): (
         "DANE publishes a mail server's certificate fingerprint in DNSSEC-signed TLSA records, one MX host at a time.",
@@ -751,6 +764,7 @@ def _list(caption, items):
 
 _SPF_ENDING = {
     "hardfail": "-all (hard fail)", "null_sender": "-all (the domain sends no mail)",
+    "hardfail_with_dmarc": "-all (hard fail)", "softfail_no_mail": "~all (soft fail)",
     "softfail": "~all (soft fail)", "neutral": "?all (neutral)",
     "pass_all_DANGEROUS": "+all (anyone may send)", "missing": "no SPF record",
     "no_all_mechanism": "no 'all' mechanism", "redirect_no_all": "redirect with no 'all'",

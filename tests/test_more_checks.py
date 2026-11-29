@@ -1328,6 +1328,53 @@ def test_first_hop_and_downgrade():
     check("note_https_downgrade(results)" in inspect.getsource(audit_mod.run_audit), "run_audit applies it")
 
 
+
+def test_spf_ending_guidance():
+    """3.5.38: ~all is the recommended ending for a domain that sends mail
+    (M3AAWG), -all beside DMARC is Low (RFC 7489 §10.1: it can reject mail
+    before DMARC runs), and a domain that sends no mail needs -all."""
+    import re
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+    sending, none = "v=spf1 include:_spf.example.net ~all", "v=spf1 ~all"
+    check(not ac.spf_sends_no_mail(sending) and ac.spf_sends_no_mail(none), "a record that lists senders sends mail")
+    for rec, sends in (("v=spf1 ip4:192.0.2.1 -all", True), ("v=spf1 a mx -all", True), ("v=spf1 a:mail.example.com ~all", True),
+                       ("v=spf1 redirect=_spf.example.net", True), ("v=spf1 exists:%{i}.x.example ~all", True),
+                       ("v=spf1 -ip4:192.0.2.1 ~all", True), ("v=spf1 exp=why.example.com ~all", False), ("v=spf1 -all", False)):
+        check(ac.spf_sends_no_mail(rec) is not sends, f"{rec}: sends mail = {sends}")
+    dmarc_on = {"present": True, "policy": "reject", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
+    cases = (("sending, ~all, DMARC", "softfail", sending, dmarc_on, ("pass", "softfail")),
+             ("sending, ~all, no DMARC", "softfail", sending, {"present": False}, ("pass", "softfail")),
+             ("sending, -all, DMARC", "hardfail", sending.replace("~all", "-all"), dmarc_on, ("low", "hardfail_with_dmarc")),
+             ("sending, -all, DMARC p=none", "hardfail", sending.replace("~all", "-all"),
+              {**dmarc_on, "policy": "none"}, ("low", "hardfail_with_dmarc")),
+             ("sending, -all, no DMARC", "hardfail", sending.replace("~all", "-all"), {"present": False}, ("pass", "hardfail")),
+             ("no mail, -all", "null_sender", "v=spf1 -all", dmarc_on, ("pass", "null_sender")),
+             ("no mail, ~all", "softfail", none, dmarc_on, ("low", "softfail_no_mail")))
+    for what, status, rec, dmarc, want in cases:
+        d = sample()
+        d["spf"] = {**d["spf"], "status": status, "record": rec}
+        d["dmarc"] = dmarc
+        got = next(((x["severity"], x["outcome"]) for x in ac.assess_results(d) if x["label"] == "SPF policy"), None)
+        check(got == want, f"{what}: {got}, want {want}")
+        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+                                                                      "2026-11-28T00:00:00Z", "3.5.38")))
+        word = {"pass": "PASS", "low": "LOW"}[want[0]]
+        check(re.search(rf"^\s+{word}\s+(Soft fail|Hard fail|Sends no mail)", t, re.M) is not None,
+              f"{what}: the report line says {word}")
+    # The wording fixes.
+    spf_text = " ".join(v[1] for v in ac.RUBRIC["findings"]["SPF policy"].values())
+    check("authorised" not in spf_text and "authorized" in spf_text, "US spelling")
+    d = sample()
+    d["spf"] = {"status": "null_sender", "record": "v=spf1 -all", "lookup_count": 0}
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
+    check("Null sender" not in t and "Sends no mail (v=spf1 -all)" in t, "no 'null sender' (that's the empty envelope address)")
+    d["spf"] = {"status": "missing", "record": None, "lookup_count": None, "domain": "example.com"}
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
+    check("trivially easy" not in t and "receivers have no list of servers allowed to send" in t, "missing SPF wording")
+    check("recipients can't tell" not in atr.EXPLANATIONS["spf"]["why"], "why-it-matters no longer overstates SPF")
+
+
 def test_ns_health_and_security_txt_speed():
     """3.5.25: measured on the server, Amazon Route 53 never answers
     version.bind, so the nameserver check waited its full 2 s, and the two
@@ -1435,7 +1482,7 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
          test_ripestat_shared_connection, test_infra_routing_one_round, test_slow_site_limit,
-         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc, test_checks_3_5_35, test_first_hop_and_downgrade,
+         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc, test_checks_3_5_35, test_first_hop_and_downgrade, test_spf_ending_guidance,
          test_ns_health_and_security_txt_speed]
 
 
