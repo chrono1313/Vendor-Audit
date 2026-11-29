@@ -273,15 +273,15 @@ def test_front_page_counts():
     check(fig["checks"] == n["total"] and fig["results"] > fig["checks"] and fig["rfcs"] >= 40
           and fig["library_vulns"] > 100, f"figures look right: {fig}")
     flat = " ".join(text.split())
-    for want in (f"{fig['checks']} checks", f"{fig['results']} rated results", f"{fig['rfcs']} RFCs",
+    for want in (f"{fig['checks']} checks, {fig['results']} rated results in seconds",
                  f"{fig['library_vulns']} known JavaScript library vulnerabilities"):
         check(want in flat, f"front page states: {want}")
     check("A fast, passive check of a domain's best-practice alignment" in flat, "the tagline")
     check("doesn't look for vulnerabilities" not in flat, "no claim that it ignores vulnerabilities")
     check("about 60 checks" not in text, "the old count is gone")
     heads = re.findall(r"<h2>([^<]+)</h2>", _request("GET", "/").text)
-    want = ["What it's for", "Share it with the vendor", "What it checks", "How it checks"]
-    check(heads == want, f"3.5.1: the front page has four sections in order: {heads}")
+    want = ["What it is", "What it's for", "Share it with the vendor", "What it checks", "How it checks"]
+    check(heads == want, f"3.5.54: the front page has five sections in order: {heads}")
 
 
 def test_head():
