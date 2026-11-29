@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.41"
+__version__ = "3.5.42"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -638,7 +638,7 @@ EXPLANATIONS = {
             "Deployment is typically a progression. Operators start at p=none with rua= reporting enabled to gather data on what's sending mail under their domain (legitimate or otherwise). After a few weeks of reports, they identify and authorise legitimate senders, then move to p=quarantine (spam-folder) and finally p=reject (drop). Jumping straight to p=reject without observation usually breaks something legitimate — newsletters, ticketing systems, payroll mail.",
             "A few directives matter beyond the policy itself. sp= sets the policy for subdomains; without it they inherit p=, and sp=none leaves them unprotected even under p=reject. rua= names the address(es) to receive aggregate XML reports (RFC 9990) — without it you have no visibility into what's hitting your domain. pct=, which applied the policy to only a percentage of failing mail, was removed in RFC 9989 because email systems applied it unpredictably; t=y (testing mode) replaces it.",
             "DMARC enforces alignment, not just authentication. SPF must pass for the envelope-from domain that aligns with the From: header domain (relaxed alignment is the common default). DKIM must pass on a signature whose d= domain aligns with the From: header. A message can pass SPF for some other domain and still fail DMARC because the domains don't align — this is the property that actually stops spoofing.",
-            "adkim= and aspf= choose relaxed alignment (r, the default: any subdomain of the From: domain counts) or strict (s: the exact domain). Strict stops mail authenticated by one subdomain, perhaps a third-party sender, from passing for the main domain, but fails legitimate mail sent from subdomains, so Vendor Audit lists relaxed alignment rather than counting it.",
+            "adkim= and aspf= choose relaxed alignment (r, the default: any subdomain of the From domain counts) or strict (s: the exact domain). RFC 9989 §11.8 describes the trade-off: with relaxed alignment, anyone who controls DNS for one of your subdomains can send email that passes DMARC for your main domain; strict closes that, but fails email from services that use a subdomain for bounces or signing. The RFC leaves the choice to the domain owner (§4.4), so Vendor Audit shows relaxed alignment as Info rather than rating it.",
         ],
     },
     "dkim": {
@@ -1793,20 +1793,34 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("fail", "No DMARC record — email that pretends to be from you is likely to be delivered (RFC 9989)",
                                note_lines=no_mail_note, check=chk + "DMARC policy"))
         else:
+            # 3.5.42: with more than one record they are all discarded
+            # (RFC 9989 §4.10): the Critical comes first, and each other row
+            # says it isn't applied instead of passing or failing.
+            from .audit_checks import dmarc_discarded
+            discarded = dmarc_discarded(dmarc)
+
+            def _st(sev, body, **kw):
+                if discarded:
+                    return _status("info", f"{body} — not applied: more than one DMARC record")
+                return _status(sev, body, **kw)
+            if discarded:
+                out.append(_status("fail",
+                    f"{dmarc['record_count']} DMARC records published — email systems discard them all, so email that pretends to be from you is likely to be delivered, and you get no DMARC reports (RFC 9989 §4.10)",
+                    check=chk + "DMARC single record"))
             inherited = dmarc.get("inherited_from")
             if inherited:
-                out.append(_status("info",
+                out.append(_st("info",
                     f"DMARC inherited from organizational domain {inherited}", check=chk + "DMARC policy"))
             pol = dmarc.get("policy")
             if pol == "reject":
-                out.append(_status("pass",
+                out.append(_st("pass",
                     "Policy: reject — email that pretends to be from you is rejected (RFC 9989 §4.7)", check=chk + "DMARC policy"))
             elif pol == "quarantine":
-                out.append(_status("warn",
+                out.append(_st("warn",
                     "Policy: quarantine — email that pretends to be from you goes to spam, not rejected (RFC 9989 §4.7)",
                     note_lines=no_mail_note, check=chk + "DMARC policy"))
             elif pol == "none":
-                out.append(_status("fail",
+                out.append(_st("fail",
                     "Policy: none — monitoring only, email that pretends to be from you is still delivered (RFC 9989 §4.7)",
                     note_lines=no_mail_note, check=chk + "DMARC policy"))
 
@@ -1814,42 +1828,42 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 # 3.5.41: pct= is removed from DMARC (RFC 9989 Appendix A.6).
                 pct = dmarc.get("pct")
                 if pct is None:
-                    out.append(_status("pass",
+                    out.append(_st("pass",
                         "No pct= tag — your policy applies to all email that fails DMARC", check=chk + "DMARC pct"))
                 elif pct == 100:
-                    out.append(_status("warn",
+                    out.append(_st("warn",
                         "pct=100 — a tag removed from DMARC that does nothing now; remove it (RFC 9989 Appendix A.6)",
                         check=chk + "DMARC pct"))
                 else:
-                    out.append(_status("fail",
+                    out.append(_st("fail",
                         f"pct={pct} — a tag removed from DMARC because email systems applied it unpredictably; some "
                         "email pretending to be from you may be "
                         + ("sent to spam instead of rejected" if pol == "reject" else "delivered instead of sent to spam")
                         + " (RFC 9989 Appendix A.6)", check=chk + "DMARC pct"))
                 sp = dmarc.get("sp")
                 if sp == "none":
-                    out.append(_status("fail",
+                    out.append(_st("fail",
                         "sp=none — email that pretends to come from your subdomains is still delivered, even with "
                         f"p={pol} (RFC 9989 §4.7)", check=chk + "DMARC sp"))
                 elif sp in ("reject", "quarantine"):
-                    out.append(_status("pass",
+                    out.append(_st("pass",
                         f"sp={sp} — your subdomains are protected too", check=chk + "DMARC sp"))
 
             rua = dmarc.get("rua") or []
             if rua:
                 if len(rua) == 1:
-                    out.append(_status("pass",
+                    out.append(_st("pass",
                         f"rua= reports go to {rua[0]}", check=chk + "DMARC rua reporting"))
                 else:
-                    out.append(_status("pass",
+                    out.append(_st("pass",
                         f"rua= reports go to {len(rua)} addresses",
                         sub_lines=rua, check=chk + "DMARC rua reporting"))
             elif no_mail:
                 # 3.5.34: optional here; noted, not rated.
-                out.append(_status("info",
+                out.append(_st("info",
                     "No rua= tag — optional for a domain that sends and receives no mail"))
             else:
-                out.append(_status("warn",
+                out.append(_st("warn",
                     "No rua= tag — you can't see who sends email in your name, or which of your own email fails (RFC 9989 §4.7)", check=chk + "DMARC rua reporting"))
 
             # 3.5.25: alignment modes (RFC 9989 §4.4); 3.5.19: not for a
@@ -1858,32 +1872,39 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             if dmarc_alignment_outcome(dmarc, spf, results.get(f"{prefix}dkim")):
                 modes = f"adkim={dmarc['adkim']}, aspf={dmarc['aspf']}"
                 if dmarc["adkim"] == "s" and dmarc["aspf"] == "s":
-                    out.append(_status("pass", f"Strict alignment ({modes})", check=chk + "DMARC alignment"))
+                    out.append(_st("pass", f"Strict alignment ({modes}) — only email authenticated for your exact "
+                                       "domain passes DMARC (RFC 9989 §4.4)", check=chk + "DMARC alignment"))
+                elif dmarc["adkim"] == dmarc["aspf"]:
+                    out.append(_st("info", f"Relaxed alignment for DKIM and SPF ({modes}) — the default: email "
+                                       "authenticated for any of your subdomains passes DMARC for your domain "
+                                       "(RFC 9989 §4.4)", check=chk + "DMARC alignment"))
                 else:
-                    out.append(_status("info", f"Relaxed alignment for {'DKIM and SPF' if dmarc['adkim'] == dmarc['aspf'] else ('DKIM' if dmarc['adkim'] == 'r' else 'SPF')} ({modes}) — the default; strict is optional",
+                    which = "DKIM" if dmarc["adkim"] == "r" else "SPF"
+                    out.append(_st("info", f"Relaxed alignment for {which} ({modes}) — email that passes {which} "
+                                       "for any of your subdomains passes DMARC for your domain (RFC 9989 §4.4)",
                                        check=chk + "DMARC alignment"))
 
             # 3.4: one record only; reports to other organizations authorized.
             n_dmarc = dmarc.get("record_count")
-            if n_dmarc and n_dmarc > 1:
-                out.append(_status("fail",
-                    f"{n_dmarc} DMARC records published — email systems discard them all, as if you had no DMARC "
-                    "record (RFC 9989 §4.10)",
-                    check=chk + "DMARC single record"))
-            elif n_dmarc == 1:
-                out.append(_status("pass", "One DMARC record published", check=chk + "DMARC single record"))
+            if n_dmarc == 1:
+                out.append(_st("pass", "One DMARC record published", check=chk + "DMARC single record"))
             policy_domain = dmarc.get("inherited_from") or domain_label
             for ext in dmarc.get("rua_external") or []:
                 if ext.get("authorized") is True:
-                    out.append(_status("pass",
-                        f"Reports to {ext['domain']} are authorized by that domain", check=chk + "DMARC external reports"))
+                    out.append(_st("pass",
+                        f"Reports to {ext['domain']} are authorized by that domain, so they are sent",
+                        check=chk + "DMARC external reports"))
                 elif ext.get("authorized") is False:
-                    out.append(_status("warn",
-                        f"Reports to {ext['domain']} are not authorized — no record at "
-                        f"{policy_domain}._report._dmarc.{ext['domain']}, so they are not sent",
+                    out.append(_st("warn",
+                        f"Reports to {ext['domain']} are not authorized — no v=DMARC1 record at "
+                        f"{policy_domain}._report._dmarc.{ext['domain']}, so email systems don't send them (RFC 9990 §4)",
                         check=chk + "DMARC external reports"))
 
-        if dmarc.get("record"):
+        if dmarc.get("records"):
+            out.append("")
+            for i, rec in enumerate(dmarc["records"], 1):
+                out.append(_raw_value(f"Record {i} published:", rec))
+        elif dmarc.get("record"):
             out.append("")
             out.append(_raw_value("Record published:", dmarc["record"]))
     else:

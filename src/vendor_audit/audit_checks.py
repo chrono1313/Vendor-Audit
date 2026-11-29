@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.41"
+__version__ = "3.5.42"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -1046,6 +1046,8 @@ def check_dmarc(domain):
         if found:
             parsed = _parse_dmarc_record(found[0])
             parsed["record_count"] = len(found)
+            if len(found) > 1:
+                parsed["records"] = found      # 3.5.42: all of them, for the report
             return parsed
         return None
 
@@ -7491,11 +7493,24 @@ def spf_sends_no_mail(record):
     return True
 
 
+def dmarc_discarded(dmarc):
+    """3.5.42: True when more than one DMARC record is published. RFC 9989
+    §4.10: "If multiple DMARC Policy Records are returned for a single
+    target, they are all discarded", so the domain has no DMARC policy."""
+    d = dmarc or {}
+    return bool(d.get("present")) and (d.get("record_count") or 0) > 1
+
+
+def dmarc_in_effect(dmarc):
+    """True when a DMARC record is published and used (exactly one)."""
+    return bool((dmarc or {}).get("present")) and not dmarc_discarded(dmarc)
+
+
 def spf_policy_outcome(spf, dmarc):
     """The SPF policy outcome: the record's own ending, refined by whether
     the domain sends mail and whether it publishes DMARC (3.5.38)."""
     s = (spf or {}).get("status", "")
-    if s == "hardfail" and (dmarc or {}).get("present"):
+    if s == "hardfail" and dmarc_in_effect(dmarc):
         return "hardfail_with_dmarc"
     if s == "softfail" and spf_sends_no_mail((spf or {}).get("record")):
         return "softfail_no_mail"
@@ -7868,6 +7883,8 @@ def _spf_covered_by_dmarc(spf, dmarc, mx):
     reject for all mail, forged mail from the subdomain fails DMARC and is
     acted on, so a missing SPF record there is not the gap it is on the
     registered domain itself."""
+    if dmarc_discarded(dmarc):
+        return None                          # 3.5.42: no DMARC in effect
     if (spf or {}).get("status") != "missing" or not dmarc or not dmarc.get("present"):
         return None
     if (mx or {}).get("error") or ((mx or {}).get("entries") and not (mx or {}).get("null_mx")):
@@ -7944,7 +7961,11 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
                 _p("SPF address ranges", "wide" if spf_wide_ranges(spf["record"]) else "narrow")
 
 
-    if not dmarc.get("error"):
+    if not dmarc.get("error") and dmarc_discarded(dmarc):
+        # 3.5.42: the records are all discarded (RFC 9989 §4.10), so the
+        # one Critical says so and the other DMARC rows are not scored.
+        _p("DMARC single record", "multiple")
+    elif not dmarc.get("error"):
         present = dmarc.get("present")
         pol = dmarc.get("policy", "") if present else ""
 

@@ -257,9 +257,9 @@ _CHECK_TEXT = {
         "Most senders accept any certificate, but a domain that publishes MTA-STS tells senders to refuse delivery when the certificate does not validate. A server with a DANE TLSA record is checked against that record instead, so a self-signed certificate is fine there.",
         "Install a certificate from a public CA on each mail server and renew it automatically, as for the website."),
     "DMARC alignment": (
-        "Alignment decides how closely the domain that passed SPF or DKIM must match the From: domain. Relaxed, the default, accepts any subdomain; strict (adkim=s, aspf=s) requires the exact domain.",
-        "Strict alignment stops mail authenticated by one subdomain, perhaps a third-party sender, from passing DMARC for the main domain. It also fails legitimate mail sent from subdomains, so it suits only domains that send from the exact domain.",
-        "Add adkim=s and aspf=s to the DMARC record once DMARC reports show all legitimate mail aligns exactly."),
+        "DMARC alignment (RFC 9989 §4.4) decides how closely the domain that passed SPF or DKIM must match the domain in the visible From address. Relaxed, the default, accepts any subdomain of your domain: email signed by mail.yourdomain.com passes for yourdomain.com. Strict (adkim=s, aspf=s) requires the exact domain.",
+        "Relaxed alignment suits most domains. Its risk is that anyone who controls DNS for one of your subdomains, such as a vendor you've handed a subdomain to or someone who takes over a forgotten one, can send email from your main domain that passes DMARC (RFC 9989 §11.8). Strict alignment closes that gap. The cost is that services sending email for you often use a subdomain, for bounces (bounce.yourdomain.com) or for DKIM signing (em.yourdomain.com); under strict alignment that half of the check fails for email you send through them, and if neither half passes, DMARC fails and the email can land in spam or be rejected.",
+        "Nothing to fix for most domains. Keep control of your subdomains' DNS: don't hand a subdomain's DNS to a vendor unless you need to, and remove records for subdomains you no longer use. If you want strict alignment, first read your DMARC reports to confirm that every service sending your email passes SPF or DKIM for your exact domain, then add adkim=s, aspf=s, or both, to your DMARC record."),
     "STARTTLS-MX": (
         "STARTTLS upgrades an SMTP connection between mail servers to TLS.",
         "Mail delivered to a server without it travels in plain text.",
@@ -426,13 +426,13 @@ _CHECK_TEXT = {
         "If an include: points at a domain with no SPF record (RFC 7208 §5.2), or more than two of the record's lookups return nothing (void lookups, §4.6.4), email systems give your SPF a permanent error (permerror) and it fails for every email you send. Your email then has to pass on DKIM alone, or risk spam folders and rejection. ptr is slow and unreliable, so it can make SPF fail for your email at random; RFC 7208 §5.5 says not to publish it.",
         "Remove include:, a: and mx: entries for names that no longer exist, and replace ptr with ip4:, ip6: or include: entries. Names that return nothing are usually left over from an email service or a server you no longer use; the report lists them."),
     "DMARC single record": (
-        "A domain may publish only one DMARC record at _dmarc.<domain>.",
-        "With more than one, email systems discard them all, as if the domain had no DMARC record (RFC 9989 §4.10), so phishing mail spoofing it is delivered whatever the policy says.",
-        "Delete the extra records and keep a single v=DMARC1 record."),
+        "A domain may publish only one DMARC record: a TXT record starting v=DMARC1 at _dmarc.yourdomain.com.",
+        "With more than one, email systems discard them all, as if you had no DMARC record (RFC 9989 §4.10). Email that pretends to be from you, such as fake invoices or password-reset links, is then likely to be delivered, whatever policy your records set, and you get no DMARC reports, so you can't see it happening.",
+        "Merge them into one record. Keep the policy you want and combine the rua= addresses into one comma-separated list, for example v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com,mailto:abc@reports.vendor.com. A second record usually appears when someone follows a reporting service's setup instructions by adding its record instead of editing the existing one."),
     "DMARC external reports": (
-        "When DMARC reports go to an address at another organisation, that organisation must publish a record saying it accepts them.",
-        "Without that record, receivers do not send the reports there, so spoofing of the domain and legitimate mail that fails authentication go unseen.",
-        "Ask the report provider to publish <your domain>._report._dmarc.<their domain> TXT \"v=DMARC1\", or send reports to an address in your own domain."),
+        "Your rua= address can be at another organization, such as a DMARC reporting service. That organization must then publish a TXT record saying it accepts reports for your domain: yourdomain.com._report._dmarc.<their domain>, starting v=DMARC1 (RFC 9990 §4).",
+        "Without that record, email systems ignore the address and send it no reports. If it's your only rua= address, you get no DMARC reports at all, so you can't see someone sending email in your name, or your own services whose email is failing. The rule exists so that nobody can point DMARC reports at someone else's mailbox and flood it.",
+        "Ask the reporting service to publish yourdomain.com._report._dmarc.<their domain> TXT \"v=DMARC1\", or send reports to an address in your own domain. The report lists each address that isn't authorized."),
     "MX hosts resolve": (
         "Every host an MX record names must have an A or AAAA record.",
         "Mail sent to a host with no address is delayed and then bounced.",
@@ -1413,7 +1413,8 @@ def _ev_dmarc_extra(G):
             for e in d.get("rua_external") or []]
     return (_kv(("DMARC records published", d.get("record_count")))
             + _list("Report destinations at other domains", rows)
-            + _code("DMARC record published", d.get("record")))
+            + (sum((_code(f"DMARC record {i} published", rec) for i, rec in enumerate(d["records"], 1)), [])
+               if d.get("records") else _code("DMARC record published", d.get("record"))))
 
 
 def _ev_mx_hosts(G):

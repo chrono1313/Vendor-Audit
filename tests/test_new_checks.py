@@ -123,7 +123,11 @@ def test_dmarc_records_and_external_reports():
                   "rua_external": [{"address": "d@reports.vendor.net", "domain": "reports.vendor.net",
                                     "authorized": False}]}
     f = findings(d)
-    check(f.get("DMARC single record") == "high", f"multiple DMARC → high, got {f.get('DMARC single record')}")
+    # 3.5.42: all discarded (RFC 9989 §4.10), so Critical and nothing else scored.
+    check(f.get("DMARC single record") == "critical", f"multiple DMARC → critical, got {f.get('DMARC single record')}")
+    check("DMARC external reports" not in f, "not scored when the records are discarded")
+    d["dmarc"]["record_count"] = 1
+    f = findings(d)
     check(f.get("DMARC external reports") == "low", "unauthorized reports → low")
     txt = detail(d)
     check(line(txt, "LOW", "Reports to reports.vendor.net are not authorized"), "unauthorized line should read LOW")
@@ -882,7 +886,7 @@ def everything():
     d["spf"] = {"status": "hardfail", "record": "v=spf1 include:gone.example.net ptr -all", "lookup_count": 2,
                 "record_count": 2, "void_lookups": 1, "uses_ptr": True, "missing_includes": ["gone.example.net"]}
     d["dmarc"] = {"present": True, "policy": "reject", "pct": 100, "sp": None, "ruf": [],
-                  "rua": ["mailto:d@reports.vendor.net"], "record_count": 2, "inherited_from": None,
+                  "rua": ["mailto:d@reports.vendor.net"], "record_count": 1, "inherited_from": None,
                   "record": "v=DMARC1; p=reject; rua=mailto:d@reports.vendor.net",
                   "rua_external": [{"address": "d@reports.vendor.net", "domain": "reports.vendor.net", "authorized": False}]}
     d["mx"] = {"entries": [{"priority": 10, "host": "mx1.example.com"}, {"priority": 20, "host": "gone.example.com"}],
@@ -928,11 +932,12 @@ def test_every_new_check_end_to_end():
 
     from vendor_audit.web import render_html
     d = everything()
+    d["dmarc"]["record_count"] = 2
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
     card = page[page.index("Email authentication"):][:600]
     check("Broken" in card and "ignored (more than one record)" in card,
-          "the email card should not say Enforced when receivers discard the records")
+          "the email card should not say Enforced when email systems discard the records")
 
 
 def _end_to_end(d, labels):

@@ -37,7 +37,7 @@ FILENAME = "vendor-audit-example-report"
 NOT_RATED = {
     "CSP base-uri": "only rated when a Content-Security-Policy is published; this vendor has none",
     "CSP object-src": "only rated when a Content-Security-Policy is published; this vendor has none",
-    "DMARC external reports": "only rated when DMARC reports go to another organisation's domain",
+    "DMARC external reports": "only rated when DMARC reports go to another organization's domain",
     "DNSSEC TLD signed": "only listed when the TLD is unsigned",
     "DNSSEC algorithm": "only rated when the domain is DNSSEC signed",
     "DNSSEC DS digest": "only rated when the domain is DNSSEC signed",

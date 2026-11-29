@@ -1415,6 +1415,39 @@ def test_dmarc_review():
     check("7489" not in t, "report cites RFC 9989, not RFC 7489")
 
 
+def test_dmarc_multiple_records_discarded():
+    """3.5.42: RFC 9989 §4.10 discards every record when there is more than
+    one, so that is Critical (as no record is), the other DMARC rows aren't
+    scored, the report says they aren't applied, and SPF rules that depend
+    on DMARC treat the domain as having none."""
+    from vendor_audit import audit_txt_report as atr
+    from vendor_audit import audit_records as ar
+    from test_findings import sample
+    d = sample()
+    recs = ["v=DMARC1; p=reject; rua=mailto:d@example.com", "v=DMARC1; p=none; rua=mailto:x@reports.example.net"]
+    d["dmarc"] = {**ac._parse_dmarc_record(recs[0]), "record_count": 2, "records": recs,
+                  "inherited_from": None, "rua_external": []}
+    d["spf"] = dict(d["spf"], status="hardfail", record="v=spf1 include:_spf.google.com -all")
+    got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+    check(got.get("DMARC single record") == ("critical", "multiple"), f"multiple: {got.get('DMARC single record')}")
+    for lb in ("DMARC policy", "DMARC pct", "DMARC sp", "DMARC rua reporting", "DMARC alignment"):
+        check(lb not in got, f"{lb} not scored when the records are discarded")
+    check(got.get("SPF policy") == ("pass", "hardfail"), f"-all with no DMARC in effect: {got.get('SPF policy')}")
+    t = " ".join(atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+                                "2026-11-28T00:00:00Z", "3.5.42"))).split())
+    check("2 DMARC records published — email systems discard them all" in t, "Critical line")
+    check(t.index("2 DMARC records published") < t.index("Policy: reject"), "Critical line comes first")
+    check("Policy: reject — email that pretends to be from you is rejected (RFC 9989 §4.7) — not applied: more "
+          "than one DMARC record" in t, "policy row says it isn't applied")
+    check("Record 2 published:" in t and "p=none" in t, "every record shown")
+    ev = str(ar.evidence_for("DMARC single record", d))
+    check("DMARC record 2 published" in ev, "evidence shows every record")
+    d["dmarc"] = {**d["dmarc"], "record_count": 1, "records": None}
+    got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+    check(got.get("DMARC policy") == ("pass", "reject") and got.get("DMARC single record") == ("pass", "single"),
+          "one record: scored as before")
+
+
 def test_ns_health_and_security_txt_speed():
     """3.5.25: measured on the server, Amazon Route 53 never answers
     version.bind, so the nameserver check waited its full 2 s, and the two
