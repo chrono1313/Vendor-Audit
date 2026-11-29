@@ -1036,7 +1036,7 @@ def test_info_promoted_to_low():
     txt = atr.strip_tags(atr.render_detail_sections(
         atr._ReportData("example.com", "example.com", base, "2026-11-28T00:00:00Z", "3.5.33")))
     for phrase in ("No post-quantum key exchange", "Found at legacy path", "Expires field missing",
-                   "DANE/TLSA on 1/2 MX hosts", "has no lang attribute"):
+                   "DANE TLSA on 1/2 MX hosts", "has no lang attribute"):
         check(re.search(rf"^\s+LOW\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line says LOW: {phrase}")
     for key in (("DANE TLSA on MX", "some_mx"), ("security.txt", "expired"), ("security.txt", "present_no_expiry")):
         check(ar.outcome_explanation(*key), f"{key} has its own explanation")

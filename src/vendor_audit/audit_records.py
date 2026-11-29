@@ -146,7 +146,7 @@ _STANDARD = {
     "DMARC rua reporting": "RFC 9989 §4.7, RFC 9990", "DMARC alignment": "RFC 9989 §4.4, §4.7",
     "MX targets not CNAMEs": "RFC 2181 §10.3", "MX targets are hostnames": "RFC 5321 §5.1",
     "MTA-STS": "RFC 8461", "TLS-RPT": "RFC 8460",
-    "DANE TLSA on MX": "RFC 7672", "STARTTLS-MX": "RFC 3207",
+    "DANE TLSA on MX": "RFC 7672", "STARTTLS-MX": "RFC 3207; RFC 8996",
     "Mail server certificates": "RFC 8461 §4; RFC 7672",
     "DKIM (common selectors)": "RFC 6376", "DKIM key strength": "RFC 8301",
     "BIMI": "BIMI Group draft",
@@ -196,7 +196,7 @@ _STANDARD = {
     "MX reverse DNS": "M3AAWG; RFC 1912 §2.1",
     "MX reverse DNS matches": "M3AAWG; RFC 1912 §2.1",
     "Null MX on no-mail domain": "RFC 7505; M3AAWG",
-    "MTA-STS policy MX match": "RFC 8461 §4.1",
+    "MTA-STS policy MX match": "RFC 8461 §4.1, §5",
     "MTA-STS max_age": "RFC 8461 §3.2",
     "Dangling CNAME": "RFC 1034; OWASP WSTG-CONF-10",
     "Wildcard DNS": "RFC 4592",
@@ -249,21 +249,21 @@ _CHECK_TEXT = {
         "Mail servers treat what's in the MX record as a host name, so an IP address such as 192.0.2.10 is looked up as one, nothing is found, and that MX record can't be used. If it's your only MX record, sending servers must treat that as an error (RFC 5321 §5.1), so email sent to you bounces back to its senders, and you aren't told.",
         "Give the mail server a host name, such as mail.yourdomain.com, with an A record for its address (or AAAA for IPv6), and point the MX record at that name. If your email provider runs the server, use the host name from its setup page."),
     "DANE TLSA on MX": (
-        "DANE publishes the mail server's certificate fingerprint in DNSSEC-signed TLSA records.",
-        "It lets a sending server verify the receiving server's certificate and refuse to fall back to plain text.",
-        "Sign the zone with DNSSEC, then publish a TLSA record for each MX host. MTA-STS covers the same risk without DNSSEC."),
+        "DANE (RFC 7672) publishes a fingerprint of each mail server's certificate in a TLSA record, in DNS signed with DNSSEC.",
+        "A sending server that checks DANE \"MUST NOT deliver mail via the corresponding host unless a TLS session is negotiated\" (RFC 7672 §2.2.3), and checks the certificate against your TLSA record, so email sent to you can't be downgraded to an unencrypted connection or handed to an impostor server. It only works with DNSSEC (RFC 7672 §10). MTA-STS covers the same risk without DNSSEC, which is why no TLSA record is only Info.",
+        "Sign your zone with DNSSEC, then publish a TLSA record for each MX host at _25._tcp.<mx host>, usually 3 1 1 (a SHA-256 hash of the server's public key). If a provider such as Microsoft 365 runs your email, check whether it supports DANE; otherwise use MTA-STS."),
     "Mail server certificates": (
-        "Each mail server presents a certificate when a sender starts STARTTLS. This checks that it validates against the public CAs and is not near expiry.",
-        "Most senders accept any certificate, but a domain that publishes MTA-STS tells senders to refuse delivery when the certificate does not validate. A server with a DANE TLSA record is checked against that record instead, so a self-signed certificate is fine there.",
-        "Install a certificate from a public CA on each mail server and renew it automatically, as for the website."),
+        "Each mail server presents a certificate when a sending server starts STARTTLS. With a deep scan, Vendor Audit checks that it validates against the public certificate authorities and isn't near expiry.",
+        "Most sending servers accept any certificate, but under MTA-STS in enforce mode they must refuse delivery when it doesn't validate (RFC 8461 §5), so email sent to you is delayed and then bounced. A server with a DANE TLSA record is checked against that record instead (RFC 7672), so a self-signed certificate is fine there.",
+        "Install a certificate from a public certificate authority on each mail server and renew it automatically, as for your website. If a provider runs your email, this is its responsibility."),
     "DMARC alignment": (
         "DMARC alignment (RFC 9989 §4.4) decides how closely the domain that passed SPF or DKIM must match the domain in the visible From address. Relaxed, the default, accepts any subdomain of your domain: email signed by mail.yourdomain.com passes for yourdomain.com. Strict (adkim=s, aspf=s) requires the exact domain.",
         "Relaxed alignment suits most domains. Its risk is that anyone who controls DNS for one of your subdomains, such as a vendor you've handed a subdomain to or someone who takes over a forgotten one, can send email from your main domain that passes DMARC (RFC 9989 §11.8). Strict alignment closes that gap. The cost is that services sending email for you often use a subdomain, for bounces (bounce.yourdomain.com) or for DKIM signing (em.yourdomain.com); under strict alignment that half of the check fails for email you send through them, and if neither half passes, DMARC fails and the email can land in spam or be rejected.",
         "Nothing to fix for most domains. Keep control of your subdomains' DNS: don't hand a subdomain's DNS to a vendor unless you need to, and remove records for subdomains you no longer use. If you want strict alignment, first read your DMARC reports to confirm that every service sending your email passes SPF or DKIM for your exact domain, then add adkim=s, aspf=s, or both, to your DMARC record."),
     "STARTTLS-MX": (
-        "STARTTLS upgrades an SMTP connection between mail servers to TLS.",
-        "Mail delivered to a server without it travels in plain text.",
-        "Enable STARTTLS with TLS 1.2 or later on every MX host."),
+        "STARTTLS (RFC 3207) upgrades the connection between mail servers to an encrypted (TLS) one. With a deep scan, Vendor Audit connects to each MX host on port 25 and records the TLS version it negotiates.",
+        "Without STARTTLS, email sent to you crosses the internet unencrypted, so anyone on the path can read or change it. TLS 1.0 and 1.1 are retired: RFC 8996 says they \"MUST NOT be used\". TLS 1.3 (RFC 8446) is the current version.",
+        "Turn on STARTTLS with TLS 1.2 and 1.3 on every MX host, and turn off TLS 1.0 and 1.1. If a provider runs your email, this is its setting, not yours; a host that fails this may be an old server still listed in your MX records."),
     "DKIM key strength": (
         "A DKIM signing key should be RSA of at least 2048 bits, or Ed25519.",
         "A shorter RSA key can be factored, which lets someone else sign mail as the domain.",
@@ -446,17 +446,17 @@ _CHECK_TEXT = {
         "Whoever controls an IP address can set its PTR record to any name, including one in your domain, so email providers that check reverse DNS look the name up again to confirm it. A name that doesn't lead back fails that check, so if this server also sends your email, it can be marked as spam or not delivered. RFC 1912 §2.1 warns that mismatched PTR and A records \"can cause loss of Internet services similar to not being registered in the DNS at all.\"",
         "Either change the PTR record to a name whose A or AAAA record is that address (whoever controls the IP address makes this change), or add an A or AAAA record for the address to the name the PTR record already gives. The report lists each address with its PTR name."),
     "Null MX on no-mail domain": (
-        "A domain that receives no mail should publish a null MX record (0 .) to say so.",
-        "Without any MX, senders fall back to the domain's A or AAAA address and queue mail for it, and spammers forging the domain get no clear signal that its mail is never legitimate.",
+        "A domain that receives no email should say so with a null MX record: one MX record with priority 0 and the target \".\" (RFC 7505 §3).",
+        "With no MX record, sending servers fall back to your domain's web address (RFC 5321 §5.1), so email meant for you queues against your web server and is retried for days before bouncing. With a null MX they \"discover on the first sending attempt that an address is not deliverable\" (RFC 7505 §4.1). It also tells mail servers that email claiming to come from the domain isn't real.",
         "Publish MX 0 . together with v=spf1 -all and a DMARC record with p=reject. A subdomain that only serves a website needs its own MX 0 ., or the parent can publish *.example.com MX 0 . to cover every subdomain without an MX of its own (M3AAWG, Protecting Parked Domains)."),
     "MTA-STS policy MX match": (
-        "Every MX host must match an mx: line in the MTA-STS policy.",
-        "In enforce mode, sending servers refuse to deliver to an MX host the policy does not name, so mail routed there fails.",
-        "Add an mx: line for each MX host (a *.example.com pattern covers one label), then change the policy id."),
+        "Each MX host must match an mx: line in your MTA-STS policy. A pattern such as *.yourdomain.com matches exactly one label: mx1.yourdomain.com, but not a.b.yourdomain.com (RFC 8461 §4.1).",
+        "In enforce mode, sending servers \"MUST NOT deliver the message to hosts that fail MX matching\" (RFC 8461 §5). They skip an MX host your policy doesn't name, and if none matches, email sent to you is delayed and then bounced back to its senders. You aren't told unless you receive TLS-RPT reports.",
+        "Add an mx: line for each MX host your MX records name (the report lists the ones not covered), then change the id in the _mta-sts TXT record so sending servers fetch the new policy."),
     "MTA-STS max_age": (
-        "max_age tells sending servers how long to keep the MTA-STS policy.",
-        "A short value means senders refetch it often, and an attacker who blocks the refetch can make them fall back to delivering without TLS. RFC 8461 suggests weeks or more.",
-        "Set max_age to at least 604800 (one week); 1209600 or more is common."),
+        "max_age tells sending servers how long, in seconds, to keep your MTA-STS policy after fetching it; the maximum is 31557600, one year (RFC 8461 §3.2).",
+        "Sending servers apply your policy only while they hold a copy. With a short max_age they refetch it often, and an attacker who blocks the refetch when their copy runs out can make them deliver as if you had no policy, unencrypted. RFC 8461 §3.2 expects the value to be \"in the range of weeks or greater\".",
+        "Set max_age in the policy file to at least 604800 (one week); 1209600 (two weeks) or longer is common. Change the id in the _mta-sts TXT record whenever you update the file."),
     "CAA allows current CA": (
         "Whether the domain's CAA records name the CA that issued the certificate the site serves now. The CA is identified from the certificate itself (its Authority Key Identifier) and CCADB's list of the names each CA recognizes in CAA.",
         "A CA must check CAA before every issuance (RFC 8659), so when the records no longer name the current CA, often after a move to a new CDN or CA, the next renewal is refused and the site breaks when the certificate expires.",
@@ -661,10 +661,8 @@ _OUTCOME_TEXT = {
     # 3.5.33: rated Low (were Info).
     ("DANE TLSA on MX", "some_mx"): (
         "DANE publishes a mail server's certificate fingerprint in DNSSEC-signed TLSA records, one MX host at a time.",
-        "A sending server that checks DANE protects only the mail it delivers to hosts with TLSA records. "
-        "An attacker who blocks those hosts pushes mail to one without them, where STARTTLS can be stripped "
-        "and the mail read or changed in transit.",
-        "Publish a TLSA record for every MX host, or remove the hosts that can't have one."),
+        "A sending server that checks DANE protects only the email it delivers to hosts with TLSA records. An attacker who blocks those hosts pushes email sent to you to one without them, where encryption can be stripped and the email read or changed in transit.",
+        "Publish a TLSA record for every MX host, or remove the hosts that can't have one from your MX records."),
     ("security.txt", "expired"): (
         "The Expires field says until when the file's contents may be relied on.",
         "RFC 9116 says that after that date the contents are considered stale and should not be used, so "

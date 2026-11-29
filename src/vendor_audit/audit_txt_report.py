@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.45"
+__version__ = "3.5.46"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -653,20 +653,20 @@ EXPLANATIONS = {
         ],
     },
     "mta_sts": {
-        "what": "MTA-STS publishes a policy telling sending mail servers they must use TLS when delivering mail to your domain.",
-        "why":  "Without it, an attacker between mail servers can downgrade the connection to plaintext (STARTTLS stripping) and read or alter messages.",
-        "fix":  "Publish a TXT record at _mta-sts.<domain> and host an MTA-STS policy file at https://mta-sts.<domain>/.well-known/mta-sts.txt with mode=enforce.",
+        "what": "MTA-STS (RFC 8461) publishes a policy telling servers that send email to your domain that they must use an encrypted (TLS) connection to one of your named mail servers, with a valid certificate.",
+        "why":  "Encryption between mail servers is optional by default, so an attacker on the network path can strip it (STARTTLS stripping) and read or change email sent to you, including password resets and invoices. With MTA-STS in enforce mode, sending servers refuse to deliver over a connection that isn't encrypted to your real mail server.",
+        "fix":  "Publish a TXT record at _mta-sts.yourdomain.com (v=STSv1; id=<a value you change with each policy update>) and a policy file at https://mta-sts.yourdomain.com/.well-known/mta-sts.txt that lists your MX hosts. Start with mode: testing, and switch to mode: enforce once your TLS-RPT reports show no failures.",
         "details": [
             "Mail Transfer Agent Strict Transport Security (MTA-STS, RFC 8461) is the SMTP equivalent of HSTS for the web. It tells sending mail servers that mail to your domain must be delivered over a TLS-encrypted connection to a host whose certificate matches one of your declared MX hostnames.",
             "Deployment has two parts. First, a DNS TXT record at _mta-sts.<domain> with v=STSv1; id=<unique-id> tells senders a policy exists and gives an identifier they can cache against. Second, an HTTPS-served policy file at https://mta-sts.<domain>/.well-known/mta-sts.txt declares the actual MX hostnames and the mode (none / testing / enforce). The HTTPS host itself must be reachable and present a valid publicly-trusted certificate — that's how senders verify the policy is authentic.",
-            "The mode= directive controls behaviour. mode=none disables the policy temporarily. mode=testing means senders should report failures via TLS-RPT but still deliver. mode=enforce means senders should refuse to deliver if the TLS or hostname checks fail. Most operators start in testing for several weeks while observing reports, then promote to enforce.",
+            "The mode: line controls behavior (RFC 8461 §5). In enforce mode, sending servers \"MUST NOT deliver the message to hosts that fail MX matching or certificate validation\". In testing mode they report failures through TLS-RPT, but \"messages may be delivered as though there were no MTA-STS validation failure\". With none, they \"treat the Policy Domain as though it does not have any active policy\", which is how a policy is withdrawn. Most domain owners run testing for a few weeks while reading the reports, then switch to enforce.",
             "MTA-STS is best paired with TLS-RPT (RFC 8460). MTA-STS without reporting means downgrade attacks happen silently — the policy fires, mail is rejected, and you learn about it from a customer ticket two days later. With TLS-RPT you get aggregate reports of every TLS failure, including which sender saw it and what error code came back.",
         ],
     },
     "tls_rpt": {
-        "what": "TLS-RPT (SMTP TLS Reporting) gives your domain visibility into mail-delivery TLS failures seen by the servers sending mail to you.",
-        "why":  "Without TLS-RPT, you can't tell if MTA-STS is being honoured or if downgrade attacks are happening — you're operating blind.",
-        "fix":  "Publish a TXT record at _smtp._tls.<domain> with v=TLSRPTv1; rua=mailto:<reporting-address>.",
+        "what": "TLS-RPT (SMTP TLS Reporting, RFC 8460) asks servers that send email to you to report when they couldn't set up an encrypted connection to your mail servers, or when your MTA-STS or DANE policy failed.",
+        "why":  "Without it you don't find out when email sent to you isn't encrypted, or isn't delivered because of your policy. A certificate that has expired, or an MTA-STS policy missing an MX host, shows up only as email that never arrives, and someone downgrading your connections goes unseen.",
+        "fix":  "Publish a TXT record at _smtp._tls.yourdomain.com: v=TLSRPTv1; rua=mailto:tlsrpt@yourdomain.com, or the address a reporting service gives you.",
         "details": [
             "SMTP TLS Reporting (TLS-RPT, RFC 8460) is the feedback channel for mail-transport security. It lets sending mail servers tell you, after the fact, when TLS or MTA-STS failed for messages bound for your domain. Reports are sent as JSON, typically once a day per sender, and are aggregated rather than per-message.",
             "The DNS record is small: a TXT record at _smtp._tls.<domain> with v=TLSRPTv1; rua=mailto:<address> (or rua=https://<endpoint> if you have a webhook receiver). Most operators point rua at an inbox they monitor or at a TLS-RPT processing service that aggregates and surfaces patterns.",
@@ -698,7 +698,7 @@ EXPLANATIONS = {
     },
     "mail_transport": {
         "what": "STARTTLS, DANE and MTA-STS protect email in transit between mail servers, and TLS-RPT reports when that protection fails.",
-        "why":  "Without them, mail can be read or altered in transit, and an attacker can force a connection back to plaintext without anyone noticing.",
+        "why":  "Without them, email sent to you can be read or changed in transit, and an attacker can force a connection back to unencrypted without anyone noticing.",
         "fix":  "Offer STARTTLS with a valid certificate on every MX, publish MTA-STS in enforce mode and a TLS-RPT reporting address, and use DANE if your DNS is signed with DNSSEC.",
         "details": [
             "Email's transport story has improved a lot in the past decade, but the underlying SMTP protocol is still optimistic about encryption: STARTTLS upgrades a plaintext connection only if both ends opt in, and a network attacker can strip the STARTTLS advertisement from the server response and force fallback to plaintext. Mail-transport hardening is the layered set of standards that closes that gap.",
@@ -1923,7 +1923,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 f"DNS query failed: {mx['error']}", check=chk + "MX targets not CNAMEs"))
         elif mx.get("null_mx"):
             out.append(_status("pass",
-                "Null MX (RFC 7505) — domain explicitly does not send or receive mail", check=chk + "Null MX on no-mail domain"))
+                "Null MX (RFC 7505) — your domain says it receives no email", check=chk + "Null MX on no-mail domain"))
         elif not mx.get("entries"):
             ipr = results.get("ip_routing") or {}
             has_address = bool((ipr.get("v4") or {}).get("address") or (ipr.get("v6") or {}).get("address"))
@@ -1937,7 +1937,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                            f"*.{org} MX 0 . to cover every subdomain of {org} without an MX of its own "
                            f"(M3AAWG, Protecting Parked Domains)"]
                 out.append(_status("fail",
-                    "No MX records and no null MX — senders fall back to the domain's web address",
+                    "No MX records and no null MX — senders try to deliver email to your web server, and retry for days "
+                    "(RFC 7505)",
                     sub_lines=fix,
                     check=chk + "Null MX on no-mail domain"))
             else:
@@ -2052,7 +2053,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                            "bad_cert": "its certificate does not validate"}[failure]
                     items.append(_status("fail",
                         f"MTA-STS record published but the policy can't be fetched: {why}{id_str}",
-                        sub_lines=["Sending servers ignore the record without a policy file"],
+                        sub_lines=["Sending servers ignore the record without a policy file (RFC 8461 §3.3)"],
                         check=chk + "MTA-STS"))
                 elif failure in ("unreachable", "blocked"):
                     items.append(_status("pass",
@@ -2062,19 +2063,22 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 elif mode in ("enforce", "testing"):
                     if mode == "enforce":
                         items.append(_status("pass",
-                            f"MTA-STS published — mode=enforce{id_str}", check=chk + "MTA-STS"))
+                            f"MTA-STS published — mode: enforce{id_str} — servers sending you email must use an "
+                            "encrypted connection (RFC 8461 §5)", check=chk + "MTA-STS"))
                     else:
                         items.append(_status("warn",
-                            f"MTA-STS in mode=testing — failures reported, not enforced{id_str}", check=chk + "MTA-STS"))
+                            f"MTA-STS in mode: testing{id_str} — failures are reported, but email is still "
+                            "delivered, encrypted or not (RFC 8461 §5)", check=chk + "MTA-STS"))
                     # 3.4: the policy must name every MX host, and be cached for weeks.
                     patterns = mta_sts_policy.get("mx") or []
                     uncovered = [e["host"] for e in mx.get("entries") or []
                                  if not any(_mx_pattern_match(p, e["host"]) for p in patterns)]
                     if uncovered:
                         items.append(_status("fail",
-                            "MTA-STS policy does not name every MX host"
-                            + (" — senders refuse to deliver to them" if mode == "enforce"
-                               else " — mail to them fails once enforced"),
+                            "MTA-STS policy doesn't name every MX host"
+                            + (" — sending servers refuse to deliver email to them" if mode == "enforce"
+                               else " — once you switch to enforce, email routed to them won't be delivered")
+                            + " (RFC 8461 §4.1)",
                             sub_lines=[f"Not covered: {', '.join(uncovered)}",
                                        f"Policy mx: {', '.join(patterns) or 'none'}"],
                             check=chk + "MTA-STS policy MX match"))
@@ -2086,24 +2090,28 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         days = max_age / 86400
                         if max_age < 604800:
                             items.append(_status("warn",
-                                f"MTA-STS max_age {max_age} ({days:.1f} days) — under a week",
+                                f"MTA-STS max_age {max_age} ({days:.1f} days) — under a week, so sending servers "
+                                "refetch the policy often, giving an attacker more chances to block it (RFC 8461 §3.2)",
                                 check=chk + "MTA-STS max_age"))
                         else:
                             items.append(_status("pass", f"MTA-STS max_age {max_age} ({days:.0f} days)",
                                                  check=chk + "MTA-STS max_age"))
                 elif mode == "none":
                     items.append(_status("warn",
-                        f"MTA-STS mode=none — explicit opt-out{id_str}", check=chk + "MTA-STS"))
+                        f"MTA-STS mode: none{id_str} — sending servers treat your domain as having no policy "
+                        "(RFC 8461 §5)", check=chk + "MTA-STS"))
                 elif mta_sts_policy.get("fetched") is False:
                     items.append(_status("warn",
-                        f"MTA-STS DNS record present but policy file missing or unreachable{id_str}", check=chk + "MTA-STS"))
+                        f"MTA-STS record published but the policy file is missing or unreachable{id_str} — sending "
+                        "servers ignore the record (RFC 8461 §3.3)", check=chk + "MTA-STS"))
                 else:
                     items.append(_status("pass",
                         f"MTA-STS DNS record published{id_str}", check=chk + "MTA-STS"))
             else:
                 # Wording fix (3.1.0): senders fall back, not receivers.
                 items.append(_status("warn",
-                    "No MTA-STS — sending servers have no policy preventing fallback to plaintext SMTP", check=chk + "MTA-STS"))
+                    "No MTA-STS — email sent to you can be forced onto an unencrypted connection and read or changed "
+                    "in transit (RFC 8461)", check=chk + "MTA-STS"))
 
         if tls_rpt:
             if tls_rpt.get("error"):
@@ -2116,7 +2124,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     f"TLS-RPT reporting enabled{rua_s}", check=chk + "TLS-RPT"))
             else:
                 items.append(_status("warn",
-                    "No TLS-RPT — no failure reporting for inbound mail TLS", check=chk + "TLS-RPT"))
+                    "No TLS-RPT — you won't hear when email sent to you can't be encrypted, or is refused under your "
+                    "MTA-STS policy (RFC 8460)", check=chk + "TLS-RPT"))
 
         if dane and dane.get("mx_count", 0) > 0:
             with_t    = dane.get("with_tlsa", []) or []
@@ -2124,7 +2133,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             total = dane["mx_count"]
             if len(with_t) == total:
                 items.append(_status("pass",
-                    f"DANE/TLSA published on all {total} MX host{'s' if total != 1 else ''}", check=chk + "DANE TLSA on MX"))
+                    f"DANE TLSA published on all {total} MX host{'s' if total != 1 else ''}", check=chk + "DANE TLSA on MX"))
             elif with_t:
                 detail = []
                 for h in with_t:
@@ -2132,13 +2141,15 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 for h in without_t:
                     detail.append(f"✗ {h}")
                 items.append(_status("warn",
-                    f"DANE/TLSA on {len(with_t)}/{total} MX hosts — incomplete",
+                    f"DANE TLSA on {len(with_t)}/{total} MX hosts — an attacker can push email sent to you to a host "
+                    "without one (RFC 7672)",
                     sub_lines=detail, check=chk + "DANE TLSA on MX"))
             else:
                 # Wording fix (3.1.0): the old line "STARTTLS downgrade
                 # not detected" read like a clean assessment.
-                items.append(_status("fail",
-                    f"No DANE/TLSA on any MX host — vulnerable to STARTTLS downgrade attacks", check=chk + "DANE TLSA on MX"))
+                items.append(_status("info",
+                    "No DANE TLSA on any MX host — optional, as DANE needs DNSSEC; MTA-STS covers the same risk "
+                    "(RFC 7672)", check=chk + "DANE TLSA on MX"))
 
         if dkim and dkim.get("checked"):
             found   = dkim.get("found", []) or []
@@ -4330,8 +4341,8 @@ def _render_starttls_section(data):
                for h, r in (starttls.get("results") or {}).items()
                if r.get("tls_version") and r.get("cert_verified") is False]
         line = {"valid": ("pass", "Every mail server presented a valid certificate"),
-                "renewal_overdue": ("warn", "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue"),
-                "invalid": ("warn", "A mail server's certificate failed validation — senders enforcing MTA-STS will not deliver")}[mo]
+                "renewal_overdue": ("warn", "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue, and once it expires, servers following your MTA-STS policy stop delivering to it"),
+                "invalid": ("warn", "A mail server's certificate failed validation — servers following your MTA-STS policy won't deliver email to it (RFC 8461 §5)")}[mo]
         body = "\n".join([body, "", _status(line[0], line[1], sub_lines=bad or None, check="Mail server certificates")])
     tech_eol = data.results.get("tech_eol") or {}
     extra = _eol_tech_block(

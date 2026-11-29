@@ -259,7 +259,7 @@ def test_mta_sts_mx_match_and_max_age():
         check(f.get("MTA-STS policy MX match") == sev, f"{mode}: uncovered MX → {sev}, got {f.get('MTA-STS policy MX match')}")
         check(f.get("MTA-STS max_age") == "low", "a one-day max_age → low")
     txt = detail(d)
-    check(line(txt, "MEDIUM", "MTA-STS policy does not name every MX host"), "MX match line reads MEDIUM")
+    check(line(txt, "MEDIUM", "MTA-STS policy doesn't name every MX host"), "MX match line reads MEDIUM")
     check(line(txt, "LOW", "MTA-STS max_age 86400"), "max_age line reads LOW")
     d["mta_sts_policy"] = {"fetched": True, "mode": "enforce", "max_age": 1209600,
                            "mx": ["*.example.com", "backup.other.net"], "problems": []}

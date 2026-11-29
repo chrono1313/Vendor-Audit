@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.45",
+  "rubric_version": "3.5.46",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -377,73 +377,73 @@
     "MTA-STS": {
       "enforce": [
         "pass",
-        "MTA-STS policy published and enforcing"
+        "MTA-STS is in enforce mode — servers sending you email must use an encrypted connection to your mail servers"
       ],
       "published": [
         "pass",
-        "MTA-STS record published (the policy file could not be read from this audit)"
+        "MTA-STS record published (the policy file couldn't be read from this audit, so its mode isn't known)"
       ],
       "testing": [
         "low",
-        "MTA-STS in testing mode (not enforced)"
+        "MTA-STS is in testing mode — failures are reported, but email sent to you can still be delivered unencrypted"
       ],
       "none": [
         "medium",
-        "MTA-STS policy mode is none — nothing is enforced"
+        "MTA-STS mode is none — sending servers treat your domain as having no policy, so email sent to you can be delivered unencrypted"
       ],
       "missing": [
         "medium",
-        "MTA-STS policy not published — sending servers have no policy preventing fallback to plaintext"
+        "No MTA-STS policy — email sent to you can be forced onto an unencrypted connection and read or changed in transit"
       ],
       "policy_broken": [
         "medium",
-        "MTA-STS record published but the policy file is missing or unusable — sending servers ignore it"
+        "MTA-STS record published but the policy file is missing or unusable — sending servers ignore it, so email sent to you isn't protected"
       ]
     },
     "TLS-RPT": {
       "present": [
         "pass",
-        "TLS-RPT reporting endpoint published"
+        "TLS-RPT reporting address published — you get reports when email sent to you can't be encrypted"
       ],
       "missing": [
         "low",
-        "TLS-RPT reporting endpoint not published"
+        "No TLS-RPT reporting address — you won't hear when email sent to you can't be encrypted, or is refused under your MTA-STS policy"
       ]
     },
     "DANE TLSA on MX": {
       "all_mx": [
         "pass",
-        "DANE/TLSA records on MX hosts"
+        "Every MX host has a DANE TLSA record — servers that check DANE won't deliver to it unencrypted"
       ],
       "some_mx": [
         "low",
-        "DANE/TLSA on some MX hosts but not all — mail can be pushed to a host without it"
+        "DANE TLSA records on some MX hosts but not all — an attacker can push email sent to you to a host without one"
       ],
       "no_mx": [
         "info",
-        "No DANE/TLSA records on MX hosts (optional; needs DNSSEC)"
+        "No DANE TLSA records on your MX hosts (optional; needs DNSSEC)"
       ]
     },
     "STARTTLS-MX": {
       "tls_1_3": [
         "pass",
-        "STARTTLS negotiated on MX hosts (TLS 1.3)"
+        "Every MX host offers STARTTLS with TLS 1.3"
       ],
       "tls_1_2": [
         "low",
-        "STARTTLS on MX negotiates TLS 1.2 (TLS 1.3 not offered)"
+        "An MX host offers STARTTLS with TLS 1.2 at best — email sent to you is encrypted, but not with the current TLS 1.3"
       ],
       "tls_legacy": [
         "medium",
-        "STARTTLS on MX negotiates TLS 1.0/1.1"
+        "An MX host negotiates TLS 1.0 or 1.1 — retired versions with known weaknesses (RFC 8996), so email sent to you is less well protected"
       ],
       "no_starttls": [
         "high",
-        "STARTTLS not offered on at least one MX host — mail can travel in plaintext"
+        "An MX host doesn't offer STARTTLS — email sent to it travels unencrypted and can be read or changed in transit"
       ],
       "unprobed": [
         "info",
-        "STARTTLS on MX could not be probed (port 25 likely blocked)"
+        "STARTTLS on your MX hosts couldn't be tested from this audit (outbound port 25 is often blocked)"
       ]
     },
     "DKIM (common selectors)": {
@@ -1307,11 +1307,11 @@
     "Null MX on no-mail domain": {
       "published": [
         "pass",
-        "Null MX published: the domain declares it receives no mail"
+        "Null MX published — your domain says it receives no email"
       ],
       "missing": [
         "medium",
-        "No MX records and no null MX — senders try to deliver to the domain's web address"
+        "No MX records and no null MX — senders try to deliver email to your web server, and retry for days"
       ]
     },
     "MTA-STS policy MX match": {
@@ -1321,11 +1321,11 @@
       ],
       "uncovered_testing": [
         "medium",
-        "MTA-STS policy does not name every MX host — mail to them fails once enforced"
+        "MTA-STS policy doesn't name every MX host — once you switch to enforce, email routed to them won't be delivered"
       ],
       "uncovered_enforce": [
         "high",
-        "MTA-STS policy does not name every MX host — senders refuse to deliver to them"
+        "MTA-STS policy doesn't name every MX host — sending servers refuse to deliver email to them"
       ]
     },
     "MTA-STS max_age": {
@@ -1335,7 +1335,7 @@
       ],
       "short": [
         "low",
-        "MTA-STS policy max_age is under a week"
+        "MTA-STS max_age is under a week — an attacker who blocks a policy refresh can get email sent to you delivered unencrypted"
       ]
     },
     "Dangling CNAME": {
@@ -1627,11 +1627,11 @@
       ],
       "renewal_overdue": [
         "low",
-        "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue"
+        "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue, and once it expires, servers following your MTA-STS policy stop delivering to it"
       ],
       "invalid": [
         "medium",
-        "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — senders that require valid TLS, under MTA-STS, will not deliver to it"
+        "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — servers following your MTA-STS policy won't deliver email to it"
       ]
     },
     "Wildcard DNS": {
