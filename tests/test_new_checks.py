@@ -359,7 +359,7 @@ def test_dangling_cname():
                                      "example.com": {"chain": [], "end": "none"}},
                            "dangling": ["www.example.com"]}
     check(findings(d).get("Dangling CNAME") == "high", "dangling → high")
-    check(line(detail(d), "HIGH", "old-site.azurewebsites.net — the target does not exist"), "dangling line reads HIGH")
+    check(line(detail(d), "HIGH", "old-site.azurewebsites.net — the target doesn't exist"), "dangling line reads HIGH")
 
 
 def test_dnssec_algorithm_and_soa():
@@ -1604,10 +1604,10 @@ def test_delegation_serials_and_ds_digest():
     check(f.get("Nameserver delegation match") == "low" and f.get("Nameserver SOA serials") == "low",
           f"mismatch and differing serials are low: {f.get('Nameserver delegation match')}, {f.get('Nameserver SOA serials')}")
     txt = detail(d)
-    check(line(txt, "LOW", "The parent zone (com) and the zone list different nameservers"), "delegation line reads LOW")
+    check(line(txt, "LOW", "The parent zone (com) and your zone list different nameservers"), "delegation line reads LOW")
     check("Only at the parent (com): ns-old.example.org" in txt and "Only in the zone's NS records: ns2.example.net" in txt,
           "the report names the servers on only one side")
-    check(line(txt, "LOW", "Nameservers serve different SOA serials") and "ns2.example.net: 2026112001" in txt,
+    check(line(txt, "LOW", "Your nameservers serve different SOA serials") and "ns2.example.net: 2026112001" in txt,
           "the serials are listed")
     _end_to_end(d | {"dnssec": {"tld": {"signed": True, "tld": "com"},
                                 "domain": {"dnskey": True, "ad_flag": True, "algorithms": [13], "ds_digest_types": [1]}}},

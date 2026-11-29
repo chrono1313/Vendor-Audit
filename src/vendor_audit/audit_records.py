@@ -152,7 +152,7 @@ _STANDARD = {
     "BIMI": "draft-brand-indicators-for-message-identification (IETF Internet-Draft)",
     "DNSSEC": "RFC 4033", "DNSSEC TLD signed": "RFC 4033",
     "CAA records": "RFC 8659",
-    "Nameserver count": "RFC 2182", "Authoritative delegation": "RFC 1034",
+    "Nameserver count": "RFC 1034 §4.1; RFC 2182", "Authoritative delegation": "RFC 1034 §4.2",
     "NS not open resolver": "RFC 5358",
     "IPv6": "RFC 8200",
     "IPv4 RPKI": "RFC 6480", "IPv6 RPKI": "RFC 6480",
@@ -201,8 +201,8 @@ _STANDARD = {
     "Dangling CNAME": "RFC 1034; OWASP WSTG-CONF-10",
     "Wildcard DNS": "RFC 4592",
     "CAA allows current CA": "RFC 8659 §4.2; CCADB CAA identifiers",
-    "DNSSEC algorithm": "RFC 8624; RFC 9905",
-    "DNSSEC DS digest": "RFC 8624 §3.3; RFC 9905",
+    "DNSSEC algorithm": "RFC 9904; RFC 9905 §2",
+    "DNSSEC DS digest": "RFC 9904; RFC 9905",
     "Nameserver delegation match": "RFC 1034 §4.2.2",
     "Nameserver SOA serials": "RFC 1996; IANA name server requirements",
     "SOA timers": "RFC 1912 §2.2; RFC 2308 §5",
@@ -240,6 +240,19 @@ _CHECK_TEXT = {
         "Evaluating an SPF record may trigger at most 10 DNS lookups, and the lookups inside included records count too: an include: whose record includes other domains in turn uses a lookup for each of them.",
         "Email systems stop checking an SPF record that needs more than 10 DNS lookups and give it a permanent error (permerror, RFC 7208 §4.6.4), which DMARC (RFC 9989) counts as an SPF failure. Email you send then has to pass on DKIM alone; without DKIM it's more likely to land in spam or be rejected, and email pretending to be from you is harder to tell apart.",
         "Remove include: entries that are no longer used, or replace them with the provider's IP ranges (which you then have to keep up to date). Check what each include: pulls in, since one provider's record often includes several more."),
+    # 3.5.48
+    "Nameserver count": (
+        "How many authoritative nameservers your domain lists. RFC 1034 §4.1: \"we require every zone to be available on at least two servers\".",
+        "With one nameserver, any outage of that server, its network or its provider makes your domain disappear: your website, email and everything else stop working until it's back.",
+        "Add a second nameserver, ideally on a different network. Managed DNS providers give you several; list them all at your registrar."),
+    "Authoritative delegation": (
+        "Each nameserver listed for your domain at the registry must answer authoritatively for it (RFC 1034 §4.2).",
+        "Resolvers pick among your listed nameservers, so lookups that reach one that doesn't answer for your domain fail or are delayed, and some visitors can't reach your website or send you email. This usually happens after a move to a new DNS provider, when the old servers stay listed at the registrar.",
+        "At your registrar, list only the nameservers that serve your zone now, or set up the zone again on the server that's missing it."),
+    "NS not open resolver": (
+        "An authoritative nameserver should answer only for your own domains. One that also looks up any domain for anyone is an open resolver (RFC 5358, BCP 140).",
+        "Attackers send it small lookups with a forged source address, and it sends much larger answers to their victim (DNS amplification), so your server takes part in attacks on others and its network may block or limit it. An open resolver is also a target for cache poisoning.",
+        "Turn off recursion on the nameserver, or limit it to your own network (in BIND, recursion no; or allow-recursion { your networks; };). Managed DNS providers don't offer recursion on their authoritative servers."),
     "MX targets not CNAMEs": (
         "Each MX record must point to a host name with its own A or AAAA records, not to an alias (a CNAME). RFC 2181 §10.3 says the name in an MX record \"must not be an alias\".",
         "Most mail servers follow the CNAME anyway, but not all do, so some email sent to you can be delayed or bounced back to its sender, and you won't see it happen. RFC 2181 §10.3 also notes that a CNAME costs extra DNS lookups on every delivery, because the server's address can't come back with the MX answer.",
@@ -463,7 +476,7 @@ _CHECK_TEXT = {
         "Set max_age in the policy file to at least 604800 (one week); 1209600 (two weeks) or longer is common. Change the id in the _mta-sts TXT record whenever you update the file."),
     "CAA allows current CA": (
         "Whether the domain's CAA records name the CA that issued the certificate the site serves now. The CA is identified from the certificate itself (its Authority Key Identifier) and CCADB's list of the names each CA recognizes in CAA.",
-        "A CA must check CAA before every issuance (RFC 8659), so when the records no longer name the current CA, often after a move to a new CDN or CA, the next renewal is refused and the site breaks when the certificate expires.",
+        "A CA must check CAA before every issuance (RFC 8659 §4.2), so when your records no longer name the current CA, often after a move to a new CDN or CA, the next renewal is refused and visitors get certificate errors once the current certificate expires.",
         "Add an issue record for the current CA (for example 0 issue \"letsencrypt.org\"), or finish moving the site to a CA the records already allow."),
     "Wildcard DNS": (
         "A wildcard record (*.example.com) answers for every name under the domain that has no record of its own. This looks up one random name.",
@@ -471,23 +484,23 @@ _CHECK_TEXT = {
         "Remove the wildcard record unless something needs it, and publish records only for the names in use."),
     "Dangling CNAME": (
         "A CNAME on the domain or its www form should point at a name that still exists.",
-        "When the target was a deleted cloud resource, anyone who re-creates it at the provider can serve content on this domain.",
+        "When the target was a deleted cloud resource (a storage bucket, app or CDN endpoint), anyone who re-creates it at the provider can serve their own content on your domain, often with a valid certificate: phishing pages, malware, or pages that read your site's cookies.",
         "Delete the CNAME, or re-create the resource it points at."),
     "DNSSEC algorithm": (
-        "The algorithm the zone's DNSSEC keys sign with.",
-        "RFC 9905 forbids SHA-1 signing (algorithms 5 and 7), and validating resolvers now treat a zone signed only with it as unsigned, so DNSSEC no longer protects it.",
-        "Roll the keys over to ECDSAP256SHA256 (algorithm 13) or RSASHA256 (8). Most DNS providers do this with a setting change."),
+        "The algorithm your zone's DNSSEC keys sign with. Since RFC 9904 (2025), the recommended algorithms are listed in IANA's DNS Security Algorithm Numbers registry.",
+        "RFC 9905 §2 says the SHA-1 algorithms, RSASHA1 (5) and RSASHA1-NSEC3-SHA1 (7), \"MUST NOT be used\" for signing, and that validating resolvers must treat them \"as unsupported, rendering responses insecure\". A zone signed only with one gets no DNSSEC protection, so forged answers for your domain can't be detected. RSASHA512 (10) still works but is \"NOT RECOMMENDED\" for signing.",
+        "Roll the keys over to ECDSAP256SHA256 (algorithm 13), Ed25519 (15) or RSASHA256 (8). Most DNS providers do this with a setting change; if your registrar holds a DS record, it changes with the keys."),
     "SOA timers": (
         "The SOA record's timers tell secondary nameservers how often to refresh the zone, when to give up on the primary, and how long resolvers keep a 'does not exist' answer.",
-        "An expire under a week drops the zone from secondaries during a short outage of the primary, and a long negative TTL keeps newly added names unresolvable for a day or more.",
+        "An expire under a week means secondary nameservers stop answering for your domain if the primary is down that long, and a long negative TTL (the minimum field) keeps a name you just added \"not found\" for a day or more for resolvers that looked it up before.",
         "Keep retry shorter than refresh, expire at two weeks or more, and the minimum (negative TTL) at one to three hours."),
     "Nameservers on IPv6": (
         "Nameservers should have IPv6 addresses, at least two of them.",
-        "Resolvers that reach the internet only over IPv6 cannot look up a domain whose nameservers have no IPv6 address, and one IPv6 nameserver is a single point of failure for them.",
+        "Resolvers that only have IPv6 can't look up your domain if no nameserver has an IPv6 address, and with only one, that server is a single point of failure for them.",
         "Ask the DNS provider for IPv6 on its nameservers, or move to a provider that offers it."),
     "Nameserver networks": (
         "The networks (ASNs) the nameservers' addresses sit in.",
-        "Nameservers in one network share its outages and routing problems. RFC 2182 asks for diversity, though a large anycast network is resilient in practice.",
+        "Nameservers in one network (ASN) share its outages and routing problems, so one failure there can make your domain unresolvable. RFC 2182 §3.1 asks for diversity, though a large anycast network is resilient in practice, which is why this is Info.",
         "Add a secondary DNS provider on a different network, or accept the risk of a well-run anycast provider."),
     "Nameserver RPKI": (
         "Whether the routes to the nameservers' addresses are covered by a Route Origin Authorization.",
@@ -558,16 +571,16 @@ _CHECK_TEXT = {
         "It is harmless, but does nothing.",
         "Remove the Expect-CT header."),
     "DNSSEC DS digest": (
-        "The DS record in the parent zone holds a hash of the zone's signing key, and names the hash algorithm it used.",
-        "SHA-1 is no longer considered safe, and RFC 9905 says it must not be used for DS records. Validators still accept it today; replacing it now avoids a scramble when they stop.",
+        "The DS record at your registrar holds a hash of your zone's signing key and names the hash algorithm used (the digest type). It links your domain into the DNSSEC chain of trust.",
+        "SHA-1 is no longer considered safe, and RFC 9905 lists it as \"MUST NOT\" for DS records. Resolvers still accept SHA-1 DS records today; replacing them now means your domain doesn't drop out of DNSSEC when they stop, which would leave forged answers undetected.",
         "Publish a SHA-256 (digest type 2) DS record through the registrar, then remove the SHA-1 one."),
     "Nameserver delegation match": (
         "The parent zone (for most domains, the registry) and the zone itself each list the domain's nameservers, and the two lists should match.",
-        "When they differ, resolvers use whichever list they saw, so a server on only one list gets some of the queries or none of them, and old servers linger after a move to a new DNS provider.",
+        "When they differ, resolvers use whichever list they saw, so a server on only one list gets some of the lookups or none of them. One left on a list after a move to a new DNS provider can keep answering with old records, so some visitors get out-of-date answers.",
         "Change the nameservers at the registrar, or the NS records in the zone, so both list the same servers."),
     "Nameserver SOA serials": (
         "The SOA serial is the zone's version number, and every nameserver should serve the same one.",
-        "A server with a different serial is serving a different copy of the zone, so some visitors get out-of-date records. A difference can be momentary while an update spreads.",
+        "A server with a different serial is serving a different copy of your zone, so some visitors get out-of-date records, for example an old address for your website or mail server. A difference can be momentary while an update spreads.",
         "Check that zone transfers (or the provider's sync) reach every server, and that no secondary is failing to refresh."),
     # 3.5.35
     "SPF address ranges": (
@@ -596,8 +609,7 @@ _CHECK_TEXT = {
         "A DNSSEC-signed zone proves that a name doesn't exist with NSEC or NSEC3 records; NSEC3 hashes the names, "
         "with an iteration count and a salt.",
         "RFC 9276: iterations \"MUST\" be 0 and operators \"SHOULD NOT\" use a salt, since neither hides names much "
-        "and extra iterations cost resolvers work. Validating resolvers may treat a zone with many iterations as "
-        "unsigned (RFC 9276 gives 100 as an example), or refuse to answer for it (500). Plain NSEC is preferred "
+        "and extra iterations cost resolvers work. Validating resolvers may treat a zone with many iterations as unsigned (RFC 9276 gives 100 as an example), so forged answers go undetected, or return an error (SERVFAIL) in place of its \"no such name\" answers (500), which breaks lookups that expect one. Plain NSEC is preferred "
         "when NSEC3's features aren't needed.",
         "Set NSEC3PARAM to 1 0 0 - (SHA-1, no opt-out, 0 iterations, no salt), or switch the zone to NSEC; most DNS "
         "providers have a setting for it."),

@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.47",
+  "rubric_version": "3.5.48",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -503,55 +503,55 @@
     "DNSSEC": {
       "ok": [
         "pass",
-        "DNSSEC enabled and chain validated"
+        "DNSSEC is on and the chain of trust validates"
       ],
       "not_enabled": [
         "medium",
-        "DNSSEC not enabled (no DNSKEY published)"
+        "DNSSEC is off (no DNSKEY published) — forged DNS answers for your domain can't be detected"
       ],
       "chain_incomplete": [
         "medium",
-        "DNSSEC key published but the chain does not validate (AD flag not set)"
+        "DNSSEC keys are published but the chain of trust doesn't validate (usually no DS record at your registrar) — resolvers treat your domain as unsigned"
       ]
     },
     "DNSSEC TLD signed": {
       "unsigned": [
         "info",
-        "The TLD is not DNSSEC signed, so this domain cannot enable DNSSEC"
+        "Your domain's top-level domain isn't DNSSEC-signed, so DNSSEC can't be turned on for it"
       ]
     },
     "CAA records": {
       "with_iodef": [
         "pass",
-        "CAA records restrict certificate issuance"
+        "CAA records limit which CAs can issue certificates for your domain"
       ],
       "present": [
         "pass",
-        "CAA records restrict certificate issuance (no iodef= reporting contact)"
+        "CAA records limit which CAs can issue certificates for your domain (no iodef= contact for CAs to report problems to)"
       ],
       "missing": [
         "medium",
-        "No Certification Authority Authorization (CAA) records"
+        "No CAA records — any public CA can issue certificates for your domain"
       ]
     },
     "Nameserver count": {
       "two_or_more": [
         "pass",
-        "Two or more authoritative nameservers (RFC 1034)"
+        "Two or more authoritative nameservers"
       ],
       "single": [
         "high",
-        "Only one authoritative nameserver (RFC 1034 calls for at least two)"
+        "Only one authoritative nameserver — if it fails, your website, email and everything else on your domain stop working"
       ]
     },
     "Authoritative delegation": {
       "all_authoritative": [
         "pass",
-        "All authoritative nameservers respond authoritatively (RFC 1034)"
+        "Every nameserver answers authoritatively for your domain"
       ],
       "some_lame": [
         "high",
-        "At least one nameserver listed at the parent registry is lame — it does not answer authoritatively for this zone (RFC 1034)"
+        "A nameserver listed at your registry doesn't answer for your domain (lame delegation) — visitors whose lookups reach it get errors"
       ]
     },
     "Nameserver delegation match": {
@@ -561,17 +561,17 @@
       ],
       "mismatch": [
         "low",
-        "The nameservers delegated at the parent zone differ from the zone's own NS records"
+        "The nameservers at your registry differ from your zone's own NS records — some visitors may get answers from a server you no longer use"
       ]
     },
     "NS not open resolver": {
       "all_closed": [
         "pass",
-        "Authoritative nameservers do not also serve open recursion (RFC 5358 / BCP 140)"
+        "Your nameservers don't answer lookups for other domains (no open recursion)"
       ],
       "some_open": [
         "high",
-        "At least one authoritative nameserver also serves open recursion — abusable for DNS amplification attacks (RFC 5358 / BCP 140)"
+        "A nameserver answers lookups for any domain, for anyone (open recursion) — attackers can use it to flood others with traffic"
       ]
     },
     "IPv6": {
@@ -1349,21 +1349,21 @@
       ],
       "dangling": [
         "high",
-        "A CNAME points at a name that no longer exists — subdomain takeover risk"
+        "A CNAME on your domain points at a name that no longer exists — someone who claims that name can serve their own content on your domain (subdomain takeover)"
       ]
     },
     "DNSSEC algorithm": {
       "modern": [
         "pass",
-        "DNSSEC uses a current signing algorithm"
+        "DNSSEC signs with a current algorithm"
       ],
       "not_recommended": [
         "low",
-        "DNSSEC signs with RSASHA512, which is not recommended for signing"
+        "DNSSEC signs with RSASHA512 (algorithm 10), which is not recommended for signing (RFC 9904)"
       ],
       "deprecated": [
         "medium",
-        "DNSSEC signs only with a forbidden algorithm (such as SHA-1) — validators treat the zone as unsigned"
+        "DNSSEC signs only with a SHA-1 algorithm (5 or 7) — RFC 9905 forbids it, so validating resolvers treat your domain as unsigned and forged answers go undetected"
       ]
     },
     "DNSSEC DS digest": {
@@ -1373,11 +1373,11 @@
       ],
       "sha1_extra": [
         "low",
-        "A deprecated SHA-1 DS record is still published beside a SHA-256 one"
+        "A SHA-1 DS record is still published beside a SHA-256 one — RFC 9905 says SHA-1 must not be used; remove it"
       ],
       "sha1_only": [
         "low",
-        "DS records use only a deprecated digest (SHA-1) — RFC 9905 says not to"
+        "DS records use only SHA-1 — RFC 9905 says it must not be used, and resolvers may stop accepting it"
       ]
     },
     "SOA timers": {
@@ -1387,7 +1387,7 @@
       ],
       "outside_guidance": [
         "info",
-        "SOA timers outside RFC guidance"
+        "SOA timers outside RFC 1912 / RFC 2308 guidance"
       ]
     },
     "Nameserver SOA serials": {
@@ -1397,17 +1397,17 @@
       ],
       "differ": [
         "low",
-        "Nameservers serve different SOA serials — at least one may be serving an out-of-date copy of the zone"
+        "Your nameservers serve different SOA serials — at least one may be giving visitors an out-of-date copy of your records"
       ]
     },
     "Nameservers on IPv6": {
       "two_or_more": [
         "pass",
-        "At least two nameservers reachable over IPv6"
+        "At least two nameservers have IPv6 addresses"
       ],
       "fewer_than_two": [
         "low",
-        "Fewer than two nameservers reachable over IPv6"
+        "Fewer than two nameservers have IPv6 addresses — resolvers that only have IPv6 have one or no nameserver to ask"
       ]
     },
     "Nameserver networks": {
@@ -1417,7 +1417,7 @@
       ],
       "single_network": [
         "info",
-        "All nameservers checked are in one network"
+        "All nameservers checked are in one network — an outage or routing problem there can take your domain offline"
       ]
     },
     "Nameserver RPKI": {
@@ -1649,7 +1649,7 @@
       ],
       "wildcard": [
         "info",
-        "A wildcard record makes every name under the domain resolve, including mistyped and unused ones"
+        "A wildcard record makes every name under your domain resolve, including mistyped and unused ones"
       ]
     },
     "Obsolete ciphers": {
@@ -1751,7 +1751,7 @@
       ],
       "not_allowed": [
         "medium",
-        "The CAA records don't allow the CA that issued the current certificate — it must refuse to renew it (RFC 8659)"
+        "Your CAA records don't allow the CA that issued your current certificate — it must refuse to renew it, so visitors get certificate errors once it expires"
       ]
     },
     "SPF address ranges": {
@@ -1791,19 +1791,19 @@
       ],
       "salt": [
         "info",
-        "NSEC3 uses a salt — RFC 9276 says not to"
+        "NSEC3 uses a salt — RFC 9276 says not to; it adds no real protection"
       ],
       "iterations": [
         "low",
-        "NSEC3 uses extra iterations — RFC 9276 requires 0"
+        "NSEC3 uses extra iterations — RFC 9276 requires 0; they cost resolvers work and add no real protection"
       ],
       "iterations_insecure": [
         "medium",
-        "NSEC3 iterations over 100 — validating resolvers may treat the domain as unsigned"
+        "NSEC3 iterations over 100 — validating resolvers may treat your domain as unsigned, so forged answers go undetected"
       ],
       "iterations_servfail": [
         "high",
-        "NSEC3 iterations over 500 — validating resolvers may refuse to answer for the domain"
+        "NSEC3 iterations over 500 — validating resolvers may return errors in place of your domain's \"no such name\" answers, which breaks lookups"
       ]
     },
     "Forms submit over HTTPS": {

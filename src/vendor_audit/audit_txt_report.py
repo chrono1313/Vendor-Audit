@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.47"
+__version__ = "3.5.48"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -708,9 +708,9 @@ EXPLANATIONS = {
         ],
     },
     "dnssec": {
-        "what": "DNSSEC cryptographically signs your DNS records so resolvers can verify they haven't been tampered with in transit.",
-        "why":  "Without DNSSEC, an attacker on the network path can poison DNS responses and redirect users to attacker-controlled servers.",
-        "fix":  "Enable DNSSEC at your registrar and DNS provider; both must support it and the chain must be published to the parent zone.",
+        "what": "DNSSEC (RFC 4033) signs your DNS records, so resolvers can check that the answers they get for your domain really came from you.",
+        "why":  "Without it, an attacker who can tamper with DNS answers (on public Wi-Fi, at a compromised internet provider, or by poisoning a resolver's cache) can send people looking up your domain to their own server. HTTPS catches this for your website, but email delivery and many other services have no second check. A broken DNSSEC setup can be worse: resolvers that check it may stop answering for your domain.",
+        "fix":  "Turn on DNSSEC with your DNS provider, then publish the DS record it gives you at your registrar (many do both for you when they're the same company). Keep the DS record in step when keys change.",
         "details": [
             "DNS Security Extensions (DNSSEC, RFC 4033 and successors) add cryptographic signatures to DNS records. A resolver that supports DNSSEC validation can verify that the answer it received came from the authoritative nameserver and wasn't modified along the way. Without DNSSEC, any on-path attacker — a hostile WiFi gateway, a compromised ISP router, or a state actor — can substitute their own address for yours. HTTPS catches this for websites with valid certificates, but mail delivery and many other services have no such second check.",
             "The validation chain has three pieces. The TLD must be signed (most are now, including .com, .org, .net, .gov, .uk and .de). Your domain must publish a DNSKEY record. And a Delegation Signer (DS) record must be published in the parent zone, linking the parent's signing chain to your DNSKEY. If the DS record is missing, validating resolvers treat the domain as unsigned, so the protection is lost. If the DS record doesn't match the domain's keys, they treat its answers as forged and return an error, so the domain stops resolving for their users.",
@@ -719,26 +719,26 @@ EXPLANATIONS = {
         ],
     },
     "caa": {
-        "what": "CAA records tell certificate authorities which CAs are allowed to issue certificates for your domain.",
-        "why":  "Without CAA, any of hundreds of trusted public CAs can issue a certificate for your domain — a single compromised CA is enough.",
-        "fix":  "Publish a CAA record listing your authorised CA(s), e.g. 0 issue \"letsencrypt.org\" and 0 issuewild \"letsencrypt.org\".",
+        "what": "CAA records (RFC 8659) tell certificate authorities (CAs) which of them may issue certificates for your domain.",
+        "why":  "Without CAA, any of the hundreds of publicly trusted CAs can issue a certificate for your domain, so one CA that is fooled or compromised is enough for an attacker to impersonate your website with a valid certificate. CAs must check CAA before every issuance (CA/Browser Forum Baseline Requirements).",
+        "fix":  "Publish CAA records listing the CAs you use, for example 0 issue \"letsencrypt.org\" and 0 issuewild \"letsencrypt.org\". On a domain that needs no certificates, publish 0 issue \";\".",
         "details": [
-            "Certification Authority Authorization (CAA, RFC 8659) is a DNS record that constrains which CAs are allowed to issue TLS certificates for your domain. Public CAs are required by the CA/Browser Forum Baseline Requirements to check CAA before issuing — if a non-authorised CA tries, the issuance must be refused.",
+            "Certification Authority Authorization (CAA, RFC 8659) is a DNS record that constrains which CAs are allowed to issue TLS certificates for your domain. Public CAs are required by the CA/Browser Forum Baseline Requirements to check CAA before issuing — if a CA that isn't authorized tries, the issuance must be refused.",
             "A typical record set has issue tags listing CAs that may issue any certificate, and issuewild tags listing CAs that may issue wildcards. For example: 0 issue \"letsencrypt.org\" and 0 issuewild \"letsencrypt.org\". An issue \";\" record (with a single semicolon target) explicitly forbids issuance entirely — useful for parked domains.",
             "When using ACME, you can tighten further with the validationmethods and accounturi parameters. validationmethods=http-01 restricts the CA to a specific challenge type; accounturi=<url> binds issuance to a specific ACME account. This prevents an attacker who briefly controls DNS or a webroot from issuing under your domain via a different account.",
             "A few extra tags are worth including. issuemail \";\" forbids S/MIME certificate issuance if you don't use it — the issue tag doesn't cover S/MIME certificates (RFC 9495) — and BIMI's issuevmc tag does the same for mark certificates. iodef can name a contact (mailto: or https://) where CAs send notifications about policy violations they observed.",
         ],
     },
     "nameservers": {
-        "what": "Authoritative nameservers should answer authoritatively, should not also serve recursion, and there should be more than one of them.",
-        "why":  "DNS is the gate to every other service — a single nameserver is a single point of failure for the whole domain, a lame nameserver returns errors for some users, and an open recursive nameserver is abusable for DNS amplification DDoS.",
-        "fix":  "Use a managed DNS provider, or run authoritative-only nameserver software (refuse recursion from clients outside your network). Have at least two nameservers.",
+        "what": "Authoritative nameservers hold your domain's DNS records and answer every lookup for it. There should be at least two, each should answer for your domain, and none should look up other domains for anyone who asks (open recursion).",
+        "why":  "If your nameservers fail, everything on your domain stops working: your website, your email, your logins. A single nameserver is a single point of failure, one that doesn't answer for your domain (lame delegation) sends errors to some visitors, and one that answers for anyone can be used to flood others with traffic (DNS amplification).",
+        "fix":  "Use a managed DNS provider, or run authoritative-only nameserver software that refuses recursion from outside your network. List at least two nameservers at your registrar, and keep that list in step with your zone's NS records.",
         "details": [
             "RFC 1034 (1987) requires every domain to have more than one authoritative nameserver. The reason hasn't changed: a single point of failure for DNS is a single point of failure for the whole domain — mail, web, APIs all stop working if name resolution fails.",
-            "Each nameserver listed at the parent registry must actually answer authoritatively for the zone (RFC 1034 §4.2). A nameserver that's listed in delegation but doesn't serve the zone is \"lame\" — a common artefact of moving DNS providers and forgetting to update the registrar's NS records. Users routed to a lame nameserver (which one depends on their resolver) get SERVFAIL or NODATA instead of the real answer.",
+            "Each nameserver listed at the parent registry must actually answer authoritatively for the zone (RFC 1034 §4.2). A nameserver that's listed in delegation but doesn't serve the zone is \"lame\" — a common artifact of moving DNS providers and forgetting to update the registrar's NS records. Users routed to a lame nameserver (which one depends on their resolver) get SERVFAIL or NODATA instead of the real answer.",
             "Authoritative nameservers should not also serve recursion to arbitrary clients (RFC 5358 / BCP 140). An authoritative-recursive nameserver is usable as a reflector in DNS amplification DDoS attacks — the attacker spoofs the victim's source IP, sends a small query, and the nameserver sends a much larger response to the victim. Authoritative-only software (or recursion restricted to internal clients) closes the reflector.",
             "The list of nameservers appears twice: at the parent zone (the registry, for most domains) and in the zone's own NS records. RFC 1034 §4.2.2 asks that both sides of this zone cut stay consistent, and every nameserver should serve the same SOA serial, the zone's version number. A server with a different serial is serving a different copy of the zone, so some users get out-of-date records.",
-            "Nameserver diversity matters for the redundancy requirement to actually deliver redundancy, and the audit reports which networks the nameservers sit in. Two nameservers in the same datacentre or same AS give resilience against process crashes but not against network outages at that provider; RFC 2182 has specific guidance on geographic, network, and ISP diversity for self-hosted secondaries. Modern managed DNS services (Cloudflare, Route 53, Google Cloud DNS, NS1) handle this automatically with anycast across global infrastructure.",
+            "Nameserver diversity matters for the redundancy requirement to actually deliver redundancy, and the audit reports which networks the nameservers sit in. Two nameservers in the same datacenter or same AS give resilience against process crashes but not against network outages at that provider; RFC 2182 has specific guidance on geographic, network, and ISP diversity for self-hosted secondaries. Modern managed DNS services (Cloudflare, Route 53, Google Cloud DNS, NS1) handle this automatically with anycast across global infrastructure.",
         ],
     },
     "tls": {
@@ -2373,21 +2373,22 @@ def _render_dns_section(data):
                 f".{tld_label} is signed — DNSSEC chain possible"))
         else:
             parts.append(_status("warn",
-                f".{tld_label} does not appear to be signed — DNSSEC chain cannot be established"))
+                f".{tld_label} isn't DNSSEC-signed — DNSSEC can't be turned on for this domain",
+                check="DNSSEC TLD signed"))
 
         if dom_d.get("error"):
             parts.append(_status("info",
                 f"Domain — DNS query failed: {dom_d['error']}", check="DNSSEC"))
         elif dom_d.get("dnskey") and dom_d.get("ad_flag"):
             parts.append(_status("pass",
-                "Domain DNSSEC enabled and validated (DNSKEY present, AD flag confirmed)", check="DNSSEC"))
+                "DNSSEC is on and validates (DNSKEY published, chain of trust confirmed)", check="DNSSEC"))
         elif dom_d.get("dnskey"):
             parts.append(_status("warn",
-                "Domain DNSKEY found but AD flag not set (chain may be incomplete)", check="DNSSEC"))
+                "DNSSEC keys published but the chain of trust doesn't validate — usually no DS record at your "
+                "registrar, so resolvers treat your domain as unsigned (RFC 4033)", check="DNSSEC"))
         else:
-            parts.append(_status("warn", "Domain DNSSEC not detected (no DNSKEY)", check="DNSSEC"))
-            parts.append(_status("warn",
-                "DNSSEC chain not validated (AD flag not set)", check="DNSSEC"))
+            parts.append(_status("warn", "DNSSEC is off (no DNSKEY) — forged DNS answers for your domain can't be "
+                                 "detected (RFC 4033)", check="DNSSEC"))
         algs = dom_d.get("algorithms") or []
         if dom_d.get("dnskey") and algs:
             from .audit_checks import _DNSSEC_MODERN_ALGS
@@ -2395,12 +2396,12 @@ def _render_dns_section(data):
             if set(algs) & _DNSSEC_MODERN_ALGS:
                 parts.append(_status("pass", f"Signing algorithm: {names}", check="DNSSEC algorithm"))
             elif 10 in algs:
-                parts.append(_status("warn", f"Signing algorithm: {names} — not recommended (RFC 8624)",
+                parts.append(_status("warn", f"Signing algorithm: {names} — not recommended for signing (RFC 9904)",
                                      check="DNSSEC algorithm"))
             else:
                 parts.append(_status("fail",
-                    f"Signing algorithm: {names} — must not be used (RFC 8624, RFC 9905)",
-                    sub_lines=["Validating resolvers treat a zone signed only with it as unsigned"],
+                    f"Signing algorithm: {names} — must not be used (RFC 9905 §2)",
+                    sub_lines=["Validating resolvers treat your domain as unsigned, so forged answers go undetected"],
                     check="DNSSEC algorithm"))
         # 3.5.12: the DS record's digest, in the parent zone.
         from .audit_checks import _ds_digest_outcome
@@ -2413,7 +2414,7 @@ def _render_dns_section(data):
                 parts.append(_status("warn", f"DS digest: {names} — remove the SHA-1 DS record (RFC 9905)",
                                      check="DNSSEC DS digest"))
             else:
-                parts.append(_status("warn", f"DS digest: {names} — must not be used (RFC 8624, RFC 9905)",
+                parts.append(_status("warn", f"DS digest: {names} — SHA-1 must not be used (RFC 9905)",
                                      sub_lines=["Publish a SHA-256 (type 2) DS record through the registrar"],
                                      check="DNSSEC DS digest"))
         # 3.5.35: NSEC3 settings (RFC 9276).
@@ -2448,7 +2449,8 @@ def _render_dns_section(data):
                     f"{ns_count} authoritative nameservers", check="Nameserver count"))
             elif ns_count == 1:
                 parts.append(_status("fail",
-                    "Single nameserver — RFC 1034 recommends ≥2 for redundancy", check="Nameserver count"))
+                    "Single nameserver — if it fails, your website, email and everything else on your domain stop "
+                    "working; RFC 1034 §4.1 requires at least two", check="Nameserver count"))
             else:
                 parts.append(_status("info", "No nameservers found", check="Nameserver count"))
 
@@ -2484,30 +2486,34 @@ def _render_dns_section(data):
                 if lame:
                     if len(lame) == 1:
                         parts.append(_status("fail",
-                            f"Lame nameserver: {lame[0]} \u2014 listed in delegation but "
-                            f"does not answer authoritatively for this zone (RFC 1034)", check="Authoritative delegation"))
+                            f"Lame nameserver: {lame[0]} \u2014 listed at your registry but doesn't answer for "
+                            f"your domain, so visitors whose lookups reach it get errors (RFC 1034 \u00a74.2)",
+                            check="Authoritative delegation"))
                     else:
                         parts.append(_status("fail",
                             f"{len(lame)} lame nameservers: {', '.join(lame)} \u2014 "
-                            f"listed in delegation but do not answer authoritatively (RFC 1034)", check="Authoritative delegation"))
+                            f"listed at your registry but don't answer for your domain, so visitors whose lookups "
+                            f"reach them get errors (RFC 1034 \u00a74.2)", check="Authoritative delegation"))
                 else:
                     parts.append(_status("pass",
-                        "All authoritative nameservers respond authoritatively", check="Authoritative delegation"))
+                        "Every nameserver answers authoritatively for your domain", check="Authoritative delegation"))
 
                 opens = ns_health.get("open_resolver_ns") or []
                 if opens:
                     if len(opens) == 1:
                         parts.append(_status("fail",
-                            f"Open recursive resolver: {opens[0]} \u2014 answers "
-                            f"recursion for arbitrary clients; abusable for DNS "
-                            f"amplification attacks (RFC 5358 / BCP 140)", check="NS not open resolver"))
+                            f"Open recursive resolver: {opens[0]} \u2014 looks up any domain for anyone, so "
+                            f"attackers can use it to flood others with traffic (RFC 5358, BCP 140)",
+                            check="NS not open resolver"))
                     else:
                         parts.append(_status("fail",
                             f"{len(opens)} open recursive resolvers: {', '.join(opens)} \u2014 "
-                            f"abusable for DNS amplification attacks (RFC 5358 / BCP 140)", check="NS not open resolver"))
+                            f"they look up any domain for anyone, so attackers can use them to flood others with "
+                            f"traffic (RFC 5358, BCP 140)", check="NS not open resolver"))
                 else:
                     parts.append(_status("pass",
-                        "Nameservers do not serve open recursion", check="NS not open resolver"))
+                        "Your nameservers don't look up other domains for anyone who asks (no open recursion)",
+                        check="NS not open resolver"))
 
                 # 3.5.12: the parent's delegation, and each server's copy.
                 from .audit_checks import delegation_diff
@@ -2527,7 +2533,8 @@ def _render_dns_section(data):
                             sub.append(f"Only in the zone's NS records: {', '.join(sorted(zone - parent))}")
                         sub += [f"{h} lists: {', '.join(sorted(v))}" for h, v in odd.items()]
                         parts.append(_status("warn",
-                            f"The parent zone ({pz}) and the zone list different nameservers (RFC 1034 §4.2.2)",
+                            f"The parent zone ({pz}) and your zone list different nameservers — some visitors may "
+                            "get answers from a server you no longer use (RFC 1034 §4.2.2)",
                             sub_lines=sub, check="Nameserver delegation match"))
                 serials = ns_health.get("serials") or {}
                 if len(serials) >= 2:
@@ -2536,7 +2543,8 @@ def _render_dns_section(data):
                             f"Every nameserver serves SOA serial {next(iter(serials.values()))}",
                             check="Nameserver SOA serials"))
                     else:
-                        parts.append(_status("warn", "Nameservers serve different SOA serials",
+                        parts.append(_status("warn", "Your nameservers serve different SOA serials — at least one "
+                            "may be giving visitors an out-of-date copy of your records (RFC 1996)",
                             sub_lines=[f"{h}: {v}" for h, v in serials.items()],
                             check="Nameserver SOA serials"))
 
@@ -2552,11 +2560,12 @@ def _render_dns_section(data):
             hosts = ns_i["hosts"]
             with_v6 = [h for h, i in hosts.items() if i.get("v6")]
             if len(with_v6) >= 2:
-                parts.append(_status("pass", f"{len(with_v6)} of {len(hosts)} nameservers reachable over IPv6",
+                parts.append(_status("pass", f"{len(with_v6)} of {len(hosts)} nameservers have an IPv6 address",
                                      check="Nameservers on IPv6"))
             else:
                 parts.append(_status("warn",
-                    f"{len(with_v6)} of {len(hosts)} nameservers reachable over IPv6 — at least two should be",
+                    f"{len(with_v6)} of {len(hosts)} nameservers have an IPv6 address — at least two should, so "
+                    "resolvers that only have IPv6 aren't left with one or none (RFC 3901)",
                     check="Nameservers on IPv6"))
             by_asn = {}
             for l in ns_i.get("lookups") or []:
@@ -2569,7 +2578,8 @@ def _render_dns_section(data):
             elif by_asn:
                 a = next(iter(by_asn))
                 parts.append(_status("info", f"All nameservers checked are in one network (AS{a})",
-                                     sub_lines=["One network outage or misrouting affects all of them (RFC 2182)"],
+                                     sub_lines=["One network outage or routing problem there can take your domain "
+                                                "offline (RFC 2182 §3.1)"],
                                      check="Nameserver networks"))
 
         parts.append("")
@@ -2594,7 +2604,7 @@ def _render_dns_section(data):
                     f"CAA records published, but no issue records, so any CA may issue{inh_str}", check="CAA records"))
             else:
                 parts.append(_status("pass",
-                    f"CAA records published — {len(issuers)} authorised CA{'s' if len(issuers) != 1 else ''}{inh_str}",
+                    f"CAA records published — {len(issuers)} authorized CA{'s' if len(issuers) != 1 else ''}{inh_str}",
                     sub_lines=issuers, check="CAA records"))
             # 3.5.25: the current certificate's CA.
             from .audit_checks import _caa_issuer_outcome, ca_caa_names
@@ -2607,19 +2617,21 @@ def _render_dns_section(data):
                     parts.append(_status("pass", f"The current certificate's CA ({who}) is allowed",
                                          check="CAA allows current CA"))
                 else:
-                    parts.append(_status("warn", f"The current certificate's CA ({who}) is not allowed — it must refuse to renew",
+                    parts.append(_status("warn", f"The current certificate's CA ({who}) is not allowed — it must refuse "
+                                         "to renew, so visitors get certificate errors once it expires (RFC 8659 §4.2)",
                                          sub_lines=[f"That CA's CAA names: {', '.join(names)}"], check="CAA allows current CA"))
             if caa.get("iodef"):
                 parts.append(_status("pass",
                     "Security reporting contact (iodef=) set"))
             else:
                 parts.append(_status("warn",
-                    "No security reporting contact (iodef=) — CAs cannot notify you of policy violations"))
+                    "No iodef= contact — CAs have no address to report certificate requests that break your CAA policy"))
         else:
             # Wording / consistency fix (3.1.0): old HTML used a warn
             # marker for this 0/2 fail row. The TXT render uses fail.
             parts.append(_status("fail",
-                "No CAA records — any public CA can issue certificates for this domain", check="CAA records"))
+                "No CAA records — any public CA can issue certificates for your domain, so one fooled or compromised "
+                "CA is enough to impersonate your site (RFC 8659)", check="CAA records"))
 
     # 3.4: CNAMEs pointing at names that no longer exist.
     dangling = r.get("dangling_cname") or {}
@@ -2631,8 +2643,9 @@ def _render_dns_section(data):
         for n, i in sorted(named.items()):
             chain = " → ".join([n] + i.get("chain", []))
             if i.get("end") == "nxdomain":
-                parts.append(_status("fail", f"{chain} — the target does not exist",
-                                     sub_lines=["Whoever registers that name at the provider can serve content here"],
+                parts.append(_status("fail", f"{chain} — the target doesn't exist",
+                                     sub_lines=["Whoever claims that name at the provider can serve their own content "
+                                                "on your domain (subdomain takeover)"],
                                      check="Dangling CNAME"))
             elif i.get("chain"):
                 parts.append(_status("pass", f"{chain} — target exists", check="Dangling CNAME"))
