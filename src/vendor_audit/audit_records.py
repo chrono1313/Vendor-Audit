@@ -1065,12 +1065,17 @@ def _ev_http_redirect(G):
 
 
 def _ev_first_hop(G):
-    r = G("redirect")
+    # 3.5.36: the first redirect from http://.
+    r = G("http_redirect")
     if not r.get("first_hop_url"):
-        return [("note", "The site answered without redirecting.")]
-    return _kv(("First redirect goes to", r.get("first_hop_url")),
-               ("First hop uses HTTPS", _yn(r.get("first_hop_https"))),
-               ("First hop stays on the same host", _yn(r.get("first_hop_same_host"))))
+        return [("note", "http:// answered without redirecting.")]
+    from urllib.parse import urlparse
+    first = urlparse(r["first_hop_url"])
+    return _kv(("Asked for", f'http://{r.get("start_host")}' if r.get("start_host") else None),
+               ("First redirect goes to", r.get("first_hop_url")),
+               ("First hop uses HTTPS", _yn(first.scheme == "https")),
+               ("First hop stays on the same host", _yn((first.hostname or "") == r.get("start_host")))
+               if r.get("start_host") else (None, None))
 
 
 def _ev_www_apex(G):

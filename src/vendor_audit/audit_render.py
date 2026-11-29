@@ -32,10 +32,11 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.35"
+__version__ = "3.5.36"
 
 import sys
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from .audit_checks import (
     RUBRIC, classify_server, assess_results, severity_counts,
@@ -485,13 +486,14 @@ def results_to_csv_row(original_domain, audit_domain, results, timestamp):
         hsts_status = "missing"
 
     # ── HTTP redirect rollup (combines first-hop hygiene into one column) ─────
-    if redir.get("redirected"):
-        if redir.get("first_hop_https") and redir.get("first_hop_same_host"):
-            first_hop_status = "https_same_host"
-        elif redir.get("first_hop_https"):
-            first_hop_status = "https_off_host"
-        else:
-            first_hop_status = "http"
+    # 3.5.36: from the first redirect of the http:// chain.
+    hr_fh = results.get("http_redirect", {}) or {}
+    first_hop_url = hr_fh.get("first_hop_url") or ""
+    if first_hop_url:
+        fp = urlparse(first_hop_url)
+        same = (fp.hostname or "") == hr_fh.get("start_host")
+        first_hop_status = ("https_same_host" if fp.scheme == "https" and same
+                            else "https_off_host" if fp.scheme == "https" else "http")
     else:
         first_hop_status = ""
 
@@ -679,7 +681,7 @@ def results_to_csv_row(original_domain, audit_domain, results, timestamp):
         "http_redirect_status":        httpr.get("status") or "",
         "http_redirect_detail":        httpr.get("detail") or "",
         "http_first_hop_status":       first_hop_status,
-        "http_first_hop_url":          redir.get("first_hop_url") or "",
+        "http_first_hop_url":          first_hop_url,
         "http_response_elapsed_ms":    _str_or_blank(redir.get("elapsed_ms")),
         "http_www_apex_outcome":       wau.get("outcome") or "",
         "http_www_apex_missing_side":  wau.get("missing_side") or "",

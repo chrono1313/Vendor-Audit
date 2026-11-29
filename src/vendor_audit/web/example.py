@@ -45,7 +45,6 @@ NOT_RATED = {
     "NSEC3 parameters": "only rated when the domain is DNSSEC signed",
     "MTA-STS policy MX match": "only rated when MTA-STS is published",
     "Null MX on no-mail domain": "only rated for a domain that receives no mail",
-    "Redirect first-hop hygiene": "only rated when the site redirects",
     "SSL Labs grade": "only rated when the SSL Labs option is chosen",
 }
 
@@ -153,7 +152,8 @@ def results(now: datetime | None = None) -> dict:
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
                  "preload_directive": False, "preloaded": False},
         # ── HTTP ──
-        "http_redirect": {"status": "https_only"},
+        "http_redirect": {"status": "https_only", "start_host": d, "first_hop_url": f"https://{d}/",
+                          "final_url": f"https://{d}/"},
         "redirect": {"redirected": False, "original": d, "final": d, "first_hop_url": f"https://{d}/",
                      "first_hop_https": True, "first_hop_same_host": True},
         "www_apex_unified": {"outcome": "unified", "apex_host": d, "www_host": f"www.{d}",

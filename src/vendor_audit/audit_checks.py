@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.35"
+__version__ = "3.5.36"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -3701,6 +3701,9 @@ def check_redirect(domain, body_cap=None):
                 "first_hop_url":          first_hop_url,
                 "first_hop_https":        first_hop_https,
                 "first_hop_same_host":    first_hop_same_host,
+                # 3.5.36: the scheme it started on and the address it ended at.
+                "start_url":              f"{scheme}://{domain}",
+                "final_url":              str(resp.url),
                 "body_truncated":         bool(getattr(resp, "_body_truncated", False)),
                 "body_cap_used":          body_cap,
                 "body_looks_like_html":   body_looks_like_html,
@@ -3716,7 +3719,35 @@ def check_redirect(domain, body_cap=None):
     return {"redirected": False, "original": domain, "final": domain, "error": "unreachable"}
 
 
-HTTP_REDIRECT_MAX_HOPS = 8
+def first_hop_ok(hr, audit_domain=None):
+    """3.5.36: True when the first redirect from http://<host> goes to
+    https://<the same host>."""
+    first = urlparse(hr.get("first_hop_url") or "")
+    asked = (hr.get("start_host") or audit_domain or "").lower().rstrip(".")
+    return first.scheme == "https" and (first.hostname or "").lower().rstrip(".") == asked
+
+
+def note_https_downgrade(results):
+    """3.5.36: http:// leads to https:// on the site, but the audit's first
+    request, which followed https://<site> to its end, ended on plain
+    http://: visitors are sent back to an unencrypted page. Reuses that
+    request, so it costs nothing; a downgrade on some other host isn't
+    seen."""
+    hr, rd = results.get("http_redirect") or {}, results.get("redirect") or {}
+    start, final = rd.get("start_url") or "", rd.get("final_url") or ""
+    if hr.get("status") != "https_only" or not start.startswith("https://") or not final.startswith("http://"):
+        return
+
+    def bare(u):
+        h = (urlparse(u).hostname or "").lower()
+        return h[4:] if h.startswith("www.") else h
+    if bare(hr.get("final_url") or "") != bare(start):
+        return
+    hr.update(status="https_downgrade", downgrade_url=final,
+              detail=f"http:// redirects to HTTPS, which redirects back to plain HTTP ({final})")
+
+
+HTTP_REDIRECT_MAX_HOPS = 20       # httpx's and the Fetch standard's limit (3.5.36; 8 in 3.5.32)
 
 
 def check_http_redirect(domain):
@@ -3739,14 +3770,19 @@ def check_http_redirect(domain):
         "detail":      None,
     }
     url = f"http://{domain}"
+    result["start_host"] = (httpx.URL(url).host or domain).lower()
     try:
-        for _hop in range(HTTP_REDIRECT_MAX_HOPS):
+        for hop in range(HTTP_REDIRECT_MAX_HOPS):
             # Streamed, so the body isn't downloaded just to read the status.
             with _http_stream(url, follow_redirects=False) as resp:
                 code = resp.status_code
                 location = resp.headers.get("location")
             if 300 <= code < 400 and location:
                 nxt = str(httpx.URL(url).join(location))
+                if hop == 0:
+                    # 3.5.36: the first redirect from http://, for first-hop
+                    # hygiene (RFC 6797 §7.2: to https:// on the same host).
+                    result["first_hop_url"] = nxt
                 if urlparse(nxt).scheme == "https":
                     result.update(status="https_only", final_url=nxt, status_code=code,
                                   detail=f"http:// redirects to HTTPS ({nxt})")
@@ -8240,7 +8276,7 @@ def _collect_outcomes(results):
     # ── HTTP→HTTPS redirect ──────────────────────────────────────────────────
     hr = results.get("http_redirect", {})
     hr_s = hr.get("status")
-    if hr_s in ("https_only", "http_error", "http_available") and not no_web_presence:
+    if hr_s in ("https_only", "http_error", "http_available", "https_downgrade") and not no_web_presence:
         _p("HTTP→HTTPS redirect", hr_s)
     # "unreachable" → not scored
 
@@ -8755,12 +8791,15 @@ def _collect_outcomes(results):
                "shared_cacheable" if _shared_cacheable(srv) else "not_shared")
 
     # ── Redirect first-hop hygiene ────────────────────────────────────────────
-    redir = results.get("redirect", {})
-    if redir.get("redirected") and redir.get("first_hop_https") is not None:
-        if redir.get("first_hop_https") and redir.get("first_hop_same_host"):
-            _p("Redirect first-hop hygiene", "https_same_host")
-        else:
-            _p("Redirect first-hop hygiene", "off_host_first")
+    # 3.5.36: from the http:// chain, where it applies (RFC 6797 §7.2): the
+    # first redirect should go to https:// on the host that was asked for,
+    # so that host's HSTS header is set. It used to be read from the
+    # https:// request and rated only when the site moved to another
+    # domain, so http://example.com → http://www.example.com was missed.
+    hr_fh = results.get("http_redirect", {}) or {}
+    if hr_fh.get("first_hop_url") and hr_fh.get("status") == "https_only" and not no_web_presence:
+        _p("Redirect first-hop hygiene",
+           "https_same_host" if first_hop_ok(hr_fh, results.get("_audit_domain")) else "off_host_first")
 
     # ── www and apex unified (1.1) ────────────────────────────────────────────
     # Mozilla deployment guidance: a domain should have one canonical web

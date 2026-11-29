@@ -104,7 +104,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.35"
+__version__ = "3.5.36"
 
 log = logging.getLogger(__name__)
 
@@ -587,6 +587,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         body_bytes = getattr(cached_resp, "_body_chunk", b"") if cached_resp is not None else b""
         body_html  = body_bytes.decode("utf-8", errors="replace") if body_bytes else ""
 
+        # 3.5.36: http:// → https:// that then goes back to http://.
+        audit_checks.note_https_downgrade(results)
         post_pool_jobs: list = []
 
         # Default-mode jobs

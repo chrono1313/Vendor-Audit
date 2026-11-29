@@ -1252,6 +1252,82 @@ def test_checks_3_5_35():
           "the page checks are deep-only")
 
 
+
+def test_first_hop_and_downgrade():
+    """3.5.36: first-hop hygiene read from the http:// chain, where RFC 6797
+    §7.2 applies (efjohnson.com: http://efjohnson.com → http://www.efjohnson.com/
+    → https://www..., missed before because it only counted a move to
+    another domain); and http:// → https:// that goes back to plain http://,
+    the case 3.5.32 stopped seeing, caught from the audit's first request."""
+    import re
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+
+    def chain(h):
+        if h.path == "/":
+            _reply(h, 301, b"", [("Location", "/next")])
+        else:
+            _reply(h, 301, b"", [("Location", "https://127.0.0.1:9/")])
+    host, _seen, _stats, stop = _fake_site(chain)
+    try:
+        r = ac.check_http_redirect(host)
+    finally:
+        stop()
+    check(r["first_hop_url"] == f"http://{host}/next" and r["start_host"] == "127.0.0.1",
+          f"first hop recorded: {r.get('first_hop_url')}, {r.get('start_host')}")
+    check(ac.HTTP_REDIRECT_MAX_HOPS == 20, "hop limit back to 20, as httpx and browsers")
+
+    def f(d):
+        return {x["label"]: (x["severity"], x.get("outcome")) for x in ac.assess_results(d)}
+
+    def txt(d):
+        return atr.strip_tags(atr.render_detail_sections(
+            atr._ReportData("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
+    d = sample()
+    d["redirect"] = {"redirected": False, "original": "efjohnson.com", "final": "efjohnson.com"}
+    d["http_redirect"] = {"status": "https_only", "start_host": "efjohnson.com",
+                          "first_hop_url": "http://www.efjohnson.com/", "final_url": "https://www.efjohnson.com/"}
+    check(f(d).get("Redirect first-hop hygiene") == ("low", "off_host_first"),
+          f"efjohnson.com's first hop: {f(d).get('Redirect first-hop hygiene')}")
+    t = txt(d)
+    flat = " ".join(t.split())                  # the text report wraps long lines
+    check(re.search(r"^\s+LOW\s+First redirect from http://efjohnson.com goes to http://www.efjohnson.com/", t, re.M)
+          and "(another host, over plain HTTP)" in flat and "efjohnson.com never sends its HSTS header" in flat,
+          "the report says where it went, and why it matters")
+    for first, want in (("https://efjohnson.com/", ("pass", "https_same_host")),
+                        ("https://www.efjohnson.com/", ("low", "off_host_first")),
+                        ("http://efjohnson.com/home", ("low", "off_host_first"))):
+        d["http_redirect"]["first_hop_url"] = first
+        check(f(d).get("Redirect first-hop hygiene") == want, f"first hop {first}: {f(d).get('Redirect first-hop hygiene')}")
+    d["http_redirect"] = {"status": "http_available", "start_host": "efjohnson.com", "first_hop_url": "http://www.efjohnson.com/"}
+    check("Redirect first-hop hygiene" not in f(d), "no HTTPS at all: that's the other finding, not this one")
+    d["http_redirect"] = {"status": "https_only", "start_host": "efjohnson.com"}
+    check("Redirect first-hop hygiene" not in f(d), "http:// didn't redirect: not rated")
+
+    # The downgrade: https://<site> ended on plain http://.
+    def results(start, final, hop):
+        return {"redirect": {"start_url": start, "final_url": final, "original": "example.com"},
+                "http_redirect": {"status": "https_only", "final_url": hop, "detail": "x"}}
+    r = results("https://example.com", "http://www.example.com/home", "https://www.example.com/")
+    ac.note_https_downgrade(r)
+    check(r["http_redirect"]["status"] == "https_downgrade"
+          and "http://www.example.com/home" in r["http_redirect"]["detail"], f"downgrade noted: {r['http_redirect']}")
+    for what, args in (("the site ends on https", ("https://example.com", "https://www.example.com/", "https://example.com/")),
+                       ("the first request fell back to http://", ("http://example.com", "http://example.com/", "https://example.com/")),
+                       ("http:// went to another site", ("https://example.com", "http://example.com/", "https://login.other.net/"))):
+        r = results(*args)
+        ac.note_https_downgrade(r)
+        check(r["http_redirect"]["status"] == "https_only", f"{what}: unchanged")
+    d = sample()
+    d["http_redirect"] = {"status": "https_downgrade", "detail": "http:// redirects to HTTPS, which redirects back to plain HTTP (http://example.com/)"}
+    check(f(d).get("HTTP→HTTPS redirect") == ("high", "https_downgrade"), f"rated High: {f(d).get('HTTP→HTTPS redirect')}")
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
+    check(re.search(r"^\s+HIGH\s+HTTPS redirects back to plain HTTP", t, re.M) is not None, "the report line says so")
+    import inspect
+    from vendor_audit import audit as audit_mod
+    check("note_https_downgrade(results)" in inspect.getsource(audit_mod.run_audit), "run_audit applies it")
+
+
 def test_ns_health_and_security_txt_speed():
     """3.5.25: measured on the server, Amazon Route 53 never answers
     version.bind, so the nameserver check waited its full 2 s, and the two
@@ -1359,7 +1435,7 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
          test_ripestat_shared_connection, test_infra_routing_one_round, test_slow_site_limit,
-         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc, test_checks_3_5_35,
+         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc, test_checks_3_5_35, test_first_hop_and_downgrade,
          test_ns_health_and_security_txt_speed]
 
 

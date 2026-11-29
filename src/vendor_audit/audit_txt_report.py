@@ -62,9 +62,10 @@ import contextvars
 import re
 from datetime import datetime, timezone
 from collections import defaultdict
+from urllib.parse import urlparse
 
 
-__version__ = "3.5.35"
+__version__ = "3.5.36"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -2993,17 +2994,25 @@ def _render_http_section(data):
             f"Response time: {round(elapsed):,} ms",
             note_lines=["Includes DNS + TCP + TLS handshake — not a pure HTTP RTT"]))
 
-    if redirect.get("redirected"):
-        if redirect.get("first_hop_https") and redirect.get("first_hop_same_host"):
-            parts.append(_status("pass", "First redirect hop is HTTPS on the same host", check="Redirect first-hop hygiene"))
-        elif redirect.get("first_hop_url"):
-            first_hop = redirect.get("first_hop_url")
-            if not redirect.get("first_hop_https"):
-                parts.append(_status("warn",
-                    f"First redirect hop is plain HTTP ({first_hop}) — bypasses HSTS", check="Redirect first-hop hygiene"))
-            else:
-                parts.append(_status("warn",
-                    f"First redirect hop is off-host ({first_hop}) — leaks Referer and prevents HSTS for the apex", check="Redirect first-hop hygiene"))
+    # 3.5.36: the first redirect from http://, where the rule applies.
+    hr_fh = r.get("http_redirect", {}) or {}
+    first_hop = hr_fh.get("first_hop_url")
+    if first_hop and hr_fh.get("status") == "https_only":
+        from .audit_checks import first_hop_ok
+        asked = hr_fh.get("start_host") or data.audit_domain
+        if first_hop_ok(hr_fh, data.audit_domain):
+            parts.append(_status("pass", f"First redirect from http:// goes to HTTPS on the same host ({first_hop})",
+                                 check="Redirect first-hop hygiene"))
+        else:
+            same_host = urlparse(first_hop).hostname == asked
+            over_https = first_hop.startswith("https://")
+            how = ("plain HTTP" if same_host else "another host" if over_https
+                   else "another host, over plain HTTP")
+            parts.append(_status("warn", f"First redirect from http://{asked} goes to {first_hop} ({how})",
+                                 note_lines=[f"So {asked} never sends its HSTS header, and every visit that starts "
+                                             f"by typing it begins over plain HTTP (RFC 6797 §7.2: redirect "
+                                             f"http://{asked} to https://{asked} first)."],
+                                 check="Redirect first-hop hygiene"))
 
     # ── www and apex unified (1.1) ───────────────────────────────────────────
     wau = r.get("www_apex_unified", {}) or {}
@@ -3103,6 +3112,11 @@ def _render_http_section(data):
         notes = [trimmed] if trimmed else None
         parts.append(_status("pass", "http:// redirects to HTTPS",
                              note_lines=notes, check="HTTP→HTTPS redirect"))
+    elif hr_status == "https_downgrade":
+        # 3.5.36
+        parts.append(_status("fail", "HTTPS redirects back to plain HTTP",
+                             note_lines=[hr_detail, f"Verify with: curl -sIL https://{data.audit_domain}"],
+                             check="HTTP→HTTPS redirect"))
     elif hr_status == "http_available":
         verify = f"Verify with: curl -v http://{data.audit_domain}"
         trimmed = _trim_redundant_prefix(hr_detail, "Page is accessible over plain HTTP")
