@@ -1407,7 +1407,7 @@ def test_composite_checks_split():
           "a short key and a SHA-1 signature are two HIGH lines")
     check(line(txt, "LOW", "max-age=3,600") and line(txt, "LOW", "includeSubDomains not set"), "two LOW HSTS lines")
     check(line(txt, "LOW", "Mail server address with no reverse DNS")
-          and line(txt, "LOW", "Mail server reverse DNS does not map back"), "two LOW reverse DNS lines")
+          and line(txt, "LOW", "Mail server reverse DNS doesn't lead back"), "two LOW reverse DNS lines")
 
     # A missing HSTS header is one finding; its parts are not rated.
     d["hsts"] = {"present": False, "preloaded": False}

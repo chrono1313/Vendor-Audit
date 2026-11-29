@@ -613,6 +613,10 @@ def _style_hashes() -> str:
 _STYLE_SRC = f"style-src 'self' {_style_hashes()}"
 
 
+# 3.5.44: the host Cloudflare Web Analytics loads its beacon script from.
+CF_INSIGHTS = "https://static.cloudflareinsights.com"
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Apply baseline security headers to every response.
 
@@ -628,15 +632,16 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     All our pages are JS-free except for the result page, which loads
     /static/result.js for the check filters and the check detail panel.
     The CSP for the result page allows script-src 'self' (own-origin
-    only, no inline, no eval); every other page stays at script-src
-    'none'. The strongest possible setting per page.
+    only, no inline, no eval); every other page allows no script of its
+    own. Every page also allows Cloudflare Web Analytics' beacon host
+    (3.5.44), which Cloudflare inserts at the edge.
     """
 
     async def dispatch(self, request: Request, call_next):
         response: Response = await call_next(request)
 
-        # Most pages are JS-free → script-src 'none' (the strictest
-        # setting, blocking even legitimate scripts on the page). The
+        # Most pages are JS-free: no script of their own (until 3.5.44,
+        # script-src 'none'; now only the Cloudflare beacon host). The
         # result page loads /static/result.js for the check filters and
         # detail panel, so for that path we allow script-src
         # 'self' — own-origin scripts only, no inline, no 'unsafe-eval',
@@ -651,10 +656,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         is_result_page = (
             path in ("/audit/result", example.PATH) or path == "/static/result.js"
         )
+        # 3.5.44: Cloudflare Web Analytics inserts its beacon script into
+        # every HTML page at the edge (automatic setup), so its host is
+        # allowed on every page. It reports to /cdn-cgi/rum on this origin,
+        # which default-src 'self' already covers (Cloudflare's CSP guidance:
+        # developers.cloudflare.com/web-analytics/faq/).
         if is_result_page:
-            script_src = "script-src 'self'"
+            script_src = f"script-src 'self' {CF_INSIGHTS}"
         else:
-            script_src = "script-src 'none'"
+            script_src = f"script-src {CF_INSIGHTS}"
 
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "

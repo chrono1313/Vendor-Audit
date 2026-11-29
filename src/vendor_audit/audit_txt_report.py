@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.43"
+__version__ = "3.5.44"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -693,6 +693,7 @@ EXPLANATIONS = {
             "A domain that sends or receives mail must publish MX records. A domain that does neither — many marketing domains, redirect-only domains, brand-protection registrations — should publish a Null MX (RFC 7505): a single MX record with priority 0 and the target \".\" (a literal period). This tells senders the domain accepts no mail, so they bounce a message immediately instead of retrying for days, and lets mail servers reject email that claims to come from the domain.",
             "Without an MX record, sending servers fall back to the A or AAAA record of the apex domain (RFC 5321 §5.1) — meaning your web server suddenly fields SMTP traffic. That's never desirable: at best it's wasted load, at worst it accepts mail you can't see. A Null MX prevents that fallback path entirely.",
             "Multiple MX records with different priorities give you geographic and provider redundancy. Two records with preference 10 and 20 mean senders try the preference-10 host first and fall back to the preference-20 host if it's unreachable — useful for splitting between primary and secondary mail providers, or between regions of the same provider.",
+            ("Reverse DNS.", "Reverse DNS maps a server's IP address back to a host name with a PTR record, and the name should lead back to the same address (forward-confirmed reverse DNS, RFC 1912 §2.1). Large email providers check it on every server that sends to them. Google's sender guidelines, for all senders and not only bulk ones, say to \"ensure that sending domains or IPs have valid forward and reverse DNS records, also referred to as PTR records\", and that email that doesn't meet them \"might not be delivered as expected, or might be marked as spam.\" Vendor Audit checks the servers your MX records name; if they also send your email, this applies to them. The PTR record is set by whoever controls the IP address, usually your hosting or internet provider, not in your own DNS."),
         ],
     },
     "mail_transport": {
@@ -2001,15 +2002,17 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         if p.get("confirmed") is True:
                             good += 1
                         elif p.get("confirmed") is False and p.get("name"):
-                            no_match.append(f"{p['address']} ({h}): reverse name {p['name']} does not resolve back")
+                            no_match.append(f"{p['address']} ({h}): PTR name {p['name']} doesn't lead back to {p['address']}")
                         elif p.get("confirmed") is False:
                             no_ptr.append(f"{p['address']} ({h})")
                 if no_ptr:
-                    out.append(_status("warn", "Mail server address with no reverse DNS",
-                                       sub_lines=no_ptr, check=chk + "MX reverse DNS"))
+                    out.append(_status("warn", "Mail server address with no reverse DNS (PTR record) — if that "
+                                       "server also sends your email, it can be marked as spam or not delivered "
+                                       "(RFC 1912 §2.1)", sub_lines=no_ptr, check=chk + "MX reverse DNS"))
                 if no_match:
-                    out.append(_status("warn", "Mail server reverse DNS does not map back",
-                                       sub_lines=no_match, check=chk + "MX reverse DNS matches"))
+                    out.append(_status("warn", "Mail server reverse DNS doesn't lead back to the address — if that "
+                                       "server also sends your email, it can be marked as spam or not delivered "
+                                       "(RFC 1912 §2.1)", sub_lines=no_match, check=chk + "MX reverse DNS matches"))
                 if good and not no_ptr and not no_match:
                     out.append(_status("pass",
                         f"Reverse DNS confirmed for {good} mail server address{'es' if good > 1 else ''}",

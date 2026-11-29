@@ -167,6 +167,22 @@ def test_slow_dns_does_not_stall_other_requests():
 
 
 
+def test_csp_allows_cloudflare_beacon():
+    """3.5.44: Cloudflare Web Analytics inserts its beacon on every page at
+    the edge; the CSP allows that host and nothing else new. Its reports go
+    to /cdn-cgi/rum on this origin, covered by default-src 'self'."""
+    from vendor_audit.web import example
+    for path in ("/", "/learn/spf", example.PATH):
+        csp = _request("GET", path).headers.get("content-security-policy", "")
+        script = [d.strip() for d in csp.split(";") if d.strip().startswith("script-src")][0]
+        check("https://static.cloudflareinsights.com" in script, f"{path}: beacon host allowed ({script})")
+        check("'unsafe-inline'" not in script and "'unsafe-eval'" not in script and "*" not in script,
+              f"{path}: no inline, eval or wildcard ({script})")
+        check("default-src 'self'" in csp, f"{path}: beacon reports allowed by default-src 'self'")
+    csp = _request("GET", example.PATH).headers.get("content-security-policy", "")
+    check("script-src 'self' https://static.cloudflareinsights.com" in csp, "result page keeps 'self'")
+
+
 def test_reaudit_any_form_of_the_domain():
     """3.5.37: on a report's page, typing the same domain in any form the
     audit accepts re-audits it. The comparison used the raw text, so

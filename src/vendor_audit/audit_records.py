@@ -438,13 +438,13 @@ _CHECK_TEXT = {
         "Sending servers can't connect to a host with no address, so they skip it and try your next MX host, which costs time on every delivery. If none of your MX hosts has an address, RFC 5321 §5.1 says senders must treat that as an error, so email sent to you bounces back to its senders, and you aren't told. This usually happens after a move to a new email provider, when the old provider's host names are deleted but their MX records are left behind.",
         "Remove MX records for hosts that no longer exist, or give the host its address records back. If you changed email provider, your MX records should list only the new provider's host names, from its setup page."),
     "MX reverse DNS": (
-        "Each mail server address should have a reverse DNS (PTR) name.",
-        "Large mail providers check this for servers that send mail, and junk or refuse mail from servers without one.",
-        "Ask whoever controls the address range (usually the hosting provider) to set a PTR record for each mail server address, naming a host whose A or AAAA record is that address."),
+        "Reverse DNS maps an IP address back to a host name, using a PTR record. Each address of your mail servers (the hosts your MX records name) should have one. RFC 1912 §2.1 says: \"For every IP address, there should be a matching PTR record.\"",
+        "Large email providers check reverse DNS on every server that sends email to them, and mark email from a server without it as spam or don't deliver it. This check looks at the servers that receive your email; many organizations' mail servers send email too, so a missing PTR record often means email you send lands in spam or is refused. If a provider such as Microsoft 365 or Google Workspace runs your email, it manages these records for you.",
+        "Ask whoever controls the IP address to set a PTR record for each mail server address: usually your hosting or internet provider, since you can't set it in your own DNS. The name should be a host whose A or AAAA record is that same address, such as mail.yourdomain.com. If these servers only receive email and never send it, this matters less, but it's still expected (RFC 1912 §2.1)."),
     "MX reverse DNS matches": (
-        "A mail server's reverse DNS name should resolve back to the same address (forward-confirmed reverse DNS).",
-        "Large mail providers check this for servers that send mail, and junk or refuse mail from servers that fail it.",
-        "Change the PTR record to a name whose A or AAAA record is that address, or add the address to the name it already has."),
+        "The name a mail server's PTR record gives should have an A or AAAA record with that same address (forward-confirmed reverse DNS). RFC 1912 §2.1 says: \"Make sure your PTR and A records match.\"",
+        "Whoever controls an IP address can set its PTR record to any name, including one in your domain, so email providers that check reverse DNS look the name up again to confirm it. A name that doesn't lead back fails that check, so if this server also sends your email, it can be marked as spam or not delivered. RFC 1912 §2.1 warns that mismatched PTR and A records \"can cause loss of Internet services similar to not being registered in the DNS at all.\"",
+        "Either change the PTR record to a name whose A or AAAA record is that address (whoever controls the IP address makes this change), or add an A or AAAA record for the address to the name the PTR record already gives. The report lists each address with its PTR name."),
     "Null MX on no-mail domain": (
         "A domain that receives no mail should publish a null MX record (0 .) to say so.",
         "Without any MX, senders fall back to the domain's A or AAAA address and queue mail for it, and spammers forging the domain get no clear signal that its mail is never legitimate.",
