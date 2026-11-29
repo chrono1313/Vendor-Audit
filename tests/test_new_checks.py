@@ -222,10 +222,11 @@ def test_mx_hosts_and_reverse_dns():
                                                 "ptr": [{"address": "192.0.2.10", "name": None, "confirmed": False}]},
                             "gone.example.com": {"v4": [], "v6": [], "resolves": False, "ptr": []}}}
     f = findings(d)
-    check(f.get("MX hosts resolve") == "high", f"missing MX host → high, got {f.get('MX hosts resolve')}")
+    # 3.5.43: a dead host beside a working one is Medium (senders use the other).
+    check(f.get("MX hosts resolve") == "medium", f"missing MX host → medium, got {f.get('MX hosts resolve')}")
     check(f.get("MX reverse DNS") == "low", "missing reverse DNS → low")
     txt = detail(d)
-    check(line(txt, "HIGH", "MX host gone.example.com has no A or AAAA record"), "missing host line reads HIGH")
+    check(line(txt, "MEDIUM", "MX host gone.example.com has no address"), "missing host line reads MEDIUM")
     check(line(txt, "LOW", "Mail server address with no reverse DNS"), "reverse DNS line reads LOW")
     check("MX reverse DNS matches" not in f, "3.5.10: an address with no PTR is not rated again under matches")
 
@@ -1430,6 +1431,22 @@ def test_composite_checks_split():
     d["tls"] = dict(d["tls"], cert_sig_alg="sha256WithRSAEncryption")
     f = findings(d)
     check(f.get("MX targets not CNAMEs") == "medium" and f.get("MX targets are hostnames") == "pass", "CNAME only")
+    # 3.5.43: every MX record an IP address → High; one beside a host → Medium.
+    d["mx"]["mx_targets_ip"] = ["192.0.2.25"]
+    d["mx"]["entries"] = [{"priority": 10, "host": "192.0.2.25"}]
+    f = findings(d)
+    check(f.get("MX targets are hostnames") == "high", f"only MX is an IP: {f.get('MX targets are hostnames')}")
+    check(line(detail(d), "HIGH", "None of your MX records names a host"), "only-IP report line")
+    d["mx"]["entries"].append({"priority": 20, "host": "mx1.example.com"})
+    check(findings(d).get("MX targets are hostnames") == "medium", "IP beside a usable host → medium")
+    d["mx"]["mx_targets_ip"] = []
+    # 3.5.43: a host with no address beside one that works → Medium; none usable → High.
+    d["mx"]["entries"] = [{"priority": 10, "host": "mx1.example.com"}, {"priority": 20, "host": "gone.example.com"}]
+    check(findings(d).get("MX hosts resolve") == "medium", f"one dead host: {findings(d).get('MX hosts resolve')}")
+    d["mx"]["entries"] = [{"priority": 20, "host": "gone.example.com"}]
+    d["mx"]["mx_hosts"] = {"gone.example.com": {"v4": [], "v6": [], "resolves": False, "ptr": []}}
+    check(findings(d).get("MX hosts resolve") == "high", f"no usable host: {findings(d).get('MX hosts resolve')}")
+    check(line(detail(d), "HIGH", "None of your MX hosts has an address"), "none-usable report line")
     check(f.get("Certificate key size") == "high" and f.get("Certificate signature") == "pass", "short key only")
 
     counts = ac.check_counts()

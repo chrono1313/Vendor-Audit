@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.42"
+__version__ = "3.5.43"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -7904,6 +7904,33 @@ def _spf_covered_by_dmarc(spf, dmarc, mx):
     return source, f"{tag}={policy}"
 
 
+def mx_resolve_outcome(mx):
+    """3.5.43: "all" when every looked-up MX host has an address;
+    "all_missing" (High) when no MX record is usable: every one is a host
+    with no address or an IP address (RFC 5321 §5.1 makes that an error);
+    "some_missing" (Medium) when a usable host may remain. Only the first
+    five hosts are looked up, so a host past them counts as possibly usable."""
+    hosts = (mx or {}).get("mx_hosts") or {}
+    known = {h: i for h, i in hosts.items() if i.get("resolves") is not None}
+    if all(i["resolves"] for i in known.values()):
+        return "all"
+    ips = set((mx or {}).get("mx_targets_ip") or [])
+    entries = [e.get("host") for e in (mx or {}).get("entries") or [] if e.get("host")]
+    dead = all(h in ips or (h in known and known[h]["resolves"] is False) for h in entries)
+    return "all_missing" if entries and dead else "some_missing"
+
+
+def mx_ip_outcome(mx):
+    """3.5.43: "ip_literal_only" (High) when every MX record holds an IP
+    address, so none is usable and RFC 5321 §5.1 makes delivery an error;
+    "ip_literal" (Medium) when a usable MX host remains; else "clean"."""
+    ips = set((mx or {}).get("mx_targets_ip") or [])
+    if not ips:
+        return "clean"
+    hosts = [e.get("host") for e in (mx or {}).get("entries") or [] if e.get("host")]
+    return "ip_literal_only" if hosts and all(h in ips for h in hosts) else "ip_literal"
+
+
 def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
     """Score SPF, DMARC, and MX for one domain, appending to `pts` list.
     `prefix` is prepended to label names to distinguish source vs redirect target."""
@@ -8025,15 +8052,14 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         # breaks RFC 5321 §5.1. Each has its own fix, so each is its own
         # check. Only scored when MX entries exist.
         _p("MX targets not CNAMEs", "cname_target" if mx.get("mx_targets_cname") else "clean")
-        _p("MX targets are hostnames", "ip_literal" if mx.get("mx_targets_ip") else "clean")
+        _p("MX targets are hostnames", mx_ip_outcome(mx))
 
         # 3.4: every MX host must have an address, and mail servers
         # should have reverse DNS that maps back to them.
         hosts = mx.get("mx_hosts") or {}
         known = [h for h in hosts.values() if h.get("resolves") is not None]
         if known:
-            _p("MX hosts resolve",
-               "all" if all(h["resolves"] for h in known) else "some_missing")
+            _p("MX hosts resolve", mx_resolve_outcome(mx))
         # 3.5.10: two checks. An address with no PTR record is fixed by
         # adding one; a PTR name that doesn't resolve back to the address is
         # fixed by correcting the name or its A/AAAA record. An address

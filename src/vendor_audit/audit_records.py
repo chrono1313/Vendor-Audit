@@ -241,13 +241,13 @@ _CHECK_TEXT = {
         "Email systems stop checking an SPF record that needs more than 10 DNS lookups and give it a permanent error (permerror, RFC 7208 §4.6.4), which DMARC (RFC 9989) counts as an SPF failure. Email you send then has to pass on DKIM alone; without DKIM it's more likely to land in spam or be rejected, and email pretending to be from you is harder to tell apart.",
         "Remove include: entries that are no longer used, or replace them with the provider's IP ranges (which you then have to keep up to date). Check what each include: pulls in, since one provider's record often includes several more."),
     "MX targets not CNAMEs": (
-        "An MX record must point to a host name that has its own A or AAAA records, not to a CNAME (RFC 2181 §10.3).",
-        "Mail servers handle a CNAME target differently, so some mail is delayed or bounced.",
-        "Point the MX record at the host name the CNAME leads to."),
+        "Each MX record must point to a host name with its own A or AAAA records, not to an alias (a CNAME). RFC 2181 §10.3 says the name in an MX record \"must not be an alias\".",
+        "Most mail servers follow the CNAME anyway, but not all do, so some email sent to you can be delayed or bounced back to its sender, and you won't see it happen. RFC 2181 §10.3 also notes that a CNAME costs extra DNS lookups on every delivery, because the server's address can't come back with the MX answer.",
+        "Change the MX record to point at the name the CNAME leads to, which dig CNAME mail.yourdomain.com shows. For example, if mail.yourdomain.com is a CNAME for yourdomain-com.mail.protection.outlook.com, use the second name as the MX target. Your email provider's setup page gives the exact host name."),
     "MX targets are hostnames": (
-        "An MX record must name a host, not an IP address (RFC 5321 §5.1).",
-        "Many mail servers look the address up as if it were a host name, find nothing, and bounce the mail.",
-        "Give the mail server a host name with an A or AAAA record for that address, and point the MX record at the name."),
+        "Each MX record must name a host, not hold an IP address. RFC 5321 §5.1 says the MX record \"MUST contain a domain name\" that returns at least one address record (A or AAAA) when looked up.",
+        "Mail servers treat what's in the MX record as a host name, so an IP address such as 192.0.2.10 is looked up as one, nothing is found, and that MX record can't be used. If it's your only MX record, sending servers must treat that as an error (RFC 5321 §5.1), so email sent to you bounces back to its senders, and you aren't told.",
+        "Give the mail server a host name, such as mail.yourdomain.com, with an A record for its address (or AAAA for IPv6), and point the MX record at that name. If your email provider runs the server, use the host name from its setup page."),
     "DANE TLSA on MX": (
         "DANE publishes the mail server's certificate fingerprint in DNSSEC-signed TLSA records.",
         "It lets a sending server verify the receiving server's certificate and refuse to fall back to plain text.",
@@ -434,9 +434,9 @@ _CHECK_TEXT = {
         "Without that record, email systems ignore the address and send it no reports. If it's your only rua= address, you get no DMARC reports at all, so you can't see someone sending email in your name, or your own services whose email is failing. The rule exists so that nobody can point DMARC reports at someone else's mailbox and flood it.",
         "Ask the reporting service to publish yourdomain.com._report._dmarc.<their domain> TXT \"v=DMARC1\", or send reports to an address in your own domain. The report lists each address that isn't authorized."),
     "MX hosts resolve": (
-        "Every host an MX record names must have an A or AAAA record.",
-        "Mail sent to a host with no address is delayed and then bounced.",
-        "Remove MX records for hosts that no longer exist, or give the host its address records back."),
+        "Every host an MX record names must have an address: an A record (IPv4) or an AAAA record (IPv6). RFC 5321 §5.1 says the name in an MX record \"MUST return at least one address record\".",
+        "Sending servers can't connect to a host with no address, so they skip it and try your next MX host, which costs time on every delivery. If none of your MX hosts has an address, RFC 5321 §5.1 says senders must treat that as an error, so email sent to you bounces back to its senders, and you aren't told. This usually happens after a move to a new email provider, when the old provider's host names are deleted but their MX records are left behind.",
+        "Remove MX records for hosts that no longer exist, or give the host its address records back. If you changed email provider, your MX records should list only the new provider's host names, from its setup page."),
     "MX reverse DNS": (
         "Each mail server address should have a reverse DNS (PTR) name.",
         "Large mail providers check this for servers that send mail, and junk or refuse mail from servers without one.",

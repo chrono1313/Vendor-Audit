@@ -47,7 +47,7 @@ PAGES = {
     },
     "dmarc": {
         "group": "Email", "name": "DMARC",
-        "title": "DMARC: moving from p=none to p=reject, sp=, pct= and reports",
+        "title": "DMARC: moving from p=none to p=reject, subdomains, alignment and reports",
         "h1": "DMARC (Domain-based Message Authentication, Reporting and Conformance)",
         "description": ("How DMARC uses SPF and DKIM to stop spoofed mail, how to move from p=none to p=reject, "
                         "subdomain policy and reporting, and the DMARC checks Vendor Audit runs."),

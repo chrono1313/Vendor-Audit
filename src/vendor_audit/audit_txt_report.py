@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.42"
+__version__ = "3.5.43"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -616,16 +616,16 @@ EXPLANATIONS = {
         # line break; the text report gives it its own line).
         "fix":  "Publish a v=spf1 record that lists your senders and ends with ~all.\nA domain that sends no mail needs \"v=spf1 -all\".",
         "details": [
-            "Sender Policy Framework (SPF, RFC 7208) is published as a DNS TXT record on your domain. When a receiving mail server gets a message claiming to be from your domain, it can read the SPF record and check whether the sending IP appears on your authorized list. If it doesn't, the receiver applies whatever policy your record's qualifier specifies.",
-            "The qualifier — the symbol before all at the end of the record — says what receivers should do with mail from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 says receivers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. A domain that sends mail should end with ~all and enforce with DMARC: DMARC counts only an SPF pass, so ~all and -all give it the same answer, and RFC 9989 §7.1 warns that some email systems act on -all before DMARC runs, rejecting email DKIM would have passed, such as forwarded messages, and that those rejections never appear in DMARC reports. M3AAWG recommends ~all for domains that send mail, and v=spf1 -all for domains that send none.",
+            "Sender Policy Framework (SPF, RFC 7208) is published as a DNS TXT record on your domain. When a mail server receives a message claiming to be from your domain, it reads your SPF record and checks whether the sending server's IP address is on your list. If it isn't, the server handles the message according to the ending of your record.",
+            "The qualifier — the symbol before all at the end of the record — says what receiving mail servers should do with email from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 §8.5 says mail servers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. A domain that sends mail should end with ~all and enforce with DMARC: DMARC counts only an SPF pass, so ~all and -all give it the same answer, and RFC 9989 §7.1 warns that some email systems act on -all before DMARC runs, rejecting email DKIM would have passed, such as forwarded messages, and that those rejections never appear in DMARC reports. M3AAWG recommends ~all for domains that send mail, and v=spf1 -all for domains that send none.",
             # 3.4.6: a (heading, text) pair renders as a short titled paragraph.
             ("Domains that don't send email.",
-             "A domain that never sends email still needs SPF. Parked, redirect-only and brand-protection domains look legitimate to recipients, and attackers pick them because nobody watches them. Publish three records: v=spf1 -all as SPF (no server may send for the domain), a null MX of 0 . (RFC 7505: the domain accepts no mail), and a DMARC record of v=DMARC1; p=reject (receivers reject anything claiming to come from it). Together they tell every receiver that mail from this domain is always forged."),
+             "A domain that never sends email still needs SPF. Parked, redirect-only and brand-protection domains look legitimate to recipients, and attackers pick them because nobody watches them. Publish three records: v=spf1 -all as SPF (no server may send for the domain), a null MX of 0 . (RFC 7505: the domain accepts no mail), and a DMARC record of v=DMARC1; p=reject (reject anything claiming to come from it). Together they tell every mail server that email claiming to come from this domain is always fake."),
             # 3.5.14: corrected (include: is a mechanism, redirect= a modifier;
             # a, mx, ptr and exists count too; PermError is a failure, not a
             # silent one). These paragraphs are also the /learn/spf page.
-            "SPF has a well-known limit: evaluating a record may trigger at most 10 DNS lookups (RFC 7208 §4.6.4). The include:, a, mx, ptr and exists mechanisms and the redirect= modifier each count, and so do the lookups inside every record an include: pulls in. Past the limit the check ends in a permanent error (PermError), which receivers and DMARC treat as a failure, so the record no longer protects the domain. If you use several SaaS providers (marketing, transactional, helpdesk) you can hit the limit quickly: remove senders you no longer use, or replace includes with the providers' IP ranges, which you then have to keep up to date.",
-            "SPF breaks when mail is forwarded. A mailing list or an auto-forward passes the message on from its own server, which isn't on your list, so SPF fails at the next receiver unless the forwarder rewrites the envelope sender. DKIM covers that case: it signs the message itself, so the signature survives forwarding. DMARC then asks receivers to require that SPF or DKIM passes for the domain in the From address. A complete setup uses all three.",
+            "SPF has a well-known limit: evaluating a record may trigger at most 10 DNS lookups (RFC 7208 §4.6.4). The include:, a, mx, ptr and exists mechanisms and the redirect= modifier each count, and so do the lookups inside every record an include: pulls in. Past the limit the check ends in a permanent error (PermError), which mail servers and DMARC (RFC 9989) treat as a failure, so the record no longer protects your domain and email you send has to pass on DKIM alone. If you use several SaaS providers (marketing, transactional, helpdesk) you can hit the limit quickly: remove senders you no longer use, or replace includes with the providers' IP ranges, which you then have to keep up to date.",
+            "SPF breaks when mail is forwarded. A mailing list or an auto-forward passes the message on from its own server, which isn't on your list, so SPF fails at the next mail server unless the forwarder rewrites the envelope sender. DKIM covers that case: it signs the message itself, so the signature survives forwarding. DMARC then asks mail servers to require that SPF or DKIM passes for the domain in the From address. A complete setup uses all three.",
         ],
     },
     "dmarc": {
@@ -633,9 +633,9 @@ EXPLANATIONS = {
         "why":  "Without DMARC at p=reject, email that pretends to be from you (spoofing), such as fake invoices, password-reset links or messages from your CEO, can reach your customers, partners and staff. DMARC (RFC 9989) checks that SPF or DKIM passes for the domain in the visible From address; p= says what to do with email where neither does: none (deliver it), quarantine (send it to spam), reject (refuse it).",
         "fix":  "Publish a DMARC record with p=reject and a rua= reporting address, so you also see who sends email in your name. Most domains start at p=none, read the reports for a few weeks, then move to quarantine and reject.\nA domain that sends no mail needs \"v=DMARC1; p=reject\".",
         "details": [
-            "Domain-based Message Authentication, Reporting, and Conformance (DMARC, RFC 9989, which replaced RFC 7489 in May 2026) is published as a DNS TXT record at _dmarc.<domain>. It binds together SPF and DKIM and tells receivers what to do when a message fails both — reject it, quarantine it, or just observe (none).",
+            "Domain-based Message Authentication, Reporting, and Conformance (DMARC, RFC 9989, which replaced RFC 7489 in May 2026) is published as a DNS TXT record at _dmarc.<domain>. It binds together SPF and DKIM and tells mail servers what to do when a message fails both — reject it, quarantine it, or just observe (none).",
             "Large mailbox providers require DMARC from senders in bulk. Since 2024, Gmail and Yahoo require a DMARC record (at least p=none, and the DMARC check must pass) from anyone sending them 5,000 or more messages a day; email from a domain without one may be rejected or sent to spam. p=none meets the requirement, but only p=quarantine or p=reject protects the domain from being spoofed.",
-            "Deployment is typically a progression. Operators start at p=none with rua= reporting enabled to gather data on what's sending mail under their domain (legitimate or otherwise). After a few weeks of reports, they identify and authorise legitimate senders, then move to p=quarantine (spam-folder) and finally p=reject (drop). Jumping straight to p=reject without observation usually breaks something legitimate — newsletters, ticketing systems, payroll mail.",
+            "Deployment is typically a progression. Domain owners start at p=none with rua= reporting enabled to gather data on what's sending mail under their domain (legitimate or otherwise). After a few weeks of reports, they identify and authorize legitimate senders, then move to p=quarantine (spam-folder) and finally p=reject (drop). Jumping straight to p=reject without observation usually breaks something legitimate — newsletters, ticketing systems, payroll mail.",
             "A few directives matter beyond the policy itself. sp= sets the policy for subdomains; without it they inherit p=, and sp=none leaves them unprotected even under p=reject. rua= names the address(es) to receive aggregate XML reports (RFC 9990) — without it you have no visibility into what's hitting your domain. pct=, which applied the policy to only a percentage of failing mail, was removed in RFC 9989 because email systems applied it unpredictably; t=y (testing mode) replaces it.",
             "DMARC enforces alignment, not just authentication. SPF must pass for the envelope-from domain that aligns with the From: header domain (relaxed alignment is the common default). DKIM must pass on a signature whose d= domain aligns with the From: header. A message can pass SPF for some other domain and still fail DMARC because the domains don't align — this is the property that actually stops spoofing.",
             "adkim= and aspf= choose relaxed alignment (r, the default: any subdomain of the From domain counts) or strict (s: the exact domain). RFC 9989 §11.8 describes the trade-off: with relaxed alignment, anyone who controls DNS for one of your subdomains can send email that passes DMARC for your main domain; strict closes that, but fails email from services that use a subdomain for bounces or signing. The RFC leaves the choice to the domain owner (§4.4), so Vendor Audit shows relaxed alignment as Info rather than rating it.",
@@ -685,14 +685,14 @@ EXPLANATIONS = {
         ],
     },
     "mx": {
-        "what": "MX (Mail Exchanger) records in DNS list the servers that receive mail for your domain.",
-        "why":  "Every domain should publish MX records: real ones if it receives mail, or a Null MX (RFC 7505) if it doesn't, so senders get a clear answer instead of falling back to the web server.",
-        "fix":  "Publish MX records pointing to your mail provider, or — if the domain sends/receives no mail — publish a Null MX (a single MX record with priority 0 and target \".\") per RFC 7505.",
+        "what": "MX (Mail Exchanger) records in DNS list the servers that receive email for your domain (RFC 5321 §5.1).",
+        "why":  "If your MX records are wrong, email sent to you is delayed, bounced back to the sender, or lost, and you usually don't find out, because the bounce goes to the sender, not to you. A domain that receives no email should say so with a Null MX (RFC 7505): email sent to it then bounces at once, instead of senders trying your web server and retrying for days.",
+        "fix":  "Point your MX records at the host names your email provider gives you. If the domain receives no email, publish a Null MX: a single MX record with priority 0 and the target \".\" (RFC 7505).",
         "details": [
             "MX records are the directory entry that tells the world which servers receive mail for your domain. They're consulted before any SMTP delivery: a sender looks up MX <your-domain>, picks the record with the lowest preference number, and connects to that host. Each MX entry is a (preference, hostname) pair; the lowest number is tried first, and the others are fallbacks.",
-            "A domain that sends or receives mail must publish MX records. A domain that does neither — many marketing domains, redirect-only domains, brand-protection registrations — should publish a Null MX (RFC 7505): a single MX record with priority 0 and the target \".\" (a literal period). This tells senders the domain accepts no mail, so they bounce a message immediately instead of retrying for days, and lets receivers reject mail that claims to come from the domain.",
+            "A domain that sends or receives mail must publish MX records. A domain that does neither — many marketing domains, redirect-only domains, brand-protection registrations — should publish a Null MX (RFC 7505): a single MX record with priority 0 and the target \".\" (a literal period). This tells senders the domain accepts no mail, so they bounce a message immediately instead of retrying for days, and lets mail servers reject email that claims to come from the domain.",
             "Without an MX record, sending servers fall back to the A or AAAA record of the apex domain (RFC 5321 §5.1) — meaning your web server suddenly fields SMTP traffic. That's never desirable: at best it's wasted load, at worst it accepts mail you can't see. A Null MX prevents that fallback path entirely.",
-            "Multiple MX records with different priorities give you geographic and provider redundancy. Two records with preference 10 and 20 mean senders try the preference-10 host first and fall back to the preference-20 host if it's unreachable — useful for split between primary and secondary mail providers, or between regions of the same provider.",
+            "Multiple MX records with different priorities give you geographic and provider redundancy. Two records with preference 10 and 20 mean senders try the preference-10 host first and fall back to the preference-20 host if it's unreachable — useful for splitting between primary and secondary mail providers, or between regions of the same provider.",
         ],
     },
     "mail_transport": {
@@ -1966,12 +1966,18 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 out.append("")
             for tgt in mx_targets_ip:
                 out.append(_status("fail",
-                    f"MX target is an IP literal: {tgt} \u2014 violates RFC 5321 \u00a75.1; "
-                    f"sending MTAs may refuse or skip hostname-keyed checks", check=chk + "MX targets are hostnames"))
+                    f"MX target is an IP address: {tgt} \u2014 mail servers look it up as a host name and find "
+                    f"nothing, so email sent to you can bounce (RFC 5321 \u00a75.1)", check=chk + "MX targets are hostnames"))
+            # 3.5.43: when every MX record is an address, none is usable.
+            from .audit_checks import mx_ip_outcome
+            if mx_ip_outcome(mx) == "ip_literal_only":
+                out.append(_status("fail",
+                    "None of your MX records names a host, so email sent to you from outside bounces",
+                    check=chk + "MX targets are hostnames"))
             for tgt in mx_targets_cname:
                 out.append(_status("fail",
-                    f"MX target is a CNAME: {tgt} \u2014 violates RFC 2181 \u00a710.3; "
-                    f"some receivers may bounce", check=chk + "MX targets not CNAMEs"))
+                    f"MX target is a CNAME: {tgt} \u2014 some email sent to you can be delayed or bounced "
+                    f"(RFC 2181 \u00a710.3)", check=chk + "MX targets not CNAMEs"))
 
             # 3.4: every MX host has an address, with reverse DNS that maps back.
             hosts = mx.get("mx_hosts") or {}
@@ -1980,8 +1986,12 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 missing = [h for h, i in hosts.items() if i.get("resolves") is False]
                 for h in missing:
                     out.append(_status("fail",
-                        f"MX host {h} has no A or AAAA record — mail routed to it bounces",
-                        check=chk + "MX hosts resolve"))
+                        f"MX host {h} has no address (A or AAAA record) — senders skip it, so email sent to you can "
+                        "be delayed (RFC 5321 §5.1)", check=chk + "MX hosts resolve"))
+                from .audit_checks import mx_resolve_outcome
+                if missing and mx_resolve_outcome(mx) == "all_missing":
+                    out.append(_status("fail", "None of your MX hosts has an address, so email sent to you from "
+                                       "outside bounces", check=chk + "MX hosts resolve"))
                 if not missing and all(i.get("resolves") for i in hosts.values()):
                     out.append(_status("pass", "Every MX host has an address", check=chk + "MX hosts resolve"))
                 # 3.5.10: no PTR and a PTR that doesn't map back are two checks.
