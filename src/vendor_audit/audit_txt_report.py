@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.50"
+__version__ = "3.5.51"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -764,11 +764,11 @@ EXPLANATIONS = {
         ],
     },
     "http_redirect": {
-        "what": "Plain HTTP requests should redirect to HTTPS so users are never served content over an unencrypted channel.",
-        "why":  "Without redirect, content served over HTTP can be read or modified by anyone on the network — including injected malicious scripts.",
-        "fix":  "Configure your web server to 301-redirect all http:// URLs to their https:// equivalents.",
+        "what": "Plain-HTTP requests to your site should redirect to HTTPS, so visitors are never served a page over an unencrypted connection.",
+        "why":  "Without the redirect, a visitor who types your name or follows an old http:// link gets an unencrypted page, which anyone on the network can read or change, for example by injecting a script that steals what they type.",
+        "fix":  "Configure your web server to 301-redirect every http:// URL to the same https:// URL (RFC 6797 §7.2).",
         "details": [
-            "Every modern HTTPS deployment should redirect plain-HTTP requests to HTTPS. Without the redirect, anyone on the network path between the user and your server can read or alter the response — and in practice this means injecting tracking, ads, or hostile JavaScript into pages that should have been encrypted. Public WiFi, hotel networks, and (historically) some ISPs have all done this at scale.",
+            "Every modern HTTPS deployment should redirect plain-HTTP requests to HTTPS. Without the redirect, anyone on the network path between the user and your server can read or alter the response — and in practice this means injecting tracking, ads, or hostile JavaScript into pages that should have been encrypted. Public Wi-Fi, hotel networks, and (historically) some ISPs have all done this at scale.",
             "The redirect should happen on the same hostname before any cross-host redirect. http://example.com should go to https://example.com, not directly to https://www.example.com. Why? Because HSTS is set on the host the browser landed on first — if you skip the same-host hop, the browser never sees an HSTS header for the apex domain and the next plain-HTTP request to example.com is again unprotected.",
             "Use 301 (Moved Permanently) rather than 302 — browsers cache 301s aggressively, which means subsequent visits skip the plaintext request entirely even before HSTS kicks in. A server that doesn't listen on port 80 at all also serves nothing over plain HTTP, and this audit counts that as a pass. Visitors who type the bare name then get an error instead of the site, though, so a 301 redirect is the better choice.",
         ],
@@ -776,8 +776,8 @@ EXPLANATIONS = {
     "http": {
         # 3.5.14: about this topic's own checks (first-hop redirect, www and
         # apex); HTTP/2 and HTTP/3 are under "http_version".
-        "what": "How the site's addresses lead visitors to it: the first redirect from http://, and whether the bare domain and its www form both work and lead to one site.",
-        "why":  "A first redirect to a different host skips HSTS on the name the visitor typed; a form with no DNS records gives some visitors an error; two separate sites split visitors and search results.",
+        "what": "How your site's addresses lead visitors to it: the first redirect from http://, and whether the bare domain and its www form both work and lead to one site.",
+        "why":  "A first redirect to a different host leaves the name the visitor typed without HSTS; a form with no DNS records gives visitors who type it an error; two separate copies of your site split visitors, logins and search results.",
         "fix":  "Redirect http://<domain> to https://<domain> on the same host first; publish DNS records for both the apex and www, and 301-redirect one form to the other.",
         "details": [
             "First-hop redirect hygiene is the small but important detail of redirecting users to HTTPS on the same host before redirecting anywhere else. http://example.com should land on https://example.com, which can then redirect to https://www.example.com. Skipping that step (going straight to the www variant) means the apex domain never gets an HSTS header for the user's browser, leaving the next plain-HTTP visit to example.com unprotected.",
@@ -786,7 +786,7 @@ EXPLANATIONS = {
     },
     "http_version": {
         "what": "The HTTP versions the site offers: HTTP/1.1, HTTP/2 or HTTP/3.",
-        "why":  "A site that offers only HTTP/1.1 is running older software, or has never turned HTTP/2 on, and misses the speed of the newer versions. It can also point to a security risk this audit can't see directly: HTTP/1.1 marks where a request ends in two ambiguous ways, so where a proxy or CDN passes requests to the server behind it over HTTP/1.1 and the two disagree, an attacker can smuggle a hidden request through (request smuggling, or desync) to hijack other visitors' responses, poison caches or slip past security controls. HTTP/2 and HTTP/3 frame every request exactly; HTTP/3 is also faster on mobile and high-latency links.",
+        "why":  "A site that offers only HTTP/1.1 is slower for visitors, and usually means older software or HTTP/2 never turned on. It can also point to a security risk this audit can't see directly: HTTP/1.1 marks where a request ends in two ambiguous ways, so where a proxy or CDN passes requests to the server behind it over HTTP/1.1 and the two disagree, an attacker can smuggle a hidden request through (request smuggling, or desync) to hijack other visitors' responses, poison caches or slip past security controls. HTTP/2 and HTTP/3 frame every request exactly; HTTP/3 is also faster on mobile and high-latency links.",
         "fix":  "Enable HTTP/2 and HTTP/3 at the web server or CDN, and use HTTP/2 between any proxy or CDN and the origin server as well.",
         "details": [
             "HTTP/2 (originally RFC 7540 in 2015, current revision RFC 9113 in 2022) and HTTP/3 (RFC 9114, 2022) are the modern HTTP transports. HTTP/2 multiplexes many requests over a single TCP connection, eliminating the connection-pool overhead of HTTP/1.1 and the artificial sharding workarounds (multiple subdomains, sprite sheets) sites used to need. HTTP/3 takes the same idea to UDP via QUIC, improving handshake latency and resilience to packet loss.",
@@ -798,35 +798,35 @@ EXPLANATIONS = {
     "server_disclosure": {
         "what": "The Server and X-Powered-By headers can reveal the exact software and version running on your server.",
         "why":  "Disclosure helps attackers match your server to known vulnerabilities and saves them time when targeting your stack specifically.",
-        "fix":  "Configure your web server to suppress or genericise these headers (e.g. ServerTokens Prod in Apache, server_tokens off in Nginx).",
+        "fix":  "Configure your web server to remove these headers or make them generic (ServerTokens Prod in Apache, server_tokens off in nginx).",
         "details": [
-            "The Server response header was originally meant to identify the web server software for diagnostic purposes. In practice it's now a fingerprint that helps attackers narrow their tooling — a Server: Apache/2.4.41 (Ubuntu) header tells anyone scanning the internet exactly which CVE list applies and what default paths to probe. The OWASP information leakage guidance recommends suppressing or genericising it.",
+            "The Server response header was originally meant to identify the web server software for diagnostic purposes. In practice it's now a fingerprint that helps attackers narrow their tooling — a Server: Apache/2.4.41 (Ubuntu) header tells anyone scanning the internet exactly which CVE list applies and what default paths to probe. The OWASP information leakage guidance recommends removing it or making it generic.",
             "X-Powered-By is the same problem one layer up: a header advertising PHP/7.4.3 or ASP.NET/4.8 invites application-level attacks. Most application frameworks emit it by default and most operators forget to disable it. Removing it costs nothing, and you lose nothing your own logs don't already tell you.",
             "A reasonable middle ground is to keep a generic Server: nginx without the version, or to suppress entirely. Some load balancers and CDNs override the header to identify themselves (Server: cloudflare); that's defensible because the CDN is the attack surface anyway and has its own hardening, but the origin should still suppress its own identification.",
             "Vendor Audit also reports detected technology stacks (Drupal, WordPress, etc.) inferred from response headers and HTML markers. These detections aren't scored — they're informational, useful when correlating with known vulnerabilities or with the EOL library check.",
-            "The audit also compares the server's Date header with the real time. A clock that is more than a few minutes off breaks certificate checks, signed tokens (OAuth, SAML) and log correlation; it usually means the server isn't synchronised with NTP.",
+            "The audit also compares the server's Date header with the real time. A clock that is more than a few minutes off breaks certificate checks, signed tokens (OAuth, SAML) and log correlation; it usually means the server isn't synchronized with NTP.",
         ],
     },
     "csp": {
         "what": "Content Security Policy is a header telling the browser which sources of scripts, styles, and other resources are allowed to load.",
-        "why":  "If any other vulnerability allows script injection on your site, a strong CSP is what limits the damage.",
+        "why":  "If an attacker finds a way to inject a script into your site (cross-site scripting), a strong CSP stops the browser running it. Without one, the script can steal your visitors' sessions, read what they type and act as them.",
         "fix":  "Start with Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none' and tighten further; avoid 'unsafe-inline'.",
         "details": [
-            "Content Security Policy (CSP, W3C standard) is a defence-in-depth layer for cross-site scripting (XSS). It doesn't prevent XSS bugs from existing in your code — that's input validation's job — but it constrains what an injected script can actually do. A well-configured CSP can turn an exploitable XSS bug into one that does nothing, because the browser refuses to run the attacker's script.",
+            "Content Security Policy (CSP, W3C standard) is a defense-in-depth layer for cross-site scripting (XSS). It doesn't prevent XSS bugs from existing in your code — that's input validation's job — but it constrains what an injected script can actually do. A well-configured CSP can turn an exploitable XSS bug into one that does nothing, because the browser refuses to run the attacker's script.",
             "The most important directives are script-src, object-src, base-uri, frame-ancestors, and form-action. script-src controls where JavaScript can come from — the strongest configurations use a per-request nonce or content hash with 'strict-dynamic'. object-src 'none' blocks legacy plugin content (Flash, Java applets) which has been a perennial source of CSP bypasses. base-uri restricts the <base> tag, which can otherwise rewrite all relative URLs in a page. frame-ancestors is the modern replacement for X-Frame-Options.",
             "Common pitfalls: 'unsafe-inline' in script-src defeats most of CSP's value (it permits inline <script> blocks, which is exactly what most XSS injects). data: URLs in script-src or object-src likewise allow attacker-controlled inline payloads. Wildcard sources (*) or scheme-only sources (https:) are too permissive for production. The Google CSP Evaluator at https://csp-evaluator.withgoogle.com/ is excellent for catching these.",
             "Roll out incrementally with Content-Security-Policy-Report-Only, which logs violations to a reporting endpoint without blocking. Watch the reports for a few weeks, identify legitimate sources you missed, refine the policy, then switch to enforcing Content-Security-Policy. Don't try to write a perfect policy on the first attempt — incremental is the only way that doesn't break the site.",
         ],
     },
     "security_headers": {
-        "what": "X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy harden the browser against common attack patterns.",
-        "why":  "Each closes a specific class of vulnerability: clickjacking, MIME sniffing, referrer leakage, and unauthorised feature access.",
+        "what": "X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy tell browsers to block common attacks on your visitors.",
+        "why":  "Each closes a specific attack: clickjacking (another site framing yours to trick clicks), file-type guessing (MIME sniffing), your page addresses leaking to other sites, and scripts asking for camera or location access you don't use.",
         "fix":  "Add all four headers in your web server config; sensible defaults are DENY, nosniff, strict-origin-when-cross-origin, and a Permissions-Policy that turns off features you don't use (camera=(), microphone=(), geolocation=()).",
         "details": [
-            "X-Frame-Options: DENY (or SAMEORIGIN) prevents your pages from being embedded in <frame>, <iframe>, <object>, or <embed> on other sites. This blocks clickjacking, where an attacker frames your login page transparently over their own UI and tricks the user into clicking on your form. CSP's frame-ancestors directive supersedes X-Frame-Options for modern browsers, but X-Frame-Options is still a defence for users on older browsers.",
+            "X-Frame-Options: DENY (or SAMEORIGIN) prevents your pages from being embedded in <frame>, <iframe>, <object>, or <embed> on other sites. This blocks clickjacking, where an attacker frames your login page transparently over their own UI and tricks the user into clicking on your form. CSP's frame-ancestors directive supersedes X-Frame-Options for modern browsers, but X-Frame-Options is still a defense for users on older browsers.",
             "X-Content-Type-Options: nosniff disables MIME-type sniffing. Browsers historically tried to guess the content type of a response when the Content-Type header was missing or generic — useful for legacy sites, but exploitable when an attacker can upload a file that gets served with a permissive content type. nosniff turns the guessing off; the browser uses the declared Content-Type or refuses to interpret the file.",
-            "Referrer-Policy controls what's sent in the Referer header when a user clicks a link from your site. The default browser behaviour (strict-origin-when-cross-origin) sends only the origin to cross-origin destinations and the full URL to same-origin destinations. Stricter values like no-referrer or same-origin reduce information leakage further; weaker values like unsafe-url leak full URLs over HTTP and should never be used.",
-            "Permissions-Policy (formerly Feature-Policy) controls which browser APIs your site can use — camera, microphone, geolocation, payment, USB, etc. An empty allowlist for sensitive features (geolocation=(), camera=()) means even an XSS injection can't trigger a permission prompt. This is mostly useful as a defence in depth: most sites don't need most APIs, and turning them off costs nothing.",
+            "Referrer-Policy controls what's sent in the Referer header when a user clicks a link from your site. The default browser behavior (strict-origin-when-cross-origin) sends only the origin to cross-origin destinations and the full URL to same-origin destinations. Stricter values like no-referrer or same-origin reduce information leakage further; weaker values like unsafe-url leak full URLs over HTTP and should never be used.",
+            "Permissions-Policy (formerly Feature-Policy) controls which browser APIs your site can use — camera, microphone, geolocation, payment, USB, etc. An empty allowlist for sensitive features (geolocation=(), camera=()) means even an XSS injection can't trigger a permission prompt. This is mostly useful as a defense in depth: most sites don't need most APIs, and turning them off costs nothing.",
             "Two more headers worth setting: Cross-Origin-Opener-Policy: same-origin isolates your tab's browsing context from cross-origin pages, defending against tab-nabbing and Spectre-class attacks. Cross-Origin-Resource-Policy: same-origin (or same-site) prevents your resources from being loaded by cross-origin pages, blocking some categories of resource-timing side channels.",
             "Three headers are obsolete and should be removed. X-XSS-Protection switched on a filter that browsers have since removed, and its filtering mode could itself introduce flaws, so send none (or 0). Public-Key-Pins (HPKP) pinned certificate keys and could lock visitors out when keys changed; browsers dropped it. Expect-CT asked for Certificate Transparency, which browsers now require anyway.",
         ],
@@ -3161,7 +3161,7 @@ def _render_http_section(data):
         final = wau.get("apex_final") or wau.get("www_final")
         where = f"both land on {final}" if final else f"{apex_h} \u2194 {www_h}"
         parts.append(_status("pass",
-            f"Apex and www unified ({where})", check="www and apex unified"))
+            f"Your bare and www names lead to the same site ({where})", check="www and apex unified"))
     elif wau_outcome == "canonical":
         apex_h = wau.get("apex_host", "")
         www_h  = wau.get("www_host", "")
@@ -3176,8 +3176,8 @@ def _render_http_section(data):
         canon = [f"{h} names {c}" for h, c in ((apex_h, wau.get("apex_canonical")),
                                                 (www_h, wau.get("www_canonical"))) if c]
         parts.append(_status("fail",
-            f"Apex and www serve separate pages \u2014 neither {apex_h} nor {www_h} "
-            f"redirects to the other", check="www and apex unified",
+            f"{apex_h} and {www_h} serve separate pages and neither redirects to the other \u2014 search engines "
+            f"see two copies, and visitors can land on different versions", check="www and apex unified",
             note_lines=[("rel=canonical: " + "; ".join(canon) + " (both pages must name the same one)")
                         if canon else "Neither page names a canonical address (rel=canonical)"]))
     elif wau_outcome == "half_missing":
@@ -3186,14 +3186,14 @@ def _render_http_section(data):
             apex_h = wau.get("apex_host", "")
             www_h  = wau.get("www_host", "")
             parts.append(_status("fail",
-                f"Apex {apex_h} has no A/AAAA records \u2014 users typing the bare "
-                f"domain get a DNS error (web/TLS audited at {www_h} via fallback)", check="www and apex resolve"))
+                f"{apex_h} has no address records (A or AAAA) \u2014 visitors who type it without www get a DNS "
+                f"error (the website and TLS were audited at {www_h} instead)", check="www and apex resolve"))
         else:  # "www"
             apex_h = wau.get("apex_host", "")
             www_h  = wau.get("www_host", "")
             parts.append(_status("fail",
-                f"www variant {www_h} has no A/AAAA records \u2014 users typing the "
-                f"www form get a DNS error", check="www and apex resolve"))
+                f"{www_h} has no address records (A or AAAA) \u2014 visitors who type www get a DNS error",
+                check="www and apex resolve"))
     # wau_outcome == "not_scored" or missing: no row emitted
 
     http3       = server.get("http3_advertised")
@@ -3203,10 +3203,12 @@ def _render_http_section(data):
         alt_note = [f"Alt-Svc: {alt_svc_val}"] if alt_svc_val else None
         parts.append(_status("pass", "HTTP/3 advertised", note_lines=alt_note, check="HTTP version"))
     elif hv_ver == "HTTP/2":
-        parts.append(_status("warn", "HTTP/2 supported, HTTP/3 not advertised", check="HTTP version"))
+        parts.append(_status("warn", "HTTP/2 supported, HTTP/3 not advertised — visitors on mobile and high-latency "
+                             "connections miss the faster version (RFC 9114)", check="HTTP version"))
     elif hv_ver == "HTTP/1.1":
         parts.append(_status("fail",
-            "HTTP/1.1 only — the server offers neither HTTP/2 nor HTTP/3", check="HTTP version"))
+            "HTTP/1.1 only — slower for visitors, and where a proxy or CDN uses HTTP/1.1 behind it too, open to "
+            "request smuggling (desync)", check="HTTP version"))
     elif hv.get("error"):
         parts.append(_status("info",
             f"HTTP version check failed: {hv['error']}", check="HTTP version"))
@@ -3222,7 +3224,8 @@ def _render_http_section(data):
         parts.append(_status("pass", "HTTPS DNS record published" + (f" ({'; '.join(extra)})" if extra else ""),
                              check="HTTPS DNS record"))
     elif https_rr.get("present") is False:
-        parts.append(_status("info", "No HTTPS DNS record (RFC 9460) — optional", check="HTTPS DNS record"))
+        parts.append(_status("info", "No HTTPS DNS record (RFC 9460) — optional; browsers learn your site's HTTPS and "
+                             "HTTP/3 support only after connecting", check="HTTPS DNS record"))
 
     hr_status = http_redir.get("status")
     hr_detail = http_redir.get("detail", "")
@@ -3246,7 +3249,8 @@ def _render_http_section(data):
                              note_lines=notes, check="HTTP→HTTPS redirect"))
     elif hr_status == "https_downgrade":
         # 3.5.36
-        parts.append(_status("fail", "HTTPS redirects back to plain HTTP",
+        parts.append(_status("fail", "HTTPS redirects back to plain HTTP — visitors end up on an unencrypted page "
+                             "anyone on the network can read or change",
                              note_lines=[hr_detail, f"Verify with: curl -sIL https://{data.audit_domain}"],
                              check="HTTP→HTTPS redirect"))
     elif hr_status == "http_available":
@@ -3257,7 +3261,8 @@ def _render_http_section(data):
             notes.append(trimmed)
         notes.append(verify)
         parts.append(_status("fail",
-            "Page is accessible over plain HTTP",
+            "Your site is served over plain HTTP without a redirect to HTTPS — anyone on the network can read or change "
+            "those pages (RFC 6797 §7.2)",
             note_lines=notes, check="HTTP→HTTPS redirect"))
     elif hr_status == "http_error":
         sc = http_redir.get("status_code", "")
@@ -3265,7 +3270,7 @@ def _render_http_section(data):
         # Port 80 returned 4xx/5xx without redirecting. Treated as a pass
         # because the security outcome (no plaintext content) is achieved.
         parts.append(_status("pass",
-            f"HTTP port 80 refuses plaintext (status {sc} from http://{data.audit_domain})",
+            f"Plain HTTP doesn't serve your site (status {sc} from http://{data.audit_domain})",
             note_lines=[verify], check="HTTP→HTTPS redirect"))
     elif hr_status == "no_answer":
         # 3.5.32: connected, but no answer in time: not "not reachable".
@@ -3392,10 +3397,11 @@ def _render_server_disclosure_section(data):
             f"Server: {val} — reverse proxy / CDN", check="Server header"))
     elif kind == "origin_with_version":
         parts.append(_status("fail",
-            f"Server: {val} — software version disclosed", check="Server header"))
+            f"Server: {val} — reveals your software and version, so attackers can match it to known "
+            "vulnerabilities (RFC 9110 §10.2.4)", check="Server header"))
     elif kind == "origin_no_version":
         parts.append(_status("warn",
-            f"Server: {val} — origin server exposed (no version)", check="Server header"))
+            f"Server: {val} — names your web server software (no version)", check="Server header"))
     else:
         if val:
             parts.append(_status("warn",
@@ -3403,7 +3409,8 @@ def _render_server_disclosure_section(data):
 
     if srv.get("x_powered_by"):
         parts.append(_status("fail",
-            f"X-Powered-By: {srv['x_powered_by']} — technology disclosed", check="X-Powered-By absent"))
+            f"X-Powered-By: {srv['x_powered_by']} — reveals the technology behind your site, so attackers can match "
+            "it to known vulnerabilities", check="X-Powered-By absent"))
     else:
         parts.append(_status("pass", "X-Powered-By header not present", check="X-Powered-By absent"))
 
@@ -3613,10 +3620,16 @@ def _render_browser_security_headers_section(data):
             "Content-Security-Policy present but appears permissive (wildcard src detected)"))
     elif srv.get("csp_report_only"):
         parts.append(_status("fail",
-            "Content-Security-Policy is only sent as Report-Only — violations are logged, nothing is blocked",
+            "Content-Security-Policy-Report-Only only — browsers report violations but block nothing, so your "
+            "visitors aren't protected from injected scripts (CSP Level 3)",
             check="CSP script-src safety"))
     else:
-        parts.append(_status("warn", "Content-Security-Policy not set", check="CSP script-src safety"))
+        parts.append(_status("warn", "Content-Security-Policy not set — a script injected into your page runs with "
+                             "full access to your visitors' sessions", check="CSP script-src safety"))
+    # 3.5.51: each point once — the Report-Only and clickjacking lines below
+    # repeated the ones above.
+    said_report_only = bool(srv.get("csp_report_only")) and csp_q not in ("present", "permissive")
+    said_no_framing = False
 
     if csp_a.get("present"):
         sso = csp_a.get("script_src_outcome")
@@ -3628,13 +3641,16 @@ def _render_browser_security_headers_section(data):
                 "CSP script-src: nonce/hash present", check="CSP script-src safety"))
         elif sso == "host_allowlist":
             parts.append(_status("warn",
-                "CSP script-src: host-allowlist (weaker than nonce/hash)", check="CSP script-src safety"))
+                "CSP script-src: host allowlist — weaker than nonces or hashes, since any script on those hosts can run",
+                check="CSP script-src safety"))
         elif sso == "unsafe_inline":
             parts.append(_status("fail",
-                "CSP script-src: 'unsafe-inline' without nonce/hash — inline scripts run", check="CSP script-src safety"))
+                "CSP script-src: 'unsafe-inline' without a nonce or hash — a script injected into your page can run",
+                check="CSP script-src safety"))
         elif sso == "wildcard_or_scheme":
             parts.append(_status("fail",
-                "CSP script-src: wildcard or dangerous scheme — policy bypass possible", check="CSP script-src safety"))
+                "CSP script-src: wildcard or whole scheme — scripts from almost anywhere can run, so it gives little "
+                "protection", check="CSP script-src safety"))
 
         oso = csp_a.get("object_src_outcome")
         if oso == "none_or_self":
@@ -3646,7 +3662,8 @@ def _render_browser_security_headers_section(data):
                 check="CSP object-src"))
         else:
             parts.append(_status("warn",
-                "CSP object-src not restricted — <object> and <embed> can load content (set object-src 'none')",
+                "CSP object-src not restricted — injected <object> and <embed> can get around your script rules (set "
+                "object-src 'none')",
                 check="CSP object-src"))
 
         buo = csp_a.get("base_uri_outcome")
@@ -3655,7 +3672,8 @@ def _render_browser_security_headers_section(data):
                 "CSP base-uri restricted (prevents <base> hijack)", check="CSP base-uri"))
         else:
             parts.append(_status("warn",
-                "CSP base-uri missing — <base> tag injection can hijack relative URLs", check="CSP base-uri"))
+                "CSP base-uri missing — an injected <base> tag can make your page load its scripts from an attacker's "
+                "server", check="CSP base-uri"))
 
         fao     = csp_a.get("frame_ancestors_outcome")
         xfo_now = srv.get("x_frame_options")
@@ -3663,11 +3681,13 @@ def _render_browser_security_headers_section(data):
             parts.append(_status("pass", "CSP frame-ancestors restricted", check="Clickjacking protection"))
         elif not xfo_now:
             parts.append(_status("warn",
-                "CSP frame-ancestors missing — and no X-Frame-Options either", check="Clickjacking protection"))
+                "No clickjacking protection (no CSP frame-ancestors, no X-Frame-Options) — another site can show yours "
+                "invisibly in a frame and trick visitors into clicking on it", check="Clickjacking protection"))
+            said_no_framing = True
 
-        if csp_a.get("enforcement_outcome") == "report_only":
+        if csp_a.get("enforcement_outcome") == "report_only" and not said_report_only:
             parts.append(_status("warn",
-                "CSP is in Report-Only mode — violations logged but not blocked", check="CSP script-src safety"))
+                "CSP is in Report-Only mode — browsers report violations but block nothing", check="CSP script-src safety"))
 
         for sev_csp, msg in csp_a.get("findings", []) or []:
             low = msg.lower()
@@ -3700,9 +3720,10 @@ def _render_browser_security_headers_section(data):
                 f"X-Frame-Options: {xfo_first}{dupe}", check="Clickjacking protection"))
         else:
             parts.append(_status("warn",
-                f"X-Frame-Options: {xfo} — unrecognised value", check="Clickjacking protection"))
-    else:
-        parts.append(_status("warn", "X-Frame-Options not set", check="Clickjacking protection"))
+                f"X-Frame-Options: {xfo} — unrecognized value, so browsers ignore it", check="Clickjacking protection"))
+    elif not said_no_framing:
+        parts.append(_status("warn", "X-Frame-Options not set — another site can show yours invisibly in a frame and "
+                             "trick visitors into clicking on it", check="Clickjacking protection"))
 
     # X-Content-Type-Options
     xcto = srv.get("x_content_type")
@@ -3712,7 +3733,8 @@ def _render_browser_security_headers_section(data):
         parts.append(_status("warn",
             f"X-Content-Type-Options: {xcto} — expected nosniff", check="X-Content-Type-Options"))
     else:
-        parts.append(_status("warn", "X-Content-Type-Options not set", check="X-Content-Type-Options"))
+        parts.append(_status("warn", "X-Content-Type-Options not set — browsers may guess file types, and run a file "
+                             "uploaded to your site as a script", check="X-Content-Type-Options"))
 
     # Referrer-Policy
     rp = srv.get("referrer_policy")
@@ -3724,16 +3746,19 @@ def _render_browser_security_headers_section(data):
                 f"Referrer-Policy: {rp_first}{dupe}", check="Referrer-Policy"))
         else:
             parts.append(_status("warn",
-                f"Referrer-Policy: {rp_first}{dupe} — consider a stricter policy", check="Referrer-Policy"))
+                f"Referrer-Policy: {rp_first}{dupe} — the full addresses of your pages can leak to other sites",
+                check="Referrer-Policy"))
     else:
-        parts.append(_status("warn", "Referrer-Policy not set", check="Referrer-Policy"))
+        parts.append(_status("warn", "Referrer-Policy not set — older browsers may send the full addresses of your pages "
+                             "to other sites", check="Referrer-Policy"))
 
     # Permissions-Policy
     pp = srv.get("permissions_policy")
     if pp:
         parts.append(_status("pass", "Permissions-Policy set", check="Permissions-Policy"))
     else:
-        parts.append(_status("warn", "Permissions-Policy not set", check="Permissions-Policy"))
+        parts.append(_status("warn", "Permissions-Policy not set — any script or embedded frame on your pages can ask "
+                             "visitors for camera, microphone or location access", check="Permissions-Policy"))
 
     # COOP
     coop     = (srv.get("coop") or "").strip()
@@ -3747,7 +3772,8 @@ def _render_browser_security_headers_section(data):
         parts.append(_status("warn",
             f"Cross-Origin-Opener-Policy: {coop} — weak value", check="Cross-Origin-Opener-Policy"))
     else:
-        parts.append(_status("warn", "Cross-Origin-Opener-Policy not set", check="Cross-Origin-Opener-Policy"))
+        parts.append(_status("warn", "Cross-Origin-Opener-Policy not set — a site that opens yours keeps a handle to "
+                             "its window, which cross-site leak attacks use", check="Cross-Origin-Opener-Policy"))
 
     # CORP
     corp     = (srv.get("corp") or "").strip()
@@ -3756,12 +3782,13 @@ def _render_browser_security_headers_section(data):
         parts.append(_status("pass", f"Cross-Origin-Resource-Policy: {corp}", check="Cross-Origin-Resource-Policy"))
     elif corp_low == "cross-origin":
         parts.append(_status("warn",
-            f"Cross-Origin-Resource-Policy: {corp} — explicit cross-origin", check="Cross-Origin-Resource-Policy"))
+            f"Cross-Origin-Resource-Policy: {corp} — any site can load your resources", check="Cross-Origin-Resource-Policy"))
     elif corp:
         parts.append(_status("warn",
             f"Cross-Origin-Resource-Policy: {corp}", check="Cross-Origin-Resource-Policy"))
     else:
-        parts.append(_status("warn", "Cross-Origin-Resource-Policy not set", check="Cross-Origin-Resource-Policy"))
+        parts.append(_status("warn", "Cross-Origin-Resource-Policy not set — any site can load your resources, which "
+                             "side-channel attacks such as Spectre use", check="Cross-Origin-Resource-Policy"))
 
     # COEP — informational
     coep = (srv.get("coep") or "").strip()

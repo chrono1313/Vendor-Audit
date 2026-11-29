@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.50",
+  "rubric_version": "3.5.51",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -859,29 +859,29 @@
       ],
       "http2": [
         "low",
-        "HTTP/2 only — HTTP/3 not supported"
+        "Your site offers HTTP/2 but not HTTP/3 — visitors on mobile and high-latency connections miss the faster version"
       ],
       "http1": [
         "medium",
-        "HTTP/1.1 only — the server offers neither HTTP/2 nor HTTP/3"
+        "Your site offers only HTTP/1.1 — slower for visitors, a sign of older software, and where a proxy or CDN uses HTTP/1.1 behind it too, open to request smuggling (desync)"
       ]
     },
     "HTTP→HTTPS redirect": {
       "https_only": [
         "pass",
-        "Plaintext HTTP not serving content"
+        "Plain HTTP doesn't serve your site"
       ],
       "http_error": [
         "pass",
-        "Plaintext HTTP not serving content"
+        "Plain HTTP doesn't serve your site"
       ],
       "http_available": [
         "high",
-        "Port 80 serves content without redirecting to HTTPS"
+        "Plain HTTP serves your site without redirecting to HTTPS — visitors who type your name or follow an old link get a page anyone on the network can read or change"
       ],
       "https_downgrade": [
         "high",
-        "HTTPS redirects back to plain HTTP — visitors end up on an unencrypted page"
+        "Your HTTPS address redirects back to plain HTTP — visitors end up on an unencrypted page"
       ]
     },
     "Redirect first-hop hygiene": {
@@ -891,63 +891,63 @@
       ],
       "off_host_first": [
         "low",
-        "First redirect from http:// doesn't go straight to HTTPS on the same host"
+        "Your first redirect from http:// doesn't go to HTTPS on the same host — browsers never get HSTS for the name visitors typed, so their next plain-HTTP visit to it is unprotected"
       ]
     },
     "www and apex resolve": {
       "both": [
         "pass",
-        "Apex and www both have DNS records"
+        "Both your bare and www names have DNS records"
       ],
       "half_missing": [
         "medium",
-        "Only one of apex / www has DNS records — users typing the other form get a DNS error"
+        "Only one of your bare and www names has address records — visitors who type the other get a DNS error"
       ],
       "half_missing_apex": [
         "medium",
-        "Apex has no A/AAAA records — users typing the bare domain get a DNS error"
+        "Your bare domain has no address records — visitors who type it without www get a DNS error"
       ],
       "half_missing_www": [
         "medium",
-        "www variant has no A/AAAA records — users typing www get a DNS error"
+        "Your www name has no address records — visitors who type www get a DNS error"
       ]
     },
     "www and apex unified": {
       "unified": [
         "pass",
-        "Apex and www variants unified (one redirects to the other)"
+        "Your bare and www names lead to the same site (one redirects to the other)"
       ],
       "canonical": [
         "pass",
-        "Apex and www both serve the site, and both pages name the same one as canonical (rel=canonical)"
+        "Your bare and www names both serve your site, and both pages name the same one as canonical (rel=canonical)"
       ],
       "split": [
         "low",
-        "Apex and www both serve content but neither redirects to the other (split-brain site)"
+        "Your bare and www names both serve your site, but neither redirects to the other — search engines see two copies, and visitors can land on different versions"
       ]
     },
     "Server header": {
       "absent_or_proxy": [
         "pass",
-        "Server header not leaking origin"
+        "Server header doesn't reveal your web server software"
       ],
       "origin_no_version": [
         "info",
-        "Server header discloses software name (no version)"
+        "Your Server header names your web server software (no version)"
       ],
       "origin_with_version": [
         "low",
-        "Server header discloses software / version"
+        "Your Server header reveals your web server software and version — attackers can match it to known vulnerabilities"
       ]
     },
     "X-Powered-By absent": {
       "absent": [
         "pass",
-        "X-Powered-By not disclosed"
+        "X-Powered-By not sent"
       ],
       "present": [
         "low",
-        "X-Powered-By header reveals technology"
+        "Your X-Powered-By header reveals the technology behind your site — attackers can match it to known vulnerabilities"
       ]
     },
     "Clickjacking protection": {
@@ -957,7 +957,7 @@
       ],
       "missing": [
         "medium",
-        "No clickjacking protection — neither X-Frame-Options nor CSP frame-ancestors is set"
+        "No clickjacking protection — another site can show yours invisibly in a frame and trick visitors into clicking on it"
       ]
     },
     "X-Content-Type-Options": {
@@ -967,7 +967,7 @@
       ],
       "missing": [
         "medium",
-        "X-Content-Type-Options not set"
+        "X-Content-Type-Options not set — browsers may guess file types, and run a file uploaded to your site as a script"
       ]
     },
     "Referrer-Policy": {
@@ -977,11 +977,11 @@
       ],
       "weak": [
         "low",
-        "Referrer-Policy present but using a weak value"
+        "Referrer-Policy uses a weak value — the full addresses of your pages can leak to other sites"
       ],
       "missing": [
         "low",
-        "Referrer-Policy not set"
+        "Referrer-Policy not set — older browsers may send the full addresses of your pages to other sites"
       ]
     },
     "Permissions-Policy": {
@@ -991,7 +991,7 @@
       ],
       "missing": [
         "low",
-        "Permissions-Policy not set"
+        "Permissions-Policy not set — any script or embedded frame on your pages can ask visitors for camera, microphone or location access"
       ]
     },
     "CSP script-src safety": {
@@ -1009,23 +1009,23 @@
       ],
       "host_allowlist": [
         "low",
-        "CSP script-src uses a host allowlist (weaker than nonce/hash)"
+        "Your CSP allows scripts from a list of hosts — weaker than nonces or hashes, since any script on those hosts can run"
       ],
       "unsafe_inline": [
         "high",
-        "CSP allows inline scripts ('unsafe-inline')"
+        "Your CSP allows inline scripts ('unsafe-inline') — a script injected into your page can run"
       ],
       "wildcard_or_scheme": [
         "high",
-        "CSP script-src allows a wildcard or a whole scheme"
+        "Your CSP allows scripts from any host, or any https: address — it gives little protection against injected scripts"
       ],
       "missing": [
         "high",
-        "No Content-Security-Policy restricting scripts"
+        "No Content-Security-Policy restricting scripts — a script injected into your page runs with full access to your visitors' sessions"
       ],
       "report_only": [
         "high",
-        "CSP is only sent as Report-Only — nothing is enforced"
+        "Your Content Security Policy is in report-only mode — browsers report what it would block but block nothing, so it doesn't protect your visitors from injected scripts"
       ]
     },
     "Cross-Origin-Opener-Policy": {
@@ -1039,7 +1039,7 @@
       ],
       "missing": [
         "low",
-        "Cross-Origin-Opener-Policy not set"
+        "Cross-Origin-Opener-Policy not set — a site that opens yours keeps a handle to its window, which cross-site leak attacks use"
       ]
     },
     "Cross-Origin-Resource-Policy": {
@@ -1049,11 +1049,11 @@
       ],
       "cross_origin": [
         "low",
-        "Cross-Origin-Resource-Policy is cross-origin (no isolation)"
+        "Cross-Origin-Resource-Policy is cross-origin — any site can load your resources"
       ],
       "missing": [
         "low",
-        "Cross-Origin-Resource-Policy not set"
+        "Cross-Origin-Resource-Policy not set — any site can load your resources, which side-channel attacks such as Spectre use"
       ]
     },
     "X-XSS-Protection deprecated": {
@@ -1481,7 +1481,7 @@
       ],
       "missing": [
         "info",
-        "No HTTPS DNS record (optional)"
+        "No HTTPS DNS record (optional) — browsers learn your site's HTTPS and HTTP/3 support only after connecting"
       ]
     },
     "Legacy TLS disabled": {
@@ -1547,11 +1547,11 @@
       ],
       "missing": [
         "low",
-        "CSP does not restrict object-src"
+        "Your CSP doesn't restrict object-src — injected plugin content can get around your script rules"
       ],
       "unrestricted": [
         "medium",
-        "CSP object-src allows any source"
+        "Your CSP lets object-src load from anywhere — injected <object> or <embed> elements can get around your script rules"
       ]
     },
     "CSP base-uri": {
@@ -1561,7 +1561,7 @@
       ],
       "missing": [
         "low",
-        "CSP does not restrict base-uri"
+        "Your CSP doesn't restrict base-uri — an injected <base> tag can make your page load its scripts from an attacker's server"
       ]
     },
     "security.txt location": {

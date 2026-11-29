@@ -263,6 +263,19 @@ _CHECK_TEXT = {
         "The highest TLS version your site agrees to. TLS 1.3 (RFC 8446) is current; TLS 1.2 is still acceptable.",
         "TLS 1.3 removed the older ciphers and key exchanges with known weaknesses, makes forward secrecy mandatory and connects faster, in one round trip. With TLS 1.2 those protections depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996).",
         "Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (Windows Server 2022 or later), Caddy and the major CDNs support it."),
+    # 3.5.51
+    "Server header": (
+        "The Server response header names your web server software, and sometimes its version. RFC 9110 §10.2.4 says servers \"SHOULD NOT generate a Server header field containing needlessly fine-grained detail\".",
+        "A version number tells anyone scanning the internet which known vulnerabilities apply to your server, so attackers can pick their tools without probing. A CDN or proxy naming itself (Server: cloudflare) is fine; your own server's name and version are what help an attacker.",
+        "Turn off the version: ServerTokens Prod in Apache, server_tokens off in nginx, removeServerHeader in IIS 10 or later."),
+    "X-Powered-By absent": (
+        "X-Powered-By names the framework or language behind your site, often with its version, such as PHP/8.1.2 or ASP.NET.",
+        "It tells attackers which known vulnerabilities to try, and does nothing for your visitors. Most frameworks send it by default.",
+        "Remove it: expose_php = Off in php.ini, app.disable('x-powered-by') in Express, or remove it under HTTP Response Headers in IIS."),
+    "CSP script-src safety": (
+        "The script-src directive of your Content-Security-Policy (CSP Level 3) lists which scripts browsers may run on your pages.",
+        "If an attacker finds a way to inject a script into your page (cross-site scripting), a strict script-src stops the browser running it. Without one, the script can steal your visitors' sessions, read what they type and act as them. 'unsafe-inline', wildcards and report-only policies leave that open.",
+        "Use a nonce or hash for each script, with 'strict-dynamic', for example script-src 'nonce-<random per page>' 'strict-dynamic'; object-src 'none'; base-uri 'none'. Test with Content-Security-Policy-Report-Only first, then switch to enforcing."),
     "MX targets not CNAMEs": (
         "Each MX record must point to a host name with its own A or AAAA records, not to an alias (a CNAME). RFC 2181 §10.3 says the name in an MX record \"must not be an alias\".",
         "Most mail servers follow the CNAME anyway, but not all do, so some email sent to you can be delayed or bounced back to its sender, and you won't see it happen. RFC 2181 §10.3 also notes that a CNAME costs extra DNS lookups on every delivery, because the server's address can't come back with the MX answer.",
@@ -325,7 +338,7 @@ _CHECK_TEXT = {
         "Open the SSL Labs report and work through the items it lists, starting with anything that caps the grade."),
     "Redirect first-hop hygiene": (
         "The first redirect from http:// should go to https:// on the same host.",
-        "A first hop to a different host skips this host's HSTS policy.",
+        "HSTS is remembered per host name, and a browser only sees it on an HTTPS response from that host. If http://yourdomain.com goes straight to https://www.yourdomain.com, browsers never get HSTS for yourdomain.com, so the next visitor who types it starts over plain HTTP again, unprotected. hstspreload.org also requires the same-host redirect first.",
         "Redirect http://<domain> to https://<domain> first, then on to the final address."),
     # 3.5.8: Low, with what has to be true before submitting.
     "HSTS preload": (
@@ -334,11 +347,11 @@ _CHECK_TEXT = {
         "First make sure every subdomain, including internal and legacy names, works over HTTPS. Then send Strict-Transport-Security: max-age=31536000 or more; includeSubDomains; preload, redirect http:// to https:// on the same host, and submit at hstspreload.org. Leaving the list takes months, so don't submit while any subdomain still needs plain HTTP."),
     "www and apex resolve": (
         "The bare domain and its www form should both have DNS records.",
-        "Visitors who type the missing form, or follow a link to it, get a DNS error.",
+        "Visitors who type the missing form, or follow a link or business card that uses it, get a DNS error, as if your site didn't exist.",
         "Publish A or AAAA records (or a CNAME for www) for the missing form, and redirect it to the other with a 301 (MDN, Choosing between www and non-www URLs)."),
     "www and apex unified": (
         "The bare domain and its www form should end at the same site: MDN's guidance is to pick one as canonical.",
-        "When both serve the site separately, search engines see two copies and visitors can end up on different pages.",
+        "When both serve your site separately, search engines see two copies and split your ranking between them, visitors' logins and cookies don't carry over from one to the other, and a change made on one may not show on the other.",
         "Redirect one form to the other with a 301, or serve both with <link rel=\"canonical\"> naming the same one on each (MDN, Choosing between www and non-www URLs)."),
     "HSTS max-age": (
         "max-age tells browsers how many seconds to keep using HTTPS only for the site.",
@@ -354,27 +367,27 @@ _CHECK_TEXT = {
         "Run a time-synchronisation service (NTP or chrony) on the server."),
     "Clickjacking protection": (
         "X-Frame-Options, or the frame-ancestors directive of a Content-Security-Policy, tells browsers which sites may show this one inside a frame.",
-        "Without it another site can load this one invisibly and trick a visitor into clicking on it.",
+        "Without it another site can load yours invisibly over its own page and trick a visitor into clicking on it: approving a payment, changing a setting or granting a permission while logged in to your site.",
         "Send Content-Security-Policy: frame-ancestors 'none' (or 'self'), and X-Frame-Options: DENY for older browsers."),
     "X-Content-Type-Options": (
         "X-Content-Type-Options: nosniff tells browsers to trust the declared content type of a response.",
-        "Without it a browser may guess the type, and treat an uploaded file as a script.",
+        "Without it a browser may guess a response's type, and treat a file someone uploaded to your site (a profile picture, an attachment) as a script or page, which then runs with your site's access.",
         "Send X-Content-Type-Options: nosniff on every response."),
     "Referrer-Policy": (
         "Referrer-Policy controls how much of the current address is sent along when a visitor follows a link to another site.",
-        "Full addresses can carry session tokens, password-reset links or search terms; without a policy they can leak to every site the page links to or loads from.",
+        "Full addresses can carry session tokens, password-reset links or search terms; with a weak policy, or none in older browsers, they leak to every site your pages link to or load from. Current browsers default to strict-origin-when-cross-origin.",
         "Send Referrer-Policy: strict-origin-when-cross-origin, or no-referrer."),
     "Permissions-Policy": (
         "Permissions-Policy states which browser features, such as camera, microphone and location, the page and its frames may use.",
-        "A feature left open can be requested by any script or embedded frame on the page.",
+        "A feature left open can be requested by any script or embedded frame on your pages, so a compromised ad or widget can ask your visitors for their camera, microphone or location under your site's name.",
         "Send a Permissions-Policy that turns off what the site does not use, for example geolocation=(), camera=(), microphone=()."),
     "Cross-Origin-Opener-Policy": (
         "Cross-Origin-Opener-Policy separates this page from windows that other sites open or that open it.",
-        "Without it a site that opens this one keeps a handle to the window, which cross-site leak attacks rely on.",
+        "Without it a site that opens yours, or that yours opens, keeps a handle to the window, which cross-site leak attacks use to learn things about your visitors, such as whether they're logged in.",
         "Send Cross-Origin-Opener-Policy: same-origin."),
     "Cross-Origin-Resource-Policy": (
         "Cross-Origin-Resource-Policy states which sites may load this site's resources.",
-        "Without it any site can embed these resources, which side-channel attacks such as Spectre rely on.",
+        "Without it any site can load your pages and files into its own, and side-channel attacks such as Spectre can then read data from them in the visitor's browser.",
         "Send Cross-Origin-Resource-Policy: same-origin, or same-site when subdomains share resources."),
     "X-XSS-Protection deprecated": (
         "X-XSS-Protection switched on an old browser filter for cross-site scripting. Browsers have since removed that filter.",
@@ -523,7 +536,7 @@ _CHECK_TEXT = {
         "Ask whoever holds the IP addresses (your hosting, internet or email provider) to publish ROAs for them through its regional internet registry. If a provider runs your email and won't, that's worth weighing when you choose one."),
     "HTTPS DNS record": (
         "An HTTPS DNS record (RFC 9460) tells browsers, before they connect, that the site speaks HTTPS and which protocols it offers.",
-        "It lets browsers go straight to HTTPS and HTTP/3, and it carries the key for Encrypted ClientHello. It is optional.",
+        "It lets browsers go straight to HTTPS and HTTP/3 on a visitor's first connection, and it can carry the key for Encrypted ClientHello, which hides from the network which site a visitor is opening. It's optional.",
         "Many DNS providers publish it automatically; otherwise add an HTTPS record with alpn=\"h2,h3\"."),
     "Legacy TLS disabled": (
         "Whether the server still accepts TLS 1.0 or 1.1 when a client asks for them.",
@@ -659,6 +672,11 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
                  "through, and apps and scripts that skip the check, lose the protection a certificate gives "
                  "against someone on the network impersonating the site.")
 _OUTCOME_TEXT = {
+    # 3.5.51
+    ("CSP script-src safety", "report_only"): (
+        "Your site sends Content-Security-Policy-Report-Only and no enforcing Content-Security-Policy.",
+        "In report-only mode browsers check every page against the policy and report what it would have blocked, but block nothing, so a script injected into your page still runs in your visitors' browsers.",
+        "Once the reports show your own scripts pass, send the same policy as Content-Security-Policy. You can keep a Report-Only header alongside it to try out a stricter version."),
     # 3.5.49
     ("CAA records", "no_issue"): (
         "Your CAA records have no issue tag: only iodef= (a reporting address) or issuewild= (which covers only wildcard certificates such as *.yourdomain.com).",

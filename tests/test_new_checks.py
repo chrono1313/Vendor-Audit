@@ -680,10 +680,10 @@ def test_csp_subchecks():
     f = findings(d)
     check(f.get("CSP script-src safety") == ac.RUBRIC["findings"]["CSP script-src safety"]["missing"][0],
           "Report-Only only rates like a missing CSP")
-    check("Report-Only" in [x for x in ac.assess_results(d) if x["label"] == "CSP script-src safety"][0]["text"],
+    check("report-only mode" in [x for x in ac.assess_results(d) if x["label"] == "CSP script-src safety"][0]["text"],
           "and says Report-Only")
     check("CSP object-src" not in f and "CSP base-uri" not in f, "no CSP enforced: sub-checks not rated twice")
-    check(line(detail(d), "HIGH", "only sent as Report-Only"), "Report-Only line reads HIGH")
+    check(line(detail(d), "HIGH", "Content-Security-Policy-Report-Only only"), "Report-Only line reads HIGH")
 
 
 def test_security_txt_subchecks():
@@ -1057,7 +1057,7 @@ def test_report_polish():
     check(findings(d).get("Server header") == "low", "nginx with a version is a disclosure (low)")
     txt = detail(d)
     check("reverse proxy / CDN" not in txt, "versioned nginx is not called a proxy")
-    check(line(txt, "LOW", "Server: nginx/1.10.3 (Ubuntu) — software version disclosed"), "server line reads LOW")
+    check(line(txt, "LOW", "Server: nginx/1.10.3 (Ubuntu) — reveals your software and version"), "server line reads LOW")
 
     # Mail servers: say when only the first few were checked, and when the
     # lookup cap left addresses out.
