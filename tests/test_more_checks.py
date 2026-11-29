@@ -1099,6 +1099,159 @@ def test_no_mail_domain_dmarc():
           "the general fix text names the record too")
 
 
+
+def test_checks_3_5_35():
+    """3.5.35: DKIM testing mode and SHA-1-only keys, very wide SPF ranges,
+    NSEC3 settings (RFC 9276), forms that send to http://, zoom, title, and
+    script domains that no longer exist or belong to the polyfill.io
+    operator."""
+    import re
+    import dns.resolver
+    from vendor_audit import audit_records as ar
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+
+    def f(d):
+        return {x["label"]: (x["severity"], x.get("outcome")) for x in ac.assess_results(d)}
+
+    # DKIM: t= and h= read from the key record.
+    key = "v=DKIM1; k=rsa; t=y; h=sha1; p=" + "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA" + "A" * 300
+    k = ac._parse_dkim_record(key)
+    check(k["testing"] is True and k["hashes"] == ["sha1"], f"t=y and h=sha1 read: {k}")
+    k2 = ac._parse_dkim_record("v=DKIM1; t=s; h=sha256:sha1; p=MIIB")
+    check(k2["testing"] is False and k2["hashes"] == ["sha256", "sha1"], f"t=s isn't testing: {k2}")
+    check(ac._parse_dkim_record("v=DKIM1; p=MIIB")["hashes"] is None, "no h=: any hash")
+    d = sample()
+    d["dkim"] = {"checked": ["s1", "s2"], "found": ["s1", "s2"], "worst_strength": "good",
+                 "keys": {"s1": {"strength": "good", "testing": True, "hashes": ["sha1"]},
+                          "s2": {"strength": "good", "testing": False, "hashes": None}}}
+    got = f(d)
+    check(got.get("DKIM testing mode") == ("medium", "testing"), f"testing mode: {got.get('DKIM testing mode')}")
+    check(got.get("DKIM hash algorithm") == ("medium", "sha1_only"), f"SHA-1 only: {got.get('DKIM hash algorithm')}")
+    d["dkim"]["keys"]["s1"] = {"strength": "revoked", "testing": True, "hashes": ["sha1"]}
+    got = f(d)
+    check(got.get("DKIM testing mode") == ("pass", "off") and got.get("DKIM hash algorithm") == ("pass", "sha256"),
+          f"a revoked key doesn't count: {got.get('DKIM testing mode')}, {got.get('DKIM hash algorithm')}")
+    d["dkim"] = {"checked": ["s1"], "found": [], "worst_strength": None, "keys": {}}
+    check("DKIM testing mode" not in f(d), "no key found: not rated")
+
+    # SPF: only authorizing ranges this wide or wider.
+    rec = ("v=spf1 ip4:10.0.0.0/8 ip4:192.0.2.0/24 -ip4:0.0.0.0/0 ~ip4:11.0.0.0/8 +ip4:12.0.0.0/7 "
+           "ip6:2001:db8::/32 ip6:2001:db8:1::/48 ip4:198.51.100.7 -all")
+    check(ac.spf_wide_ranges(rec) == ["ip4:10.0.0.0/8", "+ip4:12.0.0.0/7", "ip6:2001:db8::/32"],
+          f"wide ranges: {ac.spf_wide_ranges(rec)}")
+    d = sample()
+    d["spf"] = {**d["spf"], "record": rec}
+    check(f(d).get("SPF address ranges") == ("low", "wide"), f"wide: {f(d).get('SPF address ranges')}")
+    d["spf"]["record"] = "v=spf1 ip4:192.0.2.0/24 include:_spf.example.net -all"
+    check(f(d).get("SPF address ranges") == ("pass", "narrow"), "narrow")
+
+    # Page: forms, viewport, title (an <svg><title> isn't the page's).
+    html = ('<html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">'
+            '</head><body><svg><title>icon</title></svg><form action="http://example.com/login"></form>'
+            '<form action="/search"></form></body></html>')
+    p = ac.check_page_security_signals(html, "https://example.com/", "example.com")
+    check(p["forms_total"] == 2 and p["forms_http_action"] == ["http://example.com/login"], f"forms: {p}")
+    check(p["a11y"]["viewport_blocks_zoom"] is True and p["a11y"]["title_set"] is False,
+          f"zoom blocked, no page title: {p['a11y']}")
+    d = sample()
+    d["page_signals"] = p
+    got = f(d)
+    check(got.get("Forms submit over HTTPS") == ("medium", "http") and got.get("Page zoom allowed") == ("low", "blocked")
+          and got.get("Page title") == ("low", "missing"), f"page findings: {[got.get(x) for x in ('Forms submit over HTTPS', 'Page zoom allowed', 'Page title')]}")
+    good = ac.check_page_security_signals(
+        '<title> Home </title><meta name=viewport content="width=device-width"><form action="https://x.example/"></form>',
+        "https://example.com/", "example.com")
+    d["page_signals"] = good
+    got = f(d)
+    check(got.get("Forms submit over HTTPS") == ("pass", "https") and got.get("Page zoom allowed") == ("pass", "allowed")
+          and got.get("Page title") == ("pass", "set") and good["a11y"]["title"] == "Home", f"all fine: {good['a11y']}")
+    for content, blocked in (("user-scalable=no", True), ("user-scalable=0", True), ("maximum-scale=1.5", True),
+                             ("maximum-scale=2", False), ("maximum-scale=5; user-scalable=yes", False), ("", False)):
+        check(ac.viewport_blocks_zoom(content) is blocked, f"viewport {content!r}: blocked={blocked}")
+    d["page_signals"] = ac.check_page_security_signals('<form action="http://x/"></form>', "http://example.com/", "example.com")
+    check("Forms submit over HTTPS" not in f(d), "a page served over http: forms not rated here")
+
+    # Script domains: polyfill.io's operator, and a domain that doesn't exist.
+    page = ('<script src="https://cdn.polyfill.io/v3/polyfill.min.js"></script>'
+            '<script src="//static.gone-cdn-test.com/x.js"></script>'
+            '<script src="https://cdn.jsdelivr.net/npm/a.js"></script><script src="/own.js"></script>'
+            '<script src="https://assets.example.com/b.js"></script>')
+    check(ac.script_source_domains(page, "example.com") == ["gone-cdn-test.com", "jsdelivr.net", "polyfill.io"],
+          f"other sites' domains: {ac.script_source_domains(page, 'example.com')}")
+    with mock.patch.object(ac, "_domain_exists", side_effect=lambda n, lifetime=2.0: n != "gone-cdn-test.com"):
+        sd = ac.check_script_domains(page, "example.com")
+    check(sd == {"checked": ["gone-cdn-test.com", "jsdelivr.net", "polyfill.io"], "untrusted": ["polyfill.io"],
+                 "missing": ["gone-cdn-test.com"], "unknown": []}, f"script domains: {sd}")
+    check(ac.script_domains_outcome(sd) == "untrusted_cdn", "the polyfill operator ranks first")
+    check(ac.script_domains_outcome({**sd, "untrusted": []}) == "missing", "then a domain that doesn't exist")
+    check(ac.script_domains_outcome({"checked": ["a.com"], "untrusted": [], "missing": [], "unknown": ["a.com"]}) is None,
+          "nothing could be looked up: not rated")
+    check(ac.script_domains_outcome({"checked": [], "untrusted": [], "missing": [], "unknown": []}) == "ok", "no other sites")
+
+    class R:
+        lifetime = 5.0
+
+        def __init__(self, exc):
+            self.exc = exc
+
+        def resolve(self, *a, **k):
+            if self.exc:
+                raise self.exc
+    for exc, want in ((dns.resolver.NXDOMAIN(), False), (None, True), (dns.resolver.NoNameservers(), None)):
+        with mock.patch.object(ac, "_get_resolver", return_value=R(exc)):
+            check(ac._domain_exists("x.com") is want, f"{type(exc).__name__}: exists={want}")
+    d = sample()
+    d["script_domains"] = sd
+    check(f(d).get("Script source domains") == ("high", "untrusted_cdn"), f"rated: {f(d).get('Script source domains')}")
+
+    # NSEC3 (RFC 9276), read from NSEC3PARAM.
+    def dnssec_with(nsec3param):
+        def fake(name, rtype, lifetime=None):
+            return {"DNSKEY": ["257 3 13 AAAA"], "NSEC3PARAM": nsec3param}.get(rtype, [])
+        import dns.flags
+
+        class Validated:                    # a validating resolver's answer
+            flags = dns.flags.AD
+            answer = []
+        with mock.patch.object(ac, "resolve", side_effect=fake), mock.patch.object(ac, "udp_query", return_value=Validated()):
+            return ac.check_dnssec("example.com")
+    for param, outcome in (([], "ok"), (["1 0 0 -"], "ok"), (["1 0 0 AB12"], "salt"), (["1 0 10 -"], "iterations"),
+                           (["1 0 150 -"], "iterations_insecure"), (["1 0 501 AB"], "iterations_servfail")):
+        r = dnssec_with(param)
+        check(ac.nsec3_outcome(r) == outcome, f"NSEC3PARAM {param}: {ac.nsec3_outcome(r)}, want {outcome}; {r['domain']}")
+    check(ac.nsec3_outcome({"domain": {"dnskey": False, "nsec3": None}}) is None, "unsigned: not rated")
+    d = sample()
+    d["dnssec"] = {"tld": {"signed": True, "tld": "com"},
+                   "domain": {"dnskey": True, "ad_flag": True, "error": None, "nsec3": {"iterations": 150, "salt": ""}}}
+    check(f(d).get("NSEC3 parameters") == ("medium", "iterations_insecure"), f"rated: {f(d).get('NSEC3 parameters')}")
+
+    # Every one in the report, with its word, its evidence and a topic.
+    d = sample()
+    d["spf"] = {**d["spf"], "record": rec}
+    d["dkim"] = {"checked": ["s1"], "found": ["s1"], "worst_strength": "good",
+                 "keys": {"s1": {"algorithm": "rsa", "bits": 2048, "strength": "good", "testing": True, "hashes": ["sha1"]}}}
+    d["dnssec"] = {"tld": {"signed": True, "tld": "com"},
+                   "domain": {"dnskey": True, "ad_flag": True, "error": None, "nsec3": {"iterations": 10, "salt": ""}}}
+    d["page_signals"] = ac.check_page_security_signals(html, "https://example.com/", "example.com")
+    d["script_domains"] = sd
+    txt = atr.strip_tags(atr.render_detail_sections(
+        atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.35")))
+    for word, phrase in (("LOW", "SPF authorizes very wide address ranges"), ("MEDIUM", "DKIM key in testing mode"),
+                         ("MEDIUM", "DKIM key allows only SHA-1"), ("LOW", "Denial of existence: NSEC3, 10 extra"),
+                         ("MEDIUM", "form sends to an http:// address"), ("LOW", "The page stops people zooming"),
+                         ("LOW", "No <title>"), ("HIGH", "Scripts from a CDN run by the operator"),
+                         ("HIGH", "Scripts from a domain that doesn't exist")):
+        check(re.search(rf"^\s+{word}\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line {word}: {phrase}")
+    new = ("SPF address ranges", "DKIM testing mode", "DKIM hash algorithm", "NSEC3 parameters",
+           "Forms submit over HTTPS", "Script source domains", "Page zoom allowed", "Page title")
+    for label in new:
+        check(ar.evidence_for(label, d), f"{label}: evidence")
+        check(ar.topic_for(label) and ar.check_explanation(label), f"{label}: topic and explanation")
+    check({"Forms submit over HTTPS", "Page zoom allowed", "Page title", "Script source domains"} <= ac.DEEP_ONLY_CHECKS,
+          "the page checks are deep-only")
+
+
 def test_ns_health_and_security_txt_speed():
     """3.5.25: measured on the server, Amazon Route 53 never answers
     version.bind, so the nameserver check waited its full 2 s, and the two
@@ -1206,7 +1359,7 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
          test_ripestat_shared_connection, test_infra_routing_one_round, test_slow_site_limit,
-         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc,
+         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc, test_checks_3_5_35,
          test_ns_health_and_security_txt_speed]
 
 

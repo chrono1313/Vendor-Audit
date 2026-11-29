@@ -26,7 +26,7 @@ import sys
 import time
 
 FOLLOW_UP = {"versioned_libs", "mta_sts_policy", "redirect_target_mta_sts_policy",
-             "page_signals", "dane", "starttls_mx", "redirect_target_dane"}
+             "page_signals", "script_domains", "dane", "starttls_mx", "redirect_target_dane"}
 
 
 def main(argv=None):

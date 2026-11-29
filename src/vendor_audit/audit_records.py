@@ -81,6 +81,11 @@ _TOPIC = {
     "Subresource Integrity": "page_analysis", "Mixed content (in-page)": "page_analysis",
     "Known-vulnerable libraries": "page_analysis", "Third-party scripts": "page_analysis",
     "Image alt text": "page_analysis", "Form labels": "page_analysis",
+    # 3.5.35
+    "SPF address ranges": "spf", "DKIM testing mode": "dkim", "DKIM hash algorithm": "dkim",
+    "NSEC3 parameters": "dnssec", "Forms submit over HTTPS": "page_analysis",
+    "Script source domains": "page_analysis", "Page zoom allowed": "page_analysis",
+    "Page title": "page_analysis",
     "SPF single record": "spf",
     "SPF mechanisms": "spf",
     "DMARC single record": "dmarc",
@@ -178,6 +183,11 @@ _STANDARD = {
     "Known-vulnerable libraries": "OWASP Top 10 A06:2021; retire.js",
     "Third-party scripts": "W3C SRI; OWASP Third-Party JavaScript Management",
     "Image alt text": "WCAG 2.2 SC 1.1.1", "Form labels": "WCAG 2.2 SC 1.3.1, 4.1.2",
+    # 3.5.35
+    "SPF address ranges": "RFC 7208 §5.6", "DKIM testing mode": "RFC 6376 §3.6.1",
+    "DKIM hash algorithm": "RFC 8301 §3.1", "NSEC3 parameters": "RFC 9276",
+    "Forms submit over HTTPS": "OWASP ASVS V9.1.1", "Script source domains": "OWASP Third-Party JavaScript Management",
+    "Page zoom allowed": "WCAG 2.2 SC 1.4.4", "Page title": "WCAG 2.2 SC 2.4.2",
     "SPF single record": "RFC 7208 §3.2",
     "SPF mechanisms": "RFC 7208 §4.6.4, §5.5",
     "DMARC single record": "RFC 7489 §6.6.3",
@@ -522,6 +532,58 @@ _CHECK_TEXT = {
         "The SOA serial is the zone's version number, and every nameserver should serve the same one.",
         "A server with a different serial is serving a different copy of the zone, so some visitors get out-of-date records. A difference can be momentary while an update spreads.",
         "Check that zone transfers (or the provider's sync) reach every server, and that no secondary is failing to refresh."),
+    # 3.5.35
+    "SPF address ranges": (
+        "SPF's ip4: and ip6: terms list the addresses allowed to send mail for the domain.",
+        "A /8 is 16.7 million IPv4 addresses, and an IPv6 /32 is a whole provider's allocation. Mail from any of "
+        "them passes SPF, so a typo or an over-generous range lets other people's servers send as the domain.",
+        "List only the addresses and providers that actually send the domain's mail; use the provider's include: "
+        "instead of a wide range."),
+    "DKIM testing mode": (
+        "The t=y flag in a DKIM key record says the domain is still testing DKIM.",
+        "RFC 6376: verifiers \"MUST NOT treat messages from Signers in testing mode differently from unsigned "
+        "email\". Mail signed with the key gets no credit for its signature, so DKIM gives the domain no "
+        "protection, and DMARC has only SPF to go on, which breaks when mail is forwarded.",
+        "Remove t=y from the key record once signing works."),
+    "DKIM hash algorithm": (
+        "The h= tag in a DKIM key record lists the hash algorithms the key may be used with; without it, all are allowed.",
+        "A key limited to h=sha1 can only make rsa-sha1 signatures, and RFC 8301 says rsa-sha1 \"MUST NOT be used "
+        "for signing or verifying\". Receivers that follow it ignore those signatures, so mail signed with the key "
+        "fails DKIM.",
+        "Remove the h= tag, or set h=sha256, and sign with rsa-sha256 or Ed25519."),
+    "NSEC3 parameters": (
+        "A DNSSEC-signed zone proves that a name doesn't exist with NSEC or NSEC3 records; NSEC3 hashes the names, "
+        "with an iteration count and a salt.",
+        "RFC 9276: iterations \"MUST\" be 0 and operators \"SHOULD NOT\" use a salt, since neither hides names much "
+        "and extra iterations cost resolvers work. Validating resolvers may treat a zone with many iterations as "
+        "unsigned (RFC 9276 gives 100 as an example), or refuse to answer for it (500). Plain NSEC is preferred "
+        "when NSEC3's features aren't needed.",
+        "Set NSEC3PARAM to 1 0 0 - (SHA-1, no opt-out, 0 iterations, no salt), or switch the zone to NSEC; most DNS "
+        "providers have a setting for it."),
+    "Forms submit over HTTPS": (
+        "A form's action is the address what's typed into it is sent to.",
+        "A form on an https page that sends to an http:// address sends logins, card numbers and contact details "
+        "unencrypted, where anyone on the network path can read or change them. Browsers warn before submitting it.",
+        "Change the form's action to https://, or to a relative address."),
+    "Script source domains": (
+        "The other sites a page loads scripts from, checked in DNS, and against domains run by the operator "
+        "behind the 2024 polyfill.io supply-chain attack.",
+        "A script runs with the page's full power. If its domain no longer exists, whoever registers it next can "
+        "serve their own code to every visitor. polyfill.io did serve malware to over 100,000 sites in 2024; its "
+        "operator's other CDNs (polyfill.com, bootcdn.net, bootcss.com, staticfile.net, staticfile.org) shared its "
+        "account, so they can't be trusted either.",
+        "Remove the script, or serve a copy from your own site (with Subresource Integrity if it stays external)."),
+    "Page zoom allowed": (
+        "The viewport meta tag tells phones how to scale the page.",
+        "user-scalable=no, or a maximum-scale under 2, stops people enlarging the text, which many need to read "
+        "it. WCAG 2.2 success criterion 1.4.4 asks for text that can be resized to 200%.",
+        "Remove user-scalable=no and maximum-scale from the viewport tag, for example "
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">."),
+    "Page title": (
+        "The <title> element names the page.",
+        "Screen readers announce it first, and browsers show it in tabs, history and bookmarks. WCAG 2.2 success "
+        "criterion 2.4.2 (Level A) requires one that describes the page.",
+        "Add a <title> to the page's <head>, for example <title>Products — Example Inc.</title>."),
     "Page language declared": (
         "The lang attribute on <html> names the page's language.",
         "Screen readers use it to pick a voice and pronunciation, and browsers to offer translation. WCAG 2.1 requires it (success criterion 3.1.1).",
@@ -1154,6 +1216,51 @@ def _ev_third_party_scripts(G):
             + _list("Sites the page runs scripts from", p.get("third_party_script_origins")))
 
 
+def _ev_spf_ranges(G):
+    from .audit_checks import spf_wide_ranges
+    spf = G("spf")
+    return (_list("Very wide ranges", spf_wide_ranges(spf.get("record")))
+            + _code("SPF record published", spf.get("record")))
+
+
+def _ev_dkim_flags(G):
+    keys = G("dkim").get("keys") or {}
+    rows = [(sel, ("testing (t=y)" if k.get("testing") else "not testing") + ", hashes: "
+             + (":".join(k["hashes"]) if k.get("hashes") else "any (no h=)"))
+            for sel, k in keys.items() if k.get("strength") != "revoked"]
+    return _kv(*rows)
+
+
+def _ev_nsec3(G):
+    dom = G("dnssec").get("domain") or {}
+    if "nsec3" not in dom:
+        return []
+    n = dom["nsec3"]
+    if n is None:
+        return _kv(("Denial of existence", "NSEC"))
+    return _kv(("Denial of existence", "NSEC3"), ("Extra iterations", n.get("iterations")),
+               ("Salt", n.get("salt") or "none"))
+
+
+def _ev_forms(G):
+    p = G("page_signals")
+    return (_kv(("Forms on the page", p.get("forms_total")))
+            + _list("Forms sending to http://", p.get("forms_http_action")))
+
+
+def _ev_script_domains(G):
+    sd = G("script_domains")
+    return (_list("Script domains checked", sd.get("checked"))
+            + _list("Don't exist in DNS", sd.get("missing"))
+            + _list("Known-untrusted CDNs", sd.get("untrusted"))
+            + _list("Lookup failed", sd.get("unknown")))
+
+
+def _ev_zoom_title(G):
+    a = G("page_signals").get("a11y") or {}
+    return _kv(("Viewport", a.get("viewport")), ("Title", a.get("title")))
+
+
 def _ev_alt_labels(G):
     a = G("page_signals").get("a11y") or {}
     return _kv(("Images", a.get("images_total")), ("Images without alt", a.get("images_missing_alt")),
@@ -1446,6 +1553,11 @@ _EVIDENCE = {
     "Post-quantum key exchange": _ev_tls_legacy,
     "Known-vulnerable libraries": _ev_vulnerable_libs, "Third-party scripts": _ev_third_party_scripts,
     "Image alt text": _ev_alt_labels, "Form labels": _ev_alt_labels,
+    # 3.5.35
+    "SPF address ranges": _ev_spf_ranges, "DKIM testing mode": _ev_dkim_flags,
+    "DKIM hash algorithm": _ev_dkim_flags, "NSEC3 parameters": _ev_nsec3,
+    "Forms submit over HTTPS": _ev_forms, "Script source domains": _ev_script_domains,
+    "Page zoom allowed": _ev_zoom_title, "Page title": _ev_zoom_title,
     "Cache-Control on cookie responses": _ev_cache_cookies, "Wildcard DNS": _ev_wildcard,
     "CAA allows current CA": _ev_caa_issuer,
     "DMARC alignment": _ev_dmarc_alignment, "Mail server certificates": _ev_mail_certs,

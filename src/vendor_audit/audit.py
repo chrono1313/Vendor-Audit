@@ -89,6 +89,7 @@ from .audit_checks import (
     auditor_has_ipv6,
     check_os_eol,
     check_page_security_signals,
+    check_script_domains,
     check_redirect,
     check_security_txt,
     check_server_header,
@@ -103,7 +104,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.34"
+__version__ = "3.5.35"
 
 log = logging.getLogger(__name__)
 
@@ -134,7 +135,8 @@ _JOB_NAMES = {
     "spf": "SPF", "dmarc": "DMARC", "mx": "MX", "dkim": "DKIM", "mta_sts": "MTA-STS", "tls_rpt": "TLS-RPT",
     "bimi": "BIMI", "dangling_cname": "dangling CNAME", "https_rr": "HTTPS DNS record", "wildcard_dns": "wildcard DNS",
     "mta_sts_policy": "MTA-STS policy", "dane": "DANE", "starttls_mx": "STARTTLS on MX",
-    "page_signals": "page analysis", "versioned_libs": "library versions", "ssllabs": "SSL Labs",
+    "page_signals": "page analysis", "script_domains": "script source domains",
+    "versioned_libs": "library versions", "ssllabs": "SSL Labs",
 }
 _UPSTREAM_JOBS = {"ip_routing", "infra_routing", "ssllabs"}
 _MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx"}
@@ -614,6 +616,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                         audit_domain=audit_domain,
                     ),
                 ))
+                # 3.5.35: whether the sites it loads scripts from still exist.
+                post_pool_jobs.append(("script_domains", lambda: check_script_domains(body_html, audit_domain)))
             if mx_entries:
                 post_pool_jobs.append(("dane", lambda: check_dane(domain, mx_entries)))
                 post_pool_jobs.append(("starttls_mx", lambda: check_starttls_mx(mx_entries)))

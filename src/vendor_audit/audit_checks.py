@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.34"
+__version__ = "3.5.35"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -1652,6 +1652,11 @@ def _parse_dkim_record(rec):
 
     k_tag = tags.get("k", "rsa").lower()
     p_tag = tags.get("p", "")
+    # 3.5.35 (RFC 6376 §3.6.1): t=y marks a key in testing mode, which
+    # verifiers "MUST NOT treat ... differently from unsigned email"; h=
+    # lists the hash algorithms the key may be used with (all when absent).
+    out["testing"] = "y" in [f.strip().lower() for f in tags.get("t", "").split(":")]
+    out["hashes"] = [x.strip().lower() for x in tags.get("h", "").split(":") if x.strip()] or None
 
     if p_tag == "":
         # Empty p= means key revoked per RFC 6376 §3.6.1 — operator has
@@ -2910,11 +2915,27 @@ def check_dnssec(domain):
                 types.add(int(parts[2]))
         result["domain"]["ds_digest_types"] = sorted(types)
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    def _check_nsec3():
+        # 3.5.35 (RFC 9276): a zone signed with NSEC3 publishes NSEC3PARAM
+        # at its apex ("hash-algorithm flags iterations salt"); one signed
+        # with NSEC doesn't. nsec3 None: NSEC. Absent: not determined.
+        records = resolve(domain, "NSEC3PARAM", lifetime=3.0)
+        if resolve_error(records):
+            return
+        if not records:
+            result["domain"]["nsec3"] = None
+            return
+        parts = records[0].split()
+        if len(parts) >= 4 and parts[2].isdigit():
+            result["domain"]["nsec3"] = {"iterations": int(parts[2]),
+                                         "salt": "" if parts[3] == "-" else parts[3].lower()}
+
+    with ThreadPoolExecutor(max_workers=5) as ex:
         tld_fut    = ex.submit(_check_tld)
         dnskey_fut = ex.submit(_check_domain_dnskey)
         ad_fut     = ex.submit(_check_domain_ad)
         ex.submit(_check_domain_ds)
+        ex.submit(_check_nsec3)
 
     tld_res = tld_fut.result()
     if tld_res.get("error"):
@@ -6785,6 +6806,14 @@ class _DeepHTMLParser(HTMLParser):
         self._labels        = set()  # all `for=` attribute values
         self._inputs_with_id = []     # input ids that need a matching label
         self._label_depth   = 0      # 3.5.25: inside <label>…</label> (implicit label)
+        # 3.5.35
+        self.forms_total    = 0
+        self.form_actions   = []     # each form's action, "" when it has none
+        self.viewport       = None   # <meta name="viewport"> content
+        self.title_text     = None   # the document's <title>, outside <svg>
+        self._in_title      = False
+        self._title_parts   = []
+        self._svg_depth     = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict((k.lower(), (v or "").strip()) for k, v in attrs)
@@ -6845,8 +6874,22 @@ class _DeepHTMLParser(HTMLParser):
             if a.get("http-equiv", "").lower() == "content-security-policy":
                 self.has_meta_csp = True
                 self.meta_csp_value = a.get("content", "")
+            elif a.get("name", "").lower() == "viewport" and self.viewport is None:
+                self.viewport = a.get("content", "")
+        elif tag == "form":
+            self.forms_total += 1
+            self.form_actions.append(a.get("action", ""))
+        elif tag == "svg":
+            self._svg_depth += 1
+        elif tag == "title" and not self._svg_depth and self.title_text is None:
+            self._in_title, self._title_parts = True, []
 
     def handle_endtag(self, tag):
+        if tag == "svg":
+            self._svg_depth = max(0, self._svg_depth - 1)
+        elif tag == "title" and self._in_title:
+            self.title_text = "".join(self._title_parts).strip()
+            self._in_title = False
         if tag == "label":
             self._label_depth = max(0, self._label_depth - 1)
         if tag == "script":
@@ -6863,6 +6906,8 @@ class _DeepHTMLParser(HTMLParser):
             self._in_anchor = False
 
     def handle_data(self, data):
+        if self._in_title:
+            self._title_parts.append(data)
         if self._in_button:
             self._button_text.append(data)
         elif self._in_anchor:
@@ -6996,7 +7041,14 @@ def check_page_security_signals(html, page_url, audit_domain):
         "inputs_unlabeled":    parser.inputs_unlabeled,
         "empty_buttons":       parser.empty_buttons,
         "empty_links":         parser.empty_links,
+        # 3.5.35
+        "viewport":            parser.viewport,
+        "viewport_blocks_zoom": viewport_blocks_zoom(parser.viewport),
+        "title_set":           bool(parser.title_text),
+        "title":               (parser.title_text or "")[:150] or None,
     }
+    # 3.5.35: forms on an https page that send to an http:// address.
+    forms_http = [act for act in parser.form_actions if act.lower().startswith("http://")]
 
     return {
         "parsed":               True,
@@ -7008,6 +7060,10 @@ def check_page_security_signals(html, page_url, audit_domain):
         "third_party_origins":  sorted(third_party_origins),
         # 3.5.25: the other sites the page runs scripts from.
         "third_party_script_origins": sorted({_origin_of(x["src"]) for x in external_scripts} - {None, ""}),
+        # 3.5.35
+        "forms_total":          parser.forms_total,
+        "forms_https_page":     bool(is_https_page),
+        "forms_http_action":    forms_http[:10],
         "sri_protected":        sri_protected,
         "sri_external_total":   external_total,
         "sri_outcome":          sri_outcome,
@@ -7371,6 +7427,175 @@ def _shared_cacheable(srv):
     return False
 
 
+# ── 3.5.35: eight checks ─────────────────────────────────────────────────────
+
+def _live_dkim_keys(dkim):
+    return [k for k in ((dkim or {}).get("keys") or {}).values() if (k or {}).get("strength") != "revoked"]
+
+
+def dkim_testing_outcome(dkim):
+    """"testing" when a published (not revoked) DKIM key has t=y, "off"
+    otherwise; None when no key was found."""
+    keys = _live_dkim_keys(dkim)
+    if not keys:
+        return None
+    return "testing" if any(k.get("testing") for k in keys) else "off"
+
+
+def dkim_hash_outcome(dkim):
+    """"sha1_only" when a key's h= leaves out sha256, which leaves only
+    rsa-sha1 (RFC 8301: "MUST NOT be used for signing or verifying");
+    "sha256" otherwise; None when no key was found."""
+    keys = _live_dkim_keys(dkim)
+    if not keys:
+        return None
+    return "sha1_only" if any(k.get("hashes") and "sha256" not in k["hashes"] for k in keys) else "sha256"
+
+
+# An authorizing ip4:/ip6: term this wide or wider (prefix length at most
+# this) lets a very large number of addresses send as the domain: a /8 is
+# 16.7 million IPv4 addresses, a /32 a whole ISP's IPv6 allocation.
+SPF_WIDE_V4 = 8
+SPF_WIDE_V6 = 32
+
+
+def spf_wide_ranges(record):
+    """The ip4:/ip6: terms in an SPF record that authorize a very wide range
+    (pass or no qualifier; -, ~ and ? terms don't authorize)."""
+    wide = []
+    for term in (record or "").split():
+        q, t = (term[0], term[1:]) if term[:1] in "+-~?" else ("+", term)
+        t = t.lower()
+        if q != "+" or not t.startswith(("ip4:", "ip6:")) or "/" not in t:
+            continue
+        try:
+            net = ipaddress.ip_network(t[4:], strict=False)
+        except ValueError:
+            continue
+        if net.prefixlen <= (SPF_WIDE_V6 if net.version == 6 else SPF_WIDE_V4):
+            wide.append(term)
+    return wide
+
+
+def viewport_blocks_zoom(content):
+    """True when a <meta name="viewport"> content stops people zooming:
+    user-scalable=no (or 0), or maximum-scale under 2 (WCAG 1.4.4 asks for
+    text resizable to 200%; axe's meta-viewport rule uses the same test)."""
+    params = {}
+    for part in re.split(r"[,;]", content or ""):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            params[k.strip().lower()] = v.strip().lower()
+    if params.get("user-scalable") in ("no", "0"):
+        return True
+    try:
+        return "maximum-scale" in params and float(params["maximum-scale"]) < 2
+    except ValueError:
+        return False
+
+
+# Domains run by the operator behind the 2024 polyfill.io supply-chain
+# attack: polyfill.io served malware to sites that loaded it (Namecheap
+# suspended it on 2024-06-27) and polyfill.com was launched after it; the
+# other four were found in the same Cloudflare account (Censys, 2024-07-02;
+# BleepingComputer). Only polyfill.io was seen serving malware, so all six
+# are rated as untrusted, not as proven malicious.
+UNTRUSTED_SCRIPT_DOMAINS = ("polyfill.io", "polyfill.com", "bootcdn.net", "bootcss.com",
+                            "staticfile.net", "staticfile.org")
+SCRIPT_DOMAINS_MAX = 20
+
+
+def _domain_exists(name, lifetime=2.0):
+    """True when `name` exists in DNS, False on NXDOMAIN, None when the
+    lookup failed."""
+    resolver = _get_resolver()
+    saved = resolver.lifetime
+    resolver.lifetime = lifetime
+    try:
+        resolver.resolve(name, "NS", raise_on_no_answer=False)
+        return True
+    except dns.resolver.NXDOMAIN:
+        return False
+    except Exception:                   # noqa: BLE001 — undetermined
+        return None
+    finally:
+        resolver.lifetime = saved
+
+
+def script_source_domains(html, audit_domain):
+    """The registrable domains of other sites the page loads scripts from."""
+    parser = _DeepHTMLParser()
+    try:
+        parser.feed(html or "")
+    except Exception:                   # noqa: BLE001 — lenient, as for page_signals
+        pass
+    base_org = _org_domain(audit_domain) or audit_domain
+    orgs = set()
+    for sc in parser.scripts:
+        src = sc["src"]
+        if src.startswith("//"):
+            src = "https:" + src
+        if not src.startswith(("http://", "https://")):
+            continue
+        host = (urlparse(src).hostname or "").lower().rstrip(".")
+        org = _org_domain(host) or host
+        if org and org != base_org:
+            orgs.add(org)
+    return sorted(orgs)
+
+
+def check_script_domains(html, audit_domain):
+    """3.5.35 (deep): whether the other sites the page loads scripts from
+    still exist in DNS, and whether any is a known-untrusted CDN. A script
+    domain that doesn't exist (unregistered, expired or suspended) can be
+    registered by someone else, who then runs code on the page."""
+    orgs = script_source_domains(html, audit_domain)[:SCRIPT_DOMAINS_MAX]
+    exists = {}
+    if orgs:
+        with ThreadPoolExecutor(max_workers=min(8, len(orgs))) as ex:
+            exists = dict(zip(orgs, ex.map(_domain_exists, orgs)))
+    return {"checked": orgs,
+            "untrusted": [o for o in orgs if o in UNTRUSTED_SCRIPT_DOMAINS],
+            "missing": [o for o in orgs if exists.get(o) is False],
+            "unknown": [o for o in orgs if exists.get(o) is None]}
+
+
+def script_domains_outcome(sd):
+    if not sd or "checked" not in sd:
+        return None
+    if sd.get("untrusted"):
+        return "untrusted_cdn"
+    if sd.get("missing"):
+        return "missing"
+    if sd["checked"] and len(sd.get("unknown") or []) == len(sd["checked"]):
+        return None                     # nothing could be looked up
+    return "ok"
+
+
+def nsec3_outcome(dnssec):
+    """RFC 9276 on a signed zone's NSEC3 settings; None when not signed or
+    not looked up."""
+    dom = (dnssec or {}).get("domain") or {}
+    if not dom.get("dnskey") or dom.get("error") or "nsec3" not in dom:
+        return None
+    n = dom["nsec3"]
+    if n is None:
+        return "ok"                     # NSEC: what RFC 9276 prefers
+    it = n.get("iterations") or 0
+    if it > NSEC3_SERVFAIL_AFTER:
+        return "iterations_servfail"
+    if it > NSEC3_INSECURE_AFTER:
+        return "iterations_insecure"
+    if it > 0:
+        return "iterations"
+    return "salt" if n.get("salt") else "ok"
+
+
+# RFC 9276 Appendix A: thresholds measured interoperable at publication.
+NSEC3_INSECURE_AFTER = 100
+NSEC3_SERVFAIL_AFTER = 500
+
+
 # 3.5.34: what a domain that sends no email should publish as DMARC
 # (M3AAWG Protecting Parked Domains BCP, 2022; GOV.UK guidance for domains
 # that don't send email).
@@ -7639,6 +7864,9 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
                     _p("SPF mechanisms", "uses_ptr")
                 else:
                     _p("SPF mechanisms", "clean")
+            # 3.5.35: authorizing address ranges that are very wide.
+            if spf.get("record"):
+                _p("SPF address ranges", "wide" if spf_wide_ranges(spf["record"]) else "narrow")
 
 
     if not dmarc.get("error"):
@@ -7888,6 +8116,10 @@ def _collect_outcomes(results):
         outcome = _ds_digest_outcome(dom_d) if dom_d.get("dnskey") else None
         if outcome:
             _p("DNSSEC DS digest", outcome)
+        # 3.5.35: NSEC3 settings (RFC 9276).
+        outcome = nsec3_outcome(dnssec)
+        if outcome:
+            _p("NSEC3 parameters", outcome)
 
     # ── TLS ───────────────────────────────────────────────────────────────────
     if not tls.get("error"):
@@ -8411,6 +8643,11 @@ def _collect_outcomes(results):
                 ws = "weak_rotation"
             if ws in ("good", "weak", "weak_rotation", "broken", "unparseable", "revoked"):
                 _p("DKIM key strength", ws)
+            # 3.5.35: testing mode (t=y) and hash algorithms (h=).
+            for label, outcome in (("DKIM testing mode", dkim_testing_outcome(dkim)),
+                                   ("DKIM hash algorithm", dkim_hash_outcome(dkim))):
+                if outcome:
+                    _p(label, outcome)
             # ws is None → no found selectors; not scored (consistent with
             # 'not_found' on the parent DKIM check).
 
@@ -8569,6 +8806,17 @@ def _collect_outcomes(results):
             _p("Form labels", "missing" if a11y.get("inputs_unlabeled") else "all")
         if "third_party_script_origins" in page:
             _p("Third-party scripts", "listed" if page["third_party_script_origins"] else "none")
+        # 3.5.35
+        if page.get("forms_total") and page.get("forms_https_page"):
+            _p("Forms submit over HTTPS", "http" if page.get("forms_http_action") else "https")
+        if "viewport_blocks_zoom" in a11y:
+            _p("Page zoom allowed", "blocked" if a11y["viewport_blocks_zoom"] else "allowed")
+        if "title_set" in a11y:
+            _p("Page title", "set" if a11y["title_set"] else "missing")
+    # 3.5.35 (deep): the domains the page loads scripts from.
+    sd_outcome = script_domains_outcome(results.get("script_domains"))
+    if sd_outcome and not no_web_presence:
+        _p("Script source domains", sd_outcome)
 
     # ── EOL versioned libraries (2.9.0) ───────────────────────────────────────
     # Each detected EOL library is its own 0/1 penalty. Detected libraries
@@ -8773,7 +9021,9 @@ _DNS_BASED_WEB_CHECKS = {"HTTPS DNS record", "www and apex resolve"}
 DEEP_ONLY_CHECKS = {"DANE TLSA on MX", "STARTTLS-MX", "Subresource Integrity",
                     "Mixed content (in-page)", "Page language declared",
                     # 3.5.25
-                    "Mail server certificates", "Third-party scripts", "Image alt text", "Form labels"}
+                    "Mail server certificates", "Third-party scripts", "Image alt text", "Form labels",
+                    # 3.5.35
+                    "Forms submit over HTTPS", "Page zoom allowed", "Page title", "Script source domains"}
 SSL_ONLY_CHECKS = {"SSL Labs grade"}
 
 

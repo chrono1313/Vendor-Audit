@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 98 checks in one to two seconds, and `--deep` adds 9 more
+A default run makes 102 checks in one to two seconds, and `--deep` adds 13 more
 and 3–5 seconds. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
 it runs one domain at a time and adds 1–2 minutes per domain, because SSL
@@ -144,7 +144,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 108 checks in six categories: 98 run on every scan, 9 more
+Vendor Audit has 116 checks in six categories: 102 run on every scan, 13 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -153,8 +153,9 @@ Every check maps to a published standard (RFC, W3C spec, OWASP, or CA/Browser
 Forum baseline requirement) — no made-up checks.
 
 **Email** — SPF (one record, ending, lookup count, lookups that return
-nothing, `ptr`, includes with no SPF record, `redirect=` resolution), DKIM
-(common-selector probe, key strength), DMARC (one record, `p=` policy, `pct=`,
+nothing, `ptr`, includes with no SPF record, `redirect=` resolution, very wide
+address ranges), DKIM (common-selector probe, key strength, keys left in testing
+mode, keys limited to SHA-1), DMARC (one record, `p=` policy, `pct=`,
 `sp=`, `rua=` reporting address, authorization of reports sent to other
 domains, strict or relaxed alignment), MX records (hygiene, hosts that don't resolve, reverse DNS), null MX
 for domains that receive no mail, MTA-STS (record, policy fetch, policy
@@ -162,7 +163,7 @@ covering every MX host, `max_age`), TLS-RPT, BIMI, DANE TLSA on MX (`--deep`),
 STARTTLS-MX and the mail servers' certificates (`--deep`).
 
 **DNS** — DNSSEC chain validation (TLD signing, DNSKEY, AD flag), signing
-algorithm and DS digest, CAA records and whether they still allow the CA
+algorithm, DS digest and NSEC3 settings (RFC 9276), CAA records and whether they still allow the CA
 that issued the current certificate (matched through CCADB's list of CAA
 identifiers), nameserver count, authoritative
 delegation, parent and zone listing the same nameservers, every nameserver
@@ -198,8 +199,10 @@ expiry, location, Canonical), default error page, CORS, server clock,
 end-of-life detection for the operating system, server software and
 client-side libraries, library versions with known vulnerabilities (from
 retire.js's data), and under `--deep` a regex-light page parse for
-Subresource Integrity, mixed content, page language, image alt text, form
-labels and the other sites the page runs scripts from.
+Subresource Integrity, mixed content, forms that send to `http://`, page
+language and title, zoom, image alt text, form labels and the other sites the
+page runs scripts from, with a DNS check that each of those sites still exists
+and isn't a CDN run by the operator behind the 2024 polyfill.io attack.
 
 The checks that open extra connections to the audited server are the TLS
 1.0 / 1.1, cipher and key-exchange probes: eight connections, in parallel,

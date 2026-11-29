@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.34",
+  "rubric_version": "3.5.35",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -108,6 +108,7 @@
       "SPF lookup count",
       "SPF single record",
       "SPF mechanisms",
+      "SPF address ranges",
       "DMARC policy",
       "DMARC sp",
       "DMARC pct",
@@ -130,6 +131,8 @@
       "Mail server certificates",
       "DKIM (common selectors)",
       "DKIM key strength",
+      "DKIM testing mode",
+      "DKIM hash algorithm",
       "BIMI"
     ],
     "DNS": [
@@ -137,6 +140,7 @@
       "DNSSEC TLD signed",
       "DNSSEC algorithm",
       "DNSSEC DS digest",
+      "NSEC3 parameters",
       "CAA records",
       "CAA allows current CA",
       "Nameserver count",
@@ -216,11 +220,15 @@
       "Server clock accuracy",
       "Subresource Integrity",
       "Mixed content (in-page)",
+      "Forms submit over HTTPS",
       "Page language declared",
       "Known-vulnerable libraries",
       "Third-party scripts",
+      "Script source domains",
       "Image alt text",
       "Form labels",
+      "Page zoom allowed",
+      "Page title",
       "Cache-Control on cookie responses"
     ]
   },
@@ -1712,6 +1720,102 @@
       "not_allowed": [
         "medium",
         "The CAA records don't allow the CA that issued the current certificate — it must refuse to renew it (RFC 8659)"
+      ]
+    },
+    "SPF address ranges": {
+      "narrow": [
+        "pass",
+        "SPF authorizes no very wide address ranges"
+      ],
+      "wide": [
+        "low",
+        "SPF authorizes a very wide address range — millions of addresses may send as the domain"
+      ]
+    },
+    "DKIM testing mode": {
+      "off": [
+        "pass",
+        "No DKIM key is in testing mode"
+      ],
+      "testing": [
+        "medium",
+        "A DKIM key is in testing mode (t=y) — receivers must treat its mail as unsigned"
+      ]
+    },
+    "DKIM hash algorithm": {
+      "sha256": [
+        "pass",
+        "DKIM keys allow SHA-256"
+      ],
+      "sha1_only": [
+        "medium",
+        "A DKIM key allows only SHA-1 (h=sha1) — RFC 8301 says rsa-sha1 must not be used"
+      ]
+    },
+    "NSEC3 parameters": {
+      "ok": [
+        "pass",
+        "Denial of existence follows RFC 9276 (NSEC, or NSEC3 with no extra iterations and no salt)"
+      ],
+      "salt": [
+        "info",
+        "NSEC3 uses a salt — RFC 9276 says not to"
+      ],
+      "iterations": [
+        "low",
+        "NSEC3 uses extra iterations — RFC 9276 requires 0"
+      ],
+      "iterations_insecure": [
+        "medium",
+        "NSEC3 iterations over 100 — validating resolvers may treat the domain as unsigned"
+      ],
+      "iterations_servfail": [
+        "high",
+        "NSEC3 iterations over 500 — validating resolvers may refuse to answer for the domain"
+      ]
+    },
+    "Forms submit over HTTPS": {
+      "https": [
+        "pass",
+        "Every form on the page submits over HTTPS"
+      ],
+      "http": [
+        "medium",
+        "A form on the page sends what's typed to an http:// address, unencrypted"
+      ]
+    },
+    "Script source domains": {
+      "ok": [
+        "pass",
+        "Every site the page loads scripts from exists, and none is a known-untrusted CDN"
+      ],
+      "missing": [
+        "high",
+        "The page loads scripts from a domain that no longer exists — whoever registers it can run code on the page"
+      ],
+      "untrusted_cdn": [
+        "high",
+        "The page loads scripts from a CDN run by the operator behind the 2024 polyfill.io attack"
+      ]
+    },
+    "Page zoom allowed": {
+      "allowed": [
+        "pass",
+        "The page lets people zoom"
+      ],
+      "blocked": [
+        "low",
+        "The page stops people zooming (user-scalable=no or maximum-scale under 2)"
+      ]
+    },
+    "Page title": {
+      "set": [
+        "pass",
+        "Page has a <title>"
+      ],
+      "missing": [
+        "low",
+        "Page has no <title>"
       ]
     }
   }

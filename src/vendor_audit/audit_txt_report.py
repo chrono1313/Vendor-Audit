@@ -64,7 +64,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 
 
-__version__ = "3.5.34"
+__version__ = "3.5.35"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -451,6 +451,7 @@ _CRITICALITY_RANK_TABLE = {
     "DMARC external reports":       27,
     "SPF lookup count":             28,
     "SPF mechanisms":               28,
+    "SPF address ranges":           28,
     "HSTS":                         30,
     "HSTS includeSubDomains":       31,
     "HSTS max-age":                 32,
@@ -469,6 +470,7 @@ _CRITICALITY_RANK_TABLE = {
     "DNSSEC":                       44,
     "DNSSEC algorithm":             44,
     "DNSSEC DS digest":             44,
+    "NSEC3 parameters":             44,
     "Cert chain completeness":      45,
     "Certificate key size":         45,
     "Certificate signature":        45,
@@ -476,6 +478,8 @@ _CRITICALITY_RANK_TABLE = {
     "Certificate lifetime":         47,
     "Certificate renewal":          47,   # about to lapse — same tier as lifetime
     "DKIM key strength":            48,
+    "DKIM testing mode":            48,
+    "DKIM hash algorithm":          48,
     "DKIM (common selectors)":      48,
     "Authoritative delegation":     49,   # lame NS = some users get NODATA/SERVFAIL
     "Nameserver delegation match":  49,
@@ -500,6 +504,8 @@ _CRITICALITY_RANK_TABLE = {
     "X-Content-Type-Options":       66,
     "Subresource Integrity":        67,
     "Mixed content (in-page)":      68,
+    "Forms submit over HTTPS":      68,
+    "Script source domains":        21,
     "TLS 1.2 CBC ciphers":          69,
     "CORS configuration":           70,
     "Default error page":           71,
@@ -548,6 +554,8 @@ _CRITICALITY_RANK_TABLE = {
     "Page language declared":      110,
     "Image alt text":              110,
     "Form labels":                 110,
+    "Page zoom allowed":           110,
+    "Page title":                  110,
     "DMARC alignment":             111,
     "Third-party scripts":         112,
     "Post-quantum key exchange":   113,
@@ -1715,6 +1723,18 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     else f"SPF has {voids} lookup(s) that return nothing — within the limit of 2",
                     check=chk + "SPF mechanisms"))
 
+        # 3.5.35: very wide authorizing address ranges.
+        if record and s not in ("error", "missing"):
+            from .audit_checks import SPF_WIDE_V4, SPF_WIDE_V6, spf_wide_ranges
+            wide = spf_wide_ranges(record)
+            if wide:
+                out.append(_status("warn",
+                    f"SPF authorizes very wide address ranges (/{SPF_WIDE_V4} or wider for IPv4, "
+                    f"/{SPF_WIDE_V6} or wider for IPv6)",
+                    sub_lines=wide, check=chk + "SPF address ranges"))
+            else:
+                out.append(_status("pass", "SPF authorizes no very wide address ranges", check=chk + "SPF address ranges"))
+
         if spf.get("redirect_target"):
             rec = spf.get("redirect_record") or ""
             out.append(_status("info",
@@ -2097,6 +2117,27 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 elif ws == "revoked":
                     items.append(_status("info",
                         f"DKIM key strength: revoked ({desc}) — operator deliberately disabled", check=chk + "DKIM key strength"))
+                # 3.5.35: testing mode (t=y) and hash algorithms (h=).
+                kinfo = {sel: (keys.get(sel) or {}) for sel in found}
+                live = [sel for sel in found if kinfo[sel] and kinfo[sel].get("strength") != "revoked"]
+                testing = [sel for sel in live if kinfo[sel].get("testing")]
+                sha1 = [sel for sel in live if kinfo[sel].get("hashes") and "sha256" not in kinfo[sel]["hashes"]]
+                if testing:
+                    items.append(_status("warn",
+                        f"DKIM key in testing mode (t=y): {', '.join(testing)}",
+                        note_lines=["RFC 6376: receivers must treat mail signed with a key in testing mode like "
+                                    "unsigned mail. Remove t=y once signing works."],
+                        check=chk + "DKIM testing mode"))
+                elif live:
+                    items.append(_status("pass", "No DKIM key in testing mode", check=chk + "DKIM testing mode"))
+                if sha1:
+                    items.append(_status("warn",
+                        "DKIM key allows only SHA-1: " + ", ".join(f"{sel} (h={':'.join(kinfo[sel]['hashes'])})" for sel in sha1),
+                        note_lines=["RFC 8301: rsa-sha1 must not be used for signing or verifying, so mail signed "
+                                    "with this key fails DKIM. Remove h= or set h=sha256."],
+                        check=chk + "DKIM hash algorithm"))
+                elif live:
+                    items.append(_status("pass", "DKIM keys allow SHA-256", check=chk + "DKIM hash algorithm"))
             else:
                 items.append(_status("warn",
                     f"No DKIM at common selectors ({', '.join(checked)})",
@@ -2279,6 +2320,21 @@ def _render_dns_section(data):
                 parts.append(_status("warn", f"DS digest: {names} — must not be used (RFC 8624, RFC 9905)",
                                      sub_lines=["Publish a SHA-256 (type 2) DS record through the registrar"],
                                      check="DNSSEC DS digest"))
+        # 3.5.35: NSEC3 settings (RFC 9276).
+        from .audit_checks import nsec3_outcome
+        n3_o = nsec3_outcome(dnssec)
+        if n3_o:
+            n3 = dom_d.get("nsec3")
+            how = ("NSEC" if n3 is None else
+                   f"NSEC3, {n3['iterations']} extra iteration{'s' if n3['iterations'] != 1 else ''}, "
+                   + (f"salt {n3['salt']}" if n3.get("salt") else "no salt"))
+            if n3_o == "ok":
+                parts.append(_status("pass", f"Denial of existence: {how}", check="NSEC3 parameters"))
+            else:
+                parts.append(_status("warn", f"Denial of existence: {how}",
+                                     sub_lines=["RFC 9276: 0 extra iterations and no salt "
+                                                "(NSEC3PARAM 1 0 0 -), or NSEC"],
+                                     check="NSEC3 parameters"))
         parts.append("")
         parts.append("")
 
@@ -3960,6 +4016,31 @@ def _render_page_analysis_section(data):
                                  sub_lines=tps, check="Third-party scripts"))
         else:
             parts.append(_status("pass", "No scripts from other sites", check="Third-party scripts"))
+    # 3.5.35: whether those sites still exist, and known-untrusted CDNs.
+    from .audit_checks import script_domains_outcome
+    sd = r.get("script_domains") or {}
+    sd_o = script_domains_outcome(sd)
+    if sd_o == "untrusted_cdn":
+        parts.append(_status("fail", "Scripts from a CDN run by the operator behind the 2024 polyfill.io attack",
+                             sub_lines=sd["untrusted"], check="Script source domains"))
+    if sd.get("missing"):
+        parts.append(_status("fail", "Scripts from a domain that doesn't exist (unregistered, expired or suspended)",
+                             sub_lines=sd["missing"], note_lines=["Whoever registers it can run code on the page."],
+                             check="Script source domains"))
+    if sd_o == "ok" and sd.get("checked"):
+        parts.append(_status("pass", f"Every site the page loads scripts from exists ({len(sd['checked'])} checked)",
+                             check="Script source domains"))
+    if page.get("forms_total") and page.get("forms_https_page"):
+        bad = page.get("forms_http_action") or []
+        if bad:
+            parts.append(_status("fail", f"{len(bad)} form{'s' if len(bad) != 1 else ''} "
+                                 f"send{'s' if len(bad) == 1 else ''} to an http:// address",
+                                 sub_lines=bad, check="Forms submit over HTTPS"))
+        else:
+            n_forms = page["forms_total"]
+            parts.append(_status("pass", "The form on the page submits over HTTPS" if n_forms == 1
+                                 else f"All {n_forms} forms on the page submit over HTTPS",
+                                 check="Forms submit over HTTPS"))
     third = page.get("third_party_origins", []) or []
     if third:
         parts.append(_status("info",
@@ -4018,6 +4099,21 @@ def _render_page_analysis_section(data):
             parts.append(_status("warn",
                 f"{unl}/{inp_total} form input(s) without an associated label or aria-label", check="Form labels"))
 
+        # 3.5.35
+        if "viewport_blocks_zoom" in a:
+            if a["viewport_blocks_zoom"]:
+                parts.append(_status("warn", "The page stops people zooming",
+                                     sub_lines=[f'<meta name="viewport" content="{a.get("viewport")}">'],
+                                     check="Page zoom allowed"))
+            else:
+                parts.append(_status("pass", "The page lets people zoom", check="Page zoom allowed"))
+        if "title_set" in a:
+            if a["title_set"]:
+                parts.append(_status("pass", f"Page title: {a.get('title')}", check="Page title"))
+            else:
+                parts.append(_status("warn", "No <title> — screen readers and browser tabs have no page name",
+                                     check="Page title"))
+
         empty_b = a.get("empty_buttons", 0)
         if empty_b > 0:
             parts.append(_status("warn",
@@ -4035,7 +4131,7 @@ def _render_page_analysis_section(data):
                 "No empty <a> elements"))
 
         parts.append("")
-        para = ("Page language, image alt text and form labels are rated; empty buttons and "
+        para = ("Page language, title, zoom, image alt text and form labels are rated; empty buttons and "
                 "links are listed for awareness only. This is a quick read of one page, not an "
                 "accessibility audit: for that use WebAIM WAVE, Axe DevTools, or pa11y.")
         parts.append(_para(para))
