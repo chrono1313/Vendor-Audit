@@ -276,6 +276,32 @@ _CHECK_TEXT = {
         "The script-src directive of your Content-Security-Policy (CSP Level 3) lists which scripts browsers may run on your pages.",
         "If an attacker finds a way to inject a script into your page (cross-site scripting), a strict script-src stops the browser running it. Without one, the script can steal your visitors' sessions, read what they type and act as them. 'unsafe-inline', wildcards and report-only policies leave that open.",
         "Use a nonce or hash for each script, with 'strict-dynamic', for example script-src 'nonce-<random per page>' 'strict-dynamic'; object-src 'none'; base-uri 'none'. Test with Content-Security-Policy-Report-Only first, then switch to enforcing."),
+    # 3.5.52
+    "Cookie Secure": (
+        "The Secure attribute tells browsers to send a cookie only over HTTPS (RFC 6265 §4.1.2.5).",
+        "Without it, a browser sends the cookie on any plain-HTTP request to your site, for example when a visitor types your name before HSTS is cached, and anyone on the network can copy it. A copied session cookie lets them use the visitor's account.",
+        "Add Secure to every Set-Cookie header; most frameworks have a setting for it, such as session.cookie_secure in PHP or SESSION_COOKIE_SECURE in Django."),
+    "Cookie HttpOnly": (
+        "HttpOnly hides a cookie from JavaScript on the page (RFC 6265 §4.1.2.6).",
+        "Without it, a script injected into your page (cross-site scripting) can read the cookie and send it to an attacker, who can then use the visitor's session. Session and login cookies should always have it; only a cookie your own scripts must read can go without.",
+        "Add HttpOnly to session and login cookies, for example session.cookie_httponly in PHP; Django's SESSION_COOKIE_HTTPONLY is on by default."),
+    "Cookie SameSite": (
+        "SameSite tells browsers whether to send a cookie on requests that start on other sites: Strict (never), Lax (only when a visitor follows a link) or None (always, and Secure is then required) (RFC 6265bis).",
+        "Without a usable value, browsers that don't default to Lax send the cookie with requests another site triggers, so a page elsewhere can make a visitor's browser act on your site as them (cross-site request forgery).",
+        "Set SameSite=Lax on session cookies, or Strict where links from other sites never need the session; use None, with Secure, only for cookies that must work inside other sites."),
+    "Cookie name prefixes": (
+        "A cookie named __Host- must have Secure, Path=/ and no Domain; one named __Secure- must have Secure (RFC 6265bis).",
+        "Browsers refuse to set a prefixed cookie that breaks these rules, so whatever relies on it, such as a login, may not work. Set correctly, the prefix stops a sibling subdomain or a plain-HTTP page from overwriting the cookie.",
+        "Add the missing attributes, or rename the cookie without the prefix."),
+    "Default error page": (
+        "Vendor Audit requests a made-up address on your site to see the error page your server returns.",
+        "Web servers' built-in error pages name the software, and often its exact version, so anyone can learn which known vulnerabilities apply to your server without sending an attack.",
+        "Set a custom error page: error_page 404 /404.html in nginx, ErrorDocument 404 /404.html in Apache, httpErrors in IIS, <error-page> in Tomcat. Also hide the version in the Server header."),
+    # 3.5.52
+    "CORS configuration": (
+        "CORS headers (Access-Control-Allow-Origin and Access-Control-Allow-Credentials, WHATWG Fetch) tell browsers which other sites may read your site's responses.",
+        "If your site trusts any origin, the 'null' origin, or echoes back whatever origin asks, a page on an attacker's site can read what your site returns to a visitor, and with credentials allowed, what it returns to a logged-in one: account details, messages, tokens. Browsers refuse a wildcard with credentials, but sending it shows the server is set up to share logged-in data with other sites.",
+        "List the exact origins that need access, check each request's Origin against that list, and send it back only on a match, with Vary: Origin. Never trust null, and never combine * with credentials."),
     "MX targets not CNAMEs": (
         "Each MX record must point to a host name with its own A or AAAA records, not to an alias (a CNAME). RFC 2181 §10.3 says the name in an MX record \"must not be an alias\".",
         "Most mail servers follow the CNAME anyway, but not all do, so some email sent to you can be delayed or bounced back to its sender, and you won't see it happen. RFC 2181 §10.3 also notes that a CNAME costs extra DNS lookups on every delivery, because the server's address can't come back with the MX answer.",
@@ -363,8 +389,8 @@ _CHECK_TEXT = {
         "Add includeSubDomains once every subdomain, including internal and legacy names, works over HTTPS."),
     "Server clock accuracy": (
         "The Date header shows the server's clock.",
-        "A clock that is far off breaks certificate validation, signed tokens and the matching of logs between systems.",
-        "Run a time-synchronisation service (NTP or chrony) on the server."),
+        "A clock that is far off breaks signed tokens such as OAuth and SAML sign-ins, which expire within minutes, as well as certificate checks and the matching of logs between systems, so an incident is harder to piece together.",
+        "Run a time-synchronization service (NTP or chrony) on the server."),
     "Clickjacking protection": (
         "X-Frame-Options, or the frame-ancestors directive of a Content-Security-Policy, tells browsers which sites may show this one inside a frame.",
         "Without it another site can load yours invisibly over its own page and trick a visitor into clicking on it: approving a payment, changing a setting or granting a permission while logged in to your site.",
@@ -391,10 +417,10 @@ _CHECK_TEXT = {
         "Send Cross-Origin-Resource-Policy: same-origin, or same-site when subdomains share resources."),
     "X-XSS-Protection deprecated": (
         "X-XSS-Protection switched on an old browser filter for cross-site scripting. Browsers have since removed that filter.",
-        "Where the header is still honoured, its filtering mode has itself been used to attack pages.",
+        "Where the header is still honored, its filtering mode has itself been used to attack pages, for example to switch off a page's own scripts or leak information from it.",
         "Remove the header or send X-XSS-Protection: 0, and rely on a Content-Security-Policy instead."),
     "Cache-Control on cookie responses": (
-        "Whether the response that sets the site's cookies lets shared caches (CDNs, corporate proxies) store it.",
+        "Whether the response that sets your site's cookies lets shared caches (CDNs, corporate proxies) store it.",
         "A Set-Cookie header does not stop caching (RFC 9111 §7.3). If a shared cache stores the response, it can hand one visitor's session cookie to the next.",
         "Send Cache-Control: private or no-store on responses that set cookies."),
     "Known-vulnerable libraries": (
@@ -402,24 +428,24 @@ _CHECK_TEXT = {
         "Most of these are cross-site scripting flaws: with the right input, an attacker runs code in visitors' browsers on the site. They are public, with fixes, so they are among the first things attackers try.",
         "Upgrade the library to a version past the listed vulnerabilities, or remove it if nothing uses it."),
     "Third-party scripts": (
-        "The other sites the page runs JavaScript from: analytics, tag managers, chat widgets, CDNs.",
-        "A script runs with the page's full access: it can read what visitors type and change what they see. Each site listed is part of the vendor's supply chain, and a compromise there reaches every visitor.",
-        "Remove scripts that aren't needed, host the rest on the site's own domain where possible, and pin the rest with Subresource Integrity and a Content-Security-Policy."),
+        "The other sites your page runs JavaScript from: analytics, tag managers, chat widgets, CDNs.",
+        "A script runs with your page's full access: it can read what visitors type and change what they see. Each site listed is part of your supply chain, and a compromise there reaches every visitor to your site.",
+        "Remove scripts you don't need, host the rest on your own domain where possible, and pin what stays external with Subresource Integrity and a Content-Security-Policy."),
     "Image alt text": (
         "The alt attribute on <img> describes the image for people who can't see it. An image that is only decoration takes an empty alt=\"\".",
-        "Screen readers read the file name, or nothing, for an image without one. WCAG 2.2 requires a text alternative (success criterion 1.1.1), and accessibility laws in many places point to WCAG.",
+        "Screen readers read the file name, or nothing, for an image without one, so visitors who use one miss what it shows. WCAG 2.2 requires a text alternative (success criterion 1.1.1), and accessibility laws in many places point to WCAG.",
         "Give each meaningful image an alt describing it, and decorative ones alt=\"\"."),
     "Form labels": (
         "Each form field should have a label: a <label> element, or aria-label or aria-labelledby.",
-        "Without one, a screen reader announces only \"edit text\", and voice control can't name the field. WCAG 2.2 requires it (success criteria 1.3.1 and 4.1.2).",
+        "Without one, a screen reader announces only \"edit text\", so visitors who use one can't tell what to enter, and voice control can't name the field. WCAG 2.2 requires it (success criteria 1.3.1 and 4.1.2).",
         "Add a <label for=\"…\"> for each field, or an aria-label where a visible label doesn't fit. A placeholder is not a label."),
     "Subresource Integrity": (
         "Subresource Integrity adds a hash to a script or stylesheet tag so the browser can check the file it downloads.",
-        "Without it, whoever can change the file on the other host can run code on this site.",
+        "Without it, whoever can change the file on the other host (the provider, or an attacker who breaks into it) can run their code on your pages, with access to everything your visitors type, card details included. The 2018 Ticketmaster breach came through a modified third-party script.",
         "Add integrity= and crossorigin= attributes to tags that load from other origins, or host the files on the site itself."),
     "Mixed content (in-page)": (
         "A page served over HTTPS should load every resource over HTTPS.",
-        "A resource loaded over plain HTTP can be read or changed in transit, and browsers block or warn about it.",
+        "A resource loaded over plain HTTP can be read or changed in transit: a replaced script takes over your page, and a replaced image can mislead or track visitors. Browsers block scripts and styles loaded this way, which can break your page, and warn about the rest.",
         "Change the http:// addresses to https://, or host the resource on the site itself."),
     "DMARC rua reporting": (
         "rua= gives an address where email systems send daily DMARC reports: which servers sent email using your "
@@ -576,7 +602,7 @@ _CHECK_TEXT = {
         "Add base-uri 'none' (or 'self' if the site uses a <base> element)."),
     "security.txt location": (
         "RFC 9116 requires web services to place security.txt at /.well-known/security.txt; /security.txt is allowed only as a legacy fallback.",
-        "Tools and researchers look in /.well-known/ first, and some look only there.",
+        "Tools and researchers look in /.well-known/ first, and some look only there, so a file only at /security.txt may never be found and a report may never reach you.",
         "Serve the file at /.well-known/security.txt; the root copy can stay as a redirect."),
     "security.txt Canonical": (
         "The Canonical field names the URLs where the file is meant to be found.",
@@ -584,11 +610,11 @@ _CHECK_TEXT = {
         "Make Canonical list the file's real URL, for example https://example.com/.well-known/security.txt."),
     "HPKP absent": (
         "Public-Key-Pins (HPKP) told browsers to accept only certificates with the listed keys. Browsers dropped it.",
-        "In the browsers that still honour a cached pin, losing or rotating the pinned keys locks visitors out for the pin's lifetime.",
+        "In browsers that still honor a cached pin, losing or rotating the pinned keys locks visitors out of your site for the pin's lifetime.",
         "Remove the Public-Key-Pins header."),
     "Expect-CT absent": (
         "Expect-CT asked browsers to require Certificate Transparency. Browsers now require it anyway and ignore the header.",
-        "It is harmless, but does nothing.",
+        "It's harmless, but does nothing.",
         "Remove the Expect-CT header."),
     "DNSSEC DS digest": (
         "The DS record at your registrar holds a hash of your zone's signing key and names the hash algorithm used (the digest type). It links your domain into the DNSSEC chain of trust.",
@@ -639,10 +665,9 @@ _CHECK_TEXT = {
         "unencrypted, where anyone on the network path can read or change them. Browsers warn before submitting it.",
         "Change the form's action to https://, or to a relative address."),
     "Script source domains": (
-        "The other sites a page loads scripts from, checked in DNS, and against domains run by the operator "
+        "The other sites your page loads scripts from, checked in DNS, and against domains run by the operator "
         "behind the 2024 polyfill.io supply-chain attack.",
-        "A script runs with the page's full power. If its domain no longer exists, whoever registers it next can "
-        "serve their own code to every visitor. polyfill.io did serve malware to over 100,000 sites in 2024; its "
+        "A script runs with your page's full power. If its domain no longer exists, whoever registers it next can serve their own code to every visitor to your site. polyfill.io did serve malware to over 100,000 sites in 2024; its "
         "operator's other CDNs (polyfill.com, bootcdn.net, bootcss.com, staticfile.net, staticfile.org) shared its "
         "account, so they can't be trusted either.",
         "Remove the script, or serve a copy from your own site (with Subresource Integrity if it stays external)."),
@@ -659,7 +684,7 @@ _CHECK_TEXT = {
         "Add a <title> to the page's <head>, for example <title>Products — Example Inc.</title>."),
     "Page language declared": (
         "The lang attribute on <html> names the page's language.",
-        "Screen readers use it to pick a voice and pronunciation, and browsers to offer translation. WCAG 2.1 requires it (success criterion 3.1.1).",
+        "Screen readers use it to pick a voice and pronunciation, so without it visitors who rely on one may hear your page read in the wrong language. Browsers use it to offer translation. WCAG 2.1 requires it (success criterion 3.1.1).",
         "Add lang to the <html> element, for example <html lang=\"en\">."),
 }
 _CHECK_TEXT["IPv6 IRR/RIS"] = _CHECK_TEXT["IPv4 IRR/RIS"]
@@ -731,7 +756,7 @@ _OUTCOME_TEXT = {
     ("SPF policy", "missing_covered"): (
         "SPF lists the servers allowed to send mail for one exact name; subdomains don't inherit it.",
         "A subdomain that sends no mail rarely has its own SPF record. Its parent's DMARC policy still "
-        "applies to it, and forged mail from the subdomain fails DMARC, so receivers quarantine or reject it.",
+        "applies to it, and email pretending to come from the subdomain fails DMARC, so mail servers send it to spam or reject it.",
         "Nothing is required. To make the intent explicit, publish v=spf1 -all on the subdomain."),
     ("DKIM key strength", "weak_rotation"): (
         "Every DKIM key a domain publishes can verify mail signed with it.",
@@ -1279,7 +1304,7 @@ def _ev_security_txt(G):
 
 def _ev_error_page(G):
     e = G("error_page")
-    return _kv(("Probe status", e.get("status")), ("Server software recognised", e.get("detected")),
+    return _kv(("Probe status", e.get("status")), ("Server software recognized", e.get("detected")),
                ("Version shown", e.get("version")), ("Banner", e.get("banner")),
                ("Error", e.get("error")))
 

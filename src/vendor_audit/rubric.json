@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.51",
+  "rubric_version": "3.5.52",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -1059,11 +1059,11 @@
     "X-XSS-Protection deprecated": {
       "absent_or_zero": [
         "pass",
-        "X-XSS-Protection correctly absent (deprecated header)"
+        "X-XSS-Protection absent or 0 (the header is obsolete)"
       ],
       "set_dangerous": [
         "low",
-        "X-XSS-Protection is set to a filtering mode (deprecated; can introduce flaws)"
+        "X-XSS-Protection turns on a filtering mode — current browsers have dropped the filter, and where it still runs it has been used to attack pages"
       ]
     },
     "Cookie Secure": {
@@ -1073,7 +1073,7 @@
       ],
       "some_insecure": [
         "medium",
-        "Some cookies are missing the Secure flag"
+        "Some cookies are missing the Secure flag — browsers can send them over plain HTTP, where anyone on the network can copy them"
       ]
     },
     "Cookie HttpOnly": {
@@ -1083,7 +1083,7 @@
       ],
       "some_not": [
         "medium",
-        "Some cookies are missing HttpOnly"
+        "Some cookies are missing HttpOnly — a script injected into your page can read them and steal visitors' sessions"
       ]
     },
     "Cookie SameSite": {
@@ -1093,11 +1093,11 @@
       ],
       "none_with_secure": [
         "info",
-        "Some cookies use SameSite=None (cross-site embed)"
+        "Some cookies use SameSite=None — sent on requests from other sites, as some embeds and sign-ins need"
       ],
       "missing_or_bad": [
         "low",
-        "Some cookies have no usable SameSite attribute"
+        "Some cookies have no usable SameSite attribute — other sites may be able to make visitors' browsers send them in forged requests (CSRF)"
       ]
     },
     "Cookie name prefixes": {
@@ -1107,7 +1107,7 @@
       ],
       "invalid_prefix": [
         "low",
-        "A cookie uses a __Host-/__Secure- prefix without meeting its rules"
+        "A cookie uses a __Host- or __Secure- prefix without meeting its rules — browsers refuse to set it, so whatever relies on it may not work"
       ]
     },
     "security.txt": {
@@ -1117,43 +1117,43 @@
       ],
       "present_no_expiry": [
         "low",
-        "security.txt has no Expires: field (required by RFC 9116)"
+        "Your security.txt has no Expires field (required by RFC 9116) — tools report it as invalid, and researchers can't tell if the contact is current"
       ],
       "expired": [
         "low",
-        "security.txt has expired — RFC 9116 says its contents should no longer be used"
+        "Your security.txt has expired — RFC 9116 says its contents shouldn't be used, so researchers may treat you as having no security contact"
       ],
       "missing": [
         "low",
-        "security.txt not published (RFC 9116)"
+        "No security.txt (RFC 9116) — researchers who find a problem on your site have no clear way to tell you"
       ]
     },
     "Default error page": {
       "custom_404": [
         "pass",
-        "Default error page customised (no server disclosure)"
+        "Your error page doesn't reveal your server software"
       ],
       "default_no_version": [
         "info",
-        "Default error page detected (server software disclosed, no version)"
+        "Your site shows the web server's default error page — it names the server software (no version)"
       ],
       "default_with_version": [
         "low",
-        "Default error page detected with version disclosure"
+        "Your site shows the web server's default error page with its version — attackers can match it to known vulnerabilities"
       ],
       "spa_or_2xx": [
         "info",
-        "Default error page check did not run (probe returned 2xx/3xx — SPA shell, wildcard route, or WAF redirect)"
+        "Error page check didn't run (a made-up address returned a page, not an error)"
       ],
       "error": [
         "info",
-        "Default error page check could not run (probe failed)"
+        "Error page check couldn't run (the probe failed)"
       ]
     },
     "CORS configuration": {
       "no_cors": [
         "pass",
-        "No CORS headers — secure default"
+        "No CORS headers — other sites can't read your responses (the secure default)"
       ],
       "public_wildcard": [
         "pass",
@@ -1165,19 +1165,19 @@
       ],
       "weak_wildcard_with_credentials": [
         "high",
-        "CORS — wildcard origin combined with credentials"
+        "Your CORS setup combines a wildcard origin with credentials — browsers refuse it, but it shows your server is set up to share logged-in responses with other sites"
       ],
       "weak_null_origin": [
         "high",
-        "CORS — server trusts the 'null' origin"
+        "Your site trusts the 'null' origin in CORS — a page on any site can read your responses, including what logged-in visitors see if credentials are allowed"
       ],
       "weak_reflective": [
         "high",
-        "CORS — server reflects arbitrary Origin: header (any origin trusted)"
+        "Your site echoes back any Origin in CORS — any website can read your responses, including what logged-in visitors see if credentials are allowed"
       ],
       "error": [
         "info",
-        "CORS check could not run"
+        "CORS check couldn't run"
       ]
     },
     "Server clock accuracy": {
@@ -1187,11 +1187,11 @@
       ],
       "minor_skew": [
         "info",
-        "Server clock skew is small but noticeable"
+        "Your server's clock is slightly off"
       ],
       "bad_skew": [
         "medium",
-        "Server clock is more than 5 minutes off — can break HSTS, OAuth and certificate validation"
+        "Your server's clock is more than 5 minutes off — it can break sign-ins (OAuth, SAML), certificate checks and log matching"
       ]
     },
     "Subresource Integrity": {
@@ -1205,25 +1205,25 @@
       ],
       "some_external_have_sri": [
         "low",
-        "Some external scripts or stylesheets have Subresource Integrity, but not all"
+        "Some external scripts or stylesheets have Subresource Integrity, but not all — the rest can be changed on the other site and run on yours"
       ],
       "external_without_sri": [
         "medium",
-        "External scripts or stylesheets load without Subresource Integrity (SRI)"
+        "External scripts or stylesheets load without Subresource Integrity — whoever can change those files on the other site can run code on yours"
       ]
     },
     "Mixed content (in-page)": {
       "none": [
         "pass",
-        "No mixed content in page body"
+        "No mixed content on your page"
       ],
       "passive_only": [
         "low",
-        "Passive mixed content present (images/media over HTTP)"
+        "Your page loads images or media over plain HTTP — they can be swapped in transit, and browsers mark the page as not fully secure"
       ],
       "active": [
         "high",
-        "Mixed content: scripts or styles loaded over HTTP on an HTTPS page"
+        "Your HTTPS page loads scripts or styles over plain HTTP — browsers block them, or anyone on the network can replace them and take over the page"
       ]
     },
     "SPF single record": {
@@ -1571,7 +1571,7 @@
       ],
       "legacy_path": [
         "low",
-        "security.txt is only at the legacy /security.txt path — RFC 9116 requires /.well-known/"
+        "Your security.txt is only at the legacy /security.txt path — tools and researchers that look only in /.well-known/ won't find it"
       ]
     },
     "security.txt Canonical": {
@@ -1581,7 +1581,7 @@
       ],
       "mismatch": [
         "low",
-        "security.txt Canonical does not list where the file was found"
+        "Your security.txt Canonical field doesn't list where the file was found — readers can't tell it's yours, and RFC 9116 says to treat it with caution"
       ]
     },
     "HPKP absent": {
@@ -1591,7 +1591,7 @@
       ],
       "hpkp": [
         "low",
-        "Public-Key-Pins (HPKP) is set — deprecated and risky"
+        "Your site sends Public-Key-Pins (HPKP) — obsolete, and where a browser still has a pin cached, a key change can lock visitors out"
       ]
     },
     "Expect-CT absent": {
@@ -1601,17 +1601,17 @@
       ],
       "expect_ct": [
         "info",
-        "Expect-CT is set — deprecated and has no effect"
+        "Your site sends Expect-CT — obsolete; browsers ignore it"
       ]
     },
     "Page language declared": {
       "set": [
         "pass",
-        "Page declares its language (<html lang>)"
+        "Your page declares its language (<html lang>)"
       ],
       "missing": [
         "low",
-        "Page does not declare its language (<html lang>)"
+        "Your page doesn't declare its language (<html lang>) — screen readers may read it with the wrong voice and pronunciation"
       ]
     },
     "DMARC alignment": {
@@ -1693,59 +1693,59 @@
     "Known-vulnerable libraries": {
       "none": [
         "pass",
-        "No library version with a known vulnerability found in the page's scripts"
+        "No library version with a known vulnerability found in your page's scripts"
       ],
       "low": [
         "low",
-        "The page loads a library version with a known low-severity vulnerability"
+        "Your page loads a library version with a known low-severity vulnerability"
       ],
       "medium": [
         "medium",
-        "The page loads a library version with a known vulnerability"
+        "Your page loads a library version with a known vulnerability — attackers try these first"
       ],
       "high": [
         "high",
-        "The page loads a library version with a known high-severity vulnerability"
+        "Your page loads a library version with a known high-severity vulnerability — attackers try these first"
       ]
     },
     "Third-party scripts": {
       "none": [
         "pass",
-        "The page runs no scripts from other sites"
+        "Your page runs no scripts from other sites"
       ],
       "listed": [
         "info",
-        "The page runs scripts from other sites — each can change what the page does and sees"
+        "Your page runs scripts from other sites — each can read what visitors type and change what they see"
       ]
     },
     "Image alt text": {
       "all": [
         "pass",
-        "Every image on the page has alt text"
+        "Every image on your page has alt text"
       ],
       "missing": [
         "low",
-        "Some images have no alt text (WCAG 2.2 success criterion 1.1.1)"
+        "Some images have no alt text — visitors using screen readers hear the file name or nothing (WCAG 2.2 SC 1.1.1)"
       ]
     },
     "Form labels": {
       "all": [
         "pass",
-        "Every form field on the page has a label"
+        "Every form field on your page has a label"
       ],
       "missing": [
         "low",
-        "Some form fields have no label (WCAG 2.2 success criteria 1.3.1 and 4.1.2)"
+        "Some form fields have no label — visitors using screen readers can't tell what to enter (WCAG 2.2 SC 1.3.1, 4.1.2)"
       ]
     },
     "Cache-Control on cookie responses": {
       "not_shared": [
         "pass",
-        "The response that sets cookies does not let shared caches store it"
+        "The response that sets your cookies can't be stored by shared caches"
       ],
       "shared_cacheable": [
         "low",
-        "The response that sets cookies may be stored by shared caches and served to other visitors (RFC 9111)"
+        "The response that sets your cookies can be stored by shared caches — a CDN or proxy could hand one visitor's session cookie to the next (RFC 9111)"
       ]
     },
     "CAA allows current CA": {
@@ -1817,41 +1817,41 @@
       ],
       "http": [
         "medium",
-        "A form on the page sends what's typed to an http:// address, unencrypted"
+        "A form on your page sends what's typed to an http:// address — logins and other details travel unencrypted"
       ]
     },
     "Script source domains": {
       "ok": [
         "pass",
-        "Every site the page loads scripts from exists, and none is a known-untrusted CDN"
+        "Every site your page loads scripts from exists, and none is a known-untrusted CDN"
       ],
       "missing": [
         "high",
-        "The page loads scripts from a domain that no longer exists — whoever registers it can run code on the page"
+        "Your page loads scripts from a domain that no longer exists — whoever registers it can run code on your page"
       ],
       "untrusted_cdn": [
         "high",
-        "The page loads scripts from a CDN run by the operator behind the 2024 polyfill.io attack"
+        "Your page loads scripts from a CDN run by the operator behind the 2024 polyfill.io attack — it can serve malware to your visitors"
       ]
     },
     "Page zoom allowed": {
       "allowed": [
         "pass",
-        "The page lets people zoom"
+        "Your page lets people zoom"
       ],
       "blocked": [
         "low",
-        "The page stops people zooming (user-scalable=no or maximum-scale under 2)"
+        "Your page stops people zooming (user-scalable=no or maximum-scale under 2) — visitors who need larger text can't read it"
       ]
     },
     "Page title": {
       "set": [
         "pass",
-        "Page has a <title>"
+        "Your page has a <title>"
       ],
       "missing": [
         "low",
-        "Page has no <title>"
+        "Your page has no <title> — screen readers have nothing to announce, and tabs and bookmarks show only the address"
       ]
     }
   }

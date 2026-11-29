@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.51"
+__version__ = "3.5.52"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -832,8 +832,8 @@ EXPLANATIONS = {
         ],
     },
     "cookies": {
-        "what": "Cookies should be marked Secure, HttpOnly, and SameSite, and ideally use the __Host- or __Secure- prefix.",
-        "why":  "Missing flags leak session cookies over HTTP, expose them to JavaScript-based theft, or allow cross-site request forgery (CSRF).",
+        "what": "Cookies hold your visitors' logins and settings. They should be marked Secure, HttpOnly and SameSite, and session cookies should use the __Host- prefix.",
+        "why":  "Missing attributes let a session cookie leak over plain HTTP, be read by an injected script, or be sent along with forged requests from other sites (CSRF); any of these can let someone use a visitor's account.",
         "fix":  "When setting cookies, always include Secure; HttpOnly; SameSite=Lax (or Strict) and use the __Host- prefix for session cookies.",
         "details": [
             "The cookie attribute set has expanded significantly over the past decade. Secure prevents the cookie from ever being sent over a plain-HTTP connection, closing the leakage path even if HSTS hasn't yet been seen by the browser. HttpOnly prevents JavaScript from reading the cookie via document.cookie, blocking the most common XSS-to-session-theft chain. SameSite controls cross-site request inclusion, mitigating CSRF.",
@@ -845,10 +845,10 @@ EXPLANATIONS = {
     },
     "security_txt": {
         "what": "A security.txt file at /.well-known/security.txt tells researchers how to report vulnerabilities they find on your site (RFC 9116).",
-        "why":  "Without one, well-meaning researchers struggle to find a contact and may give up — the issue stays unreported and unfixed.",
+        "why":  "Without one, researchers who find a vulnerability on your site struggle to reach you and may give up, so the problem stays unreported and unfixed.",
         "fix":  "Publish a security.txt file with at least Contact: and Expires: fields; see securitytxt.org for a generator.",
         "details": [
-            "security.txt (RFC 9116) is a small text file at /.well-known/security.txt that tells security researchers who to contact and how. It's the equivalent of robots.txt for vulnerability reporting — machine- and human-readable, with a small set of standardised fields. Researchers who find a bug in your site or systems can find a contact in seconds rather than rummaging through your website hoping to spot a security@ link.",
+            "security.txt (RFC 9116) is a small text file at /.well-known/security.txt that tells security researchers who to contact and how. It's the equivalent of robots.txt for vulnerability reporting — machine- and human-readable, with a small set of standardized fields. Researchers who find a bug in your site or systems can find a contact in seconds rather than rummaging through your website hoping to spot a security@ link.",
             "Required fields are Contact: (an email address, phone number, or URL — multiple are allowed) and Expires: (an ISO 8601 timestamp after which the file should not be trusted). Optional fields include Encryption: (a PGP key URL for encrypted reports), Policy: (a URL to your coordinated-disclosure policy), Acknowledgments: (a hall-of-fame URL), and Canonical: (the URL of the file itself, useful when redirected).",
             "Best practice: keep Expires: less than a year out and rotate it on a recurring basis (so a stale file doesn't go unnoticed indefinitely). Sign the file with PGP (the signature is inline, just the file contents wrapped in a PGP signature block). Place it at /.well-known/security.txt — the legacy /security.txt path still works but is deprecated.",
             "Generator at https://securitytxt.org/ produces a syntactically valid file with sensible defaults. The whole effort is typically 10 minutes of work, including PGP signing, and meaningfully shortens the time-to-fix for issues researchers report.",
@@ -871,7 +871,7 @@ EXPLANATIONS = {
         "fix":  "Upgrade to the current major version of the library, or migrate to a supported alternative.",
         "details": [
             "Client-side JavaScript libraries have their own support lifecycles — usually shorter than operating systems, often 18-36 months from a major release. jQuery, Bootstrap, Angular, Vue, Ember, the WordPress / Drupal / Joomla CMSes, and many smaller libraries publish a support policy that names which majors still receive security fixes.",
-            "Vendor Audit recognises about 185 client-side libraries and CMSes via static HTML inspection — script src attributes, inline version markers, generator tags. About 50 of them have end-of-life data: release dates from endoflife.date where the project publishes a support policy (jQuery UI, Bootstrap, Angular, Vue, Ember, Drupal, Joomla, TYPO3, MediaWiki and others), and projects whose own maintainers have declared them discontinued (Moment.js, AngularJS, CryptoJS, oidc-client-js and others). Dates are checked against today's date on every audit. The remaining libraries are reported with their version but not judged — an end-of-life claim needs a source to cite.",
+            "Vendor Audit recognizes about 185 client-side libraries and CMSes via static HTML inspection — script src attributes, inline version markers, generator tags. About 50 of them have end-of-life data: release dates from endoflife.date where the project publishes a support policy (jQuery UI, Bootstrap, Angular, Vue, Ember, Drupal, Joomla, TYPO3, MediaWiki and others), and projects whose own maintainers have declared them discontinued (Moment.js, AngularJS, CryptoJS, oidc-client-js and others). Dates are checked against today's date on every audit. The remaining libraries are reported with their version but not judged — an end-of-life claim needs a source to cite.",
             "Upgrading client-side libraries is sometimes a small change (a single CDN URL update) and sometimes a months-long migration. AngularJS to Angular is the canonical hard case: different framework, complete rewrite. jQuery 1.x to 3.x is mostly mechanical but breaks in subtle ways with custom plugins. Regardless, an EOL library is a known-fragile dependency and the cost of replacement only goes up over time.",
             "If immediate upgrade is impossible, the next-best step is to add Subresource Integrity (SRI) attributes to the library's <script> tag and pin the version — at least preventing a CDN compromise from substituting a malicious version. But SRI doesn't fix vulnerabilities in the library itself; it just keeps the library you have from being silently swapped out.",
         ],
@@ -911,12 +911,12 @@ EXPLANATIONS = {
     "error_page": {
         "what": "Default error pages (the built-in 404 / 500 pages from Apache, Nginx, IIS, Tomcat, etc.) reveal the server software and often its exact version.",
         "why":  "An attacker probing your domain learns which CVE list applies and which exploits to try — for free, without ever having to send a real attack.",
-        "fix":  "Configure a custom error page in your web server. nginx: error_page 404 /custom_404.html; Apache: ErrorDocument 404 /custom_404.html; IIS: customErrors mode='On' in web.config.",
+        "fix":  "Configure a custom error page in your web server. nginx: error_page 404 /custom_404.html; Apache: ErrorDocument 404 /custom_404.html; IIS: httpErrors in web.config.",
         "details": [
             "Web servers ship with built-in error pages so that a fresh install responds to a 404 or 500 with something rather than a blank screen. Those defaults are the immediate giveaway — Apache's footer reads 'Apache/2.4.41 (Ubuntu) Server at example.com Port 443', nginx's reads 'nginx/1.18.0 (Ubuntu)', IIS names itself and its version, and Tomcat shows its version (and, on a server error, a stack trace). Vendor Audit probes a randomized non-existent URL to trigger the 404 and looks for these fingerprints in the response body.",
             "The risk isn't theoretical. Once an attacker knows you're running Apache 2.4.41 on Ubuntu, the fingerprint matches a specific package version with a public CVE list. CVE-2021-44790 (mod_lua buffer overflow), CVE-2021-44224 (forward-proxy SSRF), and dozens of others are tied to specific minor versions — a default error page reveals exactly which ones apply. The same goes for nginx version-tied CVEs, IIS-specific bugs, and version-tagged Tomcat advisories.",
             "The fix is to override the default. Every major server has a custom-error-page configuration (nginx error_page directive, Apache ErrorDocument, IIS httpErrors, Tomcat <error-page>). Pair it with suppression of the Server header (server_tokens off in nginx, ServerTokens Prod in Apache) so your custom 404 doesn't reintroduce the disclosure via headers. CDNs (Cloudflare, Fastly, Akamai) override error pages automatically when their proxies handle the response — but the origin should still be hardened in case requests bypass the CDN.",
-            "Vendor Audit distinguishes between 'default page, no version' (the operator hid the version but left the default template) and 'default page with version' (full disclosure). The former is much better than the latter, but neither is as good as a custom page. A clean check means the audit's probe got either a fully customised response or a generic 404 with no recognizable fingerprint.",
+            "Vendor Audit distinguishes between 'default page, no version' (the operator hid the version but left the default template) and 'default page with version' (full disclosure). The former is much better than the latter, but neither is as good as a custom page. A clean check means the audit's probe got either a fully customized response or a generic 404 with no recognizable fingerprint.",
         ],
     },
     "cors": {
@@ -924,7 +924,7 @@ EXPLANATIONS = {
         "why":  "A misconfigured CORS policy can let a malicious site read your authenticated API responses — turning a same-origin protection into a cross-origin information leak.",
         "fix":  "Use Access-Control-Allow-Origin: <specific origin>, never *, especially when Allow-Credentials: true is set. Avoid reflective ACAO that echoes the request's Origin header.",
         "details": [
-            "The Same-Origin Policy (SOP) is one of the foundational web security boundaries: a script on attacker.example can't read responses from victim.example, even if the user is logged in. CORS is the explicit relaxation of that boundary — your server can send Access-Control-Allow-Origin (ACAO) headers to authorise specific other origins to read its responses. Misconfigurations turn a protection into a leak.",
+            "The Same-Origin Policy (SOP) is one of the foundational web security boundaries: a script on attacker.example can't read responses from victim.example, even if the user is logged in. CORS is the explicit relaxation of that boundary — your server can send Access-Control-Allow-Origin (ACAO) headers to authorize specific other origins to read its responses. Misconfigurations turn a protection into a leak.",
             "The dangerous patterns are well-known. ACAO: * allows any origin to read responses, which is fine for genuinely public APIs but disastrous for anything authenticated. ACAO: * combined with Access-Control-Allow-Credentials: true is so dangerous that browsers reject it at runtime — but a server that emits the combination indicates the operator believes credentialed cross-origin reads are acceptable, which they almost never are. ACAO: null trusts sandboxed iframes and other null-origin contexts, which an attacker can trigger from a page they control. Reflective ACAO (echoing whatever Origin: the client sends) is effectively the same as allowing all origins, just slower.",
             "The right configuration is to allowlist specific origins. ACAO: https://app.example.com (one origin per response, varied per request based on a server-side allowlist). If you support multiple origins, the server inspects the request's Origin: header, checks it against an explicit allowlist, and echoes it back only on match. Add Vary: Origin so caches don't serve one origin's response to another. For credentialed cross-origin reads, also set Allow-Credentials: true — but only on responses to specific allowlisted origins, never with ACAO: *.",
             "Vendor Audit makes a single GET against the homepage with an Origin: header and inspects the response. Findings cover the four high-risk patterns (wildcard with credentials, null, reflective, broad wildcard) and the safe baseline (no CORS headers — meaning the browser refuses cross-origin reads, which is the secure default). Sites that legitimately need CORS for their own subdomains or partners will still pass this check as long as they enumerate allowed origins rather than wildcard them.",
@@ -964,7 +964,7 @@ EXPLANATIONS = {
     },
     "page_analysis": {
         "what": "A passive read of the homepage HTML for known-vulnerable library versions, Subresource Integrity, mixed content, the other sites it runs scripts from, and basic accessibility signals.",
-        "why":  "Missing SRI on third-party scripts means a CDN compromise injects code into your site; mixed content allows tampering with HTTPS pages.",
+        "why":  "Without SRI on third-party scripts, a compromise at the other site runs code on yours; mixed content lets anyone on the network tamper with your HTTPS pages; a vulnerable library gives attackers a known way to run code in your visitors' browsers.",
         "fix":  "Add integrity= attributes to all <script> and <link> tags loading from third-party origins; never include http:// resources in HTTPS pages.",
         "details": [
             "Page analysis is a single GET of the homepage with the response body parsed for a small set of signals. It runs only in a deep scan because it's slower (the body has to be fetched and parsed) and noisier (sites behind bot-mitigation challenges produce unreliable findings). The output is a parser inventory and a handful of derived findings. The one exception is the known-vulnerable library check, which runs on every scan: it needs only the script addresses in the first part of the page.",
@@ -1691,10 +1691,10 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     check=chk + "SPF policy"))
             else:
                 out.append(_status("fail",
-                    "No SPF record — any server can send mail as this domain",
-                    note_lines=["No MX records, so the domain appears to send no mail. "
-                                "Publish \"v=spf1 -all\" to say so; receivers will then "
-                                "reject mail claiming to come from it."], check=chk + "SPF policy"))
+                    "No SPF record — anyone can send email that looks like it comes from your domain",
+                    note_lines=["Your domain has no MX records, so it appears to send no email. "
+                                "Publish \"v=spf1 -all\" to say so; mail servers will then "
+                                "reject email claiming to come from it (RFC 7208)."], check=chk + "SPF policy"))
 
         lc = spf.get("lookup_count")
         if lc is not None and s != "null_sender":
@@ -3425,7 +3425,8 @@ def _render_server_disclosure_section(data):
             f"Server clock skew: {skew:+.0f}s — small but noticeable", check="Server clock accuracy"))
     elif clock.get("outcome") == "bad_skew":
         parts.append(_status("fail",
-            f"Server clock skew: {skew:+.0f}s — large skew can break HSTS, OAuth, and certificate validation", check="Server clock accuracy"))
+            f"Server clock skew: {skew:+.0f}s — can break sign-ins (OAuth, SAML), certificate checks and log matching",
+            check="Server clock accuracy"))
 
     # OS detection
     os_findings   = (os_eol or {}).get("os_findings") or []
@@ -3803,17 +3804,19 @@ def _render_browser_security_headers_section(data):
             "X-XSS-Protection: 0 — explicitly disabled (correct, header is deprecated)", check="X-XSS-Protection deprecated"))
     elif xxp:
         parts.append(_status("warn",
-            f"X-XSS-Protection: {xxp} — header is deprecated; setting it can introduce XSS in older browsers. Recommended: remove or set to 0", check="X-XSS-Protection deprecated"))
+            f"X-XSS-Protection: {xxp} — obsolete; where browsers still run its filter it has been used to attack "
+            "pages. Remove it or set it to 0", check="X-XSS-Protection deprecated"))
 
     # 3.4: HPKP and Expect-CT — deprecated headers to remove.
     if "public_key_pins" in srv:
         if srv.get("public_key_pins"):
             parts.append(_status("warn",
-                "Public-Key-Pins (HPKP) set — browsers dropped it, and lost pinned keys lock visitors out",
+                "Public-Key-Pins (HPKP) set — obsolete, and where a browser still has a pin cached, a key change can "
+                "lock visitors out of your site",
                 sub_lines=[f"Public-Key-Pins: {srv['public_key_pins'][:120]}"],
                 check="HPKP absent"))
         if srv.get("expect_ct"):
-            parts.append(_status("info", f"Expect-CT: {srv['expect_ct'][:80]} — deprecated, has no effect; remove it",
+            parts.append(_status("info", f"Expect-CT: {srv['expect_ct'][:80]} — obsolete, browsers ignore it; remove it",
                                  check="Expect-CT absent"))
         if not srv.get("public_key_pins") and not srv.get("expect_ct"):
             parts.append(_status("pass", "No deprecated HPKP or Expect-CT headers",
@@ -3842,7 +3845,8 @@ def _render_browser_security_headers_section(data):
         from .audit_checks import _shared_cacheable
         cc = srv.get("cache_control") or "not sent"
         if _shared_cacheable(srv):
-            parts.append(_status("warn", f"Shared caches may store this cookie-setting response (Cache-Control: {cc})",
+            parts.append(_status("warn", f"Shared caches may store this cookie-setting response (Cache-Control: {cc}) — a "
+                                 "CDN or proxy could hand one visitor's cookie to the next",
                                  sub_lines=["Send Cache-Control: private or no-store (RFC 9111)"],
                                  check="Cache-Control on cookie responses"))
         else:
@@ -3903,7 +3907,8 @@ def _render_security_txt_section(data):
         found_at = sectxt.get("found_at", "")
         if found_at and "/security.txt" in found_at and "/.well-known/" not in found_at:
             parts.append(_status("warn",
-                f"Found at legacy path: {found_at} (RFC 9116 requires /.well-known/security.txt)",
+                f"Found only at the legacy path {found_at} — tools and researchers that look only in /.well-known/ won't "
+                "find it (RFC 9116 §3)",
                 check="security.txt location"))
         else:
             parts.append(_status("pass", f"Found at {found_at}", check="security.txt location"))
@@ -3917,10 +3922,11 @@ def _render_security_txt_section(data):
             parts.append(_status("pass", f"Expires: {expires}", check="security.txt"))
         elif expires and expired is True:
             parts.append(_status("fail",
-                f"Expires: {expires} — security.txt has expired", check="security.txt"))
+                f"Expires: {expires} — your security.txt has expired, so researchers may treat you as having no "
+                "security contact (RFC 9116)", check="security.txt"))
         elif expires is None:
             parts.append(_status("warn",
-                "Expires field missing — required by RFC 9116", check="security.txt"))
+                "Expires field missing — required by RFC 9116; tools report the file as invalid", check="security.txt"))
         canon = sectxt.get("canonical") or []
         if canon:
             here = {found_at, sectxt.get("final_url") or found_at}
@@ -3928,14 +3934,16 @@ def _render_security_txt_section(data):
                 parts.append(_status("pass", "Canonical: matches where the file was found",
                                      check="security.txt Canonical"))
             else:
-                parts.append(_status("warn", "Canonical: does not list where the file was found",
+                parts.append(_status("warn", "Canonical doesn't list where the file was found — readers can't tell it's "
+                                     "yours (RFC 9116 §2.5.2)",
                                      sub_lines=[f"Found at {found_at}"] + [f"Canonical: {c}" for c in canon],
                                      check="security.txt Canonical"))
     elif sectxt.get("present"):
         parts.append(_status("warn",
-            "security.txt present but no Contact: field found", check="security.txt"))
+            "security.txt found but it has no Contact: field, so researchers still can't reach you", check="security.txt"))
     else:
-        parts.append(_status("warn", "security.txt not found", check="security.txt"))
+        parts.append(_status("warn", "No security.txt — researchers who find a problem on your site have no clear way "
+                             "to tell you (RFC 9116)", check="security.txt"))
 
     return "\n".join(parts)
 
@@ -3956,27 +3964,27 @@ def _render_error_page_section(data):
 
     if epo == "custom_404":
         parts.append(_status("pass",
-            f"Custom error page (status {status}) — no default-server fingerprint matched", check="Default error page"))
+            f"Custom error page (status {status}) — it doesn't reveal your server software", check="Default error page"))
     elif epo == "default_no_version":
         parts.append(_status("warn",
-            f"Default {detected} error page detected (status {status}) — no version disclosed",
+            f"Default {detected} error page (status {status}) — names your server software, no version",
             note_lines=_OneNote([
-                "Operator has not customised the default 404. Strip or override",
-                "to avoid disclosing server software in error responses.",
+                "Replace it with a custom error page so it doesn't reveal your server software.",
             ]), check="Default error page"))
     elif epo == "default_with_version":
         parts.append(_status("fail",
-            f"Default {detected}/{version} error page (status {status})",
+            f"Default {detected}/{version} error page (status {status}) — attackers can match the version to known "
+            "vulnerabilities",
             note_lines=_OneNote([
-                f"Default 404 reveals {detected} version {version}.",
-                "Strip the default error page or replace it with a custom template.",
+                "Replace the default error page with a custom one, and hide the version in the Server header.",
             ]), check="Default error page"))
     elif epo == "spa_or_2xx":
         parts.append(_status("info",
-            f"Probe path returned {status} (SPA shell or wildcard route) — no 404 to inspect", check="Default error page"))
+            f"A made-up address returned {status}, not an error (a single-page app or catch-all route), so there was "
+            "no error page to check", check="Default error page"))
     elif epo == "error":
         parts.append(_status("info",
-            f"Could not probe error page: {epr.get('error', '?')}", check="Default error page"))
+            f"Couldn't check the error page: {epr.get('error', '?')}", check="Default error page"))
 
     return "\n".join(parts)
 
@@ -4004,26 +4012,25 @@ def _render_cors_section(data):
             "did not echo a foreign one", check="CORS configuration"))
     elif co_outcome == "weak_wildcard_with_credentials":
         parts.append(_status("fail",
-            "ACAO=* combined with Allow-Credentials=true — spec-forbidden pairing",
+            "ACAO=* combined with Allow-Credentials=true — a pairing the Fetch standard forbids",
             note_lines=_OneNote([
-                "Browsers refuse this combination at runtime, but a server emitting",
-                "it indicates the operator believes credentials flow cross-origin",
-                "from any origin — a real misconfiguration.",
+                "Browsers refuse it, but it shows your server is set up to share logged-in responses with other sites.",
             ]), check="CORS configuration"))
     elif co_outcome == "weak_null_origin":
         parts.append(_status("fail",
-            "ACAO=null — trusts sandboxed iframes and other null-origin contexts", check="CORS configuration"))
+            "ACAO=null — trusts the 'null' origin, which any site can produce with a sandboxed frame, so any site can "
+            "read your responses", check="CORS configuration"))
     elif co_outcome == "weak_reflective":
         parts.append(_status("fail",
             "Reflective ACAO — server echoes whatever Origin: the client sends",
             note_lines=_OneNote([
                 "Verified by sending Origin: https://vendor-audit-cors-probe.example",
                 "and observing the same value returned in Access-Control-Allow-Origin.",
-                "Any origin is effectively trusted; equivalent to ACAO=*.",
+                "Any website can read your responses, including what logged-in visitors see if credentials are allowed.",
             ]), check="CORS configuration"))
     elif co_outcome == "error":
         parts.append(_status("info",
-            f"Could not probe CORS: {cors.get('error', '?')}", check="CORS configuration"))
+            f"Couldn't check CORS: {cors.get('error', '?')}", check="CORS configuration"))
 
     return "\n".join(parts)
 
@@ -4164,33 +4171,39 @@ def _render_page_analysis_section(data):
             f"Subresource Integrity on all {ext_total} external resources", check="Subresource Integrity"))
     elif sri_outcome == "some_external_have_sri":
         parts.append(_status("warn",
-            f"Subresource Integrity on {protected}/{ext_total} external resources", check="Subresource Integrity"))
+            f"Subresource Integrity on {protected}/{ext_total} external resources — the rest can be changed on the other "
+            "site and run on yours", check="Subresource Integrity"))
     elif sri_outcome == "external_without_sri":
         # Wording fix (3.1.0): "any of 1" was awkward.
         if ext_total == 1:
             parts.append(_status("fail",
-                "No Subresource Integrity on the only external resource — a CDN compromise could inject arbitrary code", check="Subresource Integrity"))
+                "No Subresource Integrity on the only external resource — whoever can change it on the other site can run "
+                "code on yours", check="Subresource Integrity"))
         else:
             parts.append(_status("fail",
-                f"No Subresource Integrity on any of the {ext_total} external resources — a CDN compromise could inject arbitrary code", check="Subresource Integrity"))
+                f"No Subresource Integrity on any of the {ext_total} external resources — whoever can change them on the "
+                "other site can run code on yours", check="Subresource Integrity"))
 
     mc_outcome = page.get("mixed_outcome")
     mc_count   = page.get("mixed_active_count", 0)
     mc_list    = page.get("mixed_active", []) or []
     if mc_outcome == "active":
         parts.append(_status("fail",
-            f"Mixed content (active): {mc_count} HTTP resource(s) on HTTPS page",
+            f"Mixed content (active): {mc_count} script or style resource(s) over plain HTTP on your HTTPS page — browsers "
+            "block them, or anyone on the network can replace them",
             sub_lines=mc_list if mc_list else None, check="Mixed content (in-page)"))
     elif mc_outcome == "passive_only":
         parts.append(_status("warn",
-            "Mixed content (passive only) — images/media loaded over HTTP", check="Mixed content (in-page)"))
+            "Mixed content (passive only) — images or media loaded over plain HTTP can be swapped in transit",
+            check="Mixed content (in-page)"))
     elif mc_outcome == "none":
         parts.append(_status("pass", "No mixed content detected", check="Mixed content (in-page)"))
 
     if "third_party_script_origins" in page:
         tps = page.get("third_party_script_origins") or []
         if tps:
-            parts.append(_status("info", f"Scripts from {len(tps)} other site{'s' if len(tps) != 1 else ''}",
+            parts.append(_status("info", f"Scripts from {len(tps)} other site{'s' if len(tps) != 1 else ''} — each can "
+                                 "read what visitors type and change what they see",
                                  sub_lines=tps, check="Third-party scripts"))
         else:
             parts.append(_status("pass", "No scripts from other sites", check="Third-party scripts"))
@@ -4199,20 +4212,22 @@ def _render_page_analysis_section(data):
     sd = r.get("script_domains") or {}
     sd_o = script_domains_outcome(sd)
     if sd_o == "untrusted_cdn":
-        parts.append(_status("fail", "Scripts from a CDN run by the operator behind the 2024 polyfill.io attack",
+        parts.append(_status("fail", "Scripts from a CDN run by the operator behind the 2024 polyfill.io attack — it can "
+                             "serve malware to your visitors",
                              sub_lines=sd["untrusted"], check="Script source domains"))
     if sd.get("missing"):
         parts.append(_status("fail", "Scripts from a domain that doesn't exist (unregistered, expired or suspended)",
-                             sub_lines=sd["missing"], note_lines=["Whoever registers it can run code on the page."],
+                             sub_lines=sd["missing"], note_lines=["Whoever registers it can run code on your page."],
                              check="Script source domains"))
     if sd_o == "ok" and sd.get("checked"):
-        parts.append(_status("pass", f"Every site the page loads scripts from exists ({len(sd['checked'])} checked)",
+        parts.append(_status("pass", f"Every site your page loads scripts from exists ({len(sd['checked'])} checked)",
                              check="Script source domains"))
     if page.get("forms_total") and page.get("forms_https_page"):
         bad = page.get("forms_http_action") or []
         if bad:
             parts.append(_status("fail", f"{len(bad)} form{'s' if len(bad) != 1 else ''} "
-                                 f"send{'s' if len(bad) == 1 else ''} to an http:// address",
+                                 f"send{'s' if len(bad) == 1 else ''} to an http:// address — what's typed travels "
+                                 "unencrypted",
                                  sub_lines=bad, check="Forms submit over HTTPS"))
         else:
             n_forms = page["forms_total"]
@@ -4246,7 +4261,8 @@ def _render_page_analysis_section(data):
         parts.append("")
         if not a.get("html_lang_set"):
             parts.append(_status("warn",
-                "<html> has no lang attribute — screen readers can't pick the language",
+                "<html> has no lang attribute — screen readers may read your page with the wrong voice and "
+                "pronunciation (WCAG 2.1 SC 3.1.1)",
                 check="Page language declared"))
         else:
             parts.append(_status("pass",
@@ -4262,7 +4278,8 @@ def _render_page_analysis_section(data):
                 f"All {total} <img> tag(s) have an alt attribute", check="Image alt text"))
         else:
             parts.append(_status("warn",
-                f"{no_alt}/{total} <img> tag(s) missing alt attribute (decorative images should still have alt=\"\")",
+                f"{no_alt}/{total} <img> tag(s) have no alt attribute — screen readers read the file name or nothing "
+                "(decorative images take alt=\"\")",
                 check="Image alt text"))
 
         inp_total = a.get("inputs_total", 0)
@@ -4275,16 +4292,18 @@ def _render_page_analysis_section(data):
                 f"All {inp_total} form input(s) have a label", check="Form labels"))
         else:
             parts.append(_status("warn",
-                f"{unl}/{inp_total} form input(s) without an associated label or aria-label", check="Form labels"))
+                f"{unl}/{inp_total} form input(s) have no label or aria-label — screen readers can't say what to enter",
+                check="Form labels"))
 
         # 3.5.35
         if "viewport_blocks_zoom" in a:
             if a["viewport_blocks_zoom"]:
-                parts.append(_status("warn", "The page stops people zooming",
+                parts.append(_status("warn", "Your page stops people zooming — visitors who need larger text can't read "
+                                     "it (WCAG 2.2 SC 1.4.4)",
                                      sub_lines=[f'<meta name="viewport" content="{a.get("viewport")}">'],
                                      check="Page zoom allowed"))
             else:
-                parts.append(_status("pass", "The page lets people zoom", check="Page zoom allowed"))
+                parts.append(_status("pass", "Your page lets people zoom", check="Page zoom allowed"))
         if "title_set" in a:
             if a["title_set"]:
                 parts.append(_status("pass", f"Page title: {a.get('title')}", check="Page title"))

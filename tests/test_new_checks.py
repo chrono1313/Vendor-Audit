@@ -697,12 +697,12 @@ def test_security_txt_subchecks():
     text = {x["label"]: x["text"] for x in ac.assess_results(d)}
     # 3.5.33: both Low (were Info), per RFC 9116.
     check(f.get("security.txt") == "low"
-          and text["security.txt"] == "security.txt has expired — RFC 9116 says its contents should no longer be used",
+          and text["security.txt"].startswith("Your security.txt has expired — RFC 9116 says its contents shouldn't be used"),
           f"expired gets its own wording: {f.get('security.txt')}, {text.get('security.txt')}")
     check(f.get("security.txt location") == "low", "legacy path → low")
     check(f.get("security.txt Canonical") == "low", "Canonical mismatch → low")
     txt = detail(d)
-    check(line(txt, "LOW", "Canonical: does not list where the file was found"), "Canonical line reads LOW")
+    check(line(txt, "LOW", "Canonical doesn't list where the file was found"), "Canonical line reads LOW")
     d["security_txt"] = {**base, "expires": "2030-01-01T00:00:00Z", "expired": False,
                          "found_at": "https://example.com/.well-known/security.txt",
                          "final_url": "https://example.com/.well-known/security.txt",

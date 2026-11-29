@@ -1035,7 +1035,7 @@ def test_info_promoted_to_low():
 
     txt = atr.strip_tags(atr.render_detail_sections(
         atr._ReportData("example.com", "example.com", base, "2026-11-28T00:00:00Z", "3.5.33")))
-    for phrase in ("No post-quantum key exchange", "Found at legacy path", "Expires field missing",
+    for phrase in ("No post-quantum key exchange", "Found only at the legacy path", "Expires field missing",
                    "DANE TLSA on 1/2 MX hosts", "has no lang attribute"):
         check(re.search(rf"^\s+LOW\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line says LOW: {phrase}")
     for key in (("DANE TLSA on MX", "some_mx"), ("security.txt", "expired"), ("security.txt", "present_no_expiry")):
@@ -1239,7 +1239,7 @@ def test_checks_3_5_35():
         atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.35")))
     for word, phrase in (("HIGH", "SPF authorizes very wide address ranges"), ("MEDIUM", "DKIM key in testing mode"),
                          ("MEDIUM", "DKIM key allows only SHA-1"), ("LOW", "Denial of existence: NSEC3, 10 extra"),
-                         ("MEDIUM", "form sends to an http:// address"), ("LOW", "The page stops people zooming"),
+                         ("MEDIUM", "form sends to an http:// address"), ("LOW", "Your page stops people zooming"),
                          ("LOW", "No <title>"), ("HIGH", "Scripts from a CDN run by the operator"),
                          ("HIGH", "Scripts from a domain that doesn't exist")):
         check(re.search(rf"^\s+{word}\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line {word}: {phrase}")
