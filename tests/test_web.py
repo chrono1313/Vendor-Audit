@@ -166,12 +166,33 @@ def test_slow_dns_does_not_stall_other_requests():
     check(slow_status == 400, f"the slow request should end in a rejection, got {slow_status}")
 
 
-def _request(method, url):
+
+def test_reaudit_any_form_of_the_domain():
+    """3.5.37: on a report's page, typing the same domain in any form the
+    audit accepts re-audits it. The comparison used the raw text, so
+    https://www.efjohnson.com/ on the efjohnson.com report found the cached
+    result instead."""
+    if _skip():
+        return
+    for typed, same in (("efjohnson.com", True), ("https://www.efjohnson.com/", True),
+                        ("WWW.EFJOHNSON.COM", True), ("http://efjohnson.com/products?x=1", True),
+                        ("  efjohnson.com.  ", True), ("example.com", False)):
+        # Query as params: httpx encodes them once, as a browser does
+        # (httpx 0.25 re-encodes a pre-encoded %3A in a URL string).
+        r = _request("GET", "/audit", params={"domain": typed, "from": "efjohnson.com"})
+        page = r.text.replace("&amp;", "&")
+        check(r.status_code == 200 and ("fresh=1" in page) is same,
+              f"{typed!r} on the efjohnson.com report: re-audit={'fresh=1' in page}, want {same}")
+    r = _request("GET", "/audit?domain=efjohnson.com")
+    check("fresh=1" not in r.text.replace("&amp;", "&"), "from the home page: the cache is used")
+
+
+def _request(method, url, params=None):
     """One request to the app in-process (httpx's ASGI transport)."""
     async def go():
         transport = httpx.ASGITransport(app=appmod.app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-            return await c.request(method, url)
+            return await c.request(method, url, params=params)
     return asyncio.run(go())
 
 
@@ -474,7 +495,7 @@ def test_learn_pages():
 
 def run():
     for fn in (test_no_duplicate_definitions, test_routes_registered_once,
-               test_workers_guard_connections, test_workers_share_ripestat_limit, test_cache_compressed, test_slow_dns_does_not_stall_other_requests,
+               test_workers_guard_connections, test_workers_share_ripestat_limit, test_reaudit_any_form_of_the_domain, test_cache_compressed, test_slow_dns_does_not_stall_other_requests,
                test_csp_styles, test_front_page_counts, test_head, test_fast_clicks_share_one_audit, test_downloads,
                test_learn_pages, test_own_pages_pass_page_checks, test_learn_pages_show_result_text):
         before = len(_failures)

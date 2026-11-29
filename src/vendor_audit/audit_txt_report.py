@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.36"
+__version__ = "3.5.37"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────

@@ -872,7 +872,10 @@ async def audit_get(
     # the home form does not set it. Comparison is case-insensitive
     # and whitespace-trimmed, so 'Example.com' submitted against a
     # report for 'example.com' still triggers the bypass.
-    if from_ and domain.strip().lower() == from_.strip().lower():
+    # 3.5.37: both are normalized first, as the audit itself normalizes
+    # what's typed, so https://www.example.com/ re-audits example.com
+    # instead of finding it in the cache.
+    if from_ and audit.normalize_domain(domain) == audit.normalize_domain(from_):
         fresh = 1
 
     # Cheap pre-flight: catch obviously bad input here so the user
