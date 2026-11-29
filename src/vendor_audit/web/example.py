@@ -92,7 +92,7 @@ def results(now: datetime | None = None) -> dict:
                 "record": "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
                 "lookup_count": 6, "record_count": 1, "void_lookups": 0, "uses_ptr": False,
                 "missing_includes": []},
-        "dmarc": {"present": True, "policy": "quarantine", "pct": 100, "sp": "none", "ruf": [],
+        "dmarc": {"present": True, "policy": "quarantine", "pct": None, "sp": "none", "ruf": [],
                   "rua": [f"mailto:dmarc@{d}"], "record_count": 1, "inherited_from": None,
                   "record": f"v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@{d}", "rua_external": [],
                   "adkim": "r", "aspf": "r"},

@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.39"
+__version__ = "3.5.41"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -611,13 +611,13 @@ def _criticality_rank(label):
 EXPLANATIONS = {
     "spf": {
         "what": "SPF is a DNS record that lists which mail servers are allowed to send email using your domain.",
-        "why":  "SPF tells email systems which servers may send email for your domain. Without a working SPF record, email you send is more likely to land in spam or be rejected, and others can more easily send email that looks like it came from you, to your customers, partners and staff. Technically, SPF (RFC 7208) checks the sending server against the domain in the envelope sender (Return-Path), and DMARC (RFC 7489) then requires SPF or DKIM to pass for the domain in the visible From address.",
+        "why":  "SPF tells email systems which servers may send email for your domain. Without a working SPF record, email you send is more likely to land in spam or be rejected, and others can more easily send email that looks like it came from you, to your customers, partners and staff. SPF (RFC 7208) checks the sending server against the domain in the envelope sender (Return-Path); DMARC (RFC 9989) then requires SPF or DKIM to pass for the domain in the visible From address.",
         # 3.5.1: the no-mail case on a line of its own (the page shows the
         # line break; the text report gives it its own line).
         "fix":  "Publish a v=spf1 record that lists your senders and ends with ~all.\nA domain that sends no mail needs \"v=spf1 -all\".",
         "details": [
-            "Sender Policy Framework (SPF, RFC 7208) is published as a DNS TXT record on your domain. When a receiving mail server gets a message claiming to be from your domain, it can read the SPF record and check whether the sending IP appears on your authorised list. If it doesn't, the receiver applies whatever policy your record's qualifier specifies.",
-            "The qualifier — the symbol before all at the end of the record — says what receivers should do with mail from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 says receivers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. A domain that sends mail should end with ~all and enforce with DMARC: DMARC counts only an SPF pass, so ~all and -all give it the same answer, and RFC 7489 §10.1 warns that some receivers act on -all before DMARC runs, rejecting mail such as forwarded messages that DKIM would have passed. M3AAWG recommends ~all for domains that send mail for the same reason, and v=spf1 -all for domains that send none.",
+            "Sender Policy Framework (SPF, RFC 7208) is published as a DNS TXT record on your domain. When a receiving mail server gets a message claiming to be from your domain, it can read the SPF record and check whether the sending IP appears on your authorized list. If it doesn't, the receiver applies whatever policy your record's qualifier specifies.",
+            "The qualifier — the symbol before all at the end of the record — says what receivers should do with mail from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 says receivers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. A domain that sends mail should end with ~all and enforce with DMARC: DMARC counts only an SPF pass, so ~all and -all give it the same answer, and RFC 9989 §7.1 warns that some email systems act on -all before DMARC runs, rejecting email DKIM would have passed, such as forwarded messages, and that those rejections never appear in DMARC reports. M3AAWG recommends ~all for domains that send mail, and v=spf1 -all for domains that send none.",
             # 3.4.6: a (heading, text) pair renders as a short titled paragraph.
             ("Domains that don't send email.",
              "A domain that never sends email still needs SPF. Parked, redirect-only and brand-protection domains look legitimate to recipients, and attackers pick them because nobody watches them. Publish three records: v=spf1 -all as SPF (no server may send for the domain), a null MX of 0 . (RFC 7505: the domain accepts no mail), and a DMARC record of v=DMARC1; p=reject (receivers reject anything claiming to come from it). Together they tell every receiver that mail from this domain is always forged."),
@@ -630,13 +630,13 @@ EXPLANATIONS = {
     },
     "dmarc": {
         "what": "DMARC tells email systems what to do with email that claims to be from your domain but fails SPF and DKIM: deliver it, send it to spam, or reject it.",
-        "why":  "Without DMARC at p=reject, email that pretends to be from you (spoofing), such as fake invoices, password-reset links or messages from your CEO, can reach your customers, partners and staff. Technically, DMARC (RFC 7489) checks that SPF or DKIM passes for the domain in the visible From address; p= says what to do when neither does: none (deliver), quarantine (spam folder), reject (refuse it).",
+        "why":  "Without DMARC at p=reject, email that pretends to be from you (spoofing), such as fake invoices, password-reset links or messages from your CEO, can reach your customers, partners and staff. DMARC (RFC 9989) checks that SPF or DKIM passes for the domain in the visible From address; p= says what to do with email where neither does: none (deliver it), quarantine (send it to spam), reject (refuse it).",
         "fix":  "Publish a DMARC record with p=reject and a rua= reporting address, so you also see who sends email in your name. Most domains start at p=none, read the reports for a few weeks, then move to quarantine and reject.\nA domain that sends no mail needs \"v=DMARC1; p=reject\".",
         "details": [
-            "Domain-based Message Authentication, Reporting, and Conformance (DMARC, RFC 7489) is published as a DNS TXT record at _dmarc.<domain>. It binds together SPF and DKIM and tells receivers what to do when a message fails both — reject it, quarantine it, or just observe (none).",
+            "Domain-based Message Authentication, Reporting, and Conformance (DMARC, RFC 9989, which replaced RFC 7489 in May 2026) is published as a DNS TXT record at _dmarc.<domain>. It binds together SPF and DKIM and tells receivers what to do when a message fails both — reject it, quarantine it, or just observe (none).",
             "Large mailbox providers require DMARC from senders in bulk. Since 2024, Gmail and Yahoo require a DMARC record (at least p=none, and the DMARC check must pass) from anyone sending them 5,000 or more messages a day; email from a domain without one may be rejected or sent to spam. p=none meets the requirement, but only p=quarantine or p=reject protects the domain from being spoofed.",
             "Deployment is typically a progression. Operators start at p=none with rua= reporting enabled to gather data on what's sending mail under their domain (legitimate or otherwise). After a few weeks of reports, they identify and authorise legitimate senders, then move to p=quarantine (spam-folder) and finally p=reject (drop). Jumping straight to p=reject without observation usually breaks something legitimate — newsletters, ticketing systems, payroll mail.",
-            "A few directives matter beyond the policy itself. pct= sets the percentage of failing mail the policy applies to (anything less than 100 is partial enforcement). sp= sets the policy for subdomains; without it they inherit p=, and sp=none leaves them unprotected even under p=reject. rua= names the address(es) to receive aggregate XML reports — without it you have no visibility into what's hitting your domain.",
+            "A few directives matter beyond the policy itself. sp= sets the policy for subdomains; without it they inherit p=, and sp=none leaves them unprotected even under p=reject. rua= names the address(es) to receive aggregate XML reports (RFC 9990) — without it you have no visibility into what's hitting your domain. pct=, which applied the policy to only a percentage of failing mail, was removed in RFC 9989 because email systems applied it unpredictably; t=y (testing mode) replaces it.",
             "DMARC enforces alignment, not just authentication. SPF must pass for the envelope-from domain that aligns with the From: header domain (relaxed alignment is the common default). DKIM must pass on a signature whose d= domain aligns with the From: header. A message can pass SPF for some other domain and still fail DMARC because the domains don't align — this is the property that actually stops spoofing.",
             "adkim= and aspf= choose relaxed alignment (r, the default: any subdomain of the From: domain counts) or strict (s: the exact domain). Strict stops mail authenticated by one subdomain, perhaps a third-party sender, from passing for the main domain, but fails legitimate mail sent from subdomains, so Vendor Audit lists relaxed alignment rather than counting it.",
         ],
@@ -1639,10 +1639,10 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             from .audit_checks import spf_policy_outcome
             if spf_policy_outcome(spf, dmarc) == "hardfail_with_dmarc":
                 out.append(_status("warn", "Hard fail (-all) — some email you send can be rejected; ~all is recommended with DMARC",
-                    note_lines=["Some email systems check SPF before DMARC and reject on -all straight away, so "
-                                "legitimate email you send, forwarded messages especially, can be rejected even "
-                                "when DKIM would have passed it. With DMARC, ~all protects your domain just as "
-                                "well (RFC 7489 §10.1; M3AAWG recommends ~all for domains that send email)."],
+                    note_lines=["Some email systems check SPF before DMARC. RFC 9989 §7.1 warns that -all can "
+                                "then make them reject email you send before DMARC runs, even email DKIM would "
+                                "have passed, and those rejections never show up in your DMARC reports. M3AAWG "
+                                "recommends ~all for domains that send email."],
                     check=chk + "SPF policy"))
             else:
                 out.append(_status("pass", "Hard fail (-all)", check=chk + "SPF policy"))
@@ -1778,7 +1778,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
 
     # ── DMARC ────────────────────────────────────────────────────────────
     out.extend(_subheading_with_explanation(
-        f"DMARC — {domain_label} (RFC 7489)", "dmarc"))
+        f"DMARC — {domain_label} (RFC 9989)", "dmarc"))
     if dmarc:
         # 3.5.34: for a domain that plainly sends and receives no mail,
         # say exactly what to publish.
@@ -1790,41 +1790,47 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("info",
                 f"DNS query failed: {dmarc['error']}", check=chk + "DMARC policy"))
         elif not dmarc.get("present"):
-            out.append(_status("fail", "No DMARC record — email that pretends to be from you is likely to be delivered (RFC 7489)",
+            out.append(_status("fail", "No DMARC record — email that pretends to be from you is likely to be delivered (RFC 9989)",
                                note_lines=no_mail_note, check=chk + "DMARC policy"))
         else:
             inherited = dmarc.get("inherited_from")
             if inherited:
                 out.append(_status("info",
-                    f"DMARC inherited from organisational domain {inherited}", check=chk + "DMARC policy"))
+                    f"DMARC inherited from organizational domain {inherited}", check=chk + "DMARC policy"))
             pol = dmarc.get("policy")
             if pol == "reject":
                 out.append(_status("pass",
-                    "Policy: reject — email that pretends to be from you is rejected (RFC 7489 §6.3)", check=chk + "DMARC policy"))
+                    "Policy: reject — email that pretends to be from you is rejected (RFC 9989 §4.7)", check=chk + "DMARC policy"))
             elif pol == "quarantine":
                 out.append(_status("warn",
-                    "Policy: quarantine — email that pretends to be from you goes to spam, not rejected (RFC 7489 §6.3)",
+                    "Policy: quarantine — email that pretends to be from you goes to spam, not rejected (RFC 9989 §4.7)",
                     note_lines=no_mail_note, check=chk + "DMARC policy"))
             elif pol == "none":
                 out.append(_status("fail",
-                    "Policy: none — monitoring only, email that pretends to be from you is still delivered (RFC 7489 §6.3)",
+                    "Policy: none — monitoring only, email that pretends to be from you is still delivered (RFC 9989 §4.7)",
                     note_lines=no_mail_note, check=chk + "DMARC policy"))
 
             if pol in ("reject", "quarantine"):
+                # 3.5.41: pct= is removed from DMARC (RFC 9989 Appendix A.6).
                 pct = dmarc.get("pct")
-                if pct is not None and pct < 100:
-                    out.append(_status("fail",
-                        f"pct={pct} — only {pct}% of email that fails DMARC is "
-                        + ("rejected; the rest goes to spam" if pol == "reject" else "sent to spam; the rest is delivered")
-                        + " (RFC 7489 §6.3)", check=chk + "DMARC pct"))
-                else:
+                if pct is None:
                     out.append(_status("pass",
-                        "pct=100 — your policy applies to all email that fails DMARC", check=chk + "DMARC pct"))
+                        "No pct= tag — your policy applies to all email that fails DMARC", check=chk + "DMARC pct"))
+                elif pct == 100:
+                    out.append(_status("warn",
+                        "pct=100 — a tag removed from DMARC that does nothing now; remove it (RFC 9989 Appendix A.6)",
+                        check=chk + "DMARC pct"))
+                else:
+                    out.append(_status("fail",
+                        f"pct={pct} — a tag removed from DMARC because email systems applied it unpredictably; some "
+                        "email pretending to be from you may be "
+                        + ("sent to spam instead of rejected" if pol == "reject" else "delivered instead of sent to spam")
+                        + " (RFC 9989 Appendix A.6)", check=chk + "DMARC pct"))
                 sp = dmarc.get("sp")
                 if sp == "none":
                     out.append(_status("fail",
                         "sp=none — email that pretends to come from your subdomains is still delivered, even with "
-                        f"p={pol} (RFC 7489 §6.3)", check=chk + "DMARC sp"))
+                        f"p={pol} (RFC 9989 §4.7)", check=chk + "DMARC sp"))
                 elif sp in ("reject", "quarantine"):
                     out.append(_status("pass",
                         f"sp={sp} — your subdomains are protected too", check=chk + "DMARC sp"))
@@ -1844,9 +1850,9 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     "No rua= tag — optional for a domain that sends and receives no mail"))
             else:
                 out.append(_status("warn",
-                    "No rua= tag — you can't see who sends email in your name, or which of your own email fails (RFC 7489 §6.3)", check=chk + "DMARC rua reporting"))
+                    "No rua= tag — you can't see who sends email in your name, or which of your own email fails (RFC 9989 §4.7)", check=chk + "DMARC rua reporting"))
 
-            # 3.5.25: alignment modes (RFC 7489 §3.1); 3.5.19: not for a
+            # 3.5.25: alignment modes (RFC 9989 §4.4); 3.5.19: not for a
             # domain that sends no mail.
             from .audit_checks import dmarc_alignment_outcome
             if dmarc_alignment_outcome(dmarc, spf, results.get(f"{prefix}dkim")):
@@ -1857,11 +1863,12 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     out.append(_status("info", f"Relaxed alignment for {'DKIM and SPF' if dmarc['adkim'] == dmarc['aspf'] else ('DKIM' if dmarc['adkim'] == 'r' else 'SPF')} ({modes}) — the default; strict is optional",
                                        check=chk + "DMARC alignment"))
 
-            # 3.4: one record only; reports to other organisations authorized.
+            # 3.4: one record only; reports to other organizations authorized.
             n_dmarc = dmarc.get("record_count")
             if n_dmarc and n_dmarc > 1:
                 out.append(_status("fail",
-                    f"{n_dmarc} DMARC records published — receivers ignore DMARC entirely (RFC 7489 §6.6.3)",
+                    f"{n_dmarc} DMARC records published — email systems discard them all, as if you had no DMARC "
+                    "record (RFC 9989 §4.10)",
                     check=chk + "DMARC single record"))
             elif n_dmarc == 1:
                 out.append(_status("pass", "One DMARC record published", check=chk + "DMARC single record"))

@@ -1331,7 +1331,7 @@ def test_first_hop_and_downgrade():
 
 def test_spf_ending_guidance():
     """3.5.38: ~all is the recommended ending for a domain that sends mail
-    (M3AAWG), -all beside DMARC is Low (RFC 7489 §10.1: it can reject mail
+    (M3AAWG), -all beside DMARC is Low (RFC 9989 §7.1: it can reject mail
     before DMARC runs), and a domain that sends no mail needs -all."""
     import re
     from vendor_audit import audit_txt_report as atr
@@ -1379,32 +1379,40 @@ def test_spf_ending_guidance():
 
 def test_dmarc_review():
     """Wording review (3.5.39): sp=none is High (it is p=none for every
-    subdomain); pct under 100 is Medium with quarantine, whose unsampled rest
-    reaches inboxes, and Low with reject, whose rest goes to spam (RFC 7489
-    §6.3); the report lines say which."""
+    subdomain). 3.5.41: RFC 9989 (May 2026) removed pct= because email
+    systems applied it unpredictably (Appendix A.6): any value but 100 is
+    Medium, pct=100 is Low, no pct= passes."""
     from vendor_audit import audit_txt_report as atr
     from test_findings import sample
 
     def run(**dm):
         d = sample()
-        d["dmarc"] = {"present": True, "rua": ["mailto:d@example.com"], "record_count": 1, **dm}
+        d["dmarc"] = {"present": True, "rua": ["mailto:d@example.com"], "record_count": 1, "pct": None, **dm}
         got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
         t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
-                                                                      "2026-11-28T00:00:00Z", "3.5.39")))
+                                                                      "2026-11-28T00:00:00Z", "3.5.41")))
         return got, " ".join(t.split())
-    got, t = run(policy="reject", sp="none", pct=100)
+    got, t = run(policy="reject", sp="none")
     check(got.get("DMARC sp") == ("high", "none"), f"sp=none: {got.get('DMARC sp')}")
     check("still delivered, even with p=reject" in t, "report line: subdomains still get fake email delivered")
     got, t = run(policy="reject", pct=50)
-    check(got.get("DMARC pct") == ("low", "partial") and "only 50% of email that fails DMARC is rejected; the rest goes to spam" in t,
-          f"reject, pct=50: {got.get('DMARC pct')}")
-    got, t = run(policy="quarantine", pct=50)
-    check(got.get("DMARC pct") == ("medium", "partial_quarantine") and "sent to spam; the rest is delivered" in t,
-          f"quarantine, pct=50: {got.get('DMARC pct')}")
+    check(got.get("DMARC pct") == ("medium", "partial") and "may be sent to spam instead of rejected" in t
+          and "RFC 9989 Appendix A.6" in t, f"reject, pct=50: {got.get('DMARC pct')}")
+    got, t = run(policy="quarantine", pct=0)
+    check(got.get("DMARC pct") == ("medium", "partial") and "may be delivered instead of sent to spam" in t,
+          f"quarantine, pct=0: {got.get('DMARC pct')}")
+    got, t = run(policy="reject", pct="abc")
+    check(got.get("DMARC pct") == ("medium", "partial"), f"unparseable pct: {got.get('DMARC pct')}")
     got, t = run(policy="reject", pct=100)
-    check(got.get("DMARC pct") == ("pass", "full"), "pct=100 passes")
+    check(got.get("DMARC pct") == ("low", "obsolete_100") and "does nothing now; remove it" in t,
+          f"pct=100: {got.get('DMARC pct')}")
+    got, t = run(policy="reject")
+    check(got.get("DMARC pct") == ("pass", "absent") and "No pct= tag" in t, f"no pct: {got.get('DMARC pct')}")
+    check(ac._parse_dmarc_record("v=DMARC1; p=reject")["pct"] is None, "absent pct parses as None")
+    check(ac._parse_dmarc_record("v=DMARC1; p=reject; pct=100")["pct"] == 100, "pct=100 parses")
     check("receivers" not in " ".join(v[1] for lb in ("DMARC policy", "DMARC sp", "DMARC pct")
                                      for v in ac.RUBRIC["findings"][lb].values()), "no 'receivers' in the DMARC findings")
+    check("7489" not in t, "report cites RFC 9989, not RFC 7489")
 
 
 def test_ns_health_and_security_txt_speed():

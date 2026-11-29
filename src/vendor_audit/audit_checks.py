@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.39"
+__version__ = "3.5.41"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -987,11 +987,11 @@ def _parse_dmarc_record(record):
     rejections, so a deployment without rua is effectively flying blind.
     """
     policy = "none"
-    pct    = 100   # default per RFC if tag absent
+    pct    = None  # 3.5.41: None when absent; pct= was removed in RFC 9989 (Appendix A.6)
     sp     = None  # absent means subdomain inherits p=
-    rua    = []    # aggregate report destinations (RFC 7489 §6.2)
+    rua    = []    # aggregate report destinations (RFC 9989 §4.7, RFC 9990)
     ruf    = []    # forensic report destinations (less common)
-    adkim  = "r"   # 3.5.25: alignment modes, relaxed unless set (RFC 7489 §6.3)
+    adkim  = "r"   # 3.5.25: alignment modes, relaxed unless set (RFC 9989 §4.7)
     aspf   = "r"
     for part in record.split(";"):
         part = part.strip()
@@ -1001,10 +1001,13 @@ def _parse_dmarc_record(record):
         if tag_low.startswith("p="):
             policy = part[2:].strip().lower()
         elif tag_low.startswith("pct="):
+            # 3.5.41: kept as written when it isn't a number, so it is
+            # still reported (anything but 100 is a misconfiguration).
+            raw = part[4:].strip()
             try:
-                pct = int(part[4:].strip())
+                pct = int(raw)
             except ValueError:
-                pass
+                pct = raw
         elif tag_low.startswith("sp="):
             sp = part[3:].strip().lower()
         elif tag_low.startswith("rua="):
@@ -1021,16 +1024,18 @@ def _parse_dmarc_record(record):
 
 
 def check_dmarc(domain):
-    """Check DMARC for domain, following the RFC 7489 organisational-domain
-    fallback when the subdomain has no record of its own.
+    """Check DMARC for domain, falling back to the organizational domain
+    when the subdomain has no record of its own (RFC 7489's method; RFC 9989
+    §4.10 replaces it with a DNS Tree Walk, which gives the same answer for
+    a registered domain and its direct subdomains).
 
     record_count: TXT records at _dmarc.<domain> starting with v=DMARC1.
-    RFC 7489 §6.6.3 says to ignore DMARC entirely when there is more than one.
+    With more than one, they are all discarded (RFC 9989 §4.10).
 
     rua_external: for each rua=mailto: address outside the policy domain's
-    organisation, whether the receiving domain has authorized the reports
+    organization, whether the receiving domain has authorized the reports
     with a <policy domain>._report._dmarc.<receiving domain> record
-    (RFC 7489 §7.1). Without that record, reports are not sent there.
+    (RFC 9990 §4). Without that record, reports are not sent there.
     """
     def _lookup(d):
         recs = resolve(f"_dmarc.{d}", "TXT")
@@ -7466,10 +7471,11 @@ def _shared_cacheable(srv):
 # ── 3.5.38: ~all for domains that send mail, -all for those that don't ───────
 # M3AAWG's Email Authentication Recommended Best Practices (2020): "SPF
 # records should end in ~all" for domains that send mail, and "-all" on
-# domains that do not. RFC 7489 §10.1: "Some receiver architectures might
-# implement SPF in advance of any DMARC operations", so "-all" "could cause
-# that rejection to go into effect early in handling ... before any DMARC
-# processing takes place". DMARC counts only an aligned SPF pass, so to it
+# domains that do not. RFC 9989 §7.1: "some Mail Receiver architectures
+# might implement SPF in advance of any DMARC operations", so "-all" "could
+# cause a message to be rejected early in the SMTP transaction, before any
+# DMARC processing takes place", and such rejections "will never appear in
+# aggregate DMARC reports". DMARC counts only an aligned SPF pass, so to it
 # ~all and -all give the same answer.
 _SPF_AUTHORIZING = ("include:", "a", "mx", "ip4:", "ip6:", "exists:", "ptr", "redirect=")
 
@@ -7688,7 +7694,7 @@ def dmarc_alignment_outcome(dmarc, spf, dkim):
     """3.5.25: "strict", "mixed" or "relaxed", or None when the domain
     sends no mail. Alignment only matters for mail that passes SPF or DKIM;
     a domain whose SPF is just "v=spf1 -all" and that has no DKIM key at
-    the selectors checked has none (RFC 7489 §3.1, RFC 7208 §8.4)."""
+    the selectors checked has none (RFC 9989 §4.4, RFC 7208 §8.4)."""
     if not (dmarc or {}).get("adkim") or not dmarc.get("aspf"):
         return None
     if (spf or {}).get("status") == "null_sender" and not (dkim or {}).get("found"):
@@ -7960,11 +7966,10 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
 
         # Refinements only apply when there's an enforcing policy.
         if present and pol in ("reject", "quarantine"):
+            # 3.5.41: RFC 9989 removed pct= (Appendix A.6). Any value but
+            # 100 is applied unpredictably (Medium); pct=100 does nothing (Low).
             pct = dmarc.get("pct")
-            if pct is not None:
-                # 3.5.39: what isn't sampled gets the next policy down
-                # (RFC 7489 §6.3): spam under reject, the inbox under quarantine.
-                _p("DMARC pct", "full" if pct == 100 else "partial_quarantine" if pol == "quarantine" else "partial")
+            _p("DMARC pct", "absent" if pct is None else "obsolete_100" if pct == 100 else "partial")
             sp = dmarc.get("sp")
             if sp is not None:
                 _p("DMARC sp", "none" if sp == "none" else "enforced")
@@ -7980,12 +7985,12 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             # rua= isn't a finding there.
             if rua or not sends_and_receives_no_mail(spf, dkim, mx):
                 _p("DMARC rua reporting", "present" if rua else "missing")
-            # 3.5.25: identifier alignment modes (RFC 7489 §3.1).
+            # 3.5.25: identifier alignment modes (RFC 9989 §4.4).
             outcome = dmarc_alignment_outcome(dmarc, spf, dkim)
             if outcome:
                 _p("DMARC alignment", outcome)
-            # 3.4: one record only (RFC 7489 §6.6.3), and reports sent to
-            # another organisation must be authorized there (§7.1).
+            # 3.4: one record only (RFC 9989 §4.10), and reports sent to
+            # another organization must be authorized there (RFC 9990 §4).
             if dmarc.get("record_count") is not None:
                 _p("DMARC single record", "multiple" if dmarc["record_count"] > 1 else "single")
             ext = [e for e in (dmarc.get("rua_external") or []) if e.get("authorized") is not None]
