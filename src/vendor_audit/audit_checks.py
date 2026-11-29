@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.38"
+__version__ = "3.5.39"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -7962,7 +7962,9 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         if present and pol in ("reject", "quarantine"):
             pct = dmarc.get("pct")
             if pct is not None:
-                _p("DMARC pct", "full" if pct == 100 else "partial")
+                # 3.5.39: what isn't sampled gets the next policy down
+                # (RFC 7489 §6.3): spam under reject, the inbox under quarantine.
+                _p("DMARC pct", "full" if pct == 100 else "partial_quarantine" if pol == "quarantine" else "partial")
             sp = dmarc.get("sp")
             if sp is not None:
                 _p("DMARC sp", "none" if sp == "none" else "enforced")
@@ -9120,7 +9122,7 @@ def assess_results(results):
     applied, in assessment order.
 
         {"label": "DMARC policy", "outcome": "missing", "severity": "critical",
-         "category": "Email", "text": "DMARC not published — domain can be spoofed"}
+         "category": "Email", "text": "No DMARC record — email that pretends to be from you is likely to be delivered"}
 
     severity is one of SEVERITIES. 'text' is the rubric's sentence for the
     outcome; renderers refine it where the sentence carries live values

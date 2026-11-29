@@ -238,8 +238,8 @@ _STANDARD = {
 _CHECK_TEXT = {
     "SPF lookup count": (
         "Evaluating an SPF record may trigger at most 10 DNS lookups, and the lookups inside included records count too: an include: whose record includes other domains in turn uses a lookup for each of them.",
-        "Past that limit receivers treat the record as broken, so SPF no longer stops anyone sending mail that claims to be from the domain.",
-        "Remove include: entries that are no longer used, or replace them with IP ranges. Check what each include: pulls in, since one provider's record often includes several more."),
+        "Email systems stop checking an SPF record that needs more than 10 lookups and treat it as failed. Email you send then has to pass on DKIM alone; without DKIM it's more likely to land in spam or be rejected, and email pretending to be from you is harder to tell apart. Technically, more than 10 lookups is a permanent error (permerror, RFC 7208 §4.6.4), and DMARC (RFC 7489) treats a permanent error as an SPF failure.",
+        "Remove include: entries that are no longer used, or replace them with the provider's IP ranges (which you then have to keep up to date). Check what each include: pulls in, since one provider's record often includes several more."),
     "MX targets not CNAMEs": (
         "An MX record must point to a host name that has its own A or AAAA records, not to a CNAME (RFC 2181 §10.3).",
         "Mail servers handle a CNAME target differently, so some mail is delayed or bounced.",
@@ -384,14 +384,41 @@ _CHECK_TEXT = {
         "A page served over HTTPS should load every resource over HTTPS.",
         "A resource loaded over plain HTTP can be read or changed in transit, and browsers block or warn about it.",
         "Change the http:// addresses to https://, or host the resource on the site itself."),
+    "DMARC rua reporting": (
+        "rua= gives an address where email systems send daily DMARC reports: which servers sent email using your "
+        "domain, and whether each passed SPF, DKIM and DMARC.",
+        "Without reports you're working blind: you can't see someone sending email in your name, or your own "
+        "services (a CRM, a helpdesk, a billing system) whose email is failing and being sent to spam or rejected. "
+        "That also makes it hard to move safely from p=none to p=reject, because you can't tell what would break. "
+        "Technically, rua= (RFC 7489 §6.3) asks for aggregate reports, which are XML summaries most providers send "
+        "once a day.",
+        "Add rua=mailto:<address> to your DMARC record. A DMARC reporting service turns the XML into readable "
+        "summaries; many have a free tier. If the address is at another domain, that domain must authorize it "
+        "(see \"DMARC external reports\")."),
+    "DMARC pct": (
+        "pct= sets how much of the email that fails DMARC gets your policy; the rest gets the next weaker one.",
+        "With pct below 100, only that share of the email pretending to be from you gets your policy. The rest "
+        "gets a weaker one: with p=reject it lands in spam instead of being rejected, and with p=quarantine it's "
+        "delivered normally, straight to the inbox. Technically, pct= (RFC 7489 §6.3) samples failing messages; "
+        "those not sampled get the next policy down (reject → quarantine, quarantine → none).",
+        "Set pct=100, or remove pct=, which defaults to 100. pct is meant for a short trial while moving to "
+        "quarantine or reject."),
+    "DMARC sp": (
+        "sp= sets the DMARC policy for your subdomains; without it they follow p=.",
+        "Your main domain is protected, but email that pretends to come from any subdomain of it, real or made "
+        "up (invoices.yourdomain.com, it.yourdomain.com), is still delivered, and it looks just as convincing to "
+        "the people who receive it. Technically, sp= sets the policy for subdomains (RFC 7489 §6.3); sp=none turns "
+        "enforcement off for all of them, even with p=reject.",
+        "Remove sp= so subdomains follow p=, or set sp=reject. If one subdomain sends email that doesn't pass "
+        "DMARC yet, fix that subdomain's SPF and DKIM rather than leaving every subdomain unprotected."),
     "SPF single record": (
         "A domain may publish only one TXT record that starts with v=spf1.",
-        "With two or more, receivers treat the domain as having no usable SPF, so mail forged in its name is no longer rejected on SPF.",
-        "Merge the records into one, keeping every sender they list."),
+        "Email systems treat two or more SPF records as an error, so SPF fails for every email you send. Your email then has to pass on DKIM alone; without DKIM it's more likely to land in spam or be rejected, and email pretending to be from you is harder to tell apart. Technically, a domain must not publish more than one v=spf1 record (RFC 7208 §3.2); two or more are a permanent error (permerror, §4.5), which DMARC treats as an SPF failure.",
+        "Combine them into one record that lists every sender, for example v=spf1 include:spf.protection.outlook.com include:servers.mcsv.net ~all. A second record often appears when a new email service's setup instructions are followed by adding its record instead of adding its include: to the existing one."),
     "SPF mechanisms": (
         "Each name an SPF record looks up should exist, and the ptr mechanism should not be used.",
-        "An include: of a domain with no SPF record breaks the whole record, and more than two lookups that return nothing may make receivers give up; either way forged mail is no longer stopped by SPF. ptr is slow and unreliable.",
-        "Remove include:, a: and mx: entries for names that no longer exist, and replace ptr with ip4:, ip6: or include: entries."),
+        "If an include: points at a domain with no SPF record, or more than two of the record's lookups return nothing, email systems treat your SPF as an error and it fails for every email you send. Your email then has to pass on DKIM alone, or risk spam folders and rejection. ptr is slow and unreliable, so it can make SPF fail for your email at random. Technically, an include: of a domain with no SPF record is a permanent error (permerror, RFC 7208 §5.2); implementations SHOULD limit lookups that return nothing (void lookups) to two, and exceeding it is a permanent error too (§4.6.4); ptr SHOULD NOT be published (§5.5).",
+        "Remove include:, a: and mx: entries for names that no longer exist, and replace ptr with ip4:, ip6: or include: entries. Names that return nothing are usually left over from an email service or a server you no longer use; the report lists them."),
     "DMARC single record": (
         "A domain may publish only one DMARC record at _dmarc.<domain>.",
         "With more than one, receivers ignore DMARC for the domain as if it had none, so phishing mail spoofing it is delivered whatever the policy says.",
@@ -535,10 +562,13 @@ _CHECK_TEXT = {
     # 3.5.35
     "SPF address ranges": (
         "SPF's ip4: and ip6: terms list the addresses allowed to send mail for the domain.",
-        "A /8 is 16.7 million IPv4 addresses, and an IPv6 /32 is a whole provider's allocation. Mail from any of "
-        "them passes SPF, so a typo or an over-generous range lets other people's servers send as the domain.",
-        "List only the addresses and providers that actually send the domain's mail; use the provider's include: "
-        "instead of a wide range."),
+        "Email from any address in the range passes your SPF check. A range this wide, usually a typo or a range "
+        "copied from somewhere, covers millions of servers that aren't yours, so they can send email that passes as "
+        "yours: SPF looks in place, but barely protects your domain. Technically, an authorizing ip4: or ip6: term "
+        "(RFC 7208 §5.6) with a prefix of /8 or wider for IPv4 (16.7 million addresses) or /32 or wider for IPv6 (a "
+        "provider's whole allocation) is flagged.",
+        "List only the addresses and providers that actually send your email. For a provider, use its include: "
+        "instead of a range; it keeps the list current for you."),
     "DKIM testing mode": (
         "The t=y flag in a DKIM key record says the domain is still testing DKIM.",
         "RFC 6376: verifiers \"MUST NOT treat messages from Signers in testing mode differently from unsigned "
@@ -602,15 +632,19 @@ _OUTCOME_TEXT = {
     # 3.5.38
     ("SPF policy", "hardfail_with_dmarc"): (
         "The record ends in -all: mail from any server not listed fails SPF.",
-        "RFC 7489 §10.1: some receivers check SPF before DMARC, so -all can reject mail before DMARC runs, "
-        "including forwarded mail that DKIM would have passed. DMARC counts only an SPF pass, so ~all gives "
-        "it the same answer without that risk.",
+        "Some email systems check SPF before DMARC and reject on -all straight away, so legitimate email you "
+        "send, forwarded messages especially, can be rejected even when DKIM would have passed it. With DMARC "
+        "in place, ~all protects your domain just as well without that risk. Technically, RFC 7489 §10.1 warns "
+        "that some receivers apply SPF before DMARC, so -all can reject mail before DMARC runs; DMARC counts only "
+        "an SPF pass, so ~all and -all give it the same answer.",
         "Change the ending to ~all and let DMARC at quarantine or reject do the rejecting (M3AAWG's "
         "recommendation for a domain that sends mail)."),
     ("SPF policy", "softfail_no_mail"): (
         "The record lists no server that may send for the domain, and ends in ~all.",
-        "A domain that sends no mail should say so firmly: -all tells receivers that every message claiming "
-        "to come from it is forged. ~all only says it probably is, and receivers shouldn't reject on that alone.",
+        "A domain that sends no email should say so firmly: -all tells email systems that every message "
+        "claiming to come from it is fake. ~all only says it probably is, and email systems shouldn't reject on "
+        "that alone, so email pretending to be from your domain is more likely to get through. Technically, "
+        "RFC 7208 §8.5 says receivers SHOULD NOT reject on a softfail (~all) alone.",
         "Publish \"v=spf1 -all\" (M3AAWG and GOV.UK guidance for domains that send no email)."),
     # 3.5.33: rated Low (were Info).
     ("DANE TLSA on MX", "some_mx"): (

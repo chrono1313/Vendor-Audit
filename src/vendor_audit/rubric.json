@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.38",
+  "rubric_version": "3.5.39",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -249,7 +249,7 @@
       ],
       "hardfail_with_dmarc": [
         "low",
-        "SPF ends in -all — with DMARC, ~all is recommended: some receivers reject on SPF before DMARC runs"
+        "SPF ends in -all — some email you send, forwarded messages especially, can be rejected; ~all is recommended with DMARC"
       ],
       "softfail": [
         "pass",
@@ -257,31 +257,31 @@
       ],
       "softfail_no_mail": [
         "low",
-        "SPF on a domain that sends no mail ends in ~all — it should be v=spf1 -all"
+        "Your domain sends no email, but its SPF ends in ~all — email pretending to be from it is rejected less reliably; use v=spf1 -all"
       ],
       "neutral": [
         "high",
-        "SPF neutral (?all) — no enforcement"
+        "SPF ends in ?all — it doesn't flag email that pretends to be from you"
       ],
       "no_all_mechanism": [
         "high",
-        "SPF record has no 'all' mechanism — no enforcement"
+        "SPF has no 'all' at the end — it doesn't flag email that pretends to be from you"
       ],
       "redirect_no_all": [
         "high",
-        "SPF redirect target has no 'all' mechanism — no enforcement"
+        "The record SPF redirects to has no 'all' at the end — it doesn't flag email that pretends to be from you"
       ],
       "redirect_target_no_spf": [
         "high",
-        "SPF redirect target has no SPF record (broken redirect)"
+        "SPF redirects to a domain with no SPF record, so it doesn't work — email you send may land in spam or be rejected"
       ],
       "pass_all_DANGEROUS": [
         "critical",
-        "SPF ends in +all — every server on the internet is authorized to send as this domain"
+        "SPF ends in +all — every server on the internet is allowed to send email as you"
       ],
       "missing": [
         "critical",
-        "SPF not published — receivers have no list of servers allowed to send for this domain"
+        "No SPF record — email you send may land in spam or be rejected, and others can send email that looks like yours"
       ],
       "missing_covered": [
         "info",
@@ -295,55 +295,59 @@
       ],
       "exceeds_limit": [
         "high",
-        "SPF needs more than 10 DNS lookups — receivers treat the record as broken (RFC 7208)"
+        "SPF needs more than 10 DNS lookups, so it doesn't work — email you send may land in spam or be rejected"
       ]
     },
     "DMARC policy": {
       "reject": [
         "pass",
-        "DMARC policy enforced (p=reject)"
+        "DMARC rejects email that pretends to be from you (p=reject)"
       ],
       "quarantine": [
         "low",
-        "DMARC policy: quarantine — not yet at reject"
+        "DMARC sends email that pretends to be from you to spam instead of rejecting it (p=quarantine)"
       ],
       "none": [
         "high",
-        "DMARC policy p=none — monitoring only, not enforced"
+        "DMARC is monitoring only (p=none) — email that pretends to be from you is still delivered"
       ],
       "missing": [
         "critical",
-        "DMARC not published — domain can be spoofed"
+        "No DMARC record — email that pretends to be from you is likely to be delivered"
       ]
     },
     "DMARC sp": {
       "enforced": [
         "pass",
-        "DMARC subdomain policy set"
+        "DMARC also protects your subdomains (sp=reject or quarantine)"
       ],
       "none": [
-        "medium",
-        "DMARC sp=none — subdomains are not protected"
+        "high",
+        "DMARC doesn't protect your subdomains (sp=none) — email that pretends to come from invoices.yourdomain.com or any other subdomain is still delivered"
       ]
     },
     "DMARC pct": {
       "full": [
         "pass",
-        "DMARC applies to 100% of mail"
+        "DMARC applies to all email that fails it (pct=100)"
       ],
       "partial": [
         "low",
-        "DMARC pct= not at 100%"
+        "DMARC applies to only part of the email that fails it (pct under 100) — the rest goes to spam instead of being rejected"
+      ],
+      "partial_quarantine": [
+        "medium",
+        "DMARC applies to only part of the email that fails it (pct under 100) — the rest reaches inboxes"
       ]
     },
     "DMARC rua reporting": {
       "present": [
         "pass",
-        "DMARC rua= aggregate reporting set"
+        "You get DMARC reports on who sends email in your name (rua=)"
       ],
       "missing": [
         "low",
-        "DMARC rua= aggregate reporting not configured"
+        "No DMARC reports (rua= missing) — you can't see who sends email in your name, or which of your own email fails"
       ]
     },
     "MX targets not CNAMEs": {
@@ -1221,25 +1225,25 @@
       ],
       "multiple": [
         "high",
-        "More than one SPF record published — receivers treat SPF as broken"
+        "More than one SPF record, so SPF doesn't work — email you send may land in spam or be rejected"
       ]
     },
     "SPF mechanisms": {
       "clean": [
         "pass",
-        "SPF record has no empty lookups or deprecated mechanisms"
+        "Every SPF lookup returns an answer, and the record doesn't use ptr"
       ],
       "uses_ptr": [
         "low",
-        "SPF uses the deprecated ptr mechanism"
+        "SPF uses the outdated ptr lookup — it's slow and unreliable, so email you send can fail SPF"
       ],
       "too_many_void": [
         "medium",
-        "SPF has more than two lookups that return nothing — receivers may treat it as broken"
+        "SPF looks up names that don't exist — many email systems then fail SPF for email you send"
       ],
       "missing_include": [
         "high",
-        "SPF includes a domain with no SPF record — receivers treat SPF as broken"
+        "SPF includes a domain that has no SPF record, so it doesn't work — email you send may land in spam or be rejected"
       ]
     },
     "DMARC single record": {
@@ -1740,8 +1744,8 @@
         "SPF authorizes no very wide address ranges"
       ],
       "wide": [
-        "low",
-        "SPF authorizes a very wide address range — millions of addresses may send as the domain"
+        "high",
+        "SPF lets millions of addresses send email as you — your SPF looks in place but barely protects you"
       ]
     },
     "DKIM testing mode": {

@@ -1142,7 +1142,7 @@ def test_checks_3_5_35():
           f"wide ranges: {ac.spf_wide_ranges(rec)}")
     d = sample()
     d["spf"] = {**d["spf"], "record": rec}
-    check(f(d).get("SPF address ranges") == ("low", "wide"), f"wide: {f(d).get('SPF address ranges')}")
+    check(f(d).get("SPF address ranges") == ("high", "wide"), f"wide: {f(d).get('SPF address ranges')}")
     d["spf"]["record"] = "v=spf1 ip4:192.0.2.0/24 include:_spf.example.net -all"
     check(f(d).get("SPF address ranges") == ("pass", "narrow"), "narrow")
 
@@ -1237,7 +1237,7 @@ def test_checks_3_5_35():
     d["script_domains"] = sd
     txt = atr.strip_tags(atr.render_detail_sections(
         atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.35")))
-    for word, phrase in (("LOW", "SPF authorizes very wide address ranges"), ("MEDIUM", "DKIM key in testing mode"),
+    for word, phrase in (("HIGH", "SPF authorizes very wide address ranges"), ("MEDIUM", "DKIM key in testing mode"),
                          ("MEDIUM", "DKIM key allows only SHA-1"), ("LOW", "Denial of existence: NSEC3, 10 extra"),
                          ("MEDIUM", "form sends to an http:// address"), ("LOW", "The page stops people zooming"),
                          ("LOW", "No <title>"), ("HIGH", "Scripts from a CDN run by the operator"),
@@ -1364,15 +1364,47 @@ def test_spf_ending_guidance():
               f"{what}: the report line says {word}")
     # The wording fixes.
     spf_text = " ".join(v[1] for v in ac.RUBRIC["findings"]["SPF policy"].values())
-    check("authorised" not in spf_text and "authorized" in spf_text, "US spelling")
+    check("authorised" not in spf_text, "US spelling")
+    check("receivers" not in spf_text, "says what it means for the domain's owner, not for 'receivers'")
     d = sample()
     d["spf"] = {"status": "null_sender", "record": "v=spf1 -all", "lookup_count": 0}
     t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
     check("Null sender" not in t and "Sends no mail (v=spf1 -all)" in t, "no 'null sender' (that's the empty envelope address)")
     d["spf"] = {"status": "missing", "record": None, "lookup_count": None, "domain": "example.com"}
     t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
-    check("trivially easy" not in t and "receivers have no list of servers allowed to send" in t, "missing SPF wording")
+    check("trivially easy" not in t and "email you send may land in spam or be rejected" in t, "missing SPF wording")
     check("recipients can't tell" not in atr.EXPLANATIONS["spf"]["why"], "why-it-matters no longer overstates SPF")
+
+
+
+def test_dmarc_review():
+    """Wording review (3.5.39): sp=none is High (it is p=none for every
+    subdomain); pct under 100 is Medium with quarantine, whose unsampled rest
+    reaches inboxes, and Low with reject, whose rest goes to spam (RFC 7489
+    §6.3); the report lines say which."""
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+
+    def run(**dm):
+        d = sample()
+        d["dmarc"] = {"present": True, "rua": ["mailto:d@example.com"], "record_count": 1, **dm}
+        got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+                                                                      "2026-11-28T00:00:00Z", "3.5.39")))
+        return got, " ".join(t.split())
+    got, t = run(policy="reject", sp="none", pct=100)
+    check(got.get("DMARC sp") == ("high", "none"), f"sp=none: {got.get('DMARC sp')}")
+    check("still delivered, even with p=reject" in t, "report line: subdomains still get fake email delivered")
+    got, t = run(policy="reject", pct=50)
+    check(got.get("DMARC pct") == ("low", "partial") and "only 50% of email that fails DMARC is rejected; the rest goes to spam" in t,
+          f"reject, pct=50: {got.get('DMARC pct')}")
+    got, t = run(policy="quarantine", pct=50)
+    check(got.get("DMARC pct") == ("medium", "partial_quarantine") and "sent to spam; the rest is delivered" in t,
+          f"quarantine, pct=50: {got.get('DMARC pct')}")
+    got, t = run(policy="reject", pct=100)
+    check(got.get("DMARC pct") == ("pass", "full"), "pct=100 passes")
+    check("receivers" not in " ".join(v[1] for lb in ("DMARC policy", "DMARC sp", "DMARC pct")
+                                     for v in ac.RUBRIC["findings"][lb].values()), "no 'receivers' in the DMARC findings")
 
 
 def test_ns_health_and_security_txt_speed():
@@ -1482,7 +1514,7 @@ TESTS = [test_client_hello_shape, test_probe_replies, test_against_real_openssl,
          test_vulnerable_libraries, test_vulnerability_data, test_page_checks, test_new_checks_documented,
          test_caa_allows_current_ca, test_cert_covers_other_form, test_ripestat_hedged_and_cached,
          test_ripestat_shared_connection, test_infra_routing_one_round, test_slow_site_limit,
-         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc, test_checks_3_5_35, test_first_hop_and_downgrade, test_spf_ending_guidance,
+         test_http_redirect_hops, test_slow_site_checks, test_info_promoted_to_low, test_no_mail_domain_dmarc, test_checks_3_5_35, test_first_hop_and_downgrade, test_spf_ending_guidance, test_dmarc_review,
          test_ns_health_and_security_txt_speed]
 
 

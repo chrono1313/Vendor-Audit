@@ -32,7 +32,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.38"
+__version__ = "3.5.39"
 
 import sys
 from datetime import datetime, timezone
