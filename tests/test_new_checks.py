@@ -237,9 +237,53 @@ def test_null_mx():
     check(findings(d).get("Null MX on no-mail domain") == "medium", "no MX at all → medium")
     check(line(detail(d), "MEDIUM", "No MX records and no null MX"), "null MX line reads MEDIUM")
     d["mx"] = {"entries": [], "null_mx": True}
-    check(findings(d).get("Null MX on no-mail domain") == "pass", "null MX → pass")
+    # 3.5.47: the sample's SPF lists senders, so a null MX there is Medium (RFC 7505 §4.2).
+    check(findings(d).get("Null MX on no-mail domain") == "medium", "null MX on a sending domain → medium")
+    check(line(detail(d), "MEDIUM", "Null MX published, but your domain sends email"), "sends-mail line")
+    d["spf"] = dict(d["spf"], status="null_sender", record="v=spf1 -all")
+    d["dkim"] = {"checked": ["default"], "found": [], "keys": {}}
+    check(findings(d).get("Null MX on no-mail domain") == "pass", "null MX on a no-mail domain → pass")
+    d["dkim"] = {"checked": ["s1"], "found": ["s1"], "keys": {"s1": {"strength": "good"}}}
+    check(findings(d).get("Null MX on no-mail domain") == "medium", "a DKIM key means it sends → medium")
     d = sample()
     check("Null MX on no-mail domain" not in findings(d), "a domain with MX is not rated")
+
+
+def test_bimi_needs_full_dmarc_enforcement():
+    """3.5.47: the BIMI draft (-15 §1, §7.1) needs p=quarantine or reject,
+    no sp=none, no pct under 100 with quarantine, and one DMARC record."""
+    b = ac.bimi_dmarc_blocker
+    check(b({"present": True, "policy": "reject", "record_count": 1}) is None, "reject is fine")
+    check(b({"present": True, "policy": "reject", "pct": 50, "record_count": 1}) is None, "reject with any pct")
+    check(b({"present": True, "policy": "quarantine", "pct": 50, "record_count": 1}) == "DMARC is p=quarantine with pct=50",
+          "quarantine with pct<100 blocks")
+    check(b({"present": True, "policy": "reject", "sp": "none", "record_count": 1}) == "DMARC has sp=none", "sp=none blocks")
+    check(b({"present": True, "policy": "none", "record_count": 1}) == "DMARC is p=none", "p=none blocks")
+    check("more than one" in b({"present": True, "policy": "reject", "record_count": 2}), "discarded records block")
+    d = sample()
+    d["mx"] = d.get("mx") or {}
+    d["bimi"] = {"present": True, "has_logo": True, "logo_url": "https://example.com/l.svg"}
+    d["dmarc"] = {"present": True, "policy": "reject", "sp": "none", "rua": ["mailto:d@example.com"], "record_count": 1}
+    check(findings(d).get("BIMI") == "low", f"BIMI with sp=none: {findings(d).get('BIMI')}")
+    check(line(detail(d), "LOW", "BIMI logo published, but DMARC has sp=none"), "report names the reason")
+
+
+def test_mail_cert_invalid_split_by_mta_sts():
+    """3.5.47: an invalid mail server certificate stops email only where
+    senders must refuse it, under MTA-STS in enforce mode (RFC 8461 §5):
+    Medium there, Low otherwise."""
+    st = {"results": {"mx1.example.com": {"tls_version": "TLSv1.3", "cert_verified": False,
+                                          "cert_verify_reason": "self-signed certificate"}}}
+    check(ac._mail_cert_outcome(st, {}, True) == "invalid", "enforce → invalid")
+    check(ac._mail_cert_outcome(st, {}, False) == "invalid_unenforced", "no enforce → invalid_unenforced")
+    check(ac._mail_cert_outcome(st, {"with_tlsa": ["mx1.example.com"]}, False) == "valid", "DANE host is fine")
+    res = {"mta_sts": {"present": True}, "mta_sts_policy": {"fetched": True, "mode": "enforce"}}
+    check(ac.mta_sts_enforcing(res), "enforce policy read")
+    res["mta_sts_policy"]["mode"] = "testing"
+    check(not ac.mta_sts_enforcing(res), "testing is not enforcing")
+    check(not ac.mta_sts_enforcing({"mta_sts": {"present": True}, "mta_sts_policy": {}}), "unread is not enforcing")
+    r = ac.RUBRIC["findings"]["Mail server certificates"]
+    check(r["invalid"][0] == "medium" and r["invalid_unenforced"][0] == "low", "ratings")
 
 
 def test_mta_sts_mx_match_and_max_age():
@@ -1020,11 +1064,11 @@ def test_report_polish():
     d = sample()
     d["infra_routing"] = r
     txt = detail(d)
-    check(line(txt, "PASS", "All 3 mail servers checked reachable over IPv6"), "mail IPv6 line says 'checked'")
+    check(line(txt, "PASS", "All 3 mail servers checked have an IPv6 address"), "mail IPv6 line says 'checked'")
     check("Checked the first 3 of 5 mail servers, by MX priority" in txt, "sample size is stated")
     check("3 more mail server addresses not looked up (the scan makes at most 4 routing lookups)" in txt,
           "capped addresses are stated")
-    check(ac._finding_entry("Mail servers on IPv6", "all")[1] == "Every mail server checked is reachable over IPv6",
+    check(ac._finding_entry("Mail servers on IPv6", "all")[1] == "Every mail server checked has an IPv6 address",
           "summary wording says 'checked'")
 
     # Port 80 closed: the detail no longer repeats the headline.
@@ -1094,7 +1138,7 @@ def test_bare_name_certificate_mismatch():
                           "mx": {"hosts": {"mx.example.com": {"v4": ["192.0.2.9"], "v6": ["2001:db8::9"]}},
                                  "lookups": [], "error": None, "total": 1, "unchecked": 0}}
     txt = detail(d)
-    check(line(txt, "PASS", "The mail server is reachable over IPv6"), "singular wording for one mail server")
+    check(line(txt, "PASS", "The mail server has an IPv6 address"), "singular wording for one mail server")
     check("All 1 mail servers" not in txt, "no 'All 1 mail servers'")
 
 
@@ -1119,10 +1163,10 @@ def test_dkim_rotation_pair():
     txt = detail(d)
     flat = " ".join(txt.split())
     check(line(txt, "MEDIUM", "DKIM key strength: selector1: RSA-1024"), "1024-only line reads MEDIUM")
-    check("disallowed for new signatures by NIST SP 800-131A since 2014" in flat
-          and "RFC 8301 recommends at least 2048 bits" in flat,
+    check("has disallowed RSA-1024 for new signatures since 2014" in flat
+          and "below the 2048 bits RFC 8301 §3.2 recommends" in flat,
           "cites NIST since 2014 and RFC 8301")
-    check("since 2014" in findings_text(d, "DKIM key strength"), "summary text cites 2014")
+    check("RFC 8301" in findings_text(d, "DKIM key strength"), "summary text cites RFC 8301")
     check("deprecated by RFC 8301" not in txt, "no claim that RFC 8301 deprecated 1024")
 
 

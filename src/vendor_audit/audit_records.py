@@ -149,7 +149,7 @@ _STANDARD = {
     "DANE TLSA on MX": "RFC 7672", "STARTTLS-MX": "RFC 3207; RFC 8996",
     "Mail server certificates": "RFC 8461 §4; RFC 7672",
     "DKIM (common selectors)": "RFC 6376", "DKIM key strength": "RFC 8301",
-    "BIMI": "BIMI Group draft",
+    "BIMI": "draft-brand-indicators-for-message-identification (IETF Internet-Draft)",
     "DNSSEC": "RFC 4033", "DNSSEC TLD signed": "RFC 4033",
     "CAA records": "RFC 8659",
     "Nameserver count": "RFC 2182", "Authoritative delegation": "RFC 1034",
@@ -264,10 +264,14 @@ _CHECK_TEXT = {
         "STARTTLS (RFC 3207) upgrades the connection between mail servers to an encrypted (TLS) one. With a deep scan, Vendor Audit connects to each MX host on port 25 and records the TLS version it negotiates.",
         "Without STARTTLS, email sent to you crosses the internet unencrypted, so anyone on the path can read or change it. TLS 1.0 and 1.1 are retired: RFC 8996 says they \"MUST NOT be used\". TLS 1.3 (RFC 8446) is the current version.",
         "Turn on STARTTLS with TLS 1.2 and 1.3 on every MX host, and turn off TLS 1.0 and 1.1. If a provider runs your email, this is its setting, not yours; a host that fails this may be an old server still listed in your MX records."),
+    "DKIM (common selectors)": (
+        "DKIM keys are published at <selector>._domainkey.yourdomain.com, and each sending service picks its own selector name. Vendor Audit looks up the names common services use, such as google (Google Workspace), selector1 and selector2 (Microsoft 365) and k1 (Mailchimp).",
+        "There's no way to list a domain's selectors from outside, so a key that isn't found may just use another name. If you don't sign with DKIM at all, email you send that is forwarded fails DMARC, because SPF doesn't survive forwarding, and can be sent to spam or rejected.",
+        "Check each service that sends email for you (your mailbox provider, newsletter, CRM, helpdesk, billing) and turn on DKIM signing in its settings; it shows the selector and key to publish. Your DMARC reports show which selectors sign your email."),
     "DKIM key strength": (
-        "A DKIM signing key should be RSA of at least 2048 bits, or Ed25519.",
-        "A shorter RSA key can be factored, which lets someone else sign mail as the domain.",
-        "Generate a 2048-bit key under a new selector, switch signing to it, then retire the old selector."),
+        "A DKIM signing key should be RSA of at least 2048 bits, or Ed25519 (RFC 8463). RFC 8301 §3.2 says signers \"SHOULD use RSA keys of at least 2048 bits\".",
+        "Anyone who factors your RSA key can sign email that passes DKIM as yours. Keys of 512 bits have been factored in practice, and mail servers \"MUST NOT consider signatures using RSA keys of less than 1024 bits as valid\" (RFC 8301 §3.2), so email signed with one fails DKIM. 1024-bit keys are still accepted but are below the recommendation, and NIST SP 800-131A has disallowed them for new signatures since 2014.",
+        "Generate a 2048-bit key under a new selector, switch signing to it, then remove the old selector's record. If a provider signs for you, use its option for a 2048-bit key."),
     "IPv4 IRR/RIS": (
         "The address prefix the site sits in should be visible in the global routing table.",
         "A prefix that route collectors do not see may be unreachable from parts of the internet.",
@@ -490,13 +494,13 @@ _CHECK_TEXT = {
         "A hijacked route to the nameservers lets someone answer DNS for the whole domain: web, mail and certificates.",
         "Ask the DNS provider to publish ROAs for its prefixes, or move to one that does."),
     "Mail servers on IPv6": (
-        "Mail servers should have IPv6 addresses.",
-        "Senders that reach the internet only over IPv6 cannot deliver to a mail server without one.",
-        "Enable IPv6 on the mail servers, or ask the mail provider to."),
+        "Each mail server (the hosts your MX records name) should have an IPv6 address, an AAAA record, as well as an IPv4 one.",
+        "A sending server that has only IPv6 can't connect to a mail server that has only IPv4, so its email to you can't be delivered. Few sending servers are IPv6-only today, which is why this is Low, but IPv6-only networks are growing as IPv4 addresses run out.",
+        "Add AAAA records for your mail servers once they accept connections over IPv6, or ask your email provider; many hosted email providers already support it."),
     "Mail server RPKI": (
-        "Whether the routes to the mail servers' addresses are covered by a Route Origin Authorization.",
-        "A hijacked route to the mail servers lets someone receive the domain's mail.",
-        "Ask the mail provider to publish ROAs for its prefixes, or move to one that does."),
+        "RPKI lets the holder of an IP address range publish a Route Origin Authorization (ROA) saying which network may announce it (RFC 6480). This checks the routes to your mail servers' addresses against those ROAs (RFC 6811).",
+        "Without a ROA, a network that announces your mail servers' addresses, by mistake or on purpose, can draw email sent to you to itself, and other networks have no way to reject the false route. With a ROA, networks that check RPKI drop routes from any other origin. A route that is itself RPKI-invalid is dropped too, so some senders can't reach your mail servers at all.",
+        "Ask whoever holds the IP addresses (your hosting, internet or email provider) to publish ROAs for them through its regional internet registry. If a provider runs your email and won't, that's worth weighing when you choose one."),
     "HTTPS DNS record": (
         "An HTTPS DNS record (RFC 9460) tells browsers, before they connect, that the site speaks HTTPS and which protocols it offers.",
         "It lets browsers go straight to HTTPS and HTTP/3, and it carries the key for Encrypted ClientHello. It is optional.",
@@ -585,7 +589,7 @@ _CHECK_TEXT = {
     "DKIM hash algorithm": (
         "The h= tag in a DKIM key record lists the hash algorithms the key may be used with; without it, all are allowed.",
         "A key limited to h=sha1 can only make rsa-sha1 signatures, and RFC 8301 says rsa-sha1 \"MUST NOT be used "
-        "for signing or verifying\". Receivers that follow it ignore those signatures, so mail signed with the key "
+        "for signing or verifying\". Mail servers that follow it ignore those signatures, so email signed with the key "
         "fails DKIM.",
         "Remove the h= tag, or set h=sha256, and sign with rsa-sha256 or Ed25519."),
     "NSEC3 parameters": (
@@ -636,6 +640,15 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
                  "through, and apps and scripts that skip the check, lose the protection a certificate gives "
                  "against someone on the network impersonating the site.")
 _OUTCOME_TEXT = {
+    # 3.5.47
+    ("Null MX on no-mail domain", "sends_mail"): (
+        "Your domain publishes a null MX, which says it receives no email, but it also sends email: its SPF record lists servers allowed to send for it, or it publishes a DKIM key.",
+        "RFC 7505 §4.2 says domains used to send email \"SHOULD NOT publish a null MX record\", and that one which does \"risks having its mail rejected\": mail servers can refuse email from a domain that says it can't receive replies or bounces.",
+        "If the domain sends email, replace the null MX with MX records for the servers that receive your email. If it doesn't, keep the null MX and change SPF to v=spf1 -all, and remove any DKIM keys you no longer use."),
+    ("Mail server certificates", "invalid_unenforced"): (
+        "A mail server presented a certificate that didn't validate against the public certificate authorities: expired, self-signed or from an unknown authority.",
+        "Without an MTA-STS policy in enforce mode, most sending servers accept any certificate, so email is still delivered, but encrypted to a server they can't confirm is yours. If you switch MTA-STS to enforce, they must refuse it (RFC 8461 §5) and email sent to you is delayed and then bounced.",
+        "Install a certificate from a public certificate authority on each mail server and renew it automatically, before you enforce MTA-STS. If a provider runs your email, this is its responsibility."),
     # 3.5.41: pct= was removed in RFC 9989.
     ("DMARC pct", "obsolete_100"): (
         "Your DMARC record sets pct=100. pct= was removed from the DMARC standard in RFC 9989 (May 2026).",
@@ -680,8 +693,8 @@ _OUTCOME_TEXT = {
         "Nothing is required. To make the intent explicit, publish v=spf1 -all on the subdomain."),
     ("DKIM key strength", "weak_rotation"): (
         "Every DKIM key a domain publishes can verify mail signed with it.",
-        "A 1024-bit key beside a 2048-bit one is usually left over from a key rotation, but receivers still "
-        "accept signatures made with it, so anyone who factors it can sign mail as the domain.",
+        "A 1024-bit key beside a 2048-bit one is usually left over from a key rotation, but mail servers "
+        "still accept signatures made with it, so anyone who factors it can sign email as you.",
         "Rotate once more so the old selector also gets a 2048-bit key, or remove the old key once nothing signs with it."),
     ("TLS connection", "cert_expired"): (
         "The site's TLS certificate has passed its expiry date.",

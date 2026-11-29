@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.46",
+  "rubric_version": "3.5.47",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -380,8 +380,8 @@
         "MTA-STS is in enforce mode — servers sending you email must use an encrypted connection to your mail servers"
       ],
       "published": [
-        "pass",
-        "MTA-STS record published (the policy file couldn't be read from this audit, so its mode isn't known)"
+        "info",
+        "MTA-STS record published, but the policy file couldn't be read from this audit, so its mode isn't known"
       ],
       "testing": [
         "low",
@@ -449,55 +449,55 @@
     "DKIM (common selectors)": {
       "found": [
         "pass",
-        "DKIM key found at common selector(s)"
+        "DKIM key found at a common selector"
       ],
       "not_found": [
         "info",
-        "DKIM key not found at common selectors (the domain may use a custom selector)"
+        "No DKIM key found at the common selectors — your services may use their own selector names, so this doesn't mean DKIM is off"
       ]
     },
     "DKIM key strength": {
       "good": [
         "pass",
-        "DKIM key strength acceptable (Ed25519 or RSA ≥2048)"
+        "Every DKIM key is strong enough (RSA 2048-bit or more, or Ed25519)"
       ],
       "weak": [
         "medium",
-        "DKIM key uses RSA-1024 — below the 2048 bits RFC 8301 recommends, and disallowed for new signatures by NIST SP 800-131A since 2014"
+        "A DKIM key is RSA 1024-bit — below the 2048 bits RFC 8301 recommends; a well-funded attacker who factors it can sign email as you"
       ],
       "weak_rotation": [
         "low",
-        "An RSA-1024 DKIM key is still published beside a 2048-bit one — retire it at the next key rotation"
+        "A 1024-bit DKIM key is still published beside a 2048-bit one — anyone who factors it can sign email as you; remove it at the next key rotation"
       ],
       "broken": [
         "critical",
-        "DKIM key uses RSA under 1024 bits (broken)"
+        "A DKIM key is RSA under 1024 bits — mail servers must reject its signatures (RFC 8301), and keys this short have been factored, so others can sign email as you"
       ],
       "unparseable": [
         "info",
-        "DKIM key found but could not be parsed"
+        "A DKIM key was found but couldn't be read"
       ],
       "revoked": [
         "info",
-        "DKIM key explicitly revoked (p= empty) — deliberate operator action"
+        "A DKIM key is revoked (empty p=) — usually done on purpose when retiring a key"
       ]
     },
     "BIMI": {
       "present": [
         "pass",
-        "BIMI brand indicator published (logo eligible to display)"
+        "BIMI logo published, and DMARC is strict enough for it to display"
       ],
       "dmarc_weak": [
         "low",
-        "BIMI logo published but DMARC is not at enforcement (p=quarantine or p=reject) — mailbox providers will not display the logo"
+        "BIMI logo published, but DMARC isn't strict enough for it to display — it needs p=quarantine or p=reject, and no sp=none"
       ],
       "malformed": [
         "low",
-        "BIMI record is malformed"
+        "BIMI record is malformed — no logo can display"
       ],
       "missing": [
         "info",
-        "BIMI brand indicator not published (optional)"
+        "No BIMI record (optional) — no brand logo displays beside email you send"
       ]
     },
     "DNSSEC": {
@@ -1312,6 +1312,10 @@
       "missing": [
         "medium",
         "No MX records and no null MX — senders try to deliver email to your web server, and retry for days"
+      ],
+      "sends_mail": [
+        "medium",
+        "Null MX published, but your domain sends email — mail servers may reject email you send (RFC 7505 §4.2)"
       ]
     },
     "MTA-STS policy MX match": {
@@ -1437,33 +1441,33 @@
     "Mail servers on IPv6": {
       "all": [
         "pass",
-        "Every mail server checked is reachable over IPv6"
+        "Every mail server checked has an IPv6 address"
       ],
       "partial": [
         "low",
-        "Some mail servers have no IPv6 address"
+        "Some of your mail servers have no IPv6 address — senders that only have IPv6 must use the others"
       ],
       "none": [
         "low",
-        "No mail server has an IPv6 address"
+        "No mail server has an IPv6 address — senders that only have IPv6 can't deliver email to you"
       ]
     },
     "Mail server RPKI": {
       "valid": [
         "pass",
-        "Mail server routes are RPKI-valid"
+        "Routes to your mail servers are RPKI-valid"
       ],
       "not-found": [
         "medium",
-        "A mail server route has no RPKI ROA — it can be hijacked"
+        "A route to your mail servers has no RPKI ROA — networks can't tell a hijacked route from the real one, so email sent to you could be diverted"
       ],
       "invalid": [
         "high",
-        "A mail server route is RPKI-invalid"
+        "A route to your mail servers is RPKI-invalid — networks that check RPKI drop it, so some senders can't reach your mail servers, or someone else is announcing it"
       ],
       "lookup_failed": [
         "info",
-        "Mail server RPKI could not be checked"
+        "RPKI for your mail servers couldn't be checked"
       ]
     },
     "HTTPS DNS record": {
@@ -1629,6 +1633,10 @@
         "low",
         "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue, and once it expires, servers following your MTA-STS policy stop delivering to it"
       ],
+      "invalid_unenforced": [
+        "low",
+        "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — most senders still deliver, but email sent to you would be refused if you enforced MTA-STS"
+      ],
       "invalid": [
         "medium",
         "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — servers following your MTA-STS policy won't deliver email to it"
@@ -1763,7 +1771,7 @@
       ],
       "testing": [
         "medium",
-        "A DKIM key is in testing mode (t=y) — receivers must treat its mail as unsigned"
+        "A DKIM key is in testing mode (t=y) — mail servers must treat email signed with it as unsigned, so it gets no DKIM protection"
       ]
     },
     "DKIM hash algorithm": {
@@ -1773,7 +1781,7 @@
       ],
       "sha1_only": [
         "medium",
-        "A DKIM key allows only SHA-1 (h=sha1) — RFC 8301 says rsa-sha1 must not be used"
+        "A DKIM key allows only SHA-1 (h=sha1) — RFC 8301 says rsa-sha1 must not be used, so email signed with it fails DKIM"
       ]
     },
     "NSEC3 parameters": {

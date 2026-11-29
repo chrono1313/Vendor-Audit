@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.46"
+__version__ = "3.5.47"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -7416,7 +7416,49 @@ def _caa_issuer_outcome(caa, tls):
     return "allowed" if _caa_issuer_names(values) & set(ca_names) else "not_allowed"
 
 
-def _mail_cert_outcome(starttls_mx, dane):
+def bimi_dmarc_blocker(dmarc):
+    """3.5.47: why DMARC keeps a BIMI logo from displaying, or None.
+    draft-brand-indicators-for-message-identification-15 §1, §7.1: BIMI
+    needs p=quarantine or p=reject, no sp=none, and with quarantine no
+    pct below 100; and the DMARC record must be the one in effect."""
+    d = dmarc or {}
+    if not d.get("present"):
+        return "you have no DMARC record"
+    if dmarc_discarded(d):
+        return "you publish more than one DMARC record, so none is used"
+    pol = (d.get("policy") or "none").lower()
+    if pol not in ("quarantine", "reject"):
+        return f"DMARC is p={pol}"
+    if (d.get("sp") or "").lower() == "none":
+        return "DMARC has sp=none"
+    if pol == "quarantine" and d.get("pct") not in (None, 100):
+        return f"DMARC is p=quarantine with pct={d.get('pct')}"
+    return None
+
+
+def null_mx_outcome(mx, spf, dkim):
+    """3.5.47: "sends_mail" (Medium) when a null MX is published but SPF
+    authorizes senders or a DKIM key is published: RFC 7505 §4.2, domains
+    used to send mail "SHOULD NOT publish a null MX" and risk "having its
+    mail rejected". Else "published", or "missing" with no MX at all."""
+    if not (mx or {}).get("null_mx"):
+        return "missing"
+    record = (spf or {}).get("record")
+    sends = bool(record) and (spf or {}).get("status") not in ("missing", "error") and not spf_sends_no_mail(record)
+    return "sends_mail" if sends or _live_dkim_keys(dkim) else "published"
+
+
+def mta_sts_enforcing(results):
+    """3.5.47: True when the domain's MTA-STS policy was read and is in
+    enforce mode, so senders must refuse a certificate that doesn't
+    validate (RFC 8461 §5)."""
+    rec = (results or {}).get("mta_sts") or {}
+    pol = (results or {}).get("mta_sts_policy") or {}
+    return bool(rec.get("present")) and bool(pol.get("fetched")) and pol.get("mode") == "enforce" \
+        and not pol.get("problems")
+
+
+def _mail_cert_outcome(starttls_mx, dane, enforcing=True):
     """3.5.25: the certificates the mail servers presented over STARTTLS.
 
     "invalid" when one failed verification (expired, self-signed, unknown
@@ -7431,7 +7473,8 @@ def _mail_cert_outcome(starttls_mx, dane):
     if not probed:
         return None
     if any(not r["cert_verified"] and h not in with_tlsa for h, r in probed):
-        return "invalid"
+        # 3.5.47: it stops email only where senders must refuse it.
+        return "invalid" if enforcing else "invalid_unenforced"
     pct = _THRESH["cert_renewal_min_remaining_pct"]
     if any(r["cert_verified"] and r.get("cert_remaining_pct") is not None and r["cert_remaining_pct"] < pct
            for _h, r in probed):
@@ -7852,7 +7895,8 @@ def _score_mta_sts(record, policy, pts, prefix="", mx=None):
         outcome = mode
     else:
         # Record published, policy not read (not fetched, or not reachable
-        # from this audit). The mode is unknown; report it as published.
+        # from this audit). The mode is unknown; 3.5.47: Info, not a pass,
+        # so an unverified policy doesn't score like a confirmed one.
         outcome = "published"
     pts.append((f"{prefix}MTA-STS", outcome))
 
@@ -8599,7 +8643,7 @@ def _collect_outcomes(results):
     # (RFC 7505). Without any MX, senders fall back to the domain's A/AAAA
     # address and try to deliver there.
     if not mx.get("error") and not no_web_presence and not mx.get("entries"):
-        _p("Null MX on no-mail domain", "published" if mx.get("null_mx") else "missing")
+        _p("Null MX on no-mail domain", null_mx_outcome(mx, results.get("spf"), results.get("dkim")))
     if has_mx:
         _score_mta_sts(results.get("mta_sts", {}), results.get("mta_sts_policy", {}), pts, mx=mx)
     if redirected:
@@ -8631,8 +8675,8 @@ def _collect_outcomes(results):
         # actually display a logo.
         bimi = results.get("bimi", {})
         if not bimi.get("error"):
-            dmarc_pol = (dmarc.get("policy") or "").lower()
-            dmarc_enforcing = dmarc_pol in ("quarantine", "reject")
+            # 3.5.47: the BIMI draft's full test (§1, §7.1), not just p=.
+            dmarc_enforcing = bimi_dmarc_blocker(dmarc) is None
             if not bimi.get("present"):
                 _p("BIMI", "missing")
             elif not bimi.get("has_logo"):
@@ -8745,7 +8789,7 @@ def _collect_outcomes(results):
                 worst = "unprobed"
             _p("STARTTLS-MX", worst)
             # 3.5.25: the certificates those servers presented.
-            outcome = _mail_cert_outcome(starttls_mx, results.get("dane") or {})
+            outcome = _mail_cert_outcome(starttls_mx, results.get("dane") or {}, mta_sts_enforcing(results))
             if outcome:
                 _p("Mail server certificates", outcome)
 

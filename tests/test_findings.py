@@ -227,7 +227,8 @@ def test_certificate_thresholds():
 def test_mta_sts_default_mode():
     d = sample(); d["mta_sts"] = {"present": True}
     f = by_label(d)["MTA-STS"]
-    check(f["outcome"] == "published" and f["severity"] == "pass",
+    # 3.5.47: unverified, so Info rather than a pass.
+    check(f["outcome"] == "published" and f["severity"] == "info",
           "a published MTA-STS record whose policy was not fetched must not be reported as 'testing'")
 
 
@@ -413,11 +414,11 @@ def test_mta_sts_policy_fetch():
     missing = ac.RUBRIC["findings"]["MTA-STS"]["missing"][0]
     check(severity(ok) == "pass", "enforcing policy passes")
     for want in ("unreachable", "blocked"):
-        check(severity(cases[want]) == "pass", f"{want} policy should pass on the record")
+        check(severity(cases[want]) == "info", f"{want} policy: unverified, so Info (3.5.47)")
     for want in ("no_host", "http_error", "bad_cert"):
         check(severity(cases[want]) == missing, f"{want} policy should be rated like a missing one")
     check(severity(bad) == missing, "an unusable policy should be rated like a missing one")
-    check(severity({}) == "pass", "without a deep fetch the record alone passes")
+    check(severity({}) == "info", "without a deep fetch the record alone is Info (3.5.47)")
 
 
 def test_cors_wording():

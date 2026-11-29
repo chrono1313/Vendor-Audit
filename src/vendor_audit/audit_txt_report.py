@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.46"
+__version__ = "3.5.47"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -642,13 +642,13 @@ EXPLANATIONS = {
         ],
     },
     "dkim": {
-        "what": "DKIM adds a cryptographic signature to outgoing mail so receivers can verify the message was authorised by your domain.",
-        "why":  "DKIM is one of the two pillars (with SPF) that DMARC relies on; without it, legitimate forwarded mail tends to fail authentication and bounce.",
-        "fix":  "Generate a DKIM key with your mail provider and publish the public key as a DNS TXT record at <selector>._domainkey.<domain>.",
+        "what": "DKIM (RFC 6376) adds a cryptographic signature to email you send, so the receiving mail server can confirm it came from your domain and wasn't changed on the way.",
+        "why":  "DMARC needs SPF or DKIM to pass for your domain. SPF fails when email is forwarded, so without DKIM, forwarded email you send fails DMARC and can be sent to spam or rejected. With a weak or misconfigured key, the signature doesn't count, or someone else can sign email as you.",
+        "fix":  "Turn on DKIM signing with each service that sends your email; it gives you a public key to publish as a TXT record at <selector>._domainkey.yourdomain.com. Use RSA 2048-bit or Ed25519 keys.",
         "details": [
             "DomainKeys Identified Mail (DKIM, RFC 6376) signs outgoing mail with a private key held by your mail-sending infrastructure. The public key is published in DNS, so any receiving server can verify the signature without contacting you. The signature covers the message body and selected headers — if either is altered in transit, verification fails.",
             "Each signing key is identified by a selector, a short label your mail provider chooses. The DNS record lives at <selector>._domainkey.<domain>. Most providers choose semi-arbitrary selector names (google, default, mail, k1, selector1, etc.), so detection by external tools is heuristic — Vendor Audit probes the most common selectors and reports what it finds.",
-            "Key strength matters. NIST SP 800-131A has disallowed RSA keys under 2048 bits for new signatures since 2014, and RFC 8301 (2018) recommends 2048 bits for DKIM while still accepting 1024 as the minimum. Modern best practice is RSA-2048 or higher, or the more efficient Ed25519. M3AAWG's DKIM Key Rotation Best Common Practices recommends rotating keys roughly every six months, which the selector mechanism makes easy: publish a new key under a new selector, switch your signer to it, retire the old selector after a propagation window.",
+            "Key strength matters. RFC 8301 (2018) says signers \"MUST use RSA keys of at least 1024 bits\" and \"SHOULD use RSA keys of at least 2048 bits\", and that mail servers \"MUST NOT consider signatures using RSA keys of less than 1024 bits as valid\". NIST SP 800-131A has disallowed RSA keys under 2048 bits for new signatures since 2014. Modern best practice is RSA-2048 or higher, or the more efficient Ed25519. M3AAWG's DKIM Key Rotation Best Common Practices recommends rotating keys roughly every six months, which the selector mechanism makes easy: publish a new key under a new selector, switch your signer to it, retire the old selector after a propagation window.",
             "DKIM survives plain forwarding because the signature travels with the message. SPF doesn't, because the forwarded message arrives from the forwarder's server. This is why DMARC requires either SPF or DKIM to pass with alignment — DKIM is usually the one that holds up. (A forwarder that changes the message, such as a mailing list adding a footer or a subject tag, breaks the signature too; ARC, RFC 8617, exists for that case.)",
         ],
     },
@@ -675,11 +675,11 @@ EXPLANATIONS = {
     },
     "bimi": {
         "what": "BIMI (Brand Indicators for Message Identification) lets mailbox providers display your brand's logo beside your authenticated messages in the inbox.",
-        "why":  "BIMI improves brand recognition and trust in the inbox, but only renders if DMARC is at enforcement (p=quarantine or p=reject) — publishing BIMI without enforcing DMARC does nothing.",
+        "why":  "BIMI shows your logo beside email you send, which helps recipients recognize real email from you. It only works with DMARC at enforcement: p=quarantine or p=reject, no sp=none, and with quarantine, no pct below 100 (BIMI draft §7.1). Publishing BIMI without that does nothing.",
         "fix":  "Publish a TXT record at default._bimi.<domain> with v=BIMI1; l=<https logo URL>; a=<https VMC URL>, and ensure your DMARC policy is at quarantine or reject.",
         "details": [
             "BIMI is a standard for showing a verified brand logo next to messages that pass authentication. It's published as a TXT record at default._bimi.<domain> in the form v=BIMI1; l=https://example.com/logo.svg; a=https://example.com/vmc.pem. The l= tag points at the logo — an SVG in the restrictive 'Tiny PS' profile (no scripts, no external references, square aspect). The a= tag points at a Verified Mark Certificate (VMC) or Common Mark Certificate (CMC), a cryptographic proof that the brand owns the trademark on the logo.",
-            "BIMI's single hard prerequisite is DMARC at enforcement. Mailbox providers will not display a BIMI logo for a domain whose DMARC policy is p=none — the whole point is that the logo only appears on mail that's provably authentic, and p=none means the domain isn't yet asking receivers to act on authentication failures. A BIMI record on a p=none domain is published but inert: it will never render. This is the most common BIMI misconfiguration, and Vendor Audit flags it specifically by cross-referencing your DMARC policy.",
+            "BIMI's single hard prerequisite is DMARC at enforcement. Mailbox providers will not display a BIMI logo for a domain whose DMARC policy is p=none — the whole point is that the logo only appears on mail that's provably authentic, and p=none means the domain isn't yet asking mail servers to act on authentication failures. The same goes for sp=none, and for p=quarantine with a pct below 100. A BIMI record on a p=none domain is published but inert: it will never render. This is the most common BIMI misconfiguration, and Vendor Audit flags it specifically by cross-referencing your DMARC policy.",
             "The VMC is where BIMI gets expensive and slow. Gmail and Apple Mail both require a mark certificate (a VMC, or for Gmail the newer CMC), issued by a handful of CAs after a verification process that can take weeks and costs on the order of a thousand dollars a year, before they'll show the logo. Some other providers display the logo from the l= SVG alone. So there are three tiers: no BIMI, BIMI with logo only (renders in some clients), and BIMI with logo + mark certificate (renders in Gmail and Apple Mail). The audit reports which tier you're in.",
             "BIMI is optional, so a domain with no BIMI record gets an informational note, never a finding. A domain that has published a logo but has not reached DMARC enforcement gets a Low finding: the BIMI work is done, the logo will not display, and the remaining fix is on the DMARC side.",
         ],
@@ -1922,8 +1922,15 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("info",
                 f"DNS query failed: {mx['error']}", check=chk + "MX targets not CNAMEs"))
         elif mx.get("null_mx"):
-            out.append(_status("pass",
-                "Null MX (RFC 7505) — your domain says it receives no email", check=chk + "Null MX on no-mail domain"))
+            from .audit_checks import null_mx_outcome
+            if null_mx_outcome(mx, spf, results.get(f"{prefix}dkim")) == "sends_mail":
+                out.append(_status("fail",
+                    "Null MX published, but your domain sends email (its SPF record lists senders, or it publishes a "
+                    "DKIM key) — mail servers may reject email you send (RFC 7505 §4.2)",
+                    check=chk + "Null MX on no-mail domain"))
+            else:
+                out.append(_status("pass",
+                    "Null MX (RFC 7505) — your domain says it receives no email", check=chk + "Null MX on no-mail domain"))
         elif not mx.get("entries"):
             ipr = results.get("ip_routing") or {}
             has_address = bool((ipr.get("v4") or {}).get("address") or (ipr.get("v6") or {}).get("address"))
@@ -2056,8 +2063,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         sub_lines=["Sending servers ignore the record without a policy file (RFC 8461 §3.3)"],
                         check=chk + "MTA-STS"))
                 elif failure in ("unreachable", "blocked"):
-                    items.append(_status("pass",
-                        f"MTA-STS DNS record published{id_str}",
+                    items.append(_status("info",
+                        f"MTA-STS record published{id_str}, but its policy file couldn't be read, so its mode isn't known",
                         sub_lines=[f"Policy file not reachable from this audit ({mta_sts_policy.get('error')});",
                                    "taken as published"], check=chk + "MTA-STS"))
                 elif mode in ("enforce", "testing"):
@@ -2105,8 +2112,9 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         f"MTA-STS record published but the policy file is missing or unreachable{id_str} — sending "
                         "servers ignore the record (RFC 8461 §3.3)", check=chk + "MTA-STS"))
                 else:
-                    items.append(_status("pass",
-                        f"MTA-STS DNS record published{id_str}", check=chk + "MTA-STS"))
+                    items.append(_status("info",
+                        f"MTA-STS record published{id_str}, but its policy file wasn't read, so its mode isn't known",
+                        check=chk + "MTA-STS"))
             else:
                 # Wording fix (3.1.0): senders fall back, not receivers.
                 items.append(_status("warn",
@@ -2157,7 +2165,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             keys    = dkim.get("keys", {}) or {}
             if found:
                 items.append(_status("pass",
-                    f"DKIM key found at common selector(s): {', '.join(found)}",
+                    f"DKIM key found at selector{'s' if len(found) > 1 else ''}: {', '.join(found)}",
                     note_lines=[f"Checked: {', '.join(checked)}"], check=chk + "DKIM (common selectors)"))
                 # Key strength — independent rubric line
                 ws = dkim.get("worst_strength")
@@ -2174,31 +2182,36 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 desc = "; ".join(_keydesc(s, keys.get(s, {})) for s in found)
                 if ws == "good":
                     items.append(_status("pass",
-                        f"DKIM key strength acceptable: {desc}", check=chk + "DKIM key strength"))
+                        f"DKIM key strength acceptable (RSA 2048-bit or more, or Ed25519): {desc}",
+                        check=chk + "DKIM key strength"))
                 elif ws == "weak" and any((k or {}).get("strength") == "good" for k in keys.values()):
                     # 3.4.6: rotation leftover — see _collect_outcomes.
                     items.append(_status("warn",
                         f"DKIM key strength: {desc} — an RSA-1024 key is still published beside a stronger one",
                         note_lines=["Usually left over from a key rotation (Microsoft 365, for example, alternates "
-                                    "selector1 and selector2). Receivers still verify mail against it, and NIST has "
+                                    "selector1 and selector2). Mail servers still accept signatures made with it, and NIST has "
                                     "disallowed RSA-1024 for new signatures since 2014, so rotate again or remove it "
                                     "until every published key is 2048-bit or Ed25519."],
                         check=chk + "DKIM key strength"))
                 elif ws == "weak":
                     items.append(_status("warn",
-                        f"DKIM key strength: {desc} — RSA-1024 has been disallowed for new signatures by "
-                        f"NIST SP 800-131A since 2014",
-                        note_lines=["RFC 8301 recommends at least 2048 bits. Upgrade to RSA-2048+ or Ed25519."],
+                        f"DKIM key strength: {desc} — below the 2048 bits RFC 8301 §3.2 recommends; a "
+                        "well-funded attacker who factors it can sign email as you",
+                        note_lines=["NIST SP 800-131A has disallowed RSA-1024 for new signatures since 2014. "
+                                    "Move to RSA 2048-bit or Ed25519."],
                         check=chk + "DKIM key strength"))
                 elif ws == "broken":
                     items.append(_status("fail",
-                        f"DKIM key strength: {desc} — RSA <1024 is broken", check=chk + "DKIM key strength"))
+                        f"DKIM key strength: {desc} — under 1024 bits, so mail servers must reject its "
+                        "signatures (RFC 8301 §3.2), and keys this short have been factored",
+                        check=chk + "DKIM key strength"))
                 elif ws == "unparseable":
                     items.append(_status("info",
                         f"DKIM key strength: could not parse key ({desc})", check=chk + "DKIM key strength"))
                 elif ws == "revoked":
                     items.append(_status("info",
-                        f"DKIM key strength: revoked ({desc}) — operator deliberately disabled", check=chk + "DKIM key strength"))
+                        f"DKIM key strength: revoked ({desc}) — usually done on purpose when retiring a key",
+                        check=chk + "DKIM key strength"))
                 # 3.5.35: testing mode (t=y) and hash algorithms (h=).
                 kinfo = {sel: (keys.get(sel) or {}) for sel in found}
                 live = [sel for sel in found if kinfo[sel] and kinfo[sel].get("strength") != "revoked"]
@@ -2207,16 +2220,17 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 if testing:
                     items.append(_status("warn",
                         f"DKIM key in testing mode (t=y): {', '.join(testing)}",
-                        note_lines=["RFC 6376: receivers must treat mail signed with a key in testing mode like "
-                                    "unsigned mail. Remove t=y once signing works."],
+                        note_lines=["RFC 6376 §3.6.1: mail servers must treat email signed with a key in testing "
+                                    "mode like unsigned email, so it gets no DKIM protection. Remove t=y once "
+                                    "signing works."],
                         check=chk + "DKIM testing mode"))
                 elif live:
                     items.append(_status("pass", "No DKIM key in testing mode", check=chk + "DKIM testing mode"))
                 if sha1:
                     items.append(_status("warn",
                         "DKIM key allows only SHA-1: " + ", ".join(f"{sel} (h={':'.join(kinfo[sel]['hashes'])})" for sel in sha1),
-                        note_lines=["RFC 8301: rsa-sha1 must not be used for signing or verifying, so mail signed "
-                                    "with this key fails DKIM. Remove h= or set h=sha256."],
+                        note_lines=["RFC 8301 §3.1: rsa-sha1 must not be used for signing or verifying, so email "
+                                    "signed with this key fails DKIM. Remove h= or set h=sha256."],
                         check=chk + "DKIM hash algorithm"))
                 elif live:
                     items.append(_status("pass", "DKIM keys allow SHA-256", check=chk + "DKIM hash algorithm"))
@@ -2245,12 +2259,13 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         # misconfiguration explicitly.
         bimi = results.get(f"{prefix}bimi", {}) or {}
         if not prefix and not bimi.get("error"):
-            dmarc_pol = (dmarc.get("policy") or "").lower()
-            enforcing = dmarc_pol in ("quarantine", "reject")
+            from .audit_checks import bimi_dmarc_blocker
+            blocker = bimi_dmarc_blocker(dmarc)
+            enforcing = blocker is None
             bimi_items = []
             if not bimi.get("present"):
                 bimi_items.append(_status("fail",
-                    "No BIMI record — no brand logo will display beside your mail",
+                    "No BIMI record — no brand logo will display beside email you send",
                     note_lines=["Publish default._bimi.<domain> with v=BIMI1; l=<logo URL>; "
                                 "requires DMARC at quarantine or reject to render."], check=chk + "BIMI"))
             elif not bimi.get("has_logo"):
@@ -2265,10 +2280,9 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             else:
                 logo = bimi.get("logo_url") or ""
                 if not enforcing:
-                    pol = dmarc_pol or "none"
                     bimi_items.append(_status("warn",
-                        f"BIMI logo published but DMARC is p={pol} — the logo will "
-                        f"NOT display until DMARC is at quarantine or reject",
+                        f"BIMI logo published, but {blocker} — the logo won't display until DMARC is at "
+                        "p=quarantine or p=reject, with no sp=none (BIMI draft §7.1)",
                         note_lines=[f"Logo: {logo}"] if logo else None, check=chk + "BIMI"))
                 elif bimi.get("has_vmc"):
                     bimi_items.append(_status("pass",
@@ -2770,11 +2784,12 @@ def _render_routing_section(data):
                        if checked else None)
             noun = "mail server" if len(hosts) == 1 else "mail servers"
             if len(n6) == len(hosts):
-                head = ("The mail server is reachable over IPv6" if len(hosts) == 1
-                        else f"All {len(hosts)} mail servers{checked} reachable over IPv6")
+                head = ("The mail server has an IPv6 address" if len(hosts) == 1
+                        else f"All {len(hosts)} mail servers{checked} have an IPv6 address")
                 rows.append(_status("pass", head, note_lines=sampled, check="Mail servers on IPv6"))
             else:
-                rows.append(_status("warn", f"{len(n6)} of {len(hosts)} {noun}{checked} reachable over IPv6",
+                rows.append(_status("warn", f"{len(n6)} of {len(hosts)} {noun}{checked} have an IPv6 address — "
+                                    "senders that only have IPv6 can't use the others",
                                     note_lines=sampled,
                                     sub_lines=[f"No IPv6: {', '.join(sorted(h for h in hosts if h not in n6))}"],
                                     check="Mail servers on IPv6"))
@@ -4333,16 +4348,17 @@ def _render_starttls_section(data):
     if not body:
         return body
     # 3.5.25: the certificates those servers presented.
-    from .audit_checks import _mail_cert_outcome
+    from .audit_checks import _mail_cert_outcome, mta_sts_enforcing
     starttls = data.results.get("starttls_mx") or {}
-    mo = _mail_cert_outcome(starttls, data.results.get("dane") or {})
+    mo = _mail_cert_outcome(starttls, data.results.get("dane") or {}, mta_sts_enforcing(data.results))
     if mo:
         bad = [f"{h}: {r.get('cert_verify_reason') or 'did not validate'}"
                for h, r in (starttls.get("results") or {}).items()
                if r.get("tls_version") and r.get("cert_verified") is False]
         line = {"valid": ("pass", "Every mail server presented a valid certificate"),
                 "renewal_overdue": ("warn", "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue, and once it expires, servers following your MTA-STS policy stop delivering to it"),
-                "invalid": ("warn", "A mail server's certificate failed validation — servers following your MTA-STS policy won't deliver email to it (RFC 8461 §5)")}[mo]
+                "invalid": ("warn", "A mail server's certificate failed validation — servers following your MTA-STS policy won't deliver email to it (RFC 8461 §5)"),
+                "invalid_unenforced": ("warn", "A mail server's certificate failed validation — most senders still deliver, but email sent to you would be refused if you enforced MTA-STS (RFC 8461 §5)")}[mo]
         body = "\n".join([body, "", _status(line[0], line[1], sub_lines=bad or None, check="Mail server certificates")])
     tech_eol = data.results.get("tech_eol") or {}
     extra = _eol_tech_block(
