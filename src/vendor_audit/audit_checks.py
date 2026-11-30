@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.62"
+__version__ = "3.5.63"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -3626,7 +3626,29 @@ def check_tls_legacy(domain, port=443):
     return out
 
 
+# 3.5.63: connection failures worth one more try. Measured from the server
+# on badssl.com: four of six HTTPS connections worked and two were reset;
+# a browser retries quietly, so the site looks slow there rather than down.
+_TRANSIENT_WORDS = ("reset", "timed out", "timeout", "eof occurred", "connection aborted", "unexpected eof")
+RETRY_PAUSE_S = 1.0
+
+
+def _transient(err):
+    return bool(err) and any(w in str(err).lower() for w in _TRANSIENT_WORDS)
+
+
 def check_tls(domain, port=443):
+    """_check_tls_once, tried again after a pause when the connection was
+    reset or timed out (3.5.63). retried: True when the second try's
+    result is the one returned."""
+    r = _check_tls_once(domain, port)
+    if r.get("error") and not r.get("tls_cert_error") and _transient(r["error"]):
+        time.sleep(RETRY_PAUSE_S)
+        r = {**_check_tls_once(domain, port), "retried": True}
+    return r
+
+
+def _check_tls_once(domain, port=443):
     """Negotiate TLS, report version, and inspect the certificate.
 
     Uses CERT_REQUIRED with the system CA bundle so getpeercert() returns
@@ -3879,6 +3901,17 @@ from urllib.parse import urlparse  # used by check_redirect / check_http_redirec
 
 
 def check_redirect(domain, body_cap=None):
+    """_check_redirect_once, tried again after a pause when the site
+    couldn't be reached (3.5.63): a reset or timed-out first request would
+    otherwise leave every check without the home page."""
+    r = _check_redirect_once(domain, body_cap)
+    if r.get("error") == "unreachable" and (r.get("_https_timed_out") or _transient(r.get("_why"))):
+        time.sleep(RETRY_PAUSE_S)
+        r = {**_check_redirect_once(domain, body_cap), "retried": True}
+    return r
+
+
+def _check_redirect_once(domain, body_cap=None):
     """Follow HTTP redirects; return final domain plus a cached response.
 
     The cached httpx.Response is returned under '_response' so callers can
@@ -3910,6 +3943,7 @@ def check_redirect(domain, body_cap=None):
     if body_cap is None:
         body_cap = _BODY_SNIFF_BYTES
 
+    why = None
     for scheme in ("https", "http"):
         try:
             t0 = time.monotonic()
@@ -4010,9 +4044,10 @@ def check_redirect(domain, body_cap=None):
                 return {"redirected": False, "original": domain, "final": domain,
                         "error": "unreachable", "_https_timed_out": True}
             break
-        except Exception:
+        except Exception as e:
+            why = why or str(e) or type(e).__name__     # 3.5.63: for the retry decision
             continue
-    return {"redirected": False, "original": domain, "final": domain, "error": "unreachable"}
+    return {"redirected": False, "original": domain, "final": domain, "error": "unreachable", "_why": why}
 
 
 def first_hop_ok(hr, audit_domain=None):
@@ -4476,10 +4511,16 @@ def check_security_txt(domain):
         # Per-URL: shorter read timeout than the default (2s vs 3s). The
         # security.txt resource is small and any well-behaved host
         # answers near-instantly.
+        # 3.5.63: never wait past the check's budget, and over http:// don't
+        # follow a redirect: it leads back to the https:// that failed.
+        left = max(0.1, _budget_remaining())
         try:
-            resp = _http_get(url, verify=False, allow_redirects=True,
-                             timeout=httpx.Timeout(SECURITY_TXT_READ_TIMEOUT,
-                                                    connect=_http_connect_timeout))
+            plain = url.startswith("http://")
+            resp = _http_get(url, verify=False, allow_redirects=not plain,
+                             timeout=httpx.Timeout(min(SECURITY_TXT_READ_TIMEOUT, left),
+                                                   connect=min(_http_connect_timeout, left)))
+            if plain and resp.is_redirect and (resp.headers.get("location") or "").lower().startswith("https://"):
+                return None, ("to_https", "http:// redirects to the https:// address that failed")
             return resp, None
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as e:
             # Connection-level error. http:// fallback may help.
@@ -4592,6 +4633,8 @@ def check_security_txt(domain):
                 return result
             if outcome == "notfound" and info == "html_landing":
                 return result
+            if outcome == "err" and info[0] == "to_https":
+                break                   # 3.5.63: the other path redirects there too
 
     if last_err and not result["present"]:
         result["error"] = _plain_error(last_err)
@@ -5214,10 +5257,16 @@ def check_server_header(domain, _cached_response=None):
             # bytes via iter_bytes() so we get usable HTML even when the
             # server insists on gzip. Cap at _BODY_SNIFF_BYTES; this fetch
             # is only for tech fingerprinting, so 256KB is plenty.
+            # 3.5.63: over http://, a redirect to https:// leads back to the
+            # address that just failed, so it isn't followed.
             with _http_stream(
                 f"{scheme}://{domain}",
-                follow_redirects=True,
+                follow_redirects=scheme == "https",
             ) as resp:
+                if scheme == "http" and resp.is_redirect and \
+                        (resp.headers.get("location") or "").lower().startswith("https://"):
+                    last_err = last_err or Exception("http:// redirects to HTTPS, which couldn't be reached")
+                    break
                 resp._body_chunk, _truncated = _read_capped(resp, _BODY_SNIFF_BYTES)
             return _parse_response(resp)
         except httpx.TimeoutException:

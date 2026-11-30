@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.62"
+__version__ = "3.5.63"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3117,9 +3117,20 @@ def _render_tls_section(data):
         parts.append(_status("fail", head + " — browsers block your site with a full-page warning", sub_lines=sub,
                              check="TLS connection"))
     elif tls.get("error"):
-        parts.append(_status("fail",
-            f"Couldn't connect on port 443: {tls['error']} — without HTTPS, pages, passwords and cookies travel "
-            "unprotected", check="TLS connection"))
+        from .audit_checks import _transient
+        if _transient(tls["error"]):
+            # 3.5.63: say what was seen. A reset or timeout can come from the
+            # site or from a network between it and the audit.
+            how = "was reset" if "reset" in str(tls["error"]).lower() else "timed out"
+            tries = ", on both tries" if tls.get("retried") else ""
+            parts.append(_status("fail",
+                f"The HTTPS connection to your site {how}{tries} (by the site, or a network between it and Vendor "
+                "Audit) — visitors may be unable to connect, and without HTTPS, pages, passwords and cookies travel "
+                "unprotected", sub_lines=[f"Error: {tls['error']}"], check="TLS connection"))
+        else:
+            parts.append(_status("fail",
+                f"Couldn't connect on port 443: {tls['error']} — without HTTPS, pages, passwords and cookies travel "
+                "unprotected", check="TLS connection"))
     else:
         ver = tls.get("version", "unknown")
         if ver == "TLSv1.3":

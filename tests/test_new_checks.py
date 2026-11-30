@@ -2054,3 +2054,69 @@ def test_batch_3_5_62():
         check(what and why and fix, f"{label} has what/why/fix")
     for o in ("invalid", "invalid_ignored", "not_first"):
         check(ar.outcome_explanation("DMARC policy", o), f"DMARC policy {o} explains itself")
+
+
+def test_retries_and_timeouts_3_5_63():
+    """3.5.63: a reset or timed-out HTTPS connection is tried once more
+    (measured on badssl.com: 4 of 6 connections worked, 2 were reset);
+    DNS failures aren't retried; http:// fallbacks don't follow a redirect
+    back to the https:// that failed; security.txt stays within its budget."""
+    import httpx
+    calls = []
+
+    def once(results):
+        def f(*a, **k):
+            calls.append(a)
+            return results[min(len(calls), len(results)) - 1]
+        return f
+    with mock.patch.object(ac, "_check_tls_once", side_effect=once([{"error": "[Errno 104] Connection reset by peer"},
+                                                                     {"error": None, "version": "TLSv1.3"}])), \
+         mock.patch.object(ac, "RETRY_PAUSE_S", 0):
+        r = ac.check_tls("example.com")
+    check(r.get("version") == "TLSv1.3" and r.get("retried") and len(calls) == 2, f"TLS retried after a reset: {r}")
+    calls.clear()
+    with mock.patch.object(ac, "_check_tls_once", side_effect=once([{"error": "[Errno -2] Name or service not known"}])), \
+         mock.patch.object(ac, "RETRY_PAUSE_S", 0):
+        ac.check_tls("example.com")
+    check(len(calls) == 1, "a DNS failure isn't retried")
+    calls.clear()
+    with mock.patch.object(ac, "_check_tls_once", side_effect=once([{"error": "x", "tls_cert_error": True}])), \
+         mock.patch.object(ac, "RETRY_PAUSE_S", 0):
+        ac.check_tls("example.com")
+    check(len(calls) == 1, "a certificate error isn't retried")
+    calls.clear()
+    with mock.patch.object(ac, "_check_redirect_once", side_effect=once([
+            {"error": "unreachable", "_why": "[Errno 104] Connection reset by peer"}, {"redirected": False, "final": "x"}])), \
+         mock.patch.object(ac, "RETRY_PAUSE_S", 0):
+        r = ac.check_redirect("example.com")
+    check(len(calls) == 2 and r.get("retried"), "the home-page fetch is retried after a reset")
+    calls.clear()
+    with mock.patch.object(ac, "_check_redirect_once", side_effect=once([{"error": "unreachable", "_why": "nodename nor servname"}])), \
+         mock.patch.object(ac, "RETRY_PAUSE_S", 0):
+        ac.check_redirect("example.com")
+    check(len(calls) == 1, "a domain with no web address isn't retried")
+
+    # security.txt: https:// resets, http:// redirects back to https://.
+    seen = []
+
+    def fake_get(url, **kw):
+        seen.append((url, kw.get("follow_redirects", kw.get("allow_redirects"))))
+        if url.startswith("https://"):
+            raise httpx.ConnectError("[Errno 104] Connection reset by peer")
+        return httpx.Response(301, headers={"Location": url.replace("http://", "https://")},
+                              request=httpx.Request("GET", url))
+    with mock.patch.object(ac, "_http_get", side_effect=fake_get):
+        st = ac.check_security_txt("example.com")
+    http_tries = [u for u, follow in seen if u.startswith("http://")]
+    check(len(http_tries) == 1 and all(not f for u, f in seen if u.startswith("http://")),
+          f"one http:// try, without following its redirect: {seen}")
+    check(not st["present"], "nothing found")
+
+    # The report line says what was seen.
+    from test_findings import sample
+    d = sample()
+    d["tls"] = {"error": "[Errno 104] Connection reset by peer", "retried": True, "tls_cert_error": False}
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "x", "x")))
+    flat = " ".join(t.split())
+    check("The HTTPS connection to your site was reset, on both tries (by the site, or a network between it and "
+          "Vendor Audit)" in flat, "the reset is described as seen")
