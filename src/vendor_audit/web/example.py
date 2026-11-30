@@ -81,6 +81,8 @@ def results(now: datetime | None = None) -> dict:
         "cache_control": "no-store, no-cache, must-revalidate", "expires": "Thu, 19 Nov 1981 08:52:00 GMT",
         # 3.5.60
         "status_code": 200, "content_type": "text/html; charset=UTF-8", "content_encoding": None, "body_bytes": 61234,
+        # 3.5.62
+        "debug_headers": {}, "charset": "utf-8", "charset_source": "Content-Type header",
     }
     tls = {
         "error": None, "version": "TLSv1.3", "cert_names_match": True,
@@ -98,9 +100,10 @@ def results(now: datetime | None = None) -> dict:
         "spf": {"status": "softfail",
                 "record": "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
                 "lookup_count": 6, "record_count": 1, "void_lookups": 0, "uses_ptr": False,
-                "missing_includes": [], "txt_size": 236},
+                "missing_includes": [], "txt_size": 236, "syntax_errors": []},
         "dmarc": {"present": True, "policy": "quarantine", "pct": None, "sp": "none", "ruf": [],
                   "rua": [f"mailto:dmarc@{d}"], "record_count": 1, "inherited_from": None,
+                  "bad_tags": [], "rua_valid": True,
                   "record": f"v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@{d}", "rua_external": [],
                   "adkim": "r", "aspf": "r"},
         "dkim": {"checked": ["selector1", "selector2", "google", "default"], "found": ["selector1"],
@@ -130,7 +133,7 @@ def results(now: datetime | None = None) -> dict:
                            "retry": 3600, "expire": 1209600, "minimum": 3600}},
         "ns_health": {"probed": 3, "lame_ns": [], "open_resolver_ns": [], "unprobed": [], "ns_list": _NS,
                       "versions": {}, "ns_sets": {h: _NS for h in _NS}, "serials": {h: serial for h in _NS},
-                      "tcp": {h: True for h in _NS}, "edns": {h: "ok" for h in _NS}, "soa_sigs": {},
+                      "tcp": {h: True for h in _NS}, "edns": {h: "ok" for h in _NS}, "soa_sigs": {}, "ns_cname": {},
                       "parent": {"zone": "example", "server": "a.nic.example", "ns": _NS}, "error": None},
         "dangling_cname": {"names": {d: {"chain": [], "end": "ok"}, f"www.{d}": {"chain": [], "end": "ok"}},
                            "dangling": []},
@@ -161,7 +164,8 @@ def results(now: datetime | None = None) -> dict:
                  "preload_directive": False, "preloaded": False},
         # ── HTTP ──
         "http_redirect": {"status": "https_only", "start_host": d, "first_hop_url": f"https://{d}/",
-                          "final_url": f"https://{d}/"},
+                          "final_url": f"https://{d}/", "redirect_codes": [302]},
+        "private_addrs": {"names": {d: ["198.51.100.20"], f"www.{d}": ["198.51.100.20"]}, "private": [], "error": None},
         "redirect": {"redirected": False, "original": d, "final": d, "first_hop_url": f"https://{d}/",
                      "first_hop_https": True, "first_hop_same_host": True},
         "www_apex_unified": {"outcome": "unified", "apex_host": d, "www_host": f"www.{d}",

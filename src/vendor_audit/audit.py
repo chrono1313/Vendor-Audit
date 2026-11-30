@@ -93,6 +93,7 @@ from .audit_checks import (
     check_redirect,
     check_security_txt,
     check_change_password,
+    check_private_addresses,
     check_server_header,
     check_spf,
     check_starttls_mx,
@@ -105,7 +106,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.61"
+__version__ = "3.5.62"
 
 log = logging.getLogger(__name__)
 
@@ -413,6 +414,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         ("security_txt",     lambda d: check_security_txt(d)),
         # 3.5.60: /.well-known/change-password (W3C).
         ("change_password",  lambda d: check_change_password(d)),
+        # 3.5.62: private addresses in the site's DNS records.
+        ("private_addrs",    lambda _d: check_private_addresses(domain)),
         ("error_page",       lambda d: check_error_page(d)),
         ("cors",             lambda d: check_cors(d)),
         ("caa",              lambda d: check_caa(d)),

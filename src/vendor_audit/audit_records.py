@@ -91,6 +91,9 @@ _TOPIC = {
     "DMARC single record": "dmarc",
     "DMARC external reports": "dmarc",
     "SPF record size": "spf", "DMARC failure reports": "dmarc", "Compression": "http_version",
+    "SPF syntax": "spf", "DMARC tags": "dmarc", "NS targets not CNAMEs": "nameservers",
+    "Private addresses in DNS": "dangling_dns", "HTTPS redirect permanent": "http_redirect",
+    "Debug headers": "server_disclosure", "Character encoding": "security_headers", "Cookie Domain scope": "cookies",
     "Privacy policy link": "page_analysis", "Change-password URL": "security_txt",
     "MX hosts resolve": "mx",
     "MX reverse DNS": "mx", "MX reverse DNS matches": "mx",
@@ -197,6 +200,10 @@ _STANDARD = {
     "DMARC single record": "RFC 9989 §4.10",
     "DMARC external reports": "RFC 9990 §4",
     "SPF record size": "RFC 7208 §3.4", "DMARC failure reports": "RFC 9991",
+    "SPF syntax": "RFC 7208 §4.6.1", "DMARC tags": "RFC 9989 §4.7, §4.8", "NS targets not CNAMEs": "RFC 2181 §10.3",
+    "Private addresses in DNS": "RFC 6890; RFC 1918", "HTTPS redirect permanent": "RFC 9110 §15.4",
+    "Debug headers": "Symfony, Laravel Debugbar and ASP.NET documentation", "Character encoding": "WHATWG HTML §4.2.5.4",
+    "Cookie Domain scope": "RFC 6265 §4.1.2.3; OWASP Session Management Cheat Sheet",
     "Compression": "RFC 9110 §8.4", "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
     "Change-password URL": "W3C A Well-Known URL for Changing Passwords",
     "MX hosts resolve": "RFC 5321 §5.1",
@@ -470,6 +477,76 @@ _CHECK_TEXT = {
         "summaries; many have a free tier. If the address is at another domain, that domain must authorize it "
         "(see \"DMARC external reports\")."),
     # 3.5.58
+    # 3.5.62
+    "SPF syntax": (
+        "Each term in an SPF record is a mechanism (include:, a, mx, ip4:, ip6:, exists:, ptr, all) or a "
+        "modifier (redirect=, exp=), written to the syntax RFC 7208 defines.",
+        "One misspelled mechanism (inclde:), a malformed address (ip4:10.0.0/24) or a doubled redirect= makes "
+        "the whole record invalid. RFC 7208 §4.6.1: \"If there are any syntax errors anywhere in the record, "
+        "check_host() returns immediately with the result \"permerror\"\", so SPF fails for every email you send, "
+        "and email you send relies on DKIM alone to pass DMARC.",
+        "Correct the terms listed under What Vendor Audit found, then check the record with an SPF validator "
+        "before publishing it."),
+    "DMARC tags": (
+        "A DMARC record is a list of tags (p=, sp=, rua=, adkim= and others), each with a fixed set of values "
+        "(RFC 9989 §4.7).",
+        "Email systems ignore any tag they don't recognize and any value they can't read (RFC 9989 §4.7: "
+        "\"unknown tags MUST be ignored\"; §4.8: syntax errors are \"discarded in favor of default values\"). A "
+        "misspelled tag or value doesn't cause an error, it just silently doesn't apply, so the record does less "
+        "than you think.",
+        "Correct or remove the tags listed under What Vendor Audit found. The valid tags are v, p, sp, np, psd, t, "
+        "adkim, aspf, rua, ruf and fo."),
+    "NS targets not CNAMEs": (
+        "Each NS record names a nameserver for your domain. RFC 2181 §10.3: \"The domain name used as the value "
+        "of a NS resource record ... must not be an alias.\"",
+        "A nameserver name that is a CNAME breaks that rule, and DNS resolvers handle it inconsistently: some "
+        "follow the alias, some don't, and some fail the lookup. Lookups for your domain can then fail or be slow "
+        "for some visitors, which affects your website, email and everything else on the domain.",
+        "List each nameserver by its real name (the target of the CNAME) at your registrar and in your zone's NS "
+        "records."),
+    "Private addresses in DNS": (
+        "Your website's public DNS records (A and AAAA for the domain and www) should point only to addresses "
+        "reachable on the internet.",
+        "Private-use (10.x, 172.16-31.x, 192.168.x, fc00::/7), loopback and link-local addresses aren't routed on "
+        "the internet (RFC 6890 lists them as not global). A public record pointing at one reveals part of your "
+        "internal network to anyone who looks, and visitors who get that address can't reach your site. It "
+        "usually means an internal record was copied to public DNS by mistake.",
+        "Remove the private address from your public DNS, and keep internal names in an internal DNS zone "
+        "(split DNS)."),
+    "HTTPS redirect permanent": (
+        "How http:// sends visitors to HTTPS: a permanent redirect (301 or 308) or a temporary one (302, 303 or "
+        "307; RFC 9110 §15.4).",
+        "A permanent redirect tells browsers and search engines that the HTTPS address replaces the old one, so "
+        "they remember it and go there directly next time. With a temporary one, they keep starting at http://, "
+        "and every first request travels unencrypted until HSTS takes over. Google recommends permanent redirects "
+        "(301 or 308) for moved addresses.",
+        "Change the redirect from http:// to HTTPS to a 301 (or 308) in your web server or CDN settings."),
+    "Debug headers": (
+        "Debugging tools add headers to every response: Symfony's profiler sends X-Debug-Token and "
+        "X-Debug-Token-Link, Laravel Debugbar sends phpdebugbar-id, and ASP.NET debug builds send X-SourceFiles.",
+        "These tools are for development. Symfony's documentation says: \"Never enable the profiler in production "
+        "environments as it will lead to major security vulnerabilities\". The profiler can show the requests it "
+        "recorded, with their headers, cookies and form data, and details of the application's configuration, "
+        "which can include secrets. X-SourceFiles reveals the path of files on your server.",
+        "Turn off debug mode in production (APP_ENV=prod in Symfony, APP_DEBUG=false in Laravel, a Release build "
+        "for ASP.NET), or restrict the debugging tool to your own network."),
+    "Character encoding": (
+        "A web page should say which character encoding it uses, in the Content-Type header or a <meta charset> "
+        "tag within its first 1024 bytes, and that encoding must be UTF-8 (WHATWG HTML §4.2.5.4).",
+        "Without a declaration, browsers have to guess the encoding, and a wrong guess garbles accented letters "
+        "and other non-ASCII text, including what visitors type into forms. The HTML standard requires a "
+        "declaration \"even when all characters are in the ASCII range\", and requires UTF-8.",
+        "Add <meta charset=\"utf-8\"> as the first element inside <head>, or send Content-Type: text/html; "
+        "charset=utf-8, and save the page as UTF-8."),
+    "Cookie Domain scope": (
+        "A cookie without a Domain attribute goes only to the host that set it. With Domain=yourdomain.com, the "
+        "browser sends it to every subdomain too (RFC 6265 §4.1.2.3).",
+        "A cookie shared with all subdomains can be read or overwritten by any of them, so one compromised or "
+        "taken-over subdomain (an old marketing site, a forgotten test server) can steal or replace your users' "
+        "sessions. OWASP's Session Management Cheat Sheet: \"the Domain attribute should not be set\". Hosting "
+        "your site at the bare domain is fine: the problem is only the Domain attribute.",
+        "Remove the Domain attribute from your cookies unless they must be shared across subdomains, and name "
+        "session cookies with the __Host- prefix, which browsers only accept without one."),
     # 3.5.60
     "SPF record size": (
         "Email systems look up your SPF record with a DNS query for your domain's TXT records, and the answer "
@@ -847,6 +924,31 @@ _OUTCOME_TEXT = {
         "for those visitors, or not at all. A broken AAAA record is worse than none.",
         "Ask your hosting provider to fix IPv6 routing, or remove the AAAA record until IPv6 works."),
     # 3.5.38
+    # 3.5.62: DMARC records email systems can't read.
+    ("DMARC policy", "invalid"): (
+        "Your DMARC record has a p=, sp= or np= value email systems can't read.",
+        "RFC 9989 §4.10.1: a record that \"does not contain a valid \"p\" tag, or contains an \"sp\" or \"np\" "
+        "tag that is not valid\" is acted on as if it said p=none, as long as it has a valid rua= address. Your "
+        "policy is then monitoring only, so email that pretends to be from you is delivered.",
+        "Correct the value: each of p=, sp= and np= must be none, quarantine or reject."),
+    ("DMARC policy", "invalid_ignored"): (
+        "Your DMARC record has a p=, sp= or np= value email systems can't read, and no rua= address they can use.",
+        "RFC 9989 §4.10.1: without a valid policy and without a valid reporting address, the email system "
+        "\"applies no DMARC processing to this message\". It's as if you had no DMARC record at all, so email "
+        "that pretends to be from you is likely to be delivered.",
+        "Correct the value (none, quarantine or reject), and add a valid rua=mailto: address."),
+    ("DMARC policy", "not_first"): (
+        "Your DMARC record doesn't start with v=DMARC1.",
+        "RFC 9989 §4.7: the v tag \"MUST be the first tag in the list\", and otherwise \"the entire record MUST "
+        "be ignored\". Email systems treat your domain as having no DMARC record, so email that pretends to be "
+        "from you is likely to be delivered, and you get no reports.",
+        "Move v=DMARC1 to the start of the record, for example v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com."),
+    ("DMARC rua reporting", "unusable"): (
+        "Your rua= tag has no address email systems can use.",
+        "Aggregate reports are sent to a mailto: address (or https:), and RFC 9989 §4.7 says URIs email systems "
+        "don't support \"MUST be ignored\". A bare address without mailto:, or a malformed one, means no reports "
+        "are sent, so you can't see who sends email in your name or which of your own email fails.",
+        "Write the address as rua=mailto:dmarc@yourdomain.com."),
     # 3.5.55/3.5.56: see audit_checks.spf_policy_outcome for the table.
     ("SPF policy", "hardfail_with_dmarc"): (
         "Your SPF record ends in -all, you sign email with DKIM, and DMARC is at quarantine or reject.",
@@ -1770,6 +1872,46 @@ def _ev_delegation(G):
     return out
 
 
+def _ev_spf_syntax(G):
+    return _list("Invalid terms", G("spf").get("syntax_errors"))
+
+
+def _ev_dmarc_tags(G):
+    return _list("Ignored tags", G("dmarc").get("bad_tags"))
+
+
+def _ev_ns_cname(G):
+    c = G("ns_health").get("ns_cname") or {}
+    return _list("Nameserver names that are CNAMEs", [f"{h} → {t}" for h, t in c.items()])
+
+
+def _ev_private(G):
+    p = G("private_addrs")
+    return (_list("Private or internal addresses", [f"{n}: {a}" for n, a in p.get("private") or []])
+            + _list("Addresses", [f"{n}: {', '.join(v)}" for n, v in (p.get("names") or {}).items()]))
+
+
+def _ev_redirect_codes(G):
+    codes = G("http_redirect").get("redirect_codes") or []
+    return _kv(("Redirect status codes", ", ".join(str(c) for c in codes)))
+
+
+def _ev_debug(G):
+    h = G("server_header").get("debug_headers") or {}
+    return _list("Debugging headers", [f"{k}: {v}" for k, v in h.items()])
+
+
+def _ev_charset(G):
+    s = G("server_header")
+    return _kv(("Encoding", s.get("charset") or "not declared"), ("Declared in", s.get("charset_source")),
+               ("Content-Type", s.get("content_type")))
+
+
+def _ev_cookie_domain(G):
+    ck = [c for c in G("server_header").get("cookies") or [] if not c.get("infra") and c.get("domain")]
+    return _list("Cookies with a Domain attribute", [f'{c["name"]}: Domain={c["domain"]}' for c in ck])
+
+
 def _ev_spf_size(G):
     s = G("spf")
     return _kv(("TXT answer size", f'{s["txt_size"]} octets (fits in one packet up to 512)' if s.get("txt_size") else None))
@@ -1896,6 +2038,9 @@ _EVIDENCE = {
     "Nameserver SOA serials": _ev_serials,
     "Nameservers over TCP": _ev_ns_tcp, "Nameserver EDNS": _ev_ns_edns,
     "SPF record size": _ev_spf_size, "DMARC failure reports": _ev_ruf, "Compression": _ev_compression,
+    "SPF syntax": _ev_spf_syntax, "DMARC tags": _ev_dmarc_tags, "NS targets not CNAMEs": _ev_ns_cname,
+    "Private addresses in DNS": _ev_private, "HTTPS redirect permanent": _ev_redirect_codes,
+    "Debug headers": _ev_debug, "Character encoding": _ev_charset, "Cookie Domain scope": _ev_cookie_domain,
     "Privacy policy link": _ev_privacy, "Change-password URL": _ev_change_password,
     "DNSSEC signature expiry": _ev_dnssec_sigs, "DNSSEC RSA key size": _ev_dnssec_rsa,
     "DNSSEC CDS/CDNSKEY": _ev_cds,

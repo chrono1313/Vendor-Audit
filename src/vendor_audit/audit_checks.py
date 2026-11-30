@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.61"
+__version__ = "3.5.62"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -863,6 +863,72 @@ def _spf_stats(record, domain=None, visited=None):
     return stats
 
 
+# 3.5.62: SPF term syntax (RFC 7208 §4.6.1: "If there are any syntax errors
+# anywhere in the record, check_host() returns immediately with the result
+# "permerror""). Mechanisms (§5) and modifiers (§6); unknown modifiers are
+# allowed and ignored, unknown mechanisms are errors.
+_SPF_MECHS = {"all", "include", "a", "mx", "ptr", "ip4", "ip6", "exists"}
+_SPF_MODIFIER = re.compile(r"^[a-z][a-z0-9_.\-]*=", re.I)
+_SPF_DOMAIN = re.compile(r"^[^\s/]+$")
+
+
+def _spf_cidr_ok(spec, maxlen):
+    return spec.isdigit() and 0 <= int(spec) <= maxlen and (spec == "0" or not spec.startswith("0"))
+
+
+def spf_syntax_errors(record):
+    """3.5.62: the terms of an SPF record that make it a permerror, as written."""
+    import ipaddress
+    terms = (record or "").split()
+    if not terms or terms[0].lower() != "v=spf1":
+        return []
+    bad, seen_mods = [], set()
+    for term in terms[1:]:
+        t = term
+        if _SPF_MODIFIER.match(t) and not t[:1] in "+-~?":
+            name = t.split("=", 1)[0].lower()
+            if name in ("redirect", "exp"):
+                if name in seen_mods or not t.split("=", 1)[1]:
+                    bad.append(term)     # §6: at most once each, with a domain
+                seen_mods.add(name)
+            continue
+        body = t[1:] if t[:1] in "+-~?" else t
+        name, sep, arg = body.partition(":")
+        cidr = ""
+        if not sep and "/" in name:              # a/24, mx/24//64
+            name, _, cidr = name.partition("/")
+        elif sep and "/" in arg and name.lower() in ("a", "mx", "ip4", "ip6"):
+            arg, _, cidr = arg.partition("/") if name.lower() in ("ip4", "ip6") else (arg.split("/", 1)[0], "", arg.split("/", 1)[1])
+        name = name.lower()
+        if name not in _SPF_MECHS:
+            bad.append(term)
+            continue
+        if name == "all":
+            ok = not sep and not cidr
+        elif name in ("include", "exists"):
+            ok = bool(sep and arg and _SPF_DOMAIN.match(arg)) and not cidr
+        elif name == "ip4":
+            try:
+                ipaddress.IPv4Address(arg)
+                ok = bool(sep) and (not cidr or _spf_cidr_ok(cidr, 32))
+            except ValueError:
+                ok = False
+        elif name == "ip6":
+            try:
+                ipaddress.IPv6Address(arg)
+                ok = bool(sep) and (not cidr or _spf_cidr_ok(cidr, 128))
+            except ValueError:
+                ok = False
+        else:                                      # a, mx, ptr
+            ok = (not sep or bool(arg and _SPF_DOMAIN.match(arg)))
+            if ok and cidr:
+                v4, _, v6 = cidr.partition("//")
+                ok = name != "ptr" and (not v4 or _spf_cidr_ok(v4, 32)) and (not v6 or _spf_cidr_ok(v6, 128))
+        if not ok:
+            bad.append(term)
+    return bad
+
+
 def _count_spf_lookups(record, visited=None):
     """DNS lookups an SPF record costs toward the RFC 7208 limit of 10."""
     return _spf_stats(record, None, visited)["lookups"]
@@ -923,6 +989,8 @@ def check_spf(domain):
     out = _check_spf_records(domain, records)
     if records and not resolve_error(records):
         out["txt_size"] = txt_answer_size(domain, records)
+    if out.get("record"):
+        out["syntax_errors"] = spf_syntax_errors(out["record"])    # 3.5.62
     return out
 
 
@@ -1018,13 +1086,24 @@ def _parse_dmarc_record(record):
     ruf    = []    # forensic report destinations (less common)
     adkim  = "r"   # 3.5.25: alignment modes, relaxed unless set (RFC 9989 §4.7)
     aspf   = "r"
+    bad_tags = []  # 3.5.62: tags email systems ignore (unknown, or an invalid value)
+    p_raw = None
     for part in record.split(";"):
         part = part.strip()
+        if not part:
+            continue
+        tag = part.split("=", 1)[0].strip().lower()
+        value = part.split("=", 1)[1].strip().lower() if "=" in part else None
+        if tag not in _DMARC_TAGS or value is None:
+            bad_tags.append(part)
+        elif tag in _DMARC_TAG_VALUES and not _DMARC_TAG_VALUES[tag](value):
+            bad_tags.append(part)
         # Tags are case-insensitive per spec; check on lowercased form but
         # extract value from the original-cased part.
         tag_low = part.lower()
         if tag_low.startswith("p="):
             policy = part[2:].strip().lower()
+            p_raw = policy
         elif tag_low.startswith("pct="):
             # 3.5.41: kept as written when it isn't a number, so it is
             # still reported (anything but 100 is a misconfiguration).
@@ -1046,8 +1125,46 @@ def _parse_dmarc_record(record):
             adkim = "s" if part[6:].strip().lower() == "s" else "r"
         elif tag_low.startswith("aspf="):
             aspf = "s" if part[5:].strip().lower() == "s" else "r"
-    return {"present": True, "policy": policy, "pct": pct, "sp": sp, "np": np,
-            "rua": rua, "ruf": ruf, "record": record, "adkim": adkim, "aspf": aspf}
+    # 3.5.62: RFC 9989 §4.10.1: a record that "does not contain a valid "p"
+    # tag, or contains an "sp" or "np" tag that is not valid" is acted on
+    # as p=none when it has a valid reporting URI, else not at all.
+    policy_error = None
+    if p_raw is not None and p_raw not in _DMARC_POLICIES:
+        policy_error = f"p={p_raw}"
+    elif sp is not None and sp not in _DMARC_POLICIES:
+        policy_error = f"sp={sp}"
+    elif np is not None and np not in _DMARC_POLICIES:
+        policy_error = f"np={np}"
+    out = {"present": True, "policy": policy, "pct": pct, "sp": sp, "np": np,
+           "rua": rua, "ruf": ruf, "record": record, "adkim": adkim, "aspf": aspf,
+           "bad_tags": [b for b in bad_tags if not policy_error or not b.lower().replace(" ", "").startswith(policy_error)],
+           "rua_valid": any(_dmarc_uri_ok(u) for u in rua)}
+    if policy_error:
+        out.update(policy_error=policy_error, policy="none", sp=None, np=None)
+    return out
+
+
+# 3.5.62: RFC 9989 §4.7 tags. pct, rf and ri are "historic" (§9.3): pct has
+# a check of its own, and rf and ri are left alone.
+_DMARC_POLICIES = ("none", "quarantine", "reject")
+_DMARC_TAGS = {"v", "p", "sp", "np", "psd", "t", "adkim", "aspf", "rua", "ruf", "fo", "pct", "rf", "ri"}
+_DMARC_TAG_VALUES = {
+    "v": lambda v: v == "dmarc1",
+    "adkim": lambda v: v in ("r", "s"), "aspf": lambda v: v in ("r", "s"),
+    "psd": lambda v: v in ("y", "n", "u"), "t": lambda v: v in ("y", "n"),
+    "fo": lambda v: bool(v) and all(x.strip() in ("0", "1", "d", "s") for x in v.split(":")),
+    "ruf": lambda v: all(_dmarc_uri_ok(u.strip()) for u in v.split(",") if u.strip()),
+}
+
+
+def _dmarc_uri_ok(uri):
+    """3.5.62: a reporting URI email systems can use: mailto: with an
+    address (an optional !size suffix allowed), or https:."""
+    u = (uri or "").strip()
+    if u.lower().startswith("mailto:"):
+        addr = u[7:].split("!", 1)[0]
+        return bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", addr))
+    return u.lower().startswith("https://") and len(u) > 8
 
 
 def check_dmarc(domain):
@@ -1076,6 +1193,12 @@ def check_dmarc(domain):
             if len(found) > 1:
                 parsed["records"] = found      # 3.5.42: all of them, for the report
             return parsed
+        # 3.5.62: v=DMARC1 "MUST be the first tag"; a record where it isn't
+        # is ignored (RFC 9989 §4.7, §4.10 step 2).
+        misplaced = [rec for rec in recs if "v=dmarc1" in rec.replace(" ", "").lower()]
+        if misplaced:
+            return {"present": False, "policy": None, "record": misplaced[0], "not_first": misplaced[0],
+                    "rua": [], "ruf": [], "record_count": 0}
         return None
 
     result = None
@@ -1086,6 +1209,10 @@ def check_dmarc(domain):
             result = first
         elif first.get("error"):
             return {**first, "inherited_from": None}
+        elif first.get("not_first"):
+            # 3.5.62: ignored by email systems, so the domain has no DMARC
+            # record of its own; reported as such.
+            return {**first, "pct": None, "sp": None, "inherited_from": None}
 
     if result is None:
         org = _org_domain(domain)
@@ -1101,8 +1228,9 @@ def check_dmarc(domain):
                 "rua": [], "ruf": [], "record_count": 0,
                 "record": None, "inherited_from": None}
 
+    # 3.5.62: ruf= destinations need the same authorization (RFC 9991 §5).
     result["rua_external"] = _dmarc_external_reports(result.get("inherited_from") or domain,
-                                                     result.get("rua") or [])
+                                                     (result.get("rua") or []) + (result.get("ruf") or []))
     # 3.5.60: where failure reports go (RFC 9991).
     result["ruf_outside"] = _ruf_outside(result.get("inherited_from") or domain, result.get("ruf") or [])
     return result
@@ -1988,16 +2116,23 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     tcp_ok:      dict[str, bool]           = {}   # 3.5.59: RFC 7766 §5
     edns:        dict[str, str]            = {}   # 3.5.59: RFC 6891
     soa_sigs:    dict[str, list[int]]      = {}   # 3.5.59: [inception, expiration] of the SOA RRSIG
+    ns_cname:    dict[str, str]            = {}   # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3)
     unprobed:    list[tuple[str, str]]     = []
     results_lock = threading.Lock()
 
     def _probe_one(ns_host):
         # Step 1: resolve NS hostname to an IP we can query. 3.5.25: A and
         # AAAA at the same time.
-        with ThreadPoolExecutor(max_workers=2) as rx:
+        with ThreadPoolExecutor(max_workers=3) as rx:
             fa = rx.submit(resolve, ns_host, "A", lifetime=2.0)
             f6 = rx.submit(resolve, ns_host, "AAAA", lifetime=2.0)
+            # 3.5.62: RFC 2181 §10.3: an NS record's value "must not be an alias".
+            fc = rx.submit(resolve, ns_host, "CNAME", lifetime=2.0)
         a, aaaa = fa.result(), f6.result()
+        cname = fc.result()
+        if cname and not resolve_error(cname):
+            with results_lock:
+                ns_cname[ns_host] = cname[0].rstrip(".").lower()
         addrs = []
         for r in a + aaaa:
             if not r.startswith("ERROR:"):
@@ -2232,6 +2367,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             "tcp":              dict(sorted(tcp_ok.items())),
             "edns":             dict(sorted(edns.items())),
             "soa_sigs":         dict(sorted(soa_sigs.items())),
+            "ns_cname":         dict(sorted(ns_cname.items())),
             "parent":           dict(parent) or {"error": "no_answer"},
             "error":            None,
         }
@@ -3938,6 +4074,7 @@ def check_http_redirect(domain):
                 code = resp.status_code
                 location = resp.headers.get("location")
             if 300 <= code < 400 and location:
+                result.setdefault("redirect_codes", []).append(code)    # 3.5.62
                 nxt = str(httpx.URL(url).join(location))
                 if hop == 0:
                     # 3.5.36: the first redirect from http://, for first-hop
@@ -4202,6 +4339,34 @@ def check_www_apex_unification(domain):
 
 
 # ── security.txt ──────────────────────────────────────────────────────────────
+
+def check_private_addresses(domain):
+    """3.5.62: A and AAAA records for the domain and its www form that point
+    at addresses not reachable on the internet: RFC 6890's Special-Purpose
+    Address Registry marks private-use (RFC 1918, fc00::/7), loopback and
+    link-local blocks "Global: False". Returns {"names": {name: [addresses]},
+    "private": [[name, address]], "error"}."""
+    import ipaddress
+    d = domain.rstrip(".").lower()
+    names = [d] if d.startswith("www.") else [d, f"www.{d}"]
+    jobs = [(n, t) for n in names for t in ("A", "AAAA")]
+    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        got = list(ex.map(lambda nt: resolve(nt[0], nt[1], lifetime=3.0), jobs))
+    out = {"names": {}, "private": [], "error": None}
+    for (name, _t), recs in zip(jobs, got):
+        if resolve_error(recs):
+            out["error"] = resolve_error(recs)
+            continue
+        for addr in recs:
+            try:
+                ip = ipaddress.ip_address(addr)
+            except ValueError:
+                continue
+            out["names"].setdefault(name, []).append(addr)
+            if not ip.is_global and not ip.is_multicast:
+                out["private"].append([name, addr])
+    return out
+
 
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
@@ -4847,6 +5012,35 @@ def _bot_defence_kind(resp, body):
     return None
 
 
+# 3.5.62: headers debugging tools add. Symfony's profiler (X-Debug-Token,
+# X-Debug-Token-Link: "Never enable the profiler in production
+# environments"), Laravel Debugbar (phpdebugbar-id), and ASP.NET debug
+# builds (X-SourceFiles, the encoded path of the file on the server).
+_DEBUG_HEADERS = ("X-Debug-Token", "X-Debug-Token-Link", "phpdebugbar-id", "X-SourceFiles")
+_META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_\-:.]+)""", re.I)
+
+
+def _charset_info(content_type, body_bytes):
+    """3.5.62: {"charset", "charset_source"} for the page: the Content-Type
+    charset, a byte order mark, or a <meta> declaration within the first
+    1024 bytes (WHATWG HTML §4.2.5.4: it "must be serialized completely
+    within the first 1024 bytes")."""
+    m = re.search(r"charset\s*=\s*\"?([A-Za-z0-9_\-:.]+)", content_type or "", re.I)
+    if m:
+        return {"charset": m.group(1).lower(), "charset_source": "Content-Type header"}
+    b = body_bytes or b""
+    if isinstance(b, str):
+        b = b.encode("utf-8", "replace")
+    if b.startswith(b"\xef\xbb\xbf"):
+        return {"charset": "utf-8", "charset_source": "byte order mark"}
+    if b.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return {"charset": "utf-16", "charset_source": "byte order mark"}
+    m = _META_CHARSET.search(b[:1024])
+    if m:
+        return {"charset": m.group(1).decode("ascii", "replace").lower(), "charset_source": "<meta> tag"}
+    return {"charset": None, "charset_source": None}
+
+
 def check_server_header(domain, _cached_response=None):
     """Return Server, X-Powered-By, browser security headers, and tech stack.
 
@@ -4965,6 +5159,9 @@ def check_server_header(domain, _cached_response=None):
             "public_key_pins":     h.get("Public-Key-Pins") or h.get("Public-Key-Pins-Report-Only"),
             "expect_ct":           h.get("Expect-CT"),
             "date":                h.get("Date"),
+            # 3.5.62: debugging headers, and the declared character encoding.
+            "debug_headers":       {n: h.get(n) for n in _DEBUG_HEADERS if h.get(n) is not None},
+            **_charset_info(h.get("Content-Type"), getattr(resp, "_body_chunk", None)),
             # 3.5.60: compression (RFC 9110 §8.4).
             "content_encoding":    h.get("Content-Encoding"),
             "content_type":        h.get("Content-Type"),
@@ -7885,6 +8082,44 @@ def compression_outcome(server):
     return "compressed" if any(c in enc for c in _COMPRESSED) else "uncompressed"
 
 
+# ── 3.5.62 ───────────────────────────────────────────────────────────────
+def redirect_permanence_outcome(http_redirect):
+    """"permanent" when every redirect from http:// to HTTPS is 301 or 308,
+    "temporary" when one is 302, 303 or 307 (RFC 9110 §15.4); None unless
+    http:// redirects to HTTPS."""
+    r = http_redirect or {}
+    codes = r.get("redirect_codes") or []
+    if r.get("status") != "https_only" or not codes:
+        return None
+    return "permanent" if all(c in (301, 308) for c in codes) else "temporary"
+
+
+def charset_outcome(server):
+    """"utf8", "not_utf8" or "missing" for an HTML page that answered 200
+    (WHATWG HTML §4.2.5.4: a declaration "is required", and the encoding
+    "must be UTF-8"); None otherwise."""
+    s = server or {}
+    if s.get("error") or s.get("status_code") != 200 or s.get("bot_challenge") or "charset" not in s:
+        return None
+    if "html" not in (s.get("content_type") or "").lower():
+        return None
+    cs = s.get("charset")
+    if not cs:
+        return "missing"
+    return "utf8" if cs.replace("_", "-") in ("utf-8", "utf8") else "not_utf8"
+
+
+def cookie_domain_outcome(cookies):
+    """"domain_scoped" when a cookie the site sets has a Domain attribute, so
+    every subdomain receives it (RFC 6265 §4.1.2.3; OWASP: "the Domain
+    attribute should not be set"), "host_only" otherwise; None without
+    cookies. Cookies set by CDNs and bot defences don't count."""
+    own = [c for c in cookies or [] if not c.get("infra")]
+    if not own:
+        return None
+    return "domain_scoped" if any(c.get("domain") for c in own) else "host_only"
+
+
 _DMARC_STRENGTH = {"none": 0, "quarantine": 1, "reject": 2}
 
 
@@ -8428,6 +8663,9 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             outcome = spf_size_outcome(spf)
             if outcome:
                 _p("SPF record size", outcome)
+            # 3.5.62: a term that makes the record a permerror (RFC 7208 §4.6.1).
+            if "syntax_errors" in spf:
+                _p("SPF syntax", "invalid" if spf["syntax_errors"] else "valid")
 
 
     if not dmarc.get("error") and dmarc_discarded(dmarc):
@@ -8447,8 +8685,15 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         #   none       → 2/18  (record exists, p=none — monitoring only)
         #   quarantine → 10/18 (enforcing, not yet at reject)
         #   reject     → 18/18 (full enforcement)
-        if not present:
+        if not present and dmarc.get("not_first"):
+            # 3.5.62: a record not starting with v=DMARC1 is ignored.
+            _p("DMARC policy", "not_first")
+        elif not present:
             _p("DMARC policy", "missing")
+        elif dmarc.get("policy_error"):
+            # 3.5.62: RFC 9989 §4.10.1: an invalid p=, sp= or np= is acted on
+            # as p=none with a valid reporting URI, else not at all.
+            _p("DMARC policy", "invalid" if dmarc.get("rua_valid") else "invalid_ignored")
         elif pol in ("reject", "quarantine"):
             _p("DMARC policy", pol)
         else:
@@ -8485,7 +8730,11 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             # receives no mail (M3AAWG parked domains BCP), so a missing
             # rua= isn't a finding there.
             if rua or not sends_and_receives_no_mail(spf, dkim, mx):
-                _p("DMARC rua reporting", "present" if rua else "missing")
+                # 3.5.62: an address email systems can't use sends nothing.
+                _p("DMARC rua reporting", ("present" if dmarc.get("rua_valid", True) else "unusable") if rua else "missing")
+            # 3.5.62: tags email systems ignore (RFC 9989 §4.7, §4.8).
+            if "bad_tags" in dmarc:
+                _p("DMARC tags", "ignored" if dmarc["bad_tags"] else "valid")
             # 3.5.25: identifier alignment modes (RFC 9989 §4.4).
             outcome = dmarc_alignment_outcome(dmarc, spf, dkim)
             if outcome:
@@ -8913,6 +9162,25 @@ def _collect_outcomes(results):
             worst = min(cookies, key=lambda ck: _ORDER[_ss_outcome(ck)])
             _p("Cookie SameSite", _ss_outcome(worst))
 
+    # ── 3.5.62: private addresses, redirect permanence, debug headers,
+    # character encoding, cookie scope ─────────────────────────────────────
+    priv = results.get("private_addrs") or {}
+    if priv.get("names"):
+        _p("Private addresses in DNS", "private" if priv.get("private") else "public")
+    perm = redirect_permanence_outcome(results.get("http_redirect"))
+    if perm and not no_web_presence:
+        _p("HTTPS redirect permanent", perm)
+    srv_62 = results.get("server_header") or {}
+    if not srv_62.get("error") and not no_web_presence and "debug_headers" in srv_62:
+        _p("Debug headers", "exposed" if srv_62["debug_headers"] else "none")
+    cs = charset_outcome(srv_62)
+    if cs and not no_web_presence:
+        _p("Character encoding", cs)
+    if not srv_62.get("error") and not no_web_presence:
+        cd = cookie_domain_outcome(srv_62.get("cookies"))
+        if cd:
+            _p("Cookie Domain scope", cd)
+
     # ── 3.5.60: /.well-known/change-password ─────────────────────────────────
     cp = (results.get("change_password") or {}).get("outcome")
     if cp and not no_web_presence:
@@ -9030,6 +9298,9 @@ def _collect_outcomes(results):
         serials = set((ns_health.get("serials") or {}).values())
         if len(ns_health.get("serials") or {}) >= 2:
             _p("Nameserver SOA serials", "same" if len(serials) == 1 else "differ")
+        # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
+        if ns_health.get("probed", 0) > 0 and "ns_cname" in ns_health:
+            _p("NS targets not CNAMEs", "cname_target" if ns_health["ns_cname"] else "clean")
         # 3.5.59: TCP, EDNS, and the SOA signature each server serves.
         got = ns_tcp_outcome(ns_health)
         if got:

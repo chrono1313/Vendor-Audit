@@ -1916,3 +1916,141 @@ def test_batch_2_3_5_60():
     for label in list(want) + ["Privacy policy link"]:
         what, why, fix = ar.explanation_for(label)
         check(what and why and fix, f"{label} has what/why/fix")
+
+
+def test_batch_3_5_62():
+    """3.5.62: SPF syntax (RFC 7208 §4.6.1), DMARC record errors (RFC 9989
+    §4.7, §4.10.1), NS names that are CNAMEs (RFC 2181 §10.3), private
+    addresses in DNS (RFC 6890), permanent HTTPS redirects (RFC 9110 §15.4),
+    debugging headers, character encoding (WHATWG HTML §4.2.5.4), cookies
+    with a Domain attribute (RFC 6265), and ruf= authorization (RFC 9991 §5)."""
+    from test_findings import sample
+
+    # SPF syntax.
+    good = ("v=spf1 ip4:192.0.2.0/24 ip6:2001:db8::/32 Include:_spf.google.com a mx a:mail.example.com/24 "
+            "mx/24//64 ptr:example.com exists:%{i}._spf.example.com -ip4:192.0.2.9 exp=explain.example.com "
+            "foo=bar ~all")
+    check(ac.spf_syntax_errors(good) == [], f"a valid record: {ac.spf_syntax_errors(good)}")
+    check(ac.spf_syntax_errors("v=spf1 redirect=_spf.example.net") == [], "redirect alone")
+    for bad in ("inclde:_spf.example.net", "ip4:10.0.0/24", "ip4:10.0.0.0/33", "ip4:10.0.0.0/024", "ip6:zz::1",
+                "include", "include:", "all:example.com", "mx/40", "-redirect=x.example.com", "ptr/24"):
+        got = ac.spf_syntax_errors(f"v=spf1 {bad} ~all")
+        check(got == [bad], f"{bad}: {got}")
+    check(ac.spf_syntax_errors("v=spf1 redirect=a.example redirect=b.example") == ["redirect=b.example"],
+          "two redirect= modifiers")
+    with mock.patch.object(ac, "resolve", return_value=["v=spf1 inclde:_spf.example.net ~all"]):
+        check(ac.check_spf("example.com").get("syntax_errors") == ["inclde:_spf.example.net"], "check_spf keeps them")
+
+    # DMARC records.
+    p = ac._parse_dmarc_record
+    addy = "v=DMARC1; p=reject; pct=100; rua=mailto:d@r.example; ruf=mailto:d@r.example; sp=reject; aspf=r; fo=1:d:s"
+    check(p(addy)["bad_tags"] == [] and not p(addy).get("policy_error") and p(addy)["rua_valid"], "a valid record")
+    r = p("v=DMARC1; p=rejct; rua=mailto:d@example.com")
+    check(r["policy_error"] == "p=rejct" and r["policy"] == "none" and r["rua_valid"], f"invalid p: {r}")
+    r = p("v=DMARC1; p=reject; sp=quarentine")
+    check(r["policy_error"] == "sp=quarentine" and not r["rua_valid"], "invalid sp, no rua")
+    r = p("v=DMARC1; p=reject; rua=dmarc@example.com")
+    check(not r["rua_valid"] and r["bad_tags"] == [], "rua without mailto: is unusable, counted once")
+    r = p("v=DMARC1; p=reject; adkim=x; ruaa=mailto:d@example.com; rua=mailto:d@example.com!10m; ri=86400")
+    check(r["bad_tags"] == ["adkim=x", "ruaa=mailto:d@example.com"] and r["rua_valid"], f"ignored tags: {r['bad_tags']}")
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: ["p=reject; v=DMARC1"] if n == "_dmarc.example.com" else []):
+        r = ac.check_dmarc("example.com")
+    check(not r["present"] and r.get("not_first") == "p=reject; v=DMARC1", f"v=DMARC1 not first: {r}")
+
+    def rated(dmarc, **more):
+        d = sample()
+        d["dmarc"] = {"record_count": 1, "pct": None, "sp": None, "np": None, "rua": [], "ruf": [], "inherited_from": None,
+                      **dmarc}
+        d.update(more)
+        return {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+    got = rated(p("v=DMARC1; p=rejct; rua=mailto:d@example.com"))
+    check(got.get("DMARC policy") == ("high", "invalid"), f"invalid policy, reports: {got.get('DMARC policy')}")
+    got = rated(p("v=DMARC1; p=rejct"))
+    check(got.get("DMARC policy") == ("critical", "invalid_ignored"), f"invalid, no reports: {got.get('DMARC policy')}")
+    got = rated({"present": False, "policy": None, "not_first": "p=reject; v=DMARC1", "record_count": 0})
+    check(got.get("DMARC policy") == ("critical", "not_first"), f"not first: {got.get('DMARC policy')}")
+    got = rated(p("v=DMARC1; p=reject; rua=dmarc@example.com"))
+    check(got.get("DMARC rua reporting") == ("low", "unusable"), f"rua unusable: {got.get('DMARC rua reporting')}")
+    got = rated(p("v=DMARC1; p=reject; adkim=x; rua=mailto:d@example.com"))
+    check(got.get("DMARC tags") == ("low", "ignored") and got.get("DMARC rua reporting") == ("pass", "present"),
+          f"ignored tag: {got.get('DMARC tags')}")
+
+    # ruf= joins rua= in the external-authorization check.
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None:
+                           ["v=DMARC1; p=reject; rua=mailto:d@example.com; ruf=mailto:f@reports.example.net"]
+                           if n == "_dmarc.example.com" else []), \
+         mock.patch.object(ac, "_org_domain", side_effect=lambda x: ".".join(x.split(".")[-2:])):
+        r = ac.check_dmarc("example.com")
+    check([e["domain"] for e in r["rua_external"]] == ["reports.example.net"], f"ruf destination checked: {r['rua_external']}")
+
+    # NS names that are CNAMEs (read in check_ns_health).
+    import dns.flags
+    import dns.message
+
+    def fake_udp(q, where, timeout=None):
+        resp = dns.message.make_response(q)
+        if not q.flags & dns.flags.RD:
+            resp.flags |= dns.flags.AA
+        return resp
+    res = {("ns1.example.net", "A"): ["192.0.2.1"], ("ns1.example.net", "CNAME"): ["ns1.provider.example."]}
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: res.get((n, t), [])), \
+         mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
+         mock.patch.object(ac.dns.query, "tcp", side_effect=fake_udp), \
+         mock.patch.object(ac, "_is_public_ip", return_value=False), \
+         mock.patch.object(ac, "_parent_delegation", return_value={}):
+        h = ac.check_ns_health("example.com", ns_list=["ns1.example.net"])
+    check(h["ns_cname"] == {"ns1.example.net": "ns1.provider.example"}, f"NS CNAME: {h['ns_cname']}")
+
+    # Private addresses.
+    recs = {("example.com", "A"): ["203.0.114.7"], ("www.example.com", "A"): ["10.1.2.3"],
+            ("www.example.com", "AAAA"): ["fd00::5"]}
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: recs.get((n, t), [])):
+        pa = ac.check_private_addresses("example.com")
+    check(pa["private"] == [["www.example.com", "10.1.2.3"], ["www.example.com", "fd00::5"]], f"private: {pa['private']}")
+
+    # Redirect permanence, charset, debug headers, cookie scope.
+    check(ac.redirect_permanence_outcome({"status": "https_only", "redirect_codes": [301]}) == "permanent", "301")
+    check(ac.redirect_permanence_outcome({"status": "https_only", "redirect_codes": [301, 302]}) == "temporary", "a 302 hop")
+    check(ac.redirect_permanence_outcome({"status": "http_available", "redirect_codes": []}) is None, "no redirect")
+    ci = ac._charset_info
+    check(ci("text/html; charset=UTF-8", b"")["charset"] == "utf-8", "from Content-Type")
+    check(ci("text/html", b'<!doctype html><html><head><meta charset="utf-8">')["charset_source"] == "<meta> tag", "meta")
+    check(ci("text/html", b'<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">')["charset"]
+          == "windows-1252", "http-equiv meta")
+    check(ci("text/html", b" " * 1100 + b'<meta charset="utf-8">')["charset"] is None, "past 1024 bytes doesn't count")
+    check(ci("text/html", b"\xef\xbb\xbf<html>")["charset_source"] == "byte order mark", "BOM")
+    page = {"status_code": 200, "content_type": "text/html"}
+    check(ac.charset_outcome({**page, "charset": None}) == "missing", "missing")
+    check(ac.charset_outcome({**page, "charset": "utf-8"}) == "utf8", "utf-8")
+    check(ac.charset_outcome({**page, "charset": "iso-8859-1"}) == "not_utf8", "not utf-8")
+    check(ac.charset_outcome({**page, "charset": None, "bot_challenge": True}) is None, "not on a challenge page")
+    check(ac.cookie_domain_outcome([{"name": "s", "domain": "example.com"}]) == "domain_scoped", "Domain=")
+    check(ac.cookie_domain_outcome([{"name": "s", "domain": None}]) == "host_only", "host-only")
+    check(ac.cookie_domain_outcome([{"name": "__cf_bm", "domain": "example.com", "infra": True}]) is None,
+          "CDN cookies don't count")
+
+    d = sample()
+    d["http_redirect"] = {**(d.get("http_redirect") or {}), "status": "https_only", "redirect_codes": [302]}
+    d["server_header"] = {**d["server_header"], "debug_headers": {"X-Debug-Token-Link": "https://example.com/_profiler/ab12"},
+                          "status_code": 200, "content_type": "text/html", "charset": None, "charset_source": None,
+                          "cookies": [{"name": "sid", "secure": True, "httponly": True, "samesite": "Lax", "path": "/",
+                                       "domain": "example.com", "infra": False, "issues": []}]}
+    d["private_addrs"] = pa
+    d["spf"] = {**d["spf"], "syntax_errors": ["inclde:x.example"]}
+    got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+    want = {"HTTPS redirect permanent": ("low", "temporary"), "Debug headers": ("medium", "exposed"),
+            "Character encoding": ("low", "missing"), "Cookie Domain scope": ("low", "domain_scoped"),
+            "Private addresses in DNS": ("low", "private"), "SPF syntax": ("high", "invalid")}
+    for label, w in want.items():
+        check(got.get(label) == w, f"{label}: {got.get(label)}, want {w}")
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-29T00:00:00Z", "x")))
+    for words in ("temporary redirect (302)", "X-Debug-Token-Link: https://example.com/_profiler/ab12",
+                  "doesn't declare its character encoding", "sid: Domain=example.com", "www.example.com: 10.1.2.3",
+                  "Invalid: inclde:x.example"):
+        check(words in t, f"report says: {words}")
+    from vendor_audit import audit_records as ar
+    for label in list(want) + ["DMARC tags", "NS targets not CNAMEs"]:
+        what, why, fix = ar.explanation_for(label)
+        check(what and why and fix, f"{label} has what/why/fix")
+    for o in ("invalid", "invalid_ignored", "not_first"):
+        check(ar.outcome_explanation("DMARC policy", o), f"DMARC policy {o} explains itself")

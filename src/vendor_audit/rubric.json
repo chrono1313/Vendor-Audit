@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.61",
+  "rubric_version": "3.5.62",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -107,6 +107,7 @@
       "SPF policy",
       "SPF lookup count",
       "SPF single record",
+      "SPF syntax",
       "SPF mechanisms",
       "SPF address ranges",
       "SPF record size",
@@ -117,6 +118,7 @@
       "DMARC rua reporting",
       "DMARC alignment",
       "DMARC single record",
+      "DMARC tags",
       "DMARC external reports",
       "DMARC failure reports",
       "MX targets not CNAMEs",
@@ -152,6 +154,7 @@
       "Nameserver count",
       "Authoritative delegation",
       "Nameserver delegation match",
+      "NS targets not CNAMEs",
       "NS not open resolver",
       "SOA timers",
       "Nameserver SOA serials",
@@ -160,7 +163,8 @@
       "Nameservers on IPv6",
       "Nameserver networks",
       "Dangling CNAME",
-      "Wildcard DNS"
+      "Wildcard DNS",
+      "Private addresses in DNS"
     ],
     "Routing": [
       "IPv6",
@@ -199,14 +203,17 @@
       "HTTPS DNS record",
       "HTTP→HTTPS redirect",
       "Redirect first-hop hygiene",
+      "HTTPS redirect permanent",
       "www and apex resolve",
       "www and apex unified"
     ],
     "Website": [
       "Server header",
       "X-Powered-By absent",
+      "Debug headers",
       "Clickjacking protection",
       "X-Content-Type-Options",
+      "Character encoding",
       "Referrer-Policy",
       "Permissions-Policy",
       "CSP script-src safety",
@@ -221,6 +228,7 @@
       "Cookie HttpOnly",
       "Cookie SameSite",
       "Cookie name prefixes",
+      "Cookie Domain scope",
       "security.txt",
       "security.txt location",
       "security.txt Canonical",
@@ -329,6 +337,18 @@
       "missing": [
         "critical",
         "No DMARC record — email that pretends to be from you is likely to be delivered"
+      ],
+      "invalid": [
+        "high",
+        "Your DMARC policy can't be read (an invalid p=, sp= or np= value) — email systems treat it as p=none, so email that pretends to be from you is still delivered"
+      ],
+      "invalid_ignored": [
+        "critical",
+        "Your DMARC policy can't be read (an invalid p=, sp= or np= value), and there's no valid rua= address — email systems apply no DMARC at all"
+      ],
+      "not_first": [
+        "critical",
+        "Your DMARC record doesn't start with v=DMARC1 — email systems ignore the whole record, so you have no DMARC"
       ]
     },
     "DMARC sp": {
@@ -377,6 +397,10 @@
       "missing": [
         "low",
         "No DMARC reports (rua= missing) — you can't see who sends email in your name, or which of your own email fails"
+      ],
+      "unusable": [
+        "low",
+        "Your rua= address isn't a valid mailto: address — no DMARC reports are sent, so you can't see who sends email in your name"
       ]
     },
     "MX targets not CNAMEs": {
@@ -595,6 +619,16 @@
       "mismatch": [
         "low",
         "The nameservers at your registry differ from your zone's own NS records — some visitors may get answers from a server you no longer use"
+      ]
+    },
+    "NS targets not CNAMEs": {
+      "clean": [
+        "pass",
+        "No nameserver name is a CNAME"
+      ],
+      "cname_target": [
+        "medium",
+        "A nameserver name is a CNAME — DNS standards forbid it, and some resolvers can't follow it, so lookups for your domain can fail"
       ]
     },
     "NS not open resolver": {
@@ -933,6 +967,16 @@
         "Your first redirect from http:// doesn't go to HTTPS on the same host — browsers never get HSTS for the name visitors typed, so their next plain-HTTP visit to it is unprotected"
       ]
     },
+    "HTTPS redirect permanent": {
+      "permanent": [
+        "pass",
+        "http:// redirects to HTTPS permanently (301 or 308)"
+      ],
+      "temporary": [
+        "low",
+        "http:// redirects to HTTPS with a temporary redirect (302, 303 or 307) — browsers and search engines keep going to http:// first instead of remembering HTTPS"
+      ]
+    },
     "www and apex resolve": {
       "both": [
         "pass",
@@ -989,6 +1033,16 @@
         "Your X-Powered-By header reveals the technology behind your site — attackers can match it to known vulnerabilities"
       ]
     },
+    "Debug headers": {
+      "none": [
+        "pass",
+        "Your home page sends no debugging headers"
+      ],
+      "exposed": [
+        "medium",
+        "Your home page sends debugging headers (such as Symfony's X-Debug-Token-Link) — a debugging tool appears to be on in production, which can expose requests, configuration and secrets"
+      ]
+    },
     "Clickjacking protection": {
       "set": [
         "pass",
@@ -1007,6 +1061,20 @@
       "missing": [
         "medium",
         "X-Content-Type-Options not set — browsers may guess file types, and run a file uploaded to your site as a script"
+      ]
+    },
+    "Character encoding": {
+      "utf8": [
+        "pass",
+        "Your page declares UTF-8"
+      ],
+      "missing": [
+        "low",
+        "Your page doesn't declare its character encoding — browsers have to guess, and text or form input can come out garbled"
+      ],
+      "not_utf8": [
+        "low",
+        "Your page uses a character encoding other than UTF-8, which the HTML standard requires — text or form input can come out garbled"
       ]
     },
     "Referrer-Policy": {
@@ -1149,6 +1217,16 @@
         "A cookie uses a __Host- or __Secure- prefix without meeting its rules — browsers refuse to set it, so whatever relies on it may not work"
       ]
     },
+    "Cookie Domain scope": {
+      "host_only": [
+        "pass",
+        "Your cookies are sent only to the host that set them"
+      ],
+      "domain_scoped": [
+        "low",
+        "A cookie is shared with all your subdomains (Domain= attribute) — any subdomain that's compromised or taken over can read or overwrite it"
+      ]
+    },
     "security.txt": {
       "present_with_expiry": [
         "pass",
@@ -1275,6 +1353,16 @@
         "More than one SPF record, so SPF doesn't work — email you send may land in spam or be rejected"
       ]
     },
+    "SPF syntax": {
+      "valid": [
+        "pass",
+        "Every term in your SPF record is valid"
+      ],
+      "invalid": [
+        "high",
+        "Your SPF record has a syntax error — email systems stop reading it, and SPF fails for all email you send (permerror)"
+      ]
+    },
     "SPF mechanisms": {
       "clean": [
         "pass",
@@ -1301,6 +1389,16 @@
       "multiple": [
         "critical",
         "More than one DMARC record — email systems discard them all, so email that pretends to be from you is likely to be delivered, and you get no DMARC reports"
+      ]
+    },
+    "DMARC tags": {
+      "valid": [
+        "pass",
+        "Every DMARC tag is valid"
+      ],
+      "ignored": [
+        "low",
+        "Some DMARC tags are misspelled or have invalid values — email systems ignore them, so they don't do what you intended"
       ]
     },
     "DMARC external reports": {
@@ -1741,6 +1839,16 @@
       "wildcard": [
         "info",
         "A wildcard record makes every name under your domain resolve, including mistyped and unused ones"
+      ]
+    },
+    "Private addresses in DNS": {
+      "public": [
+        "pass",
+        "Your website's DNS records point only to public addresses"
+      ],
+      "private": [
+        "low",
+        "Your website's DNS records include a private or internal address — it reveals part of your internal network, and visitors can't reach it"
       ]
     },
     "Obsolete ciphers": {

@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.61"
+__version__ = "3.5.62"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -450,6 +450,14 @@ _CRITICALITY_RANK_TABLE = {
     "DMARC sp":                     26,
     "DMARC np":                     26,
     "SPF record size":              28,
+    "SPF syntax":                   11,
+    "DMARC tags":                   29,
+    "NS targets not CNAMEs":        47,
+    "Private addresses in DNS":     88,
+    "HTTPS redirect permanent":     59,
+    "Debug headers":                30,
+    "Character encoding":           96,
+    "Cookie Domain scope":          79,
     "DMARC failure reports":        92,
     "Compression":                  60,
     "Privacy policy link":         111,
@@ -1764,7 +1772,15 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         if size_o == "fits":
             out.append(_status("pass", f"Your SPF answer fits in one DNS packet ({spf['txt_size']} of 512 octets)",
                                check=chk + "SPF record size"))
-        elif size_o == "too_large":
+        # 3.5.62: syntax errors make the whole record a permerror.
+        if "syntax_errors" in spf:
+            if spf["syntax_errors"]:
+                out.append(_status("fail", "Your SPF record has a syntax error — email systems stop reading it, and SPF "
+                                   "fails for all email you send (permerror, RFC 7208 §4.6.1)",
+                                   sub_lines=[f"Invalid: {t}" for t in spf["syntax_errors"]], check=chk + "SPF syntax"))
+            else:
+                out.append(_status("pass", "Every term in your SPF record is valid", check=chk + "SPF syntax"))
+        if size_o == "too_large":
             out.append(_status("warn", f"Your domain's TXT answer is {spf['txt_size']} octets, over the 512 that fit in "
                                "one DNS packet — some email systems skip your SPF record, so email you send can "
                                "fail SPF (RFC 7208 §3.4)", check=chk + "SPF record size"))
@@ -1832,6 +1848,11 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         if dmarc.get("error"):
             out.append(_status("info",
                 f"DNS query failed: {dmarc['error']}", check=chk + "DMARC policy"))
+        elif not dmarc.get("present") and dmarc.get("not_first"):
+            # 3.5.62
+            out.append(_status("fail", "Your DMARC record doesn't start with v=DMARC1 — email systems ignore the whole "
+                               "record, so you have no DMARC (RFC 9989 §4.7)",
+                               sub_lines=[dmarc["not_first"]], check=chk + "DMARC policy"))
         elif not dmarc.get("present"):
             out.append(_status("fail", "No DMARC record — email that pretends to be from you is likely to be delivered (RFC 9989)",
                                note_lines=no_mail_note, check=chk + "DMARC policy"))
@@ -1855,7 +1876,18 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 out.append(_st("info",
                     f"DMARC inherited from organizational domain {inherited}", check=chk + "DMARC policy"))
             pol = dmarc.get("policy")
-            if pol == "reject":
+            if dmarc.get("policy_error"):
+                # 3.5.62: RFC 9989 §4.10.1.
+                pol = None
+                if dmarc.get("rua_valid"):
+                    out.append(_st("fail", f"{dmarc['policy_error']} isn't a valid policy — email systems treat your "
+                                   "record as p=none, so email that pretends to be from you is still delivered "
+                                   "(RFC 9989 §4.10.1)", check=chk + "DMARC policy"))
+                else:
+                    out.append(_st("fail", f"{dmarc['policy_error']} isn't a valid policy, and there's no valid rua= "
+                                   "address — email systems apply no DMARC at all (RFC 9989 §4.10.1)",
+                                   check=chk + "DMARC policy"))
+            elif pol == "reject":
                 out.append(_st("pass",
                     "Policy: reject — email that pretends to be from you is rejected (RFC 9989 §4.7)", check=chk + "DMARC policy"))
             elif pol == "quarantine":
@@ -1963,6 +1995,13 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             n_dmarc = dmarc.get("record_count")
             if n_dmarc == 1:
                 out.append(_st("pass", "One DMARC record published", check=chk + "DMARC single record"))
+            # 3.5.62: tags email systems ignore (RFC 9989 §4.7, §4.8).
+            if "bad_tags" in dmarc:
+                if dmarc["bad_tags"]:
+                    out.append(_st("warn", "Some DMARC tags are misspelled or have invalid values — email systems "
+                                   "ignore them (RFC 9989 §4.7)", sub_lines=dmarc["bad_tags"], check=chk + "DMARC tags"))
+                else:
+                    out.append(_st("pass", "Every DMARC tag is valid", check=chk + "DMARC tags"))
             policy_domain = dmarc.get("inherited_from") or domain_label
             for ext in dmarc.get("rua_external") or []:
                 if ext.get("authorized") is True:
@@ -2673,6 +2712,15 @@ def _render_dns_section(data):
                             + " over TCP — DNS answers too large for one UDP packet, such as DNSSEC-signed ones, "
                             + ("fail" if tcp_o == "none" else "are slow or fail for some visitors") + " (RFC 7766 §5)",
                             sub_lines=[f"No TCP answer: {h}" for h in bad], check="Nameservers over TCP"))
+                # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
+                if "ns_cname" in ns_health:
+                    if ns_health["ns_cname"]:
+                        parts.append(_status("fail", "A nameserver name is a CNAME — DNS standards forbid it, and some "
+                                             "resolvers can't follow it, so lookups for your domain can fail (RFC 2181 §10.3)",
+                                             sub_lines=[f"{h} → {t}" for h, t in ns_health["ns_cname"].items()],
+                                             check="NS targets not CNAMEs"))
+                    else:
+                        parts.append(_status("pass", "No nameserver name is a CNAME", check="NS targets not CNAMEs"))
                 got = ns_edns_outcome(ns_health)
                 if got:
                     edns_o, bad = got
@@ -2810,6 +2858,21 @@ def _render_dns_section(data):
         else:
             parts.append(_status("pass", "A random name under the domain does not resolve — no wildcard record",
                                  check="Wildcard DNS"))
+
+    # 3.5.62: private or internal addresses in public DNS (RFC 6890).
+    priv = r.get("private_addrs") or {}
+    if priv.get("names"):
+        parts.append("")
+        parts.append("")
+        parts.append(_subheading("Private addresses (RFC 6890)"))
+        parts.append("")
+        if priv.get("private"):
+            parts.append(_status("fail", "Your website's DNS records include a private or internal address — it reveals "
+                                 "part of your internal network, and visitors can't reach it",
+                                 sub_lines=[f"{n}: {a}" for n, a in priv["private"]], check="Private addresses in DNS"))
+        else:
+            parts.append(_status("pass", "Your website's DNS records point only to public addresses",
+                                 check="Private addresses in DNS"))
 
     # 3.5.9: end-of-life BIND named in a version.bind answer.
     tech_eol = r.get("tech_eol") or {}
@@ -3287,6 +3350,16 @@ def _render_http_section(data):
                                              f"by typing it begins over plain HTTP (RFC 6797 §7.2: redirect "
                                              f"http://{asked} to https://{asked} first)."],
                                  check="Redirect first-hop hygiene"))
+    # 3.5.62: permanent or temporary (RFC 9110 §15.4).
+    from .audit_checks import redirect_permanence_outcome
+    perm = redirect_permanence_outcome(hr_fh)
+    codes = ", ".join(str(c) for c in hr_fh.get("redirect_codes") or [])
+    if perm == "permanent":
+        parts.append(_status("pass", f"http:// redirects to HTTPS permanently ({codes})", check="HTTPS redirect permanent"))
+    elif perm == "temporary":
+        parts.append(_status("warn", f"http:// redirects to HTTPS with a temporary redirect ({codes}) — browsers and "
+                             "search engines keep going to http:// first instead of remembering HTTPS (RFC 9110 §15.4)",
+                             check="HTTPS redirect permanent"))
 
     # ── www and apex unified (1.1) ───────────────────────────────────────────
     wau = r.get("www_apex_unified", {}) or {}
@@ -3565,6 +3638,15 @@ def _render_server_disclosure_section(data):
             "it to known vulnerabilities", check="X-Powered-By absent"))
     else:
         parts.append(_status("pass", "X-Powered-By header not present", check="X-Powered-By absent"))
+    # 3.5.62: debugging headers.
+    if "debug_headers" in srv:
+        dbg = srv.get("debug_headers") or {}
+        if dbg:
+            parts.append(_status("fail", "Your home page sends debugging headers — a debugging tool appears to be on in "
+                                 "production, which can expose requests, configuration and secrets",
+                                 sub_lines=[f"{k}: {v}" for k, v in dbg.items()], check="Debug headers"))
+        else:
+            parts.append(_status("pass", "No debugging headers", check="Debug headers"))
 
     # Server clock
     clock = r.get("clock", {}) or {}
@@ -3888,6 +3970,20 @@ def _render_browser_security_headers_section(data):
     else:
         parts.append(_status("warn", "X-Content-Type-Options not set — browsers may guess file types, and run a file "
                              "uploaded to your site as a script", check="X-Content-Type-Options"))
+    # 3.5.62: the page's character encoding (WHATWG HTML §4.2.5.4).
+    from .audit_checks import charset_outcome
+    cs_o = charset_outcome(srv)
+    if cs_o == "utf8":
+        parts.append(_status("pass", f"Character encoding: UTF-8 (from the {srv.get('charset_source')})",
+                             check="Character encoding"))
+    elif cs_o == "not_utf8":
+        parts.append(_status("warn", f"Character encoding: {srv.get('charset')} (from the {srv.get('charset_source')}) — "
+                             "the HTML standard requires UTF-8, and text or form input can come out garbled",
+                             check="Character encoding"))
+    elif cs_o == "missing":
+        parts.append(_status("warn", "Your page doesn't declare its character encoding — browsers have to guess, and "
+                             "text or form input can come out garbled (WHATWG HTML §4.2.5.4)",
+                             check="Character encoding"))
 
     # Referrer-Policy
     rp = srv.get("referrer_policy")
@@ -4004,6 +4100,15 @@ def _render_browser_security_headers_section(data):
         else:
             parts.append(_status("pass", f"Shared caches may not store this cookie-setting response (Cache-Control: {cc})",
                                  check="Cache-Control on cookie responses"))
+        # 3.5.62: cookies shared with every subdomain (RFC 6265 §4.1.2.3).
+        scoped = [ck for ck in cookies if not ck.get("infra") and ck.get("domain")]
+        if scoped:
+            parts.append(_status("warn", "A cookie is shared with all your subdomains (Domain= attribute) — any subdomain "
+                                 "that's compromised or taken over can read or overwrite it",
+                                 sub_lines=[f'{ck["name"]}: Domain={ck["domain"]}' for ck in scoped],
+                                 check="Cookie Domain scope"))
+        else:
+            parts.append(_status("pass", "Your cookies are sent only to the host that set them", check="Cookie Domain scope"))
         parts.append("")
     if cookies:
         for ck in cookies:
