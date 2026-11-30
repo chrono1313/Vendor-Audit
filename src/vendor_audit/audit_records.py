@@ -723,6 +723,19 @@ _OUTCOME_TEXT = {
         "mislead, though: someone may lower it later expecting a gradual rollout, which email systems never "
         "applied reliably (RFC 9989 Appendix A.6).",
         "Remove pct=100 from your DMARC record. Nothing else changes."),
+    # 3.5.57: the IPv6 check's own text covers both failures; each has its own.
+    ("IPv6", "missing"): (
+        "Your website has an IPv4 address but no IPv6 address (AAAA record).",
+        "More and more networks, mobile ones especially, give users IPv6 first. Some reach IPv4-only sites only "
+        "through translation (NAT64), which is slower and less reliable.",
+        "Turn on IPv6 with your hosting or CDN provider, and publish the AAAA record it gives you for both "
+        "yourdomain.com and www."),
+    ("IPv6", "unrouted"): (
+        "Your website has an IPv6 address (AAAA record), but the internet's routing tables don't show that "
+        "address as reachable.",
+        "Devices that try IPv6 first wait for it to fail before falling back to IPv4, so your site loads slowly "
+        "for those visitors, or not at all. A broken AAAA record is worse than none.",
+        "Ask your hosting provider to fix IPv6 routing, or remove the AAAA record until IPv6 works."),
     # 3.5.38
     # 3.5.55/3.5.56: see audit_checks.spf_policy_outcome for the table.
     ("SPF policy", "hardfail_with_dmarc"): (

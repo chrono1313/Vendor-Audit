@@ -1695,3 +1695,16 @@ def run():
 
 if __name__ == "__main__":
     sys.exit(run())
+
+
+def test_ipv6_outcome_texts():
+    """3.5.57: no IPv6 address and an unrouted one each explain themselves;
+    the missing case no longer talks about unrouted records."""
+    from vendor_audit import audit_records as ar
+    what, why, fix = ar.explanation_for("IPv6", "missing")
+    check("no IPv6 address" in what and "NAT64" in why, "missing: what and why")
+    check("routed" not in why + fix and "remove" not in fix, "missing: nothing about unrouted records")
+    what, why, fix = ar.explanation_for("IPv6", "unrouted")
+    check("routing tables" in what and "worse than none" in why and "remove the AAAA record" in fix,
+          "unrouted: what, why and fix")
+    check(ar.explanation_for("IPv6", "routed") == ar._CHECK_TEXT["IPv6"], "pass keeps the check's own text")
