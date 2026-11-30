@@ -1539,9 +1539,14 @@ def _ev_script_domains(G):
             + _list("Lookup failed", sd.get("unknown")))
 
 
-def _ev_zoom_title(G):
+def _ev_zoom(G):
     a = G("page_signals").get("a11y") or {}
-    return _kv(("Viewport", a.get("viewport")), ("Title", a.get("title")))
+    return _kv(("Viewport", a.get("viewport") or "not set"))
+
+
+def _ev_title(G):
+    a = G("page_signals").get("a11y") or {}
+    return _kv(("Title", a.get("title") or "none"))
 
 
 def _ev_alt_labels(G):
@@ -1907,7 +1912,7 @@ _EVIDENCE = {
     "SPF address ranges": _ev_spf_ranges, "DKIM testing mode": _ev_dkim_flags,
     "DKIM hash algorithm": _ev_dkim_flags, "NSEC3 parameters": _ev_nsec3,
     "Forms submit over HTTPS": _ev_forms, "Script source domains": _ev_script_domains,
-    "Page zoom allowed": _ev_zoom_title, "Page title": _ev_zoom_title,
+    "Page zoom allowed": _ev_zoom, "Page title": _ev_title,
     "Cache-Control on cookie responses": _ev_cache_cookies, "Wildcard DNS": _ev_wildcard,
     "CAA allows current CA": _ev_caa_issuer,
     "DMARC alignment": _ev_dmarc_alignment, "Mail server certificates": _ev_mail_certs,

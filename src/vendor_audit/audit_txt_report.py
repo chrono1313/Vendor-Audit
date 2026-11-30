@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.60"
+__version__ = "3.5.61"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -1271,7 +1271,9 @@ def _status_word(severity, check):
     """'' or a key of _STATUS_WORDS for one status line."""
     found = _CHECK_SEVERITIES.get().get(check) if check else None
     if severity == "pass":
-        return "pass" if check else ""
+        # 3.5.61: a pass the assessment made Informational (a bot challenge
+        # answered) prints as INFO.
+        return ("info" if found == "info" else "pass") if check else ""
     if severity == "info":
         return "info" if check and found in (None, "info") else ""
     # warn / fail: the section flags a problem
@@ -4763,9 +4765,10 @@ def bot_challenge_note(server_header):
         head, first = "Bot challenge", f"the site answered this audit with a challenge page{status}."
     return head, [
         first,
-        "The Website and HSTS checks read that page, not the site, so failing",
-        "ones are shown as Informational. Email, DNS, routing and certificate",
-        "checks are not affected.",
+        "The Website and HSTS checks read that page, not the site, so they are",
+        "shown as Informational and not counted, whether they passed or failed.",
+        "security.txt and the change-password URL are still rated. Email, DNS,",
+        "routing and certificate checks are not affected.",
     ]
 
 

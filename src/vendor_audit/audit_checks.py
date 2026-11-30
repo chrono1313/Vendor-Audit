@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.60"
+__version__ = "3.5.61"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -9673,6 +9673,8 @@ def assess_results(results):
     # When a bot defence answered instead of the site, the checks that read
     # the home-page response describe that defence's page. A failure there
     # says nothing about the site, so it is Informational ("undetermined").
+    # 3.5.61: and so is a pass: the challenge page's <title> or headers
+    # aren't the site's, so they are neither failed nor passed.
     challenged = bool((results.get("server_header") or {}).get("bot_challenge"))
     findings = []
     for label, outcome in _merge_outcomes(_collect_outcomes(results)):
@@ -9685,9 +9687,14 @@ def assess_results(results):
             continue
         category = _category_for_label(label)
         severity, text = entry[0], entry[1]
-        if challenged and severity in ISSUE_SEVERITIES and (category == "Website" or label in _CHALLENGE_AFFECTED):
-            severity = "info"
-            text = f"{text} — not rated: the site answered with a bot challenge"
+        if challenged and (category == "Website" or label in _CHALLENGE_AFFECTED) \
+                and label not in _CHALLENGE_PROOF:
+            if severity in ISSUE_SEVERITIES:
+                severity = "info"
+                text = f"{text} — not rated: the site answered with a bot challenge"
+            elif severity == "pass":
+                severity = "info"
+                text = f"{label}: not checked — the site answered with a bot challenge page"
         findings.append({
             "label":    label,
             "outcome":  outcome,
@@ -9708,6 +9715,11 @@ def assess_results(results):
 # of the HTTP and TLS checks come from the connection itself (TLS, ALPN,
 # the port-80 redirect) and stay rated.
 _CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains"}
+
+# 3.5.61: Website checks a challenge page can't pass by accident, so they
+# stay rated: security.txt must hold real Contact and Expires fields, and
+# the change-password URL must redirect somewhere a made-up address doesn't.
+_CHALLENGE_PROOF = {"security.txt", "security.txt location", "security.txt Canonical", "Change-password URL"}
 
 
 def severity_counts(findings):

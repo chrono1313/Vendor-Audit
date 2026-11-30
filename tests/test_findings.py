@@ -325,27 +325,43 @@ def test_bot_challenge():
     check(js.get("bot_challenge_kind") == "challenge", "Cloudflare's JS challenge page not recognised")
     check(hit.get("bot_challenge_kind") == "challenge", "cf-mitigated should read as a challenge")
 
-    # Failing Website checks and HSTS become Informational; other
-    # categories keep their ratings, and passes stay passes.
+    # Website checks and HSTS become Informational, passes too (3.5.61), except
+    # those a challenge page can't pass by accident; other categories keep
+    # their ratings.
     d = sample(); d["_scan"] = {"deep": True, "version": "3.4.4"}
     plain = {f["label"]: f for f in ac.assess_results(d)}
     d["server_header"] = dict(d["server_header"], bot_challenge=True, bot_challenge_kind="challenge", status_code=403)
     rated = {f["label"]: f for f in ac.assess_results(d)}
     for label, f in plain.items():
         g = rated[label]
-        affected = f["category"] == "Website" or label == "HSTS"
+        affected = (f["category"] == "Website" or label.startswith("HSTS")) and label not in ac._CHALLENGE_PROOF
         if affected and f["severity"] in ac.ISSUE_SEVERITIES:
             check(g["severity"] == "info" and "bot challenge" in g["text"], f"{label}: {f['severity']} should become info")
+        elif affected and f["severity"] == "pass":
+            check(g["severity"] == "info" and g["text"] == f"{label}: not checked — the site answered with a bot challenge page",
+                  f"{label}: a pass on the challenge page should become info, not count")
         else:
             check(g["severity"] == f["severity"], f"{label}: {f['severity']} changed to {g['severity']}")
     check(any(f["category"] == "Website" and f["severity"] in ac.ISSUE_SEVERITIES for f in plain.values()),
           "sample should have a failing Website check to test")
+    check(any(f["category"] == "Website" and f["severity"] == "pass" and f["label"] not in ac._CHALLENGE_PROOF
+              for f in plain.values()), "sample should have a passing Website check to test")
+    check(not any(f["category"] == "Website" and f["severity"] == "pass" and f["label"] not in ac._CHALLENGE_PROOF
+                  for f in rated.values()), "no Website pass is counted on a challenge page")
+    dt = dict(d, page_signals={**(d.get("page_signals") or {}), "parsed": True,
+                               "a11y": {**((d.get("page_signals") or {}).get("a11y") or {}),
+                                        "title_set": True, "title": "Attention Required! | Cloudflare"}})
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", dt, "2026-11-19T04:55:32Z", "x")))
+    import re as _re
+    check(not _re.search(r"^\s+PASS\s+Page title", t, _re.M) and _re.search(r"^\s+INFO\s+Page title", t, _re.M),
+          "the report line for a challenge page's <title> says INFO, not PASS")
     check(any(f["category"] != "Website" and f["label"] != "HSTS" and f["severity"] in ac.ISSUE_SEVERITIES
               for f in rated.values()), "sample should keep a rated non-Website finding")
 
     data = atr._ReportData("example.com", "example.com", d, "2026-11-19T04:55:32Z", "2.1.0")
     txt = atr.render_markdown(data)
-    check("Bot challenge:" in txt and "shown as Informational" in txt, "text report should carry the challenge note")
+    check("Bot challenge:" in txt and "shown as Informational and not counted, whether they passed or failed" in txt,
+          "text report should carry the challenge note")
     d2 = dict(d, server_header=dict(d["server_header"], bot_challenge_kind="block"))
     txt2 = atr.render_markdown(atr._ReportData("example.com", "example.com", d2, "2026-11-19T04:55:32Z", "2.1.0"))
     check("**Blocked:** Cloudflare answered this audit with its block page (HTTP 403)." in txt2, "text report should name the block page")
