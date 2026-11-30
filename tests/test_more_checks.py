@@ -1343,24 +1343,34 @@ def test_spf_ending_guidance():
                        ("v=spf1 -ip4:192.0.2.1 ~all", True), ("v=spf1 exp=why.example.com ~all", False), ("v=spf1 -all", False)):
         check(ac.spf_sends_no_mail(rec) is not sends, f"{rec}: sends mail = {sends}")
     dmarc_on = {"present": True, "policy": "reject", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
-    # 3.5.55: -all is rated only with a DKIM key and DMARC at quarantine or
-    # reject; without DKIM, or at p=none, -all is the better ending.
+    # 3.5.56: the table (audit_checks.spf_policy_outcome), one case per cell.
+    #   DMARC not enforcing:          -all pass, ~all Low
+    #   DMARC enforcing, DKIM key:    -all Low,  ~all pass
+    #   DMARC enforcing, no DKIM key: -all pass, ~all pass
     hard = sending.replace("~all", "-all")
     key = {"checked": ["s1"], "found": ["s1"], "keys": {"s1": {"strength": "good"}}, "worst_strength": "good"}
     nokey = {"checked": ["s1"], "found": [], "keys": {}, "worst_strength": None}
     revoked = {"checked": ["s1"], "found": ["s1"], "keys": {"s1": {"strength": "revoked"}}, "worst_strength": "revoked"}
-    cases = (("sending, ~all, DMARC", "softfail", sending, dmarc_on, key, ("pass", "softfail")),
-             ("sending, ~all, no DMARC", "softfail", sending, {"present": False}, key, ("pass", "softfail")),
-             ("-all, DKIM, p=reject", "hardfail", hard, dmarc_on, key, ("low", "hardfail_with_dmarc")),
-             ("-all, DKIM, p=quarantine", "hardfail", hard, {**dmarc_on, "policy": "quarantine"}, key,
-              ("low", "hardfail_with_dmarc")),
-             ("-all, DKIM, p=none", "hardfail", hard, {**dmarc_on, "policy": "none"}, key, ("pass", "hardfail")),
-             ("-all, no DKIM, p=reject", "hardfail", hard, dmarc_on, nokey, ("pass", "hardfail")),
-             ("-all, revoked DKIM only, p=reject", "hardfail", hard, dmarc_on, revoked, ("pass", "hardfail")),
-             ("-all, DKIM, two DMARC records", "hardfail", hard, {**dmarc_on, "record_count": 2}, key, ("pass", "hardfail")),
-             ("-all, DKIM, no DMARC", "hardfail", hard, {"present": False}, key, ("pass", "hardfail")),
-             ("no mail, -all", "null_sender", "v=spf1 -all", dmarc_on, nokey, ("pass", "null_sender")),
-             ("no mail, ~all", "softfail", none, dmarc_on, nokey, ("low", "softfail_no_mail")))
+    none_ = {"present": False}
+    pnone = {**dmarc_on, "policy": "none"}
+    two = {**dmarc_on, "record_count": 2}
+    quar = {**dmarc_on, "policy": "quarantine"}
+    cases = []
+    for dname, dm in (("no DMARC", none_), ("p=none", pnone), ("two DMARC records", two)):
+        for kname, k in (("DKIM", key), ("no DKIM", nokey)):
+            cases.append((f"-all, {dname}, {kname}", "hardfail", hard, dm, k, ("pass", "hardfail")))
+            cases.append((f"~all, {dname}, {kname}", "softfail", sending, dm, k, ("low", "softfail_no_dmarc")))
+    for dname, dm in (("p=reject", dmarc_on), ("p=quarantine", quar)):
+        cases.append((f"-all, {dname}, DKIM", "hardfail", hard, dm, key, ("low", "hardfail_with_dmarc")))
+        cases.append((f"~all, {dname}, DKIM", "softfail", sending, dm, key, ("pass", "softfail")))
+        cases.append((f"-all, {dname}, no DKIM", "hardfail", hard, dm, nokey, ("pass", "hardfail")))
+        cases.append((f"-all, {dname}, revoked DKIM only", "hardfail", hard, dm, revoked, ("pass", "hardfail")))
+        cases.append((f"~all, {dname}, no DKIM", "softfail", sending, dm, nokey, ("pass", "softfail")))
+    cases += [("~all, DMARC lookup failed", "softfail", sending, {"present": False, "error": "timeout"}, key,
+               ("pass", "softfail")),
+              ("no mail, -all", "null_sender", "v=spf1 -all", dmarc_on, nokey, ("pass", "null_sender")),
+              ("no mail, ~all, DMARC reject", "softfail", none, dmarc_on, nokey, ("low", "softfail_no_mail")),
+              ("no mail, ~all, no DMARC", "softfail", none, none_, nokey, ("low", "softfail_no_mail"))]
     for what, status, rec, dmarc, dkim, want in cases:
         d = sample()
         d["spf"] = {**d["spf"], "status": status, "record": rec}
@@ -1373,14 +1383,33 @@ def test_spf_ending_guidance():
         word = {"pass": "PASS", "low": "LOW"}[want[0]]
         check(re.search(rf"^\s+{word}\s+(Soft fail|Hard fail|Sends no mail)", t, re.M) is not None,
               f"{what}: the report line says {word}")
-    # 3.5.55 wording: both endings explained, forwarding named, no flat
-    # "~all is recommended".
-    spf_text = " ".join(v[1] for v in ac.RUBRIC["findings"]["SPF policy"].values())
+    # 3.5.56 wording, as approved.
+    from vendor_audit import audit_records as ar
+    f = ac.RUBRIC["findings"]["SPF policy"]
+    check(f["hardfail"][1] == "SPF ends in -all" and f["softfail"][1].startswith("SPF ends in ~all, and DMARC at "
+          "quarantine or reject blocks"), "plain pass lines")
+    check("forwarded email" in f["hardfail_with_dmarc"][1] and "~all still protects you" in f["hardfail_with_dmarc"][1],
+          "the -all Low names forwarding and why ~all is safe")
+    check("only flagged as suspicious, not rejected; use -all until DMARC enforces" in f["softfail_no_dmarc"][1],
+          "the ~all Low says why")
+    spf_text = " ".join(v[1] for v in f.values())
     check("~all is recommended" not in spf_text and "the recommended ending" not in spf_text, "no flat recommendation")
-    check("forwarded email" in ac.RUBRIC["findings"]["SPF policy"]["hardfail_with_dmarc"][1], "the Low names forwarding")
+    why_hard = ar._OUTCOME_TEXT[("SPF policy", "hardfail_with_dmarc")][1]
+    why_soft = ar._OUTCOME_TEXT[("SPF policy", "softfail_no_dmarc")][1]
+    check(why_hard.startswith("With DMARC at quarantine or reject, ~all is just as strong as -all.")
+          and "your DMARC policy decides what happens to it" in why_hard
+          and "M3AAWG recommends ~all as part of a setup that signs all email with DKIM and keeps DMARC at reject" in why_hard,
+          "the -all why: just as strong under DMARC, failures follow the DMARC policy, M3AAWG in context")
+    check(why_soft.startswith("With ~all, email sent in your name from servers you haven't authorized is usually "
+                              "still delivered"), "the ~all why leads with the impact")
     det = " ".join(x if isinstance(x, str) else x[1] for x in atr.EXPLANATIONS["spf"]["details"])
-    check("Without DKIM, or while DMARC is at p=none, use -all" in det and "Microsoft recommends -all" in det,
-          "the learn text explains both endings and Microsoft's view")
+    check("Use -all until you sign your email with DKIM and DMARC is at quarantine or reject." in det
+          and "M3AAWG recommends ~all alongside DKIM on all email and DMARC at reject; Microsoft recommends -all." in det,
+          "the learn text explains both endings and both sources")
+    import re as _re
+    every = " ".join([spf_text, why_hard, why_soft, det, ar._OUTCOME_TEXT[("SPF policy", "softfail_no_mail")][1]])
+    check(not _re.search(r"(?:^|[.!?]\s)[-~?+]all\b", every), "no sentence starts with an SPF ending")
+    check("adds no protection" not in every and "does add a risk" not in every, "the overstatements are gone")
     # The wording fixes.
     check("authorised" not in spf_text, "US spelling")
     check("receivers" not in spf_text, "says what it means for the domain's owner, not for 'receivers'")

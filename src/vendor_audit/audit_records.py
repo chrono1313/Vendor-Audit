@@ -724,23 +724,33 @@ _OUTCOME_TEXT = {
         "applied reliably (RFC 9989 Appendix A.6).",
         "Remove pct=100 from your DMARC record. Nothing else changes."),
     # 3.5.38
-    # 3.5.55: rated only with a DKIM key and DMARC at quarantine or reject.
+    # 3.5.55/3.5.56: see audit_checks.spf_policy_outcome for the table.
     ("SPF policy", "hardfail_with_dmarc"): (
         "Your SPF record ends in -all, you sign email with DKIM, and DMARC is at quarantine or reject.",
-        "With DMARC enforcing, -all adds no protection: DMARC treats ~all and -all alike (anything short of an "
-        "SPF pass fails), so ~all stops spoofed email just as well, and DKIM vouches for email SPF can't. -all "
-        "does add a risk. Forwarded email arrives from the forwarder's server, so it fails SPF, and some email "
-        "systems check SPF before DMARC (RFC 9989 §7.1). With -all, they reject it without checking your DKIM "
-        "signature, which would have passed. You never see these rejections, and they don't appear in your DMARC "
-        "reports. Without DKIM the advice reverses: SPF is then the only way your email passes DMARC, and -all is "
-        "the better ending.",
-        "Change the ending to ~all and let DMARC do the rejecting (M3AAWG's recommendation for a domain that "
-        "sends email). Keep -all on any domain that doesn't sign with DKIM."),
+        "With DMARC at quarantine or reject, ~all is just as strong as -all. Email systems that check DMARC "
+        "don't treat a failed SPF check as a soft fail: the email fails DMARC, and your DMARC policy decides "
+        "what happens to it. The difference is forwarded email. It comes from the forwarder's server, not "
+        "yours, so it fails SPF. Some email systems check SPF before DMARC, and with -all they reject it "
+        "without checking your DKIM signature, which would have passed (RFC 9989 §7.1). You never see these "
+        "rejections, and they don't appear in your DMARC reports. M3AAWG recommends ~all as part of a setup "
+        "that signs all email with DKIM and keeps DMARC at reject.",
+        "Change the ending of your SPF record from -all to ~all. Keep -all on any domain that doesn't sign its "
+        "email with DKIM."),
+    ("SPF policy", "softfail_no_dmarc"): (
+        "Your SPF record ends in ~all, and DMARC isn't at quarantine or reject.",
+        "With ~all, email sent in your name from servers you haven't authorized is usually still delivered, "
+        "often only marked as suspicious: RFC 7208 §8.5 says email systems shouldn't reject on a soft fail "
+        "alone. Until DMARC is at quarantine or reject, your SPF ending is the only instruction email systems "
+        "get, and -all tells them to reject that email (RFC 7208 §8.4). M3AAWG notes that some email systems "
+        "are more likely to reject unauthenticated email with -all.",
+        "Change the ending of your SPF record from ~all to -all, and move DMARC to quarantine or reject (see the "
+        "DMARC finding). Once you sign your email with DKIM and DMARC enforces, you can switch to ~all."),
     ("SPF policy", "softfail_no_mail"): (
         "The record lists no server that may send for the domain, and ends in ~all.",
         "A domain that sends no email should say so firmly: -all tells email systems that every message "
-        "claiming to come from it is fake. ~all only says it probably is, and RFC 7208 §8.5 says email systems "
-        "shouldn't reject on that alone, so email pretending to be from your domain is more likely to get through.",
+        "claiming to come from it is fake. An ending of ~all only says it probably is, and RFC 7208 §8.5 says "
+        "email systems shouldn't reject on that alone, so email pretending to be from your domain is more likely "
+        "to get through.",
         "Publish \"v=spf1 -all\" (M3AAWG and GOV.UK guidance for domains that send no email)."),
     # 3.5.33: rated Low (were Info).
     ("DANE TLSA on MX", "some_mx"): (
@@ -893,6 +903,7 @@ def _list(caption, items):
 _SPF_ENDING = {
     "hardfail": "-all (hard fail)", "null_sender": "-all (the domain sends no mail)",
     "hardfail_with_dmarc": "-all (hard fail)", "softfail_no_mail": "~all (soft fail)",
+    "softfail_no_dmarc": "~all (soft fail)",
     "softfail": "~all (soft fail)", "neutral": "?all (neutral)",
     "pass_all_DANGEROUS": "+all (anyone may send)", "missing": "no SPF record",
     "no_all_mechanism": "no 'all' mechanism", "redirect_no_all": "redirect with no 'all'",

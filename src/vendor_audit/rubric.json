@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.55",
+  "rubric_version": "3.5.56",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -245,15 +245,19 @@
       ],
       "hardfail": [
         "pass",
-        "SPF ends in -all — the right ending unless you sign with DKIM and DMARC is at quarantine or reject"
+        "SPF ends in -all"
       ],
       "hardfail_with_dmarc": [
         "low",
-        "SPF ends in -all — with DKIM and DMARC at quarantine or reject, ~all is just as strong and keeps forwarded email from being rejected before DMARC runs"
+        "SPF ends in -all — email systems that check SPF before DMARC can reject your forwarded email before DKIM can pass it; with your DKIM and DMARC at quarantine or reject, ~all still protects you"
       ],
       "softfail": [
         "pass",
-        "SPF ends in ~all — as strong as -all once you sign with DKIM and DMARC is at quarantine or reject"
+        "SPF ends in ~all, and DMARC at quarantine or reject blocks email that pretends to be from you"
+      ],
+      "softfail_no_dmarc": [
+        "low",
+        "SPF ends in ~all — without DMARC at quarantine or reject, email pretending to be from you is only flagged as suspicious, not rejected; use -all until DMARC enforces"
       ],
       "softfail_no_mail": [
         "low",

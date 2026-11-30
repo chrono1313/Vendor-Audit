@@ -70,7 +70,9 @@ def test_groups():
     check("EOL library: jquery 1.9.1" in g["gone"], "the old jQuery version should be no longer reported")
     check("EOL library: jquery 1.12.4" in g["new"], "the new jQuery version should be a new finding")
     check("CAA records" in g["open"], "an unchanged issue should be still open")
-    check(not g["fixed"], f"nothing was fixed: {g['fixed']}")
+    # 3.5.56: SPF ~all is Low until DMARC enforces, so DMARC none → quarantine
+    # also fixes it.
+    check(g["fixed"] == {"SPF policy"}, f"only SPF ~all was fixed (by DMARC quarantine): {g['fixed']}")
     every = set().union(*g.values())
     check("TLS connection" not in every, "checks passing in both scans are left out")
 

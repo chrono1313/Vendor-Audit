@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.55"
+__version__ = "3.5.56"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -614,10 +614,11 @@ EXPLANATIONS = {
         "why":  "SPF tells email systems which servers may send email for your domain. Without a working SPF record, email you send is more likely to land in spam or be rejected, and others can more easily send email that looks like it came from you, to your customers, partners and staff. SPF (RFC 7208) checks the sending server against the domain in the envelope sender (Return-Path); DMARC (RFC 9989) then requires SPF or DKIM to pass for the domain in the visible From address.",
         # 3.5.1: the no-mail case on a line of its own (the page shows the
         # line break; the text report gives it its own line).
-        "fix":  "Publish a v=spf1 record that lists your senders. End it with ~all once you sign with DKIM and DMARC is at quarantine or reject, and with -all until then.\nA domain that sends no mail needs \"v=spf1 -all\".",
+        "fix":  "Publish a v=spf1 record that lists your senders. End it with -all until you sign your email with DKIM and DMARC is at quarantine or reject, then switch to ~all.\nA domain that sends no mail needs \"v=spf1 -all\".",
         "details": [
             "Sender Policy Framework (SPF, RFC 7208) is published as a DNS TXT record on your domain. When a mail server receives a message claiming to be from your domain, it reads your SPF record and checks whether the sending server's IP address is on your list. If it isn't, the server handles the message according to the ending of your record.",
-            "The qualifier — the symbol before all at the end of the record — says what receiving mail servers should do with email from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 §8.5 says mail servers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. Which ending is best depends on DKIM and DMARC. Without DKIM, or while DMARC is at p=none, use -all: SPF is then your main protection against spoofing, and -all is the ending that tells email systems to refuse what fails. Once you sign with DKIM and DMARC is at quarantine or reject, ~all is just as strong, because DMARC treats ~all and -all alike (anything short of an SPF pass fails) and rejects the rest itself. It also avoids a problem -all causes with forwarded email: a forwarder relays your message from its own server, so it fails SPF, and RFC 9989 §7.1 warns that some email systems act on -all before DMARC runs, rejecting email your DKIM signature would have passed. Those rejections never appear in your DMARC reports. M3AAWG recommends ~all for domains that send mail and v=spf1 -all for domains that send none; Microsoft recommends -all for Microsoft 365 domains.",
+            "The end of your SPF record says what to do with email from servers you didn't list. The ending -all says reject it (RFC 7208 §8.4), ~all says treat it as suspicious but don't reject it on that alone (§8.5), ?all says nothing, and +all lets any server send as you. Email from servers you did list passes SPF whichever ending you use.",
+            "Use -all until you sign your email with DKIM and DMARC is at quarantine or reject. With ~all, email sent in your name from servers you haven't authorized is usually still delivered, often only marked as suspicious, and until DMARC enforces, your SPF ending is the only instruction email systems get. After that, switch to ~all. With DMARC at quarantine or reject, ~all is just as strong as -all: email systems that check DMARC don't treat a failed SPF check as a soft fail; the email fails DMARC, and your DMARC policy decides what happens to it. The difference is forwarded email. It comes from the forwarder's server, not yours, so it fails SPF, and some email systems that check SPF before DMARC reject it on -all without checking your DKIM signature, which would have passed (RFC 9989 §7.1). M3AAWG recommends ~all alongside DKIM on all email and DMARC at reject; Microsoft recommends -all.",
             # 3.4.6: a (heading, text) pair renders as a short titled paragraph.
             ("Domains that don't send email.",
              "A domain that never sends email still needs SPF. Parked, redirect-only and brand-protection domains look legitimate to recipients, and attackers pick them because nobody watches them. Publish three records: v=spf1 -all as SPF (no server may send for the domain), a null MX of 0 . (RFC 7505: the domain accepts no mail), and a DMARC record of v=DMARC1; p=reject (reject anything claiming to come from it). Together they tell every mail server that email claiming to come from this domain is always fake."),
@@ -1636,32 +1637,43 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("pass",
                 "Sends no mail (v=spf1 -all) — the domain says no server may send for it", check=chk + "SPF policy"))
         elif s == "hardfail":
-            # 3.5.38/3.5.55: ~all is better only with DKIM and DMARC
-            # enforcing; see spf_policy_outcome.
+            # 3.5.38/3.5.55/3.5.56: see spf_policy_outcome for the table.
             from .audit_checks import spf_policy_outcome
             if spf_policy_outcome(spf, dmarc, results.get(f"{prefix}dkim")) == "hardfail_with_dmarc":
-                out.append(_status("warn", "Hard fail (-all) — with DKIM and DMARC at quarantine or reject, ~all is "
-                                   "just as strong and keeps forwarded email from being rejected before DMARC runs",
-                    note_lines=["DMARC treats ~all and -all alike (anything short of an SPF pass fails), so once it "
-                                "is at quarantine or reject, ~all stops spoofed email as well as -all does. -all only "
-                                "adds a risk: forwarded email comes from the forwarder's server and fails SPF, and "
-                                "some email systems check SPF before DMARC (RFC 9989 §7.1). With -all, they reject "
-                                "it without checking your DKIM signature, which would have passed, and the rejection "
-                                "never shows up in your DMARC reports. M3AAWG recommends ~all for domains that send "
-                                "email."],
+                out.append(_status("warn", "Hard fail (-all) — "
+                                   "email systems that check SPF before DMARC can reject your forwarded email before DKIM can "
+                                   "pass it; with your DKIM and DMARC at quarantine or reject, ~all still protects you",
+                    note_lines=["With DMARC at quarantine or reject, ~all is just as strong as -all. Email systems that "
+                                "check DMARC don't treat a failed SPF check as a soft fail: the email fails DMARC, and your "
+                                "DMARC policy decides what happens to it. The difference is forwarded email. It comes from "
+                                "the forwarder's server, not yours, so it fails SPF. Some email systems check SPF before "
+                                "DMARC, and with -all they reject it without checking your DKIM signature, which would have "
+                                "passed (RFC 9989 §7.1). You never see these rejections, and they don't appear in your "
+                                "DMARC reports. M3AAWG recommends ~all as part of a setup that signs all email with DKIM "
+                                "and keeps DMARC at reject."],
                     check=chk + "SPF policy"))
             else:
-                out.append(_status("pass", "Hard fail (-all) — the right ending unless you sign with DKIM and DMARC "
-                                   "is at quarantine or reject", check=chk + "SPF policy"))
+                out.append(_status("pass", "Hard fail (-all)", check=chk + "SPF policy"))
         elif s == "softfail":
             from .audit_checks import spf_policy_outcome
-            if spf_policy_outcome(spf, dmarc) == "softfail_no_mail":
+            outcome = spf_policy_outcome(spf, dmarc, results.get(f"{prefix}dkim"))
+            if outcome == "softfail_no_mail":
                 out.append(_status("warn", "Soft fail (~all) on a domain that sends no email — email pretending to be "
                                    "from it is rejected less reliably; publish v=spf1 -all",
                                    check=chk + "SPF policy"))
+            elif outcome == "softfail_no_dmarc":
+                out.append(_status("warn", "Soft fail (~all) — "
+                                   "without DMARC at quarantine or reject, email pretending to be from you is only flagged as "
+                                   "suspicious, not rejected; use -all until DMARC enforces",
+                    note_lines=["With ~all, email sent in your name from servers you haven't authorized is usually still "
+                                "delivered, often only marked as suspicious: RFC 7208 §8.5 says email systems shouldn't "
+                                "reject on a soft fail alone. Until DMARC is at quarantine or reject, your SPF ending is "
+                                "the only instruction email systems get, and -all tells them to reject that email (RFC 7208 "
+                                "§8.4). M3AAWG notes that some email systems are more likely to reject unauthenticated "
+                                "email with -all."],
+                    check=chk + "SPF policy"))
             else:
-                out.append(_status("pass", "Soft fail (~all) — as strong as -all once you sign with DKIM and DMARC "
-                                   "is at quarantine or reject",
+                out.append(_status("pass", "Soft fail (~all) — DMARC at quarantine or reject blocks email that pretends to be from you",
                                    check=chk + "SPF policy"))
         elif s == "pass_all_DANGEROUS":
             out.append(_status("fail",

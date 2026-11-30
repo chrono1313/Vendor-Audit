@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.55"
+__version__ = "3.5.56"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -7565,13 +7565,29 @@ def dmarc_enforcing(dmarc):
 
 def spf_policy_outcome(spf, dmarc, dkim=None):
     """The SPF policy outcome: the record's own ending, refined by whether
-    the domain sends mail (3.5.38) and, for -all, whether DMARC is
-    enforcing and a DKIM key is published (3.5.55)."""
+    the domain sends mail (3.5.38), whether DMARC is at quarantine or
+    reject, and whether a DKIM key is published (3.5.55, 3.5.56):
+
+      DMARC not enforcing (none, p=none, discarded): -all pass, ~all Low
+      DMARC enforcing, DKIM key found:                -all Low,  ~all pass
+      DMARC enforcing, no DKIM key found:             -all pass, ~all pass
+
+    RFC 7208 §8.4/§8.5: -all lets email systems reject mail from unlisted
+    servers, ~all says not to reject on that alone, so until DMARC
+    enforces, -all is the ending that gets spoofed email rejected. With
+    DMARC enforcing, both endings fail DMARC alike, and -all only risks
+    forwarded email being rejected before DKIM is checked (RFC 9989 §7.1).
+    ~all with DMARC enforcing but no DKIM key found passes: selectors are
+    guessed, and a missing key has a DKIM finding of its own. A DMARC
+    lookup error refines nothing."""
     s = (spf or {}).get("status", "")
-    if s == "hardfail" and dmarc_enforcing(dmarc) and _live_dkim_keys(dkim):
+    d = dmarc or {}
+    if s == "hardfail" and dmarc_enforcing(d) and _live_dkim_keys(dkim):
         return "hardfail_with_dmarc"
     if s == "softfail" and spf_sends_no_mail((spf or {}).get("record")):
         return "softfail_no_mail"
+    if s == "softfail" and not d.get("error") and not dmarc_enforcing(d):
+        return "softfail_no_dmarc"
     return s
 
 
