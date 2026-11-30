@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.58"
+__version__ = "3.5.59"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -473,6 +473,9 @@ _CRITICALITY_RANK_TABLE = {
     "DNSSEC algorithm":             44,
     "DNSSEC DS digest":             44,
     "NSEC3 parameters":             44,
+    "DNSSEC signature expiry":      12,
+    "DNSSEC RSA key size":          44,
+    "DNSSEC CDS/CDNSKEY":           90,
     "Cert chain completeness":      45,
     "Certificate key size":         45,
     "Certificate signature":        45,
@@ -535,6 +538,8 @@ _CRITICALITY_RANK_TABLE = {
     "Nameserver count":             86,
     "Nameserver networks":          86,
     "Nameserver SOA serials":       87,
+    "Nameservers over TCP":         45,
+    "Nameserver EDNS":              46,
     "SOA timers":                   88,
     "HTTP version":                 89,
     "Redirect first-hop hygiene":   90,
@@ -2474,6 +2479,43 @@ def _render_dns_section(data):
                                      sub_lines=["RFC 9276: 0 extra iterations and no salt "
                                                 "(NSEC3PARAM 1 0 0 -), or NSEC"],
                                      check="NSEC3 parameters"))
+        # 3.5.59: signature expiry (read from each nameserver), RSA key
+        # length, CDS/CDNSKEY.
+        from .audit_checks import dnssec_sig_outcome, dnssec_rsa_outcome, dnssec_cds_outcome
+        sig = dnssec_sig_outcome(r.get("ns_health"), dnssec)
+        if sig:
+            sig_o, sig_host, left = sig
+            days = left / 86400
+            if sig_o == "valid":
+                parts.append(_status("pass", f"DNSSEC signatures are being renewed on time "
+                                     f"(soonest expires in {days:.1f} days, on {sig_host})",
+                                     check="DNSSEC signature expiry"))
+            elif sig_o == "overdue":
+                parts.append(_status("fail", f"DNSSEC signatures on {sig_host} expire in {days:.1f} days and haven't "
+                                     "been renewed — when they expire, your domain stops resolving for anyone "
+                                     "whose DNS checks DNSSEC (RFC 4034 §3.1.5)", check="DNSSEC signature expiry"))
+            else:
+                parts.append(_status("fail", f"DNSSEC signatures on {sig_host} expired {-days:.1f} days ago — DNS "
+                                     "resolvers that check DNSSEC can't look up your domain (RFC 4034 §3.1.5)",
+                                     check="DNSSEC signature expiry"))
+        rsa_o = dnssec_rsa_outcome(dnssec)
+        if rsa_o:
+            bits = ", ".join(str(b) for b in dom_d.get("rsa_bits") or [])
+            if rsa_o == "ok":
+                parts.append(_status("pass", f"RSA key length: {bits} bits", check="DNSSEC RSA key size"))
+            else:
+                parts.append(_status("fail", f"RSA key length: {bits} bits — keys under 2048 bits are below current "
+                                     "minimums for signing (NIST SP 800-131A Rev. 2)", check="DNSSEC RSA key size"))
+        cds_o = dnssec_cds_outcome(dnssec)
+        if cds_o == "published":
+            parts.append(_status("pass", "CDS/CDNSKEY published — your registry can update your DS record when your "
+                                 "keys change (RFC 8078)", check="DNSSEC CDS/CDNSKEY"))
+        elif cds_o == "delete":
+            parts.append(_status("info", "CDS/CDNSKEY asks your registry to remove DNSSEC from your domain (RFC 8078 §4)",
+                                 check="DNSSEC CDS/CDNSKEY"))
+        elif cds_o == "missing":
+            parts.append(_status("info", "No CDS/CDNSKEY (optional) — DS record updates at your registrar are by hand",
+                                 check="DNSSEC CDS/CDNSKEY"))
         parts.append("")
         parts.append("")
 
@@ -2589,6 +2631,37 @@ def _render_dns_section(data):
                             "may be giving visitors an out-of-date copy of your records (RFC 1996)",
                             sub_lines=[f"{h}: {v}" for h, v in serials.items()],
                             check="Nameserver SOA serials"))
+
+                # 3.5.59: TCP (RFC 7766 §5) and EDNS (RFC 6891).
+                from .audit_checks import ns_tcp_outcome, ns_edns_outcome
+                got = ns_tcp_outcome(ns_health)
+                if got:
+                    tcp_o, bad = got
+                    if tcp_o == "all":
+                        parts.append(_status("pass", "Every nameserver answers over TCP",
+                                             check="Nameservers over TCP"))
+                    else:
+                        parts.append(_status("fail",
+                            ("None of your nameservers answer" if tcp_o == "none" else "Some of your nameservers don't answer")
+                            + " over TCP — DNS answers too large for one UDP packet, such as DNSSEC-signed ones, "
+                            + ("fail" if tcp_o == "none" else "are slow or fail for some visitors") + " (RFC 7766 §5)",
+                            sub_lines=[f"No TCP answer: {h}" for h in bad], check="Nameservers over TCP"))
+                got = ns_edns_outcome(ns_health)
+                if got:
+                    edns_o, bad = got
+                    from .audit_records import _EDNS_WORDS
+                    if edns_o == "compliant":
+                        parts.append(_status("pass", "Your nameservers handle EDNS correctly", check="Nameserver EDNS"))
+                    elif edns_o == "version_wrong":
+                        parts.append(_status("warn", "A nameserver doesn't answer an unknown EDNS version with BADVERS "
+                                             "— future DNS software relies on it (RFC 6891 §6.1.3)",
+                                             sub_lines=[f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in bad.items()],
+                                             check="Nameserver EDNS"))
+                    else:
+                        parts.append(_status("fail", "A nameserver doesn't handle EDNS — DNS resolvers may treat it as "
+                                             "down, and DNSSEC and larger answers don't work through it (RFC 6891)",
+                                             sub_lines=[f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in bad.items()],
+                                             check="Nameserver EDNS"))
 
                 unprobed = ns_health.get("unprobed") or []
                 for ns_host, reason in unprobed:

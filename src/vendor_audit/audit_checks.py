@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.58"
+__version__ = "3.5.59"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -1948,6 +1948,9 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     ns_sets:     dict[str, list[str]]      = {}
     serials:     dict[str, int]            = {}
     parent:      dict                      = {}
+    tcp_ok:      dict[str, bool]           = {}   # 3.5.59: RFC 7766 §5
+    edns:        dict[str, str]            = {}   # 3.5.59: RFC 6891
+    soa_sigs:    dict[str, list[int]]      = {}   # 3.5.59: [inception, expiration] of the SOA RRSIG
     unprobed:    list[tuple[str, str]]     = []
     results_lock = threading.Lock()
 
@@ -2010,8 +2013,11 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
         # authoritative server should serve the same one (RFC 1996; IANA's
         # name server requirements); a lagging one serves an old zone.
         def _soa():
+            # 3.5.59: with the DO bit, so a signed zone's answer carries the
+            # SOA's RRSIG; its validity period comes straight from the
+            # authoritative server, not a resolver's cache.
             try:
-                qs = dns.message.make_query(domain, "SOA")
+                qs = dns.message.make_query(domain, "SOA", want_dnssec=True)
                 qs.flags &= ~dns.flags.RD
                 rs = dns.query.udp(qs, ns_ip, timeout=quick)
                 if rs.flags & dns.flags.AA:
@@ -2019,9 +2025,65 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                         if rrset.rdtype == dns.rdatatype.SOA:
                             with results_lock:
                                 serials[ns_host] = int(rrset[0].serial)
-                            break
+                        elif rrset.rdtype == dns.rdatatype.RRSIG:
+                            for sig in rrset:
+                                if sig.type_covered == dns.rdatatype.SOA:
+                                    with results_lock:
+                                        soa_sigs[ns_host] = [int(sig.inception), int(sig.expiration)]
+                                    break
             except (dns.exception.DNSException, OSError, ValueError, IndexError):
                 pass
+
+        # 3.5.59: RFC 7766 §5, "Authoritative server implementations MUST
+        # support TCP". One SOA query over TCP, as a resolver sends when an
+        # answer is too large for UDP.
+        def _tcp():
+            try:
+                qt = dns.message.make_query(domain, "SOA")
+                qt.flags &= ~dns.flags.RD
+                rt = dns.query.tcp(qt, ns_ip, timeout=min(timeout, max(1.5, 8 * rtt)))
+                ok = rt.rcode() == dns.rcode.NOERROR
+            except (dns.exception.DNSException, OSError):
+                ok = False
+            with results_lock:
+                tcp_ok[ns_host] = ok
+
+        # 3.5.59: EDNS (RFC 6891). An EDNS(0) query must get an OPT record
+        # back (§6.1.1); one for EDNS version 1 must get BADVERS (§6.1.3).
+        # The two tests DNS Flag Day 2019 made resolvers depend on.
+        def _edns():
+            def ask(version, wait):
+                # Set on the message: dnspython 2.4's make_query(use_edns=1)
+                # treats 1 as True and sends version 0.
+                q = dns.message.make_query(domain, "SOA")
+                q.use_edns(version, payload=1232)
+                q.flags &= ~dns.flags.RD
+                return dns.query.udp(q, ns_ip, timeout=wait)
+            r0 = None
+            for wait in (quick, min(timeout, 2 * quick)):
+                try:
+                    r0 = ask(0, wait)
+                    break
+                except dns.exception.Timeout:
+                    continue
+                except (dns.exception.DNSException, OSError):
+                    break
+            if r0 is None:
+                outcome = "no_answer"
+            elif r0.edns < 0:
+                outcome = "no_edns"
+            elif r0.rcode() != dns.rcode.NOERROR:
+                outcome = "error"
+            else:
+                try:
+                    r1 = ask(1, quick)
+                    outcome = "ok" if r1.rcode() == dns.rcode.BADVERS else "version_ignored"
+                except dns.exception.Timeout:
+                    outcome = "version_no_answer"
+                except (dns.exception.DNSException, OSError):
+                    outcome = "version_ignored"
+            with results_lock:
+                edns[ns_host] = outcome
 
         # Step 3: open-recursor probe — query for a third-party zone with
         # RD set; flag as open if the response has RA + answer + NOERROR
@@ -2072,7 +2134,8 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             except (dns.exception.DNSException, OSError, ValueError):
                 pass
 
-        steps = [_recursion] + ([_soa] if aa_set else []) + ([_version] if _is_public_ip(ns_ip) else [])
+        steps = ([_recursion] + ([_soa, _tcp, _edns] if aa_set else [])
+                 + ([_version] if _is_public_ip(ns_ip) else []))
         with ThreadPoolExecutor(max_workers=len(steps)) as qx:
             for f in [qx.submit(step) for step in steps]:
                 f.result()
@@ -2129,6 +2192,9 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             "versions":         dict(sorted(versions.items())),
             "ns_sets":          dict(sorted(ns_sets.items())),
             "serials":          dict(sorted(serials.items())),
+            "tcp":              dict(sorted(tcp_ok.items())),
+            "edns":             dict(sorted(edns.items())),
+            "soa_sigs":         dict(sorted(soa_sigs.items())),
             "parent":           dict(parent) or {"error": "no_answer"},
             "error":            None,
         }
@@ -2866,6 +2932,28 @@ def check_wildcard_dns(domain):
     return {"wildcard": bool(addrs), "name": name, "addresses": addrs, "error": None}
 
 
+# 3.5.59: RSA algorithms (RSAMD5 1, RSASHA1 5, RSASHA1-NSEC3-SHA1 7,
+# RSASHA256 8, RSASHA512 10).
+_DNSSEC_RSA_ALGS = {1, 5, 7, 8, 10}
+
+
+def _rsa_dnskey_bits(b64):
+    """3.5.59: the modulus length of an RSA DNSKEY (RFC 3110 §2: an exponent
+    length of one byte, or a zero byte and two bytes, then the exponent,
+    then the modulus), or None when it can't be read."""
+    import base64
+    try:
+        b = base64.b64decode(b64)
+        if b[0] == 0:
+            elen, off = int.from_bytes(b[1:3], "big"), 3
+        else:
+            elen, off = b[0], 1
+        mod = b[off + elen:]
+        return int.from_bytes(mod, "big").bit_length() or None
+    except (ValueError, IndexError):
+        return None
+
+
 def check_dnssec(domain):
     """Check DNSSEC at TLD level (parent zone signing) and at the domain
     itself (DNSKEY presence + AD flag from a validating resolver).
@@ -2895,11 +2983,19 @@ def check_dnssec(domain):
         if records and not resolve_error(records):
             # "flags protocol algorithm key" — keep the algorithm numbers.
             algs = set()
+            rsa_bits = []
             for rec in records:
                 parts = rec.split()
                 if len(parts) >= 3 and parts[2].isdigit():
                     algs.add(int(parts[2]))
+                    # 3.5.59: RSA modulus length (RFC 3110 §2 key format).
+                    if int(parts[2]) in _DNSSEC_RSA_ALGS:
+                        bits = _rsa_dnskey_bits("".join(parts[3:]))
+                        if bits:
+                            rsa_bits.append(bits)
             result["domain"]["algorithms"] = sorted(algs)
+            if rsa_bits:
+                result["domain"]["rsa_bits"] = sorted(rsa_bits)
         err = resolve_error(records)
         if err:
             return {"error": err, "dnskey": False}
@@ -2925,6 +3021,22 @@ def check_dnssec(domain):
                 types.add(int(parts[2]))
         result["domain"]["ds_digest_types"] = sorted(types)
 
+    def _check_cds():
+        # 3.5.59: CDS/CDNSKEY (RFC 7344, RFC 8078) ask the parent to set
+        # the DS record to match; algorithm 0 asks it to remove DNSSEC.
+        cds = resolve(domain, "CDS", lifetime=3.0)
+        cdnskey = resolve(domain, "CDNSKEY", lifetime=3.0)
+        if resolve_error(cds) or resolve_error(cdnskey):
+            return
+        if not cds and not cdnskey:
+            result["domain"]["cds"] = "missing"
+            return
+        # Algorithm is the 2nd field of CDS ("0 0 0 00") and the 3rd of
+        # CDNSKEY ("0 3 0 AA==").
+        algs = [p[1] for p in (r.split() for r in cds) if len(p) > 1] + \
+               [p[2] for p in (r.split() for r in cdnskey) if len(p) > 2]
+        result["domain"]["cds"] = "delete" if algs and all(a == "0" for a in algs) else "published"
+
     def _check_nsec3():
         # 3.5.35 (RFC 9276): a zone signed with NSEC3 publishes NSEC3PARAM
         # at its apex ("hash-algorithm flags iterations salt"); one signed
@@ -2940,12 +3052,13 @@ def check_dnssec(domain):
             result["domain"]["nsec3"] = {"iterations": int(parts[2]),
                                          "salt": "" if parts[3] == "-" else parts[3].lower()}
 
-    with ThreadPoolExecutor(max_workers=5) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         tld_fut    = ex.submit(_check_tld)
         dnskey_fut = ex.submit(_check_domain_dnskey)
         ad_fut     = ex.submit(_check_domain_ad)
         ex.submit(_check_domain_ds)
         ex.submit(_check_nsec3)
+        ex.submit(_check_cds)
 
     tld_res = tld_fut.result()
     if tld_res.get("error"):
@@ -7559,6 +7672,74 @@ def dmarc_in_effect(dmarc):
     return bool((dmarc or {}).get("present")) and not dmarc_discarded(dmarc)
 
 
+# ── 3.5.59: nameserver TCP and EDNS, DNSSEC signatures, keys, CDS ─────────
+def ns_tcp_outcome(ns_health):
+    """("all"|"some_fail"|"none", [servers that failed]) for RFC 7766 §5,
+    or None when no server was tested."""
+    tcp = (ns_health or {}).get("tcp") or {}
+    if not tcp:
+        return None
+    bad = sorted(h for h, ok in tcp.items() if not ok)
+    return ("all" if not bad else "none" if len(bad) == len(tcp) else "some_fail"), bad
+
+
+_EDNS_BROKEN = {"no_answer", "no_edns", "error"}
+
+
+def ns_edns_outcome(ns_health):
+    """("compliant"|"version_wrong"|"broken", {server: problem}) for
+    RFC 6891, worst first, or None when no server was tested."""
+    edns = (ns_health or {}).get("edns") or {}
+    if not edns:
+        return None
+    bad = {h: o for h, o in edns.items() if o != "ok"}
+    if any(o in _EDNS_BROKEN for o in bad.values()):
+        return "broken", bad
+    return ("version_wrong" if bad else "compliant"), bad
+
+
+def dnssec_sig_outcome(ns_health, dnssec, now=None):
+    """3.5.59: ("valid"|"overdue"|"expired", server, seconds left) from the
+    SOA signature each authoritative server serves, the soonest to expire.
+    RFC 4034 §3.1.5: an RRSIG "MUST NOT be used for authentication after
+    the expiration date". Overdue: under a tenth of the signature's
+    validity period left, past the point any signer renews (BIND renews
+    at a quarter). None when the zone isn't signed or nothing was read."""
+    if not ((dnssec or {}).get("domain") or {}).get("dnskey"):
+        return None
+    sigs = (ns_health or {}).get("soa_sigs") or {}
+    if not sigs:
+        return None
+    now = time.time() if now is None else now
+    host, (inc, exp) = min(sigs.items(), key=lambda kv: kv[1][1])
+    left = exp - now
+    if left <= 0:
+        return "expired", host, int(left)
+    life = max(exp - inc, 1)
+    return ("overdue" if left < life / 10 else "valid"), host, int(left)
+
+
+def dnssec_rsa_outcome(dnssec):
+    """3.5.59: "small" when an RSA DNSKEY is under 2048 bits (NIST SP
+    800-131A Rev. 2, Table 2: RSA under 2048 bits is "Disallowed" for
+    signature generation), "ok" when all are 2048 or more, None when the
+    zone has no RSA key or isn't signed."""
+    d = (dnssec or {}).get("domain") or {}
+    bits = d.get("rsa_bits") or []
+    if not d.get("dnskey") or not bits:
+        return None
+    return "small" if min(bits) < 2048 else "ok"
+
+
+def dnssec_cds_outcome(dnssec):
+    """3.5.59: "published", "delete" or "missing" (RFC 7344, RFC 8078),
+    rated only for a zone whose DNSSEC validates."""
+    d = (dnssec or {}).get("domain") or {}
+    if not (d.get("dnskey") and d.get("ad_flag")) or not d.get("cds"):
+        return None
+    return d["cds"]
+
+
 _DMARC_STRENGTH = {"none": 0, "quarantine": 1, "reject": 2}
 
 
@@ -8361,6 +8542,13 @@ def _collect_outcomes(results):
         outcome = nsec3_outcome(dnssec)
         if outcome:
             _p("NSEC3 parameters", outcome)
+        # 3.5.59: RSA key size and CDS/CDNSKEY.
+        outcome = dnssec_rsa_outcome(dnssec)
+        if outcome:
+            _p("DNSSEC RSA key size", outcome)
+        outcome = dnssec_cds_outcome(dnssec)
+        if outcome:
+            _p("DNSSEC CDS/CDNSKEY", outcome)
 
     # ── TLS ───────────────────────────────────────────────────────────────────
     if not tls.get("error"):
@@ -8679,6 +8867,16 @@ def _collect_outcomes(results):
         serials = set((ns_health.get("serials") or {}).values())
         if len(ns_health.get("serials") or {}) >= 2:
             _p("Nameserver SOA serials", "same" if len(serials) == 1 else "differ")
+        # 3.5.59: TCP, EDNS, and the SOA signature each server serves.
+        got = ns_tcp_outcome(ns_health)
+        if got:
+            _p("Nameservers over TCP", got[0])
+        got = ns_edns_outcome(ns_health)
+        if got:
+            _p("Nameserver EDNS", got[0])
+        got = dnssec_sig_outcome(ns_health, results.get("dnssec"))
+        if got:
+            _p("DNSSEC signature expiry", got[0])
 
     # ── 3.4: SOA timers, dangling CNAMEs, nameserver and mail addresses ─────
     soa = ns_soa.get("soa")

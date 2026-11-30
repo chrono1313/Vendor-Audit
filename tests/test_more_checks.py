@@ -1531,6 +1531,7 @@ def test_ns_health_and_security_txt_speed():
 
     with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: ["192.0.2.1"] if t == "A" else []), \
          mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
+         mock.patch.object(ac.dns.query, "tcp", side_effect=fake_udp), \
          mock.patch.object(ac, "_is_public_ip", return_value=True), \
          mock.patch.object(ac, "_parent_delegation", return_value={}):
         t0 = _t.monotonic()

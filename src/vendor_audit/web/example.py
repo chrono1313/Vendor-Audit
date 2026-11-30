@@ -35,6 +35,9 @@ FILENAME = "vendor-audit-example-report"
 # Checks that only apply when something this vendor doesn't have is in
 # place. Every other check in rubric.json must be rated from results().
 NOT_RATED = {
+    "DNSSEC signature expiry": "only rated for a DNSSEC-signed zone; this vendor's isn't signed",
+    "DNSSEC RSA key size": "only rated for a DNSSEC-signed zone with an RSA key; this vendor's isn't signed",
+    "DNSSEC CDS/CDNSKEY": "only rated when DNSSEC validates; this vendor's isn't signed",
     "DMARC np": "only rated when the subdomain policy is quarantine or reject; this vendor has sp=none",
     "CSP base-uri": "only rated when a Content-Security-Policy is published; this vendor has none",
     "CSP object-src": "only rated when a Content-Security-Policy is published; this vendor has none",
@@ -124,6 +127,7 @@ def results(now: datetime | None = None) -> dict:
                            "retry": 3600, "expire": 1209600, "minimum": 3600}},
         "ns_health": {"probed": 3, "lame_ns": [], "open_resolver_ns": [], "unprobed": [], "ns_list": _NS,
                       "versions": {}, "ns_sets": {h: _NS for h in _NS}, "serials": {h: serial for h in _NS},
+                      "tcp": {h: True for h in _NS}, "edns": {h: "ok" for h in _NS}, "soa_sigs": {},
                       "parent": {"zone": "example", "server": "a.nic.example", "ns": _NS}, "error": None},
         "dangling_cname": {"names": {d: {"chain": [], "end": "ok"}, f"www.{d}": {"chain": [], "end": "ok"}},
                            "dangling": []},

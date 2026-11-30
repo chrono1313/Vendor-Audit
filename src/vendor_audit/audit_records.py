@@ -98,6 +98,8 @@ _TOPIC = {
     "Dangling CNAME": "dangling_dns", "Wildcard DNS": "dangling_dns",
     "CAA allows current CA": "caa",
     "DNSSEC algorithm": "dnssec", "DNSSEC DS digest": "dnssec",
+    "DNSSEC signature expiry": "dnssec", "DNSSEC RSA key size": "dnssec", "DNSSEC CDS/CDNSKEY": "dnssec",
+    "Nameservers over TCP": "nameservers", "Nameserver EDNS": "nameservers",
     "Nameserver delegation match": "nameservers", "Nameserver SOA serials": "nameservers",
     "SOA timers": "nameservers",
     "Nameservers on IPv6": "ipv6",
@@ -205,6 +207,9 @@ _STANDARD = {
     "DNSSEC DS digest": "RFC 9904; RFC 9905",
     "Nameserver delegation match": "RFC 1034 §4.2.2",
     "Nameserver SOA serials": "RFC 1996; IANA name server requirements",
+    "DNSSEC signature expiry": "RFC 4034 §3.1.5", "DNSSEC RSA key size": "NIST SP 800-131A Rev. 2",
+    "DNSSEC CDS/CDNSKEY": "RFC 7344, 8078", "Nameservers over TCP": "RFC 7766 §5",
+    "Nameserver EDNS": "RFC 6891",
     "SOA timers": "RFC 1912 §2.2; RFC 2308 §5",
     "Nameservers on IPv6": "RFC 3901",
     "Nameserver networks": "RFC 2182 §3.1",
@@ -632,6 +637,52 @@ _CHECK_TEXT = {
         "The parent zone (for most domains, the registry) and the zone itself each list the domain's nameservers, and the two lists should match.",
         "When they differ, resolvers use whichever list they saw, so a server on only one list gets some of the lookups or none of them. One left on a list after a move to a new DNS provider can keep answering with old records, so some visitors get out-of-date answers.",
         "Change the nameservers at the registrar, or the NS records in the zone, so both list the same servers."),
+    # 3.5.59
+    "DNSSEC signature expiry": (
+        "Every DNSSEC signature has an expiry date (RFC 4034 §3.1.5), so the zone has to be signed again before "
+        "the signatures run out. Vendor Audit reads the signature each of your nameservers serves.",
+        "An expired signature \"MUST NOT be used for authentication\" (RFC 4034 §3.1.5), so DNS resolvers that "
+        "check DNSSEC treat your answers as forged and return an error instead. Your website, email and anything "
+        "else on your domain stop working for their users, which includes most mobile and ISP networks. A "
+        "signature this close to expiring means the re-signing that should have happened hasn't, often because "
+        "a signing job stopped or a secondary nameserver stopped updating.",
+        "Check that your DNS provider or signing software is re-signing the zone, and that every nameserver "
+        "serves the current copy. If you can't fix it before the signatures expire, turn DNSSEC off at your "
+        "registrar first (remove the DS record), and wait for it to take effect."),
+    "DNSSEC RSA key size": (
+        "DNSSEC signs your records with RSA or elliptic-curve keys. An RSA key's strength depends on its length.",
+        "NIST SP 800-131A Rev. 2 (Table 2) lists RSA keys under 2048 bits as \"Disallowed\" for creating "
+        "signatures, because breaking them is within reach of a well-funded attacker. Someone who breaks your "
+        "key can sign forged DNS answers for your domain that every DNSSEC-checking resolver accepts.",
+        "Roll to a new key of 2048 bits or more, or move to ECDSA P-256 (algorithm 13), which is shorter, "
+        "faster and recommended (RFC 9904). Most DNS providers do this with one setting."),
+    "DNSSEC CDS/CDNSKEY": (
+        "CDS and CDNSKEY records (RFC 7344, RFC 8078) let your zone tell your registry which DS record it should "
+        "publish, so DS updates can happen automatically.",
+        "When your DNSSEC keys change, the DS record at your registry has to change with them. Done by hand, a "
+        "missed or mistyped update breaks the chain of trust, and DNS resolvers that check DNSSEC stop "
+        "answering for your domain. With CDS/CDNSKEY, registries that support them make the change for you. "
+        "Not every registry does, so this is optional.",
+        "Turn on CDS/CDNSKEY publishing with your DNS provider (many do it automatically), and check whether "
+        "your registry or registrar reads them."),
+    "Nameservers over TCP": (
+        "DNS answers normally travel over UDP, and an answer too large for one packet is sent over TCP instead. "
+        "RFC 7766 §5: \"Authoritative server implementations MUST support TCP\".",
+        "DNSSEC-signed answers, large TXT records and long lists of records often don't fit in one UDP packet. "
+        "A nameserver that doesn't answer over TCP can't deliver them, so lookups for your domain slow down "
+        "while resolvers try another server, or fail. A firewall that blocks TCP port 53 is the usual cause.",
+        "Allow TCP port 53 to your nameservers alongside UDP, and check that the DNS software listens on TCP. "
+        "Managed DNS providers support TCP already."),
+    "Nameserver EDNS": (
+        "EDNS (RFC 6891) extends DNS with larger answers and the flag that asks for DNSSEC records. Vendor "
+        "Audit sends each nameserver an EDNS query, which must get an EDNS answer (§6.1.1), and one for an "
+        "unknown EDNS version, which must get the error BADVERS (§6.1.3).",
+        "Since DNS Flag Day 2019, major DNS resolvers no longer work around nameservers that mishandle EDNS. "
+        "One that ignores EDNS or doesn't answer EDNS queries may be treated as down, and DNSSEC and larger "
+        "answers fail through it. One that mishandles the version test works today, but will fail when DNS "
+        "software starts using a new EDNS version.",
+        "Update the nameserver software, or check that a firewall or load balancer in front of it doesn't drop "
+        "or rewrite EDNS queries. Managed DNS providers handle EDNS correctly."),
     "Nameserver SOA serials": (
         "The SOA serial is the zone's version number, and every nameserver should serve the same one.",
         "A server with a different serial is serving a different copy of your zone, so some visitors get out-of-date records, for example an old address for your website or mail server. A difference can be momentary while an update spreads.",
@@ -1663,6 +1714,39 @@ def _ev_delegation(G):
     return out
 
 
+def _ev_ns_tcp(G):
+    tcp = G("ns_health").get("tcp") or {}
+    return _list("Answers over TCP, by nameserver", [f"{h}: {'yes' if ok else 'no'}" for h, ok in tcp.items()])
+
+
+_EDNS_WORDS = {"ok": "correct", "no_answer": "no answer to an EDNS query", "no_edns": "answers without EDNS",
+               "error": "error answer to an EDNS query", "version_ignored": "no BADVERS for an unknown EDNS version",
+               "version_no_answer": "no answer to an unknown EDNS version"}
+
+
+def _ev_ns_edns(G):
+    edns = G("ns_health").get("edns") or {}
+    return _list("EDNS, by nameserver", [f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in edns.items()])
+
+
+def _ev_dnssec_sigs(G):
+    import datetime as _dt
+    sigs = G("ns_health").get("soa_sigs") or {}
+    fmt = lambda t: _dt.datetime.fromtimestamp(t, _dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return _list("SOA signature valid, by nameserver", [f"{h}: {fmt(i)} to {fmt(e)}" for h, (i, e) in sigs.items()])
+
+
+def _ev_dnssec_rsa(G):
+    bits = (G("dnssec").get("domain") or {}).get("rsa_bits") or []
+    return _kv(("RSA key lengths", ", ".join(f"{b} bits" for b in bits)))
+
+
+def _ev_cds(G):
+    c = (G("dnssec").get("domain") or {}).get("cds")
+    return _kv(("CDS/CDNSKEY", {"published": "published", "delete": "published, asking to remove DNSSEC",
+                                "missing": "not published"}.get(c, c)))
+
+
 def _ev_serials(G):
     serials = G("ns_health").get("serials") or {}
     return _list("SOA serial by nameserver", [f"{h}: {s}" for h, s in serials.items()])
@@ -1726,6 +1810,9 @@ _EVIDENCE = {
     "Dangling CNAME": _ev_dangling, "DNSSEC algorithm": _ev_dnssec_alg, "SOA timers": _ev_soa,
     "DNSSEC DS digest": _ev_ds, "Nameserver delegation match": _ev_delegation,
     "Nameserver SOA serials": _ev_serials,
+    "Nameservers over TCP": _ev_ns_tcp, "Nameserver EDNS": _ev_ns_edns,
+    "DNSSEC signature expiry": _ev_dnssec_sigs, "DNSSEC RSA key size": _ev_dnssec_rsa,
+    "DNSSEC CDS/CDNSKEY": _ev_cds,
     "Nameservers on IPv6": _ev_infra("ns"), "Nameserver networks": _ev_infra("ns"),
     "Nameserver RPKI": _ev_infra("ns"),
     "Mail servers on IPv6": _ev_infra("mx"), "Mail server RPKI": _ev_infra("mx"),

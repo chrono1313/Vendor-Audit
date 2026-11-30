@@ -1603,6 +1603,7 @@ def test_delegation_serials_and_ds_digest():
 
     with mock.patch.object(ac, "resolve", side_effect=fake_resolve), \
          mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
+         mock.patch.object(ac.dns.query, "tcp", side_effect=fake_udp), \
          mock.patch.object(ac, "_is_public_ip", return_value=True):
         h = ac.check_ns_health("example.com", ns_list=["ns1.example.net", "ns2.example.net"])
     check(h["ns_sets"] == {"ns1.example.net": ["ns1.example.net", "ns2.example.net"],
@@ -1708,3 +1709,120 @@ def test_ipv6_outcome_texts():
     check("routing tables" in what and "worse than none" in why and "remove the AAAA record" in fix,
           "unrouted: what, why and fix")
     check(ar.explanation_for("IPv6", "routed") == ar._CHECK_TEXT["IPv6"], "pass keeps the check's own text")
+
+
+def test_dns_batch_3_5_59():
+    """3.5.59: nameservers over TCP (RFC 7766 §5), EDNS (RFC 6891 §6.1.1,
+    §6.1.3), DNSSEC signature expiry (RFC 4034 §3.1.5), RSA key length
+    (NIST SP 800-131A Rev. 2) and CDS/CDNSKEY (RFC 7344, 8078)."""
+    import base64
+    import dns.exception
+    import dns.flags
+    import dns.message
+    import dns.rcode
+    import dns.rrset
+    from test_findings import sample
+
+    # The outcome helpers, cell by cell.
+    check(ac.ns_tcp_outcome({}) is None, "TCP: nothing tested, no row")
+    check(ac.ns_tcp_outcome({"tcp": {"a": True, "b": True}}) == ("all", []), "TCP: all")
+    check(ac.ns_tcp_outcome({"tcp": {"a": True, "b": False}}) == ("some_fail", ["b"]), "TCP: some")
+    check(ac.ns_tcp_outcome({"tcp": {"a": False}}) == ("none", ["a"]), "TCP: none")
+    check(ac.ns_edns_outcome({"edns": {"a": "ok"}}) == ("compliant", {}), "EDNS: compliant")
+    check(ac.ns_edns_outcome({"edns": {"a": "ok", "b": "version_ignored"}})[0] == "version_wrong", "EDNS: version")
+    for bad in ("no_answer", "no_edns", "error"):
+        check(ac.ns_edns_outcome({"edns": {"a": "version_ignored", "b": bad}})[0] == "broken", f"EDNS: {bad} is broken")
+    signed = {"domain": {"dnskey": True, "ad_flag": True}}
+    now = 1_800_000_000
+    day = 86400
+    sig = lambda inc, exp: {"soa_sigs": {"ns1": [now + inc, now + exp]}}
+    check(ac.dnssec_sig_outcome(sig(-day, 13 * day), signed, now)[0] == "valid", "sig: plenty left")
+    check(ac.dnssec_sig_outcome(sig(-3600, 2 * day), signed, now)[0] == "valid", "sig: online signer, 2-day life")
+    check(ac.dnssec_sig_outcome(sig(-29 * day, 2 * day), signed, now)[0] == "overdue", "sig: 2 of 31 days left")
+    check(ac.dnssec_sig_outcome(sig(-30 * day, -60), signed, now)[0] == "expired", "sig: expired")
+    two = {"soa_sigs": {"ns1": [now - day, now + 20 * day], "ns2": [now - 29 * day, now + day]}}
+    check(ac.dnssec_sig_outcome(two, signed, now)[:2] == ("overdue", "ns2"), "sig: the soonest server decides")
+    check(ac.dnssec_sig_outcome(sig(-day, 13 * day), {"domain": {"dnskey": False}}, now) is None, "sig: unsigned, no row")
+
+    def rsa_key(bits, e=65537):
+        eb = e.to_bytes(3, "big")
+        return base64.b64encode(bytes([len(eb)]) + eb + (1 << (bits - 1) | 1).to_bytes(bits // 8, "big")).decode()
+    check(ac._rsa_dnskey_bits(rsa_key(2048)) == 2048 and ac._rsa_dnskey_bits(rsa_key(1024)) == 1024, "RSA modulus read")
+    long_e = base64.b64encode(b"\x00\x01\x00" + b"\x01" * 256 + (1 << 2047 | 1).to_bytes(256, "big")).decode()
+    check(ac._rsa_dnskey_bits(long_e) == 2048, "RSA with a long exponent (RFC 3110 two-byte length)")
+    check(ac.dnssec_rsa_outcome({"domain": {"dnskey": True, "rsa_bits": [1024, 2048]}}) == "small", "RSA: small")
+    check(ac.dnssec_rsa_outcome({"domain": {"dnskey": True, "rsa_bits": [2048, 4096]}}) == "ok", "RSA: ok")
+    check(ac.dnssec_rsa_outcome({"domain": {"dnskey": True}}) is None, "RSA: ECDSA zone, no row")
+    for c in ("published", "delete", "missing"):
+        check(ac.dnssec_cds_outcome({"domain": {"dnskey": True, "ad_flag": True, "cds": c}}) == c, f"CDS: {c}")
+    check(ac.dnssec_cds_outcome({"domain": {"dnskey": True, "ad_flag": False, "cds": "missing"}}) is None,
+          "CDS: not rated unless DNSSEC validates")
+
+    # The probes: ns1 answers EDNS and BADVERS and TCP; ns2 drops TCP and
+    # answers EDNS queries without EDNS.
+    exp = now + 10 * day
+
+    def fake_udp(q, where, timeout=None):
+        r = dns.message.make_response(q)
+        qn, qt = q.question[0].name.to_text(), dns.rdatatype.to_text(q.question[0].rdtype)
+        if qn != "example.com." or q.flags & dns.flags.RD:
+            return r
+        r.flags |= dns.flags.AA
+        if q.edns >= 1 and where == "192.0.2.1":     # RFC 6891 §6.1.3: BADVERS, in an EDNS(0) reply
+            r.use_edns(0)
+            r.set_rcode(dns.rcode.BADVERS)
+            return r
+        if where == "192.0.2.2" and q.edns == 0 and not (q.ednsflags & dns.flags.DO):
+            r.use_edns(False)
+        if qt == "NS":
+            r.answer.append(dns.rrset.from_text("example.com.", 3600, "IN", "NS", "ns1.example.net.", "ns2.example.net."))
+        elif qt == "SOA":
+            r.answer.append(dns.rrset.from_text("example.com.", 3600, "IN", "SOA",
+                                                "ns1.example.net. h.example.com. 7 7200 3600 1209600 3600"))
+            if q.ednsflags & dns.flags.DO:
+                r.answer.append(dns.rrset.from_text(
+                    "example.com.", 3600, "IN", "RRSIG",
+                    f"SOA 13 2 3600 {exp} {now - day} 12345 example.com. "
+                    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+        return r
+
+    def fake_tcp(q, where, timeout=None):
+        if where == "192.0.2.2":
+            raise dns.exception.Timeout()
+        return fake_udp(q, where, timeout)
+
+    addr = {"ns1.example.net": "192.0.2.1", "ns2.example.net": "192.0.2.2"}
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: [addr[n]] if t == "A" and n in addr else []), \
+         mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
+         mock.patch.object(ac.dns.query, "tcp", side_effect=fake_tcp), \
+         mock.patch.object(ac, "_is_public_ip", return_value=False), \
+         mock.patch.object(ac, "_parent_delegation", return_value={}):
+        h = ac.check_ns_health("example.com", ns_list=["ns1.example.net", "ns2.example.net"])
+    check(h["tcp"] == {"ns1.example.net": True, "ns2.example.net": False}, f"TCP by server: {h['tcp']}")
+    check(h["edns"] == {"ns1.example.net": "ok", "ns2.example.net": "no_edns"}, f"EDNS by server: {h['edns']}")
+    check(h["soa_sigs"].get("ns1.example.net") == [now - day, exp], f"SOA signature read: {h['soa_sigs']}")
+
+    # Rated and rendered.
+    d = sample()
+    d["ns_health"] = {**d["ns_health"], "ns_list": ["ns1.example.net", "ns2.example.net"], "tcp": h["tcp"], "edns": h["edns"],
+                      "soa_sigs": {"ns1.example.net": [now - 29 * day, now + day]}}
+    d["dnssec"] = {"tld": {"signed": True, "tld": "com"},
+                   "domain": {"dnskey": True, "ad_flag": True, "algorithms": [8], "rsa_bits": [1024, 2048], "cds": "missing"}}
+    with mock.patch.object(ac.time, "time", return_value=now):
+        got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+                                                                      "2026-11-29T00:00:00Z", "3.5.59")))
+    want = {"Nameservers over TCP": ("medium", "some_fail"), "Nameserver EDNS": ("medium", "broken"),
+            "DNSSEC signature expiry": ("high", "overdue"), "DNSSEC RSA key size": ("medium", "small"),
+            "DNSSEC CDS/CDNSKEY": ("info", "missing")}
+    for label, w in want.items():
+        check(got.get(label) == w, f"{label}: {got.get(label)}, want {w}")
+    for words in ("Some of your nameservers don't answer over TCP", "No TCP answer: ns2.example.net",
+                  "A nameserver doesn't handle EDNS", "ns2.example.net: answers without EDNS",
+                  "DNSSEC signatures on ns1.example.net expire in 1.0 days", "RSA key length: 1024, 2048 bits",
+                  "No CDS/CDNSKEY (optional)"):
+        check(words in t, f"report says: {words}")
+    from vendor_audit import audit_records as ar
+    for label in want:
+        what, why, fix = ar.explanation_for(label)
+        check(what and why and fix, f"{label} has what/why/fix")

@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.58",
+  "rubric_version": "3.5.59",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -142,6 +142,9 @@
       "DNSSEC algorithm",
       "DNSSEC DS digest",
       "NSEC3 parameters",
+      "DNSSEC signature expiry",
+      "DNSSEC RSA key size",
+      "DNSSEC CDS/CDNSKEY",
       "CAA records",
       "CAA allows current CA",
       "Nameserver count",
@@ -150,6 +153,8 @@
       "NS not open resolver",
       "SOA timers",
       "Nameserver SOA serials",
+      "Nameservers over TCP",
+      "Nameserver EDNS",
       "Nameservers on IPv6",
       "Nameserver networks",
       "Dangling CNAME",
@@ -1423,6 +1428,34 @@
         "Your nameservers serve different SOA serials — at least one may be giving visitors an out-of-date copy of your records"
       ]
     },
+    "Nameservers over TCP": {
+      "all": [
+        "pass",
+        "Every nameserver answers over TCP"
+      ],
+      "some_fail": [
+        "medium",
+        "Some of your nameservers don't answer over TCP — DNS answers too large for one UDP packet, such as DNSSEC-signed ones, are slow or fail for some visitors"
+      ],
+      "none": [
+        "high",
+        "None of your nameservers answer over TCP — DNS answers too large for one UDP packet, such as DNSSEC-signed ones, fail"
+      ]
+    },
+    "Nameserver EDNS": {
+      "compliant": [
+        "pass",
+        "Your nameservers handle EDNS correctly"
+      ],
+      "version_wrong": [
+        "low",
+        "A nameserver mishandles EDNS version negotiation — it doesn't answer an unknown EDNS version with BADVERS, which future DNS software relies on"
+      ],
+      "broken": [
+        "medium",
+        "A nameserver doesn't handle EDNS — DNS resolvers may treat it as down, and DNSSEC answers and larger answers don't work through it"
+      ]
+    },
     "Nameservers on IPv6": {
       "two_or_more": [
         "pass",
@@ -1827,6 +1860,44 @@
       "iterations_servfail": [
         "high",
         "NSEC3 iterations over 500 — validating resolvers may return errors in place of your domain's \"no such name\" answers, which breaks lookups"
+      ]
+    },
+    "DNSSEC signature expiry": {
+      "valid": [
+        "pass",
+        "Your DNSSEC signatures are being renewed on time"
+      ],
+      "overdue": [
+        "high",
+        "Your DNSSEC signatures are close to expiring — if they aren't renewed, your domain stops resolving for anyone whose DNS checks DNSSEC"
+      ],
+      "expired": [
+        "critical",
+        "Your DNSSEC signatures have expired — DNS resolvers that check DNSSEC can't look up your domain, so your website and email fail for their users"
+      ]
+    },
+    "DNSSEC RSA key size": {
+      "ok": [
+        "pass",
+        "Your DNSSEC RSA keys are 2048 bits or longer"
+      ],
+      "small": [
+        "medium",
+        "A DNSSEC RSA key is shorter than 2048 bits — below current minimums for signing keys, so forging your DNS answers is more feasible"
+      ]
+    },
+    "DNSSEC CDS/CDNSKEY": {
+      "published": [
+        "pass",
+        "CDS/CDNSKEY published — your registry can update your DS record when your keys change"
+      ],
+      "delete": [
+        "info",
+        "CDS/CDNSKEY asks your registry to remove DNSSEC from your domain"
+      ],
+      "missing": [
+        "info",
+        "No CDS/CDNSKEY (optional) — your DS record is updated by hand at your registrar, so a missed update during a key change breaks DNSSEC"
       ]
     },
     "Forms submit over HTTPS": {
