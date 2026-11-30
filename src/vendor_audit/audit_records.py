@@ -41,7 +41,7 @@ _REDIRECT_PREFIX = "redirect target: "
 
 _TOPIC = {
     "SPF policy": "spf", "SPF lookup count": "spf",
-    "DMARC policy": "dmarc", "DMARC sp": "dmarc", "DMARC pct": "dmarc",
+    "DMARC policy": "dmarc", "DMARC sp": "dmarc", "DMARC np": "dmarc", "DMARC pct": "dmarc",
     "DMARC rua reporting": "dmarc", "DMARC alignment": "dmarc",
     "MX targets not CNAMEs": "mx", "MX targets are hostnames": "mx",
     "MTA-STS": "mta_sts", "TLS-RPT": "tls_rpt",
@@ -142,7 +142,7 @@ TOPIC_TITLES = {
 
 _STANDARD = {
     "SPF policy": "RFC 7208", "SPF lookup count": "RFC 7208 §4.6.4",
-    "DMARC policy": "RFC 9989 §4.7", "DMARC sp": "RFC 9989 §4.7", "DMARC pct": "RFC 9989 Appendix A.6",
+    "DMARC policy": "RFC 9989 §4.7", "DMARC sp": "RFC 9989 §4.7", "DMARC np": "RFC 9989 §4.7", "DMARC pct": "RFC 9989 Appendix A.6",
     "DMARC rua reporting": "RFC 9989 §4.7, RFC 9990", "DMARC alignment": "RFC 9989 §4.4, §4.7",
     "MX targets not CNAMEs": "RFC 2181 §10.3", "MX targets are hostnames": "RFC 5321 §5.1",
     "MTA-STS": "RFC 8461", "TLS-RPT": "RFC 8460",
@@ -328,7 +328,7 @@ _CHECK_TEXT = {
         "Turn on STARTTLS with TLS 1.2 and 1.3 on every MX host, and turn off TLS 1.0 and 1.1. If a provider runs your email, this is its setting, not yours; a host that fails this may be an old server still listed in your MX records."),
     "DKIM (common selectors)": (
         "DKIM keys are published at <selector>._domainkey.yourdomain.com, and each sending service picks its own selector name. Vendor Audit looks up the names common services use, such as google (Google Workspace), selector1 and selector2 (Microsoft 365) and k1 (Mailchimp).",
-        "There's no way to list a domain's selectors from outside, so a key that isn't found may just use another name. If you don't sign with DKIM at all, email you send that is forwarded fails DMARC, because SPF doesn't survive forwarding, and can be sent to spam or rejected.",
+        "There's no way to list a domain's selectors from outside, so a key that isn't found may just use another name. If you don't sign with DKIM at all, email you send that is forwarded fails DMARC, because SPF doesn't survive forwarding, and can be sent to spam or rejected. RFC 9989 §7.4 says a domain at p=reject must sign its email with DKIM for this reason.",
         "Check each service that sends email for you (your mailbox provider, newsletter, CRM, helpdesk, billing) and turn on DKIM signing in its settings; it shows the selector and key to publish. Your DMARC reports show which selectors sign your email."),
     "DKIM key strength": (
         "A DKIM signing key should be RSA of at least 2048 bits, or Ed25519 (RFC 8463). RFC 8301 §3.2 says signers \"SHOULD use RSA keys of at least 2048 bits\".",
@@ -459,6 +459,14 @@ _CHECK_TEXT = {
         "Add rua=mailto:<address> to your DMARC record. A DMARC reporting service turns the XML into readable "
         "summaries; many have a free tier. If the address is at another domain, that domain must authorize it "
         "(see \"DMARC external reports\")."),
+    # 3.5.58
+    "DMARC np": (
+        "np= sets the DMARC policy for subdomains that don't exist in your DNS, such as invoices.yourdomain.com "
+        "when you never created it (RFC 9989 §4.7). Without it, they follow sp=, or p= when sp= isn't set.",
+        "Made-up subdomains are a favorite for spoofing: they look official, and nobody watches them. An np= "
+        "weaker than your other policy lets their email through: np=none delivers it, and np=quarantine sends it "
+        "to spam where reject would refuse it.",
+        "Remove np=, so subdomains that don't exist follow sp= or p=, or set np=reject."),
     "DMARC pct": (
         "pct= was meant to apply your DMARC policy to only a percentage of the email that fails DMARC. RFC 9989, "
         "the current DMARC standard (May 2026), removed it.",
@@ -960,6 +968,8 @@ def _ev_dmarc(G):
         return note + _kv(("DMARC record", "none published"), ("Lookup error", d.get("error")))
     return note + (_kv(("Policy", f'p={d.get("policy")}' if d.get("policy") else None),
                 ("Subdomain policy", f'sp={d["sp"]}' if d.get("sp") else "not set (subdomains follow p=)"),
+                ("Policy for subdomains that don't exist",
+                 f'np={d["np"]}' if d.get("np") else "not set (they follow sp=, or p=)"),
                 ("pct= (obsolete)", None if d.get("pct") is None else f'pct={d["pct"]}'),
                 ("Aggregate reports", ", ".join(d.get("rua") or []) or "no rua= address"),
                 ("Failure reports", ", ".join(d.get("ruf") or [])),
@@ -1665,7 +1675,7 @@ def _ev_lang(G):
 
 _EVIDENCE = {
     "SPF policy": _ev_spf, "SPF lookup count": _ev_spf,
-    "DMARC policy": _ev_dmarc, "DMARC sp": _ev_dmarc, "DMARC pct": _ev_dmarc,
+    "DMARC policy": _ev_dmarc, "DMARC sp": _ev_dmarc, "DMARC np": _ev_dmarc, "DMARC pct": _ev_dmarc,
     "DMARC rua reporting": _ev_dmarc,
     "MX targets not CNAMEs": _ev_mx, "MX targets are hostnames": _ev_mx,
     "MTA-STS": _ev_mta_sts, "TLS-RPT": _ev_tls_rpt,

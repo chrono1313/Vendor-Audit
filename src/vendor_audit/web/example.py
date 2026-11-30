@@ -35,6 +35,7 @@ FILENAME = "vendor-audit-example-report"
 # Checks that only apply when something this vendor doesn't have is in
 # place. Every other check in rubric.json must be rated from results().
 NOT_RATED = {
+    "DMARC np": "only rated when the subdomain policy is quarantine or reject; this vendor has sp=none",
     "CSP base-uri": "only rated when a Content-Security-Policy is published; this vendor has none",
     "CSP object-src": "only rated when a Content-Security-Policy is published; this vendor has none",
     "DMARC external reports": "only rated when DMARC reports go to another organization's domain",

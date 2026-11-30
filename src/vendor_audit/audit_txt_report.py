@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.57"
+__version__ = "3.5.58"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -448,6 +448,7 @@ _CRITICALITY_RANK_TABLE = {
     "Obsolete ciphers":             22,   # RC4 / 3DES
     "DMARC pct":                    25,
     "DMARC sp":                     26,
+    "DMARC np":                     26,
     "DMARC rua reporting":          27,
     "DMARC external reports":       27,
     "SPF lookup count":             28,
@@ -1868,6 +1869,28 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 elif sp in ("reject", "quarantine"):
                     out.append(_st("pass",
                         f"sp={sp} — your subdomains are protected too", check=chk + "DMARC sp"))
+
+            # 3.5.58: np= for subdomains that don't exist (RFC 9989 §4.7).
+            from .audit_checks import dmarc_np_outcome, dmarc_np_base
+            np_out = dmarc_np_outcome(dmarc)
+            if np_out:
+                base_tag, base = dmarc_np_base(dmarc)
+                np_val = (dmarc.get("np") or "").lower()
+                handled = {"reject": "rejected", "quarantine": "sent to spam", "none": "delivered"}
+                if np_out == "weaker":
+                    out.append(_st("fail",
+                        f"np={np_val} — weaker than your {base_tag}={base}: email from subdomains that don't exist, such "
+                        f"as invoices.yourdomain.com, is {handled[np_val]}"
+                        + (" instead of rejected" if np_val == "quarantine" else "") + " (RFC 9989 §4.7)",
+                        check=chk + "DMARC np"))
+                elif np_out == "set":
+                    out.append(_st("pass",
+                        f"np={np_val} — email from subdomains that don't exist is {handled[np_val]}",
+                        check=chk + "DMARC np"))
+                else:
+                    out.append(_st("pass",
+                        f"No np= tag — subdomains that don't exist get your {base_tag}={base} policy",
+                        check=chk + "DMARC np"))
 
             rua = dmarc.get("rua") or []
             if rua:

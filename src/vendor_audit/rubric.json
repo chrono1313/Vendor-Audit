@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.57",
+  "rubric_version": "3.5.58",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -111,6 +111,7 @@
       "SPF address ranges",
       "DMARC policy",
       "DMARC sp",
+      "DMARC np",
       "DMARC pct",
       "DMARC rua reporting",
       "DMARC alignment",
@@ -328,6 +329,20 @@
       "none": [
         "high",
         "DMARC doesn't protect your subdomains (sp=none) — email that pretends to come from invoices.yourdomain.com or any other subdomain is still delivered"
+      ]
+    },
+    "DMARC np": {
+      "absent": [
+        "pass",
+        "No np= tag — subdomains that don't exist get the same DMARC policy as your other subdomains"
+      ],
+      "set": [
+        "pass",
+        "np= is at least as strict as your other subdomain policy — email from subdomains that don't exist is handled at least as firmly"
+      ],
+      "weaker": [
+        "medium",
+        "DMARC np= is weaker than your other subdomain policy — email from made-up subdomains, such as invoices.yourdomain.com, is more likely to be delivered"
       ]
     },
     "DMARC pct": {

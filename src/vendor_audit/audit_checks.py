@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.57"
+__version__ = "3.5.58"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -989,6 +989,7 @@ def _parse_dmarc_record(record):
     policy = "none"
     pct    = None  # 3.5.41: None when absent; pct= was removed in RFC 9989 (Appendix A.6)
     sp     = None  # absent means subdomain inherits p=
+    np     = None  # 3.5.58: absent means non-existent subdomains follow sp=, else p= (RFC 9989 §4.7)
     rua    = []    # aggregate report destinations (RFC 9989 §4.7, RFC 9990)
     ruf    = []    # forensic report destinations (less common)
     adkim  = "r"   # 3.5.25: alignment modes, relaxed unless set (RFC 9989 §4.7)
@@ -1010,6 +1011,8 @@ def _parse_dmarc_record(record):
                 pct = raw
         elif tag_low.startswith("sp="):
             sp = part[3:].strip().lower()
+        elif tag_low.startswith("np="):
+            np = part[3:].strip().lower()
         elif tag_low.startswith("rua="):
             # Comma-separated list of mailto:/https: URIs
             rua = [u.strip() for u in part[4:].split(",") if u.strip()]
@@ -1019,7 +1022,7 @@ def _parse_dmarc_record(record):
             adkim = "s" if part[6:].strip().lower() == "s" else "r"
         elif tag_low.startswith("aspf="):
             aspf = "s" if part[5:].strip().lower() == "s" else "r"
-    return {"present": True, "policy": policy, "pct": pct, "sp": sp,
+    return {"present": True, "policy": policy, "pct": pct, "sp": sp, "np": np,
             "rua": rua, "ruf": ruf, "record": record, "adkim": adkim, "aspf": aspf}
 
 
@@ -7556,6 +7559,40 @@ def dmarc_in_effect(dmarc):
     return bool((dmarc or {}).get("present")) and not dmarc_discarded(dmarc)
 
 
+_DMARC_STRENGTH = {"none": 0, "quarantine": 1, "reject": 2}
+
+
+def dmarc_np_base(dmarc):
+    """3.5.58: the policy np= replaces for subdomains that don't exist:
+    sp= when it is set to a valid policy, else p= (RFC 9989 §4.7: "If the
+    "np" tag is absent, the policy specified by the "sp" tag (if the "sp"
+    tag is present) or the policy specified by the "p" tag ... MUST be
+    applied for non-existent subdomains"). Returns (tag, value)."""
+    d = dmarc or {}
+    sp = (d.get("sp") or "").lower()
+    if sp in _DMARC_STRENGTH:
+        return "sp", sp
+    return "p", (d.get("policy") or "").lower()
+
+
+def dmarc_np_outcome(dmarc):
+    """3.5.58: "weaker" (Medium) when np= is a weaker policy than the one it
+    replaces, "set" when it is as strict or stricter, "absent" when not
+    set; None when it isn't rated: no DMARC in effect, a policy inherited
+    from the organizational domain, or a base policy of none (np= can't
+    weaken it) or one that isn't valid."""
+    d = dmarc or {}
+    if not dmarc_in_effect(d) or d.get("error") or d.get("inherited_from"):
+        return None
+    _tag, base = dmarc_np_base(d)
+    if base not in ("quarantine", "reject"):
+        return None
+    np = (d.get("np") or "").lower()
+    if np not in _DMARC_STRENGTH:
+        return "absent" if not d.get("np") else None
+    return "weaker" if _DMARC_STRENGTH[np] < _DMARC_STRENGTH[base] else "set"
+
+
 def dmarc_enforcing(dmarc):
     """3.5.55: True when the DMARC record in effect is p=quarantine or
     p=reject, so DMARC itself refuses or quarantines email that fails."""
@@ -8096,6 +8133,12 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             sp = dmarc.get("sp")
             if sp is not None:
                 _p("DMARC sp", "none" if sp == "none" else "enforced")
+
+        # 3.5.58: np= (RFC 9989 §4.7) replaces, for subdomains that don't
+        # exist, the policy they would otherwise get: sp=, else p=.
+        np_out = dmarc_np_outcome(dmarc) if present else None
+        if np_out:
+            _p("DMARC np", np_out)
 
         # rua= aggregate report destination — score whenever DMARC is
         # present, regardless of policy. Operators on p=none still need

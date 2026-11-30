@@ -1620,3 +1620,45 @@ def run():
 
 if __name__ == "__main__":
     sys.exit(run())
+
+
+def test_dmarc_np():
+    """3.5.58: np= (RFC 9989 §4.7) sets the policy for subdomains that don't
+    exist; without it they follow sp=, else p=. Weaker than that is Medium."""
+    import re
+    from vendor_audit import audit_txt_report as atr
+    from test_findings import sample
+    base = {"present": True, "policy": "reject", "pct": None, "sp": None, "np": None,
+            "rua": ["mailto:d@example.com"], "record_count": 1}
+    cases = (("p=reject, no np", {}, ("pass", "absent")),
+             ("p=reject, np=reject", {"np": "reject"}, ("pass", "set")),
+             ("p=reject, np=quarantine", {"np": "quarantine"}, ("medium", "weaker")),
+             ("p=reject, np=none", {"np": "none"}, ("medium", "weaker")),
+             ("p=reject, sp=quarantine, np=quarantine", {"sp": "quarantine", "np": "quarantine"}, ("pass", "set")),
+             ("p=reject, sp=quarantine, np=none", {"sp": "quarantine", "np": "none"}, ("medium", "weaker")),
+             ("p=quarantine, np=reject", {"policy": "quarantine", "np": "reject"}, ("pass", "set")),
+             ("p=quarantine, np=none", {"policy": "quarantine", "np": "none"}, ("medium", "weaker")),
+             ("p=none, np=none", {"policy": "none", "np": "none"}, None),
+             ("p=reject, sp=none, np=none", {"sp": "none", "np": "none"}, None),
+             ("p=reject, sp=none, np=reject", {"sp": "none", "np": "reject"}, None),
+             ("p=reject, np=bogus", {"np": "bogus"}, None),
+             ("two DMARC records", {"np": "none", "record_count": 2}, None),
+             ("inherited", {"np": "none", "inherited_from": "example.com"}, None),
+             ("no DMARC", {"present": False, "policy": None}, None))
+    for what, extra, want in cases:
+        d = sample()
+        d["dmarc"] = {**base, **extra}
+        got = next(((x["severity"], x["outcome"]) for x in ac.assess_results(d) if x["label"] == "DMARC np"), None)
+        check(got == want, f"{what}: {got}, want {want}")
+        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+                                                                      "2026-11-29T00:00:00Z", "3.5.58")))
+        line = re.search(r"^\s+(PASS|MEDIUM|FAIL|HIGH)\s+(np=\S+|No np= tag).*$", t, re.M)
+        check((line is not None) == (want is not None), f"{what}: report line {'shown' if want else 'not shown'}")
+    d = sample()
+    d["dmarc"] = {**base, "np": "none"}
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-29T00:00:00Z", "x")))
+    check("np=none — weaker than your p=reject: email from subdomains that don't exist" in t, "the weaker line says what")
+    check(ac._parse_dmarc_record("v=DMARC1; p=reject; NP=None")["np"] == "none", "np= parsed, case-insensitive")
+    from vendor_audit import audit_records as ar
+    check("RFC 9989 §7.4 says a domain at p=reject must sign its email with DKIM" in ar._CHECK_TEXT["DKIM (common selectors)"][1],
+          "DKIM not-found explanation names RFC 9989 §7.4")
