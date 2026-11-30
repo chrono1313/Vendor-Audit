@@ -1343,18 +1343,29 @@ def test_spf_ending_guidance():
                        ("v=spf1 -ip4:192.0.2.1 ~all", True), ("v=spf1 exp=why.example.com ~all", False), ("v=spf1 -all", False)):
         check(ac.spf_sends_no_mail(rec) is not sends, f"{rec}: sends mail = {sends}")
     dmarc_on = {"present": True, "policy": "reject", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
-    cases = (("sending, ~all, DMARC", "softfail", sending, dmarc_on, ("pass", "softfail")),
-             ("sending, ~all, no DMARC", "softfail", sending, {"present": False}, ("pass", "softfail")),
-             ("sending, -all, DMARC", "hardfail", sending.replace("~all", "-all"), dmarc_on, ("low", "hardfail_with_dmarc")),
-             ("sending, -all, DMARC p=none", "hardfail", sending.replace("~all", "-all"),
-              {**dmarc_on, "policy": "none"}, ("low", "hardfail_with_dmarc")),
-             ("sending, -all, no DMARC", "hardfail", sending.replace("~all", "-all"), {"present": False}, ("pass", "hardfail")),
-             ("no mail, -all", "null_sender", "v=spf1 -all", dmarc_on, ("pass", "null_sender")),
-             ("no mail, ~all", "softfail", none, dmarc_on, ("low", "softfail_no_mail")))
-    for what, status, rec, dmarc, want in cases:
+    # 3.5.55: -all is rated only with a DKIM key and DMARC at quarantine or
+    # reject; without DKIM, or at p=none, -all is the better ending.
+    hard = sending.replace("~all", "-all")
+    key = {"checked": ["s1"], "found": ["s1"], "keys": {"s1": {"strength": "good"}}, "worst_strength": "good"}
+    nokey = {"checked": ["s1"], "found": [], "keys": {}, "worst_strength": None}
+    revoked = {"checked": ["s1"], "found": ["s1"], "keys": {"s1": {"strength": "revoked"}}, "worst_strength": "revoked"}
+    cases = (("sending, ~all, DMARC", "softfail", sending, dmarc_on, key, ("pass", "softfail")),
+             ("sending, ~all, no DMARC", "softfail", sending, {"present": False}, key, ("pass", "softfail")),
+             ("-all, DKIM, p=reject", "hardfail", hard, dmarc_on, key, ("low", "hardfail_with_dmarc")),
+             ("-all, DKIM, p=quarantine", "hardfail", hard, {**dmarc_on, "policy": "quarantine"}, key,
+              ("low", "hardfail_with_dmarc")),
+             ("-all, DKIM, p=none", "hardfail", hard, {**dmarc_on, "policy": "none"}, key, ("pass", "hardfail")),
+             ("-all, no DKIM, p=reject", "hardfail", hard, dmarc_on, nokey, ("pass", "hardfail")),
+             ("-all, revoked DKIM only, p=reject", "hardfail", hard, dmarc_on, revoked, ("pass", "hardfail")),
+             ("-all, DKIM, two DMARC records", "hardfail", hard, {**dmarc_on, "record_count": 2}, key, ("pass", "hardfail")),
+             ("-all, DKIM, no DMARC", "hardfail", hard, {"present": False}, key, ("pass", "hardfail")),
+             ("no mail, -all", "null_sender", "v=spf1 -all", dmarc_on, nokey, ("pass", "null_sender")),
+             ("no mail, ~all", "softfail", none, dmarc_on, nokey, ("low", "softfail_no_mail")))
+    for what, status, rec, dmarc, dkim, want in cases:
         d = sample()
         d["spf"] = {**d["spf"], "status": status, "record": rec}
         d["dmarc"] = dmarc
+        d["dkim"] = dkim
         got = next(((x["severity"], x["outcome"]) for x in ac.assess_results(d) if x["label"] == "SPF policy"), None)
         check(got == want, f"{what}: {got}, want {want}")
         t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
@@ -1362,8 +1373,15 @@ def test_spf_ending_guidance():
         word = {"pass": "PASS", "low": "LOW"}[want[0]]
         check(re.search(rf"^\s+{word}\s+(Soft fail|Hard fail|Sends no mail)", t, re.M) is not None,
               f"{what}: the report line says {word}")
-    # The wording fixes.
+    # 3.5.55 wording: both endings explained, forwarding named, no flat
+    # "~all is recommended".
     spf_text = " ".join(v[1] for v in ac.RUBRIC["findings"]["SPF policy"].values())
+    check("~all is recommended" not in spf_text and "the recommended ending" not in spf_text, "no flat recommendation")
+    check("forwarded email" in ac.RUBRIC["findings"]["SPF policy"]["hardfail_with_dmarc"][1], "the Low names forwarding")
+    det = " ".join(x if isinstance(x, str) else x[1] for x in atr.EXPLANATIONS["spf"]["details"])
+    check("Without DKIM, or while DMARC is at p=none, use -all" in det and "Microsoft recommends -all" in det,
+          "the learn text explains both endings and Microsoft's view")
+    # The wording fixes.
     check("authorised" not in spf_text, "US spelling")
     check("receivers" not in spf_text, "says what it means for the domain's owner, not for 'receivers'")
     d = sample()

@@ -1305,10 +1305,11 @@ def test_spf_fix_line_break():
     d["spf"] = {**d["spf"], "status": "neutral", "record": "v=spf1 include:_spf.example.net ?all"}
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    check("ends with ~all.<br>A domain that sends no mail needs &quot;v=spf1 -all&quot;.</p>" in page,
+    check("and with -all until then.<br>A domain that sends no mail needs &quot;v=spf1 -all&quot;.</p>" in page,
           "the page breaks the line before the no-mail fix")
     md = atr.render_markdown(atr._ReportData("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.5.1"))
-    check("**Fix:** Publish a v=spf1 record that lists your senders and ends with ~all.\n\n"
+    check("**Fix:** Publish a v=spf1 record that lists your senders. End it with ~all once you sign with DKIM "
+          "and DMARC is at quarantine or reject, and with -all until then.\n\n"
           "A domain that sends no mail needs \"v=spf1 -all\".\n" in md, "the text report gives it its own line")
 
 

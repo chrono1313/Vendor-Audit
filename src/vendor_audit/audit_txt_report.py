@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.54"
+__version__ = "3.5.55"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -614,10 +614,10 @@ EXPLANATIONS = {
         "why":  "SPF tells email systems which servers may send email for your domain. Without a working SPF record, email you send is more likely to land in spam or be rejected, and others can more easily send email that looks like it came from you, to your customers, partners and staff. SPF (RFC 7208) checks the sending server against the domain in the envelope sender (Return-Path); DMARC (RFC 9989) then requires SPF or DKIM to pass for the domain in the visible From address.",
         # 3.5.1: the no-mail case on a line of its own (the page shows the
         # line break; the text report gives it its own line).
-        "fix":  "Publish a v=spf1 record that lists your senders and ends with ~all.\nA domain that sends no mail needs \"v=spf1 -all\".",
+        "fix":  "Publish a v=spf1 record that lists your senders. End it with ~all once you sign with DKIM and DMARC is at quarantine or reject, and with -all until then.\nA domain that sends no mail needs \"v=spf1 -all\".",
         "details": [
             "Sender Policy Framework (SPF, RFC 7208) is published as a DNS TXT record on your domain. When a mail server receives a message claiming to be from your domain, it reads your SPF record and checks whether the sending server's IP address is on your list. If it isn't, the server handles the message according to the ending of your record.",
-            "The qualifier — the symbol before all at the end of the record — says what receiving mail servers should do with email from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 §8.5 says mail servers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. A domain that sends mail should end with ~all and enforce with DMARC: DMARC counts only an SPF pass, so ~all and -all give it the same answer, and RFC 9989 §7.1 warns that some email systems act on -all before DMARC runs, rejecting email DKIM would have passed, such as forwarded messages, and that those rejections never appear in DMARC reports. M3AAWG recommends ~all for domains that send mail, and v=spf1 -all for domains that send none.",
+            "The qualifier — the symbol before all at the end of the record — says what receiving mail servers should do with email from a server that isn't listed. -all is a hard fail (the server is not allowed). ~all is a soft fail (probably not allowed; RFC 7208 §8.5 says mail servers should not reject on it alone). ?all is neutral (no opinion). +all authorizes every server on the internet, which is almost always a mistake. Which ending is best depends on DKIM and DMARC. Without DKIM, or while DMARC is at p=none, use -all: SPF is then your main protection against spoofing, and -all is the ending that tells email systems to refuse what fails. Once you sign with DKIM and DMARC is at quarantine or reject, ~all is just as strong, because DMARC treats ~all and -all alike (anything short of an SPF pass fails) and rejects the rest itself. It also avoids a problem -all causes with forwarded email: a forwarder relays your message from its own server, so it fails SPF, and RFC 9989 §7.1 warns that some email systems act on -all before DMARC runs, rejecting email your DKIM signature would have passed. Those rejections never appear in your DMARC reports. M3AAWG recommends ~all for domains that send mail and v=spf1 -all for domains that send none; Microsoft recommends -all for Microsoft 365 domains.",
             # 3.4.6: a (heading, text) pair renders as a short titled paragraph.
             ("Domains that don't send email.",
              "A domain that never sends email still needs SPF. Parked, redirect-only and brand-protection domains look legitimate to recipients, and attackers pick them because nobody watches them. Publish three records: v=spf1 -all as SPF (no server may send for the domain), a null MX of 0 . (RFC 7505: the domain accepts no mail), and a DMARC record of v=DMARC1; p=reject (reject anything claiming to come from it). Together they tell every mail server that email claiming to come from this domain is always fake."),
@@ -1636,17 +1636,23 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("pass",
                 "Sends no mail (v=spf1 -all) — the domain says no server may send for it", check=chk + "SPF policy"))
         elif s == "hardfail":
-            # 3.5.38: ~all is recommended with DMARC; see spf_policy_outcome.
+            # 3.5.38/3.5.55: ~all is better only with DKIM and DMARC
+            # enforcing; see spf_policy_outcome.
             from .audit_checks import spf_policy_outcome
-            if spf_policy_outcome(spf, dmarc) == "hardfail_with_dmarc":
-                out.append(_status("warn", "Hard fail (-all) — some email you send can be rejected; ~all is recommended with DMARC",
-                    note_lines=["Some email systems check SPF before DMARC. RFC 9989 §7.1 warns that -all can "
-                                "then make them reject email you send before DMARC runs, even email DKIM would "
-                                "have passed, and those rejections never show up in your DMARC reports. M3AAWG "
-                                "recommends ~all for domains that send email."],
+            if spf_policy_outcome(spf, dmarc, results.get(f"{prefix}dkim")) == "hardfail_with_dmarc":
+                out.append(_status("warn", "Hard fail (-all) — with DKIM and DMARC at quarantine or reject, ~all is "
+                                   "just as strong and keeps forwarded email from being rejected before DMARC runs",
+                    note_lines=["DMARC treats ~all and -all alike (anything short of an SPF pass fails), so once it "
+                                "is at quarantine or reject, ~all stops spoofed email as well as -all does. -all only "
+                                "adds a risk: forwarded email comes from the forwarder's server and fails SPF, and "
+                                "some email systems check SPF before DMARC (RFC 9989 §7.1). With -all, they reject "
+                                "it without checking your DKIM signature, which would have passed, and the rejection "
+                                "never shows up in your DMARC reports. M3AAWG recommends ~all for domains that send "
+                                "email."],
                     check=chk + "SPF policy"))
             else:
-                out.append(_status("pass", "Hard fail (-all)", check=chk + "SPF policy"))
+                out.append(_status("pass", "Hard fail (-all) — the right ending unless you sign with DKIM and DMARC "
+                                   "is at quarantine or reject", check=chk + "SPF policy"))
         elif s == "softfail":
             from .audit_checks import spf_policy_outcome
             if spf_policy_outcome(spf, dmarc) == "softfail_no_mail":
@@ -1654,7 +1660,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                                    "from it is rejected less reliably; publish v=spf1 -all",
                                    check=chk + "SPF policy"))
             else:
-                out.append(_status("pass", "Soft fail (~all) — the recommended ending for a domain that sends mail",
+                out.append(_status("pass", "Soft fail (~all) — as strong as -all once you sign with DKIM and DMARC "
+                                   "is at quarantine or reject",
                                    check=chk + "SPF policy"))
         elif s == "pass_all_DANGEROUS":
             out.append(_status("fail",

@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.54"
+__version__ = "3.5.55"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -7522,6 +7522,13 @@ def _shared_cacheable(srv):
 # DMARC processing takes place", and such rejections "will never appear in
 # aggregate DMARC reports". DMARC counts only an aligned SPF pass, so to it
 # ~all and -all give the same answer.
+# 3.5.55: -all is rated only when ~all loses nothing: DMARC is at
+# quarantine or reject (so DMARC does the rejecting) and a DKIM key is
+# published (so forwarded email, which fails SPF, can still pass DMARC).
+# Without DKIM, SPF is the only way email passes DMARC and forwarded email
+# fails either way; at p=none, -all is the only signal to refuse spoofs.
+# Microsoft recommends -all for Microsoft 365 domains; postfix-policyd-spf
+# rejects on SPF fail by default (Mail_From_reject = Fail).
 _SPF_AUTHORIZING = ("include:", "a", "mx", "ip4:", "ip6:", "exists:", "ptr", "redirect=")
 
 
@@ -7549,11 +7556,19 @@ def dmarc_in_effect(dmarc):
     return bool((dmarc or {}).get("present")) and not dmarc_discarded(dmarc)
 
 
-def spf_policy_outcome(spf, dmarc):
+def dmarc_enforcing(dmarc):
+    """3.5.55: True when the DMARC record in effect is p=quarantine or
+    p=reject, so DMARC itself refuses or quarantines email that fails."""
+    d = dmarc or {}
+    return dmarc_in_effect(d) and (d.get("policy") or "").lower() in ("quarantine", "reject")
+
+
+def spf_policy_outcome(spf, dmarc, dkim=None):
     """The SPF policy outcome: the record's own ending, refined by whether
-    the domain sends mail and whether it publishes DMARC (3.5.38)."""
+    the domain sends mail (3.5.38) and, for -all, whether DMARC is
+    enforcing and a DKIM key is published (3.5.55)."""
     s = (spf or {}).get("status", "")
-    if s == "hardfail" and dmarc_in_effect(dmarc):
+    if s == "hardfail" and dmarc_enforcing(dmarc) and _live_dkim_keys(dkim):
         return "hardfail_with_dmarc"
     if s == "softfail" and spf_sends_no_mail((spf or {}).get("record")):
         return "softfail_no_mail"
@@ -8001,7 +8016,7 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         # for the eight non-null-sender outcomes. Default to 'missing' for
         # an unrecognised status to keep the denominator stable.
         if spf_s in _FINDINGS["SPF policy"]:
-            _p("SPF policy", spf_policy_outcome(spf, dmarc))
+            _p("SPF policy", spf_policy_outcome(spf, dmarc, dkim))
         else:
             _p("SPF policy", "missing")
 

@@ -724,14 +724,18 @@ _OUTCOME_TEXT = {
         "applied reliably (RFC 9989 Appendix A.6).",
         "Remove pct=100 from your DMARC record. Nothing else changes."),
     # 3.5.38
+    # 3.5.55: rated only with a DKIM key and DMARC at quarantine or reject.
     ("SPF policy", "hardfail_with_dmarc"): (
-        "The record ends in -all: mail from any server not listed fails SPF.",
-        "Some email systems check SPF before DMARC. RFC 9989 §7.1 warns that -all can then make them reject "
-        "email you send before DMARC runs, even email DKIM would have passed, forwarded messages especially, and "
-        "those rejections never show up in your DMARC reports. DMARC counts only an SPF pass, so with DMARC in "
-        "place ~all protects your domain just as well, without that risk.",
-        "Change the ending to ~all and let DMARC at quarantine or reject do the rejecting (M3AAWG's "
-        "recommendation for a domain that sends mail)."),
+        "Your SPF record ends in -all, you sign email with DKIM, and DMARC is at quarantine or reject.",
+        "With DMARC enforcing, -all adds no protection: DMARC treats ~all and -all alike (anything short of an "
+        "SPF pass fails), so ~all stops spoofed email just as well, and DKIM vouches for email SPF can't. -all "
+        "does add a risk. Forwarded email arrives from the forwarder's server, so it fails SPF, and some email "
+        "systems check SPF before DMARC (RFC 9989 §7.1). With -all, they reject it without checking your DKIM "
+        "signature, which would have passed. You never see these rejections, and they don't appear in your DMARC "
+        "reports. Without DKIM the advice reverses: SPF is then the only way your email passes DMARC, and -all is "
+        "the better ending.",
+        "Change the ending to ~all and let DMARC do the rejecting (M3AAWG's recommendation for a domain that "
+        "sends email). Keep -all on any domain that doesn't sign with DKIM."),
     ("SPF policy", "softfail_no_mail"): (
         "The record lists no server that may send for the domain, and ends in ~all.",
         "A domain that sends no email should say so firmly: -all tells email systems that every message "
