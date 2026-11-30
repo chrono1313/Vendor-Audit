@@ -92,6 +92,7 @@ from .audit_checks import (
     check_script_domains,
     check_redirect,
     check_security_txt,
+    check_change_password,
     check_server_header,
     check_spf,
     check_starttls_mx,
@@ -104,7 +105,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.59"
+__version__ = "3.5.60"
 
 log = logging.getLogger(__name__)
 
@@ -410,6 +411,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         ("http_redirect",    lambda d: check_http_redirect(d)),
         ("server_header",    lambda d: check_server_header(d, _cached_response=cached_resp)),
         ("security_txt",     lambda d: check_security_txt(d)),
+        # 3.5.60: /.well-known/change-password (W3C).
+        ("change_password",  lambda d: check_change_password(d)),
         ("error_page",       lambda d: check_error_page(d)),
         ("cors",             lambda d: check_cors(d)),
         ("caa",              lambda d: check_caa(d)),

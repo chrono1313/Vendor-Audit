@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.59",
+  "rubric_version": "3.5.60",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -109,6 +109,7 @@
       "SPF single record",
       "SPF mechanisms",
       "SPF address ranges",
+      "SPF record size",
       "DMARC policy",
       "DMARC sp",
       "DMARC np",
@@ -117,6 +118,7 @@
       "DMARC alignment",
       "DMARC single record",
       "DMARC external reports",
+      "DMARC failure reports",
       "MX targets not CNAMEs",
       "MX targets are hostnames",
       "MX hosts resolve",
@@ -193,6 +195,7 @@
     ],
     "HTTP": [
       "HTTP version",
+      "Compression",
       "HTTPS DNS record",
       "HTTP→HTTPS redirect",
       "Redirect first-hop hygiene",
@@ -221,6 +224,7 @@
       "security.txt",
       "security.txt location",
       "security.txt Canonical",
+      "Change-password URL",
       "Default error page",
       "CORS configuration",
       "Server clock accuracy",
@@ -235,6 +239,7 @@
       "Form labels",
       "Page zoom allowed",
       "Page title",
+      "Privacy policy link",
       "Cache-Control on cookie responses"
     ]
   },
@@ -890,6 +895,16 @@
         "Your site offers only HTTP/1.1 — slower for visitors, a sign of older software, and where a proxy or CDN uses HTTP/1.1 behind it too, open to request smuggling (desync)"
       ]
     },
+    "Compression": {
+      "compressed": [
+        "pass",
+        "Your home page is sent compressed"
+      ],
+      "uncompressed": [
+        "low",
+        "Your home page is sent without compression — it downloads more slowly, especially on mobile connections"
+      ]
+    },
     "HTTP→HTTPS redirect": {
       "https_only": [
         "pass",
@@ -1298,6 +1313,16 @@
         "DMARC reports go to a domain that hasn't agreed to receive them — email systems don't send those reports, so you may not see who sends email in your name"
       ]
     },
+    "DMARC failure reports": {
+      "own": [
+        "pass",
+        "DMARC failure reports (ruf=) go to your own domain"
+      ],
+      "external": [
+        "info",
+        "DMARC failure reports (ruf=) go to another organization — they can include addresses and content from email that fails DMARC"
+      ]
+    },
     "MX hosts resolve": {
       "all": [
         "pass",
@@ -1636,6 +1661,16 @@
         "Your security.txt Canonical field doesn't list where the file was found — readers can't tell it's yours, and RFC 9116 says to treat it with caution"
       ]
     },
+    "Change-password URL": {
+      "present": [
+        "pass",
+        "Password managers can send your users straight to your change-password page"
+      ],
+      "missing": [
+        "info",
+        "No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password"
+      ]
+    },
     "HPKP absent": {
       "none": [
         "pass",
@@ -1820,6 +1855,16 @@
         "SPF lets millions of addresses send email as you — your SPF looks in place but barely protects you"
       ]
     },
+    "SPF record size": {
+      "fits": [
+        "pass",
+        "Your SPF answer fits in one DNS packet"
+      ],
+      "too_large": [
+        "low",
+        "Your domain's TXT records are too large for one DNS packet — some email systems skip your SPF record, so email you send can fail SPF"
+      ]
+    },
     "DKIM testing mode": {
       "off": [
         "pass",
@@ -1942,6 +1987,16 @@
       "missing": [
         "low",
         "Your page has no <title> — screen readers have nothing to announce, and tabs and bookmarks show only the address"
+      ]
+    },
+    "Privacy policy link": {
+      "found": [
+        "pass",
+        "Your home page links to a privacy policy"
+      ],
+      "missing": [
+        "info",
+        "No privacy policy link found on your home page — California law (CalOPPA) expects sites that collect personal information to link one from the home page"
       ]
     }
   }

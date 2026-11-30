@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.59"
+__version__ = "3.5.60"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -901,14 +901,38 @@ def _parse_spf_record(record, domain=None):
     return result
 
 
+def txt_answer_size(name, records):
+    """3.5.60: the size in octets of a DNS answer holding these TXT
+    records for `name`: header 12, question (name + 4), and per record a
+    compressed name pointer (2), type, class, TTL and length (10) and the
+    strings, each up to 255 octets with a length byte. RFC 7208 §3.4: the
+    SPF query's answer "SHOULD remain small enough" to fit in 512 octets,
+    and every TXT record at the name counts."""
+    qname = len(name.rstrip(".")) + 2
+    size = 12 + qname + 4
+    for r in records:
+        n = len(r.encode("utf-8"))
+        size += 2 + 10 + n + max(1, -(-n // 255))
+    return size
+
+
 def check_spf(domain):
-    """SPF record for `domain`.
+    """SPF record for `domain`. 3.5.60: with txt_size, the size of the
+    domain's TXT answer (RFC 7208 §3.4)."""
+    records = resolve(domain, "TXT")
+    out = _check_spf_records(domain, records)
+    if records and not resolve_error(records):
+        out["txt_size"] = txt_answer_size(domain, records)
+    return out
+
+
+def _check_spf_records(domain, records):
+    """SPF record for `domain`, from its TXT records.
 
     record_count is how many TXT records start with v=spf1. RFC 7208 §3.2
     allows one: with two or more, evaluation is a permanent error and
     receivers treat the domain as having no usable SPF.
     """
-    records = resolve(domain, "TXT")
     err = resolve_error(records)
     if err:
         return {"status": "error", "error": err, "record": None, "lookup_count": None}
@@ -1079,7 +1103,20 @@ def check_dmarc(domain):
 
     result["rua_external"] = _dmarc_external_reports(result.get("inherited_from") or domain,
                                                      result.get("rua") or [])
+    # 3.5.60: where failure reports go (RFC 9991).
+    result["ruf_outside"] = _ruf_outside(result.get("inherited_from") or domain, result.get("ruf") or [])
     return result
+
+
+def _ruf_outside(policy_domain, ruf):
+    """3.5.60: the domains outside the policy domain's organization that
+    ruf= sends failure reports to ([] when all are its own)."""
+    org = _org_domain(policy_domain) or policy_domain
+    dests = set()
+    for uri in ruf:
+        if uri.lower().startswith("mailto:") and "@" in uri:
+            dests.add(uri[7:].split("!", 1)[0].strip().rsplit("@", 1)[1].lower().rstrip("."))
+    return sorted(x for x in dests if (_org_domain(x) or x) != org)
 
 
 def _dmarc_external_reports(policy_domain, rua):
@@ -4166,6 +4203,51 @@ def check_www_apex_unification(domain):
 
 # ── security.txt ──────────────────────────────────────────────────────────────
 
+_REDIRECT_CODES = (301, 302, 303, 307, 308)
+
+
+def check_change_password(domain):
+    """3.5.60: /.well-known/change-password (W3C, "A Well-Known URL for
+    Changing Passwords"): the server "should redirect" it to the page where
+    users change their password, so password managers can send them there.
+
+    Two requests, at once, without following redirects: the URL itself,
+    and a /.well-known/ path that can't exist. A site that answers both the
+    same way (everything redirects to the home page, or every path returns
+    200) tells us nothing, so no outcome.
+
+    Returns {"outcome": "present"|"missing"|None, "status", "location",
+    "control_status", "error"}.
+    """
+    import secrets
+    wait = float(_http_timeout) if site_is_slow(domain) else 2.0
+    timeout = httpx.Timeout(wait, connect=_http_connect_timeout)
+
+    def get(path):
+        try:
+            r = _http_get(f"https://{domain}{path}", verify=False, allow_redirects=False, timeout=timeout)
+            return r.status_code, r.headers.get("location"), None
+        except Exception as e:                  # noqa: BLE001 — any failure: no outcome
+            return None, None, str(e) or type(e).__name__
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f1 = ex.submit(get, "/.well-known/change-password")
+        f2 = ex.submit(get, f"/.well-known/vendor-audit-no-such-resource-{secrets.token_hex(4)}")
+    (status, location, err), (c_status, c_location, _c_err) = f1.result(), f2.result()
+    out = {"outcome": None, "status": status, "location": location, "control_status": c_status, "error": err}
+    if status is None:
+        return out
+    if status in _REDIRECT_CODES and location:
+        if not (c_status in _REDIRECT_CODES and c_location == location):
+            out["outcome"] = "present"
+    elif 200 <= status < 300:
+        if c_status is not None and not 200 <= c_status < 300:
+            out["outcome"] = "present"
+    elif status in (404, 410):
+        out["outcome"] = "missing"
+    return out
+
+
 def check_security_txt(domain):
     """Fetch security.txt and extract Contact / Policy / Expires.
 
@@ -4883,6 +4965,10 @@ def check_server_header(domain, _cached_response=None):
             "public_key_pins":     h.get("Public-Key-Pins") or h.get("Public-Key-Pins-Report-Only"),
             "expect_ct":           h.get("Expect-CT"),
             "date":                h.get("Date"),
+            # 3.5.60: compression (RFC 9110 §8.4).
+            "content_encoding":    h.get("Content-Encoding"),
+            "content_type":        h.get("Content-Type"),
+            "body_bytes":          len(resp._body_chunk) if hasattr(resp, "_body_chunk") else len(body),
             "cache_control":       h.get("Cache-Control"),
             "expires":             h.get("Expires"),
             "content_length_hdr":  cl_hdr,
@@ -6962,6 +7048,8 @@ class _DeepHTMLParser(HTMLParser):
         self._in_anchor     = False
         self._button_text   = []
         self._anchor_text   = []
+        self._anchor_href   = ""
+        self.privacy_link   = None   # 3.5.60: first link whose text or address says "privacy"
         self._labels        = set()  # all `for=` attribute values
         self._inputs_with_id = []     # input ids that need a matching label
         self._label_depth   = 0      # 3.5.25: inside <label>…</label> (implicit label)
@@ -7009,8 +7097,12 @@ class _DeepHTMLParser(HTMLParser):
         elif tag == "a":
             self._in_anchor = True
             self._anchor_text = []
+            self._anchor_href = a.get("href", "")
             if a.get("aria-label") or a.get("aria-labelledby") or a.get("title"):
                 self._anchor_text = ["[aria]"]
+            if self.privacy_link is None and _PRIVACY_WORDS.search(
+                    " ".join((a.get("href", ""), a.get("aria-label", ""), a.get("title", "")))):
+                self.privacy_link = a.get("href") or "(link)"
         elif tag in ("input", "select", "textarea"):
             if tag == "input" and a.get("type", "text").lower() in ("hidden", "submit", "button", "reset", "image"):
                 return  # not a form field that needs a label
@@ -7062,6 +7154,8 @@ class _DeepHTMLParser(HTMLParser):
             txt = "".join(self._anchor_text).strip()
             if not txt:
                 self.empty_links += 1
+            elif self.privacy_link is None and _PRIVACY_WORDS.search(txt):
+                self.privacy_link = self._anchor_href or "(link)"
             self._in_anchor = False
 
     def handle_data(self, data):
@@ -7078,6 +7172,15 @@ class _DeepHTMLParser(HTMLParser):
         for input_id in self._inputs_with_id:
             if input_id not in self._labels:
                 self.inputs_unlabeled += 1
+
+
+# 3.5.60: "privacy" in a link's text or address, and the word in common
+# languages (Datenschutz, confidentialité, privacidad, privacidade,
+# privacità, privacybeleid, integritet, personvern, tietosuoja,
+# prywatność, ochrana osobních údajů).
+_PRIVACY_WORDS = re.compile(
+    r"privacy|privac|datenschutz|confidentialit|privatsph|integritet|personvern|tietosuoja|prywatno|"
+    r"ochrana-osobnich|ochrana osobn", re.I)
 
 
 def check_page_security_signals(html, page_url, audit_domain):
@@ -7200,6 +7303,8 @@ def check_page_security_signals(html, page_url, audit_domain):
         "inputs_unlabeled":    parser.inputs_unlabeled,
         "empty_buttons":       parser.empty_buttons,
         "empty_links":         parser.empty_links,
+        # 3.5.60
+        "privacy_link":        parser.privacy_link,
         # 3.5.35
         "viewport":            parser.viewport,
         "viewport_blocks_zoom": viewport_blocks_zoom(parser.viewport),
@@ -7738,6 +7843,46 @@ def dnssec_cds_outcome(dnssec):
     if not (d.get("dnskey") and d.get("ad_flag")) or not d.get("cds"):
         return None
     return d["cds"]
+
+
+# ── 3.5.60: SPF size, DMARC failure reports, compression ─────────────────
+def spf_size_outcome(spf):
+    """"too_large" when the domain's TXT answer is over 512 octets (RFC 7208
+    §3.4), "fits" otherwise; None without an SPF record or a size."""
+    spf = spf or {}
+    if spf.get("status") in (None, "missing", "error") or not spf.get("record") or spf.get("txt_size") is None:
+        return None
+    return "too_large" if spf["txt_size"] > 512 else "fits"
+
+
+def dmarc_ruf_outcome(dmarc):
+    """("own"|"external", [outside domains]) for ruf= mailto: addresses
+    (RFC 9991 §7.1: failure reports "may include PII and non-public
+    information"), or None when none are set or none could be read."""
+    d = dmarc or {}
+    if not dmarc_in_effect(d) or d.get("error") or "ruf_outside" not in d:
+        return None
+    if not any(u.lower().startswith("mailto:") and "@" in u for u in d.get("ruf") or []):
+        return None
+    outside = d.get("ruf_outside") or []
+    return ("external" if outside else "own"), outside
+
+
+_COMPRESSED = ("gzip", "br", "zstd", "deflate", "compress")
+
+
+def compression_outcome(server):
+    """"compressed" or "uncompressed" for the home page (RFC 9110 §8.4),
+    rated for an HTML page over 1,400 bytes that answered 200; None
+    otherwise. Lighthouse's "Enable text compression" audit uses the same
+    1.4 KiB floor."""
+    s = server or {}
+    if s.get("error") or s.get("status_code") != 200 or s.get("bot_challenge"):
+        return None
+    if "html" not in (s.get("content_type") or "").lower() or (s.get("body_bytes") or 0) < 1400:
+        return None
+    enc = (s.get("content_encoding") or "").lower()
+    return "compressed" if any(c in enc for c in _COMPRESSED) else "uncompressed"
 
 
 _DMARC_STRENGTH = {"none": 0, "quarantine": 1, "reject": 2}
@@ -8279,6 +8424,10 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             # 3.5.35: authorizing address ranges that are very wide.
             if spf.get("record"):
                 _p("SPF address ranges", "wide" if spf_wide_ranges(spf["record"]) else "narrow")
+            # 3.5.60: the TXT answer's size (RFC 7208 §3.4).
+            outcome = spf_size_outcome(spf)
+            if outcome:
+                _p("SPF record size", outcome)
 
 
     if not dmarc.get("error") and dmarc_discarded(dmarc):
@@ -8314,6 +8463,11 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             sp = dmarc.get("sp")
             if sp is not None:
                 _p("DMARC sp", "none" if sp == "none" else "enforced")
+
+        # 3.5.60: where failure reports go (RFC 9991).
+        ruf_o = dmarc_ruf_outcome(dmarc) if present else None
+        if ruf_o:
+            _p("DMARC failure reports", ruf_o[0])
 
         # 3.5.58: np= (RFC 9989 §4.7) replaces, for subdomains that don't
         # exist, the policy they would otherwise get: sp=, else p=.
@@ -8633,6 +8787,10 @@ def _collect_outcomes(results):
                 _p("HTTP version", "http2")
             elif hv_ver is not None:
                 _p("HTTP version", "http1")
+        # 3.5.60: compression (RFC 9110 §8.4).
+        comp = compression_outcome(srv_h)
+        if comp:
+            _p("Compression", comp)
     else:
         # TLS errored. Distinguish two cases:
         #   1. Hard error (connection refused, cert mismatch, etc.) — the
@@ -8754,6 +8912,11 @@ def _collect_outcomes(results):
             _ORDER = {"strict_or_lax": 2, "none_with_secure": 1, "missing_or_bad": 0}
             worst = min(cookies, key=lambda ck: _ORDER[_ss_outcome(ck)])
             _p("Cookie SameSite", _ss_outcome(worst))
+
+    # ── 3.5.60: /.well-known/change-password ─────────────────────────────────
+    cp = (results.get("change_password") or {}).get("outcome")
+    if cp and not no_web_presence:
+        _p("Change-password URL", cp)
 
     # ── security.txt ──────────────────────────────────────────────────────────
     sectxt = results.get("security_txt", {})
@@ -9259,6 +9422,9 @@ def _collect_outcomes(results):
             _p("Page zoom allowed", "blocked" if a11y["viewport_blocks_zoom"] else "allowed")
         if "title_set" in a11y:
             _p("Page title", "set" if a11y["title_set"] else "missing")
+        # 3.5.60: a link to a privacy policy (CalOPPA, Cal. Bus. & Prof. Code §22577(b)).
+        if "privacy_link" in a11y:
+            _p("Privacy policy link", "found" if a11y["privacy_link"] else "missing")
     # 3.5.35 (deep): the domains the page loads scripts from.
     sd_outcome = script_domains_outcome(results.get("script_domains"))
     if sd_outcome and not no_web_presence:
@@ -9469,7 +9635,9 @@ DEEP_ONLY_CHECKS = {"DANE TLSA on MX", "STARTTLS-MX", "Subresource Integrity",
                     # 3.5.25
                     "Mail server certificates", "Third-party scripts", "Image alt text", "Form labels",
                     # 3.5.35
-                    "Forms submit over HTTPS", "Page zoom allowed", "Page title", "Script source domains"}
+                    "Forms submit over HTTPS", "Page zoom allowed", "Page title", "Script source domains",
+                    # 3.5.60
+                    "Privacy policy link"}
 SSL_ONLY_CHECKS = {"SSL Labs grade"}
 
 

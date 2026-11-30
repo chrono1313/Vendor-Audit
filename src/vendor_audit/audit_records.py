@@ -90,6 +90,8 @@ _TOPIC = {
     "SPF mechanisms": "spf",
     "DMARC single record": "dmarc",
     "DMARC external reports": "dmarc",
+    "SPF record size": "spf", "DMARC failure reports": "dmarc", "Compression": "http_version",
+    "Privacy policy link": "page_analysis", "Change-password URL": "security_txt",
     "MX hosts resolve": "mx",
     "MX reverse DNS": "mx", "MX reverse DNS matches": "mx",
     "Null MX on no-mail domain": "mx",
@@ -194,6 +196,9 @@ _STANDARD = {
     "SPF mechanisms": "RFC 7208 §4.6.4, §5.5",
     "DMARC single record": "RFC 9989 §4.10",
     "DMARC external reports": "RFC 9990 §4",
+    "SPF record size": "RFC 7208 §3.4", "DMARC failure reports": "RFC 9991",
+    "Compression": "RFC 9110 §8.4", "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
+    "Change-password URL": "W3C A Well-Known URL for Changing Passwords",
     "MX hosts resolve": "RFC 5321 §5.1",
     "MX reverse DNS": "M3AAWG; RFC 1912 §2.1",
     "MX reverse DNS matches": "M3AAWG; RFC 1912 §2.1",
@@ -465,6 +470,52 @@ _CHECK_TEXT = {
         "summaries; many have a free tier. If the address is at another domain, that domain must authorize it "
         "(see \"DMARC external reports\")."),
     # 3.5.58
+    # 3.5.60
+    "SPF record size": (
+        "Email systems look up your SPF record with a DNS query for your domain's TXT records, and the answer "
+        "holds every TXT record there, including verification codes for other services. RFC 7208 §3.4 says it "
+        "\"SHOULD remain small enough\" to fit in one 512-octet DNS packet.",
+        "A larger answer needs a fallback to TCP or EDNS. RFC 7208 §3.4 warns that where that fails, because of a "
+        "firewall or old software, SPF \"may be silently ignored\", so email you send can fail SPF and is more "
+        "likely to land in spam or be rejected.",
+        "Remove TXT records you no longer need, such as old domain-verification codes, and shorten the SPF record "
+        "itself, for example by replacing several ip4: entries with an include: from your email provider."),
+    "DMARC failure reports": (
+        "ruf= asks email systems to send a failure report for each message that fails DMARC (RFC 9991).",
+        "RFC 9991 §7.1: failure reports \"may include PII and non-public information (NPI) from messages that fail "
+        "to authenticate\", and can expose the whole message. Sent to another organization, such as a DMARC "
+        "reporting service, they hand it the addresses and content of email from your customers and partners, "
+        "and of forged email too. Many large providers no longer send them, and aggregate reports (rua=) are the "
+        "recommended way to see your DMARC results.",
+        "Remove ruf= unless you need message-level reports, or send them to a mailbox in your own domain. If a "
+        "service receives them for you, check that its contract covers that data."),
+    "Compression": (
+        "Web servers can compress pages before sending them (gzip, Brotli or Zstandard, RFC 9110 §8.4), and every "
+        "current browser asks for it.",
+        "An HTML page usually shrinks to a quarter of its size or less, so an uncompressed page takes longer to "
+        "arrive, most noticeably on mobile and slow connections, and uses more of your bandwidth. Google's "
+        "Lighthouse flags it as \"Enable text compression\".",
+        "Turn on gzip or Brotli for text responses (HTML, CSS, JavaScript, JSON) in your web server or CDN: in "
+        "nginx, gzip on; in Apache, mod_deflate; most CDNs have a setting."),
+    "Privacy policy link": (
+        "A link from your home page to your privacy policy, found by the word \"privacy\" (or its translation) in "
+        "the link's text or address.",
+        "California's Online Privacy Protection Act (CalOPPA) requires a commercial website that collects "
+        "personal information from California residents to \"conspicuously post\" a privacy policy, which "
+        "includes a text link on the home page containing the word \"privacy\" (Cal. Bus. & Prof. Code "
+        "§22577(b)). Other privacy laws, such as the GDPR, also expect the policy to be easy to find. Vendor "
+        "Audit reads only your home page, so a policy linked from elsewhere isn't seen.",
+        "Add a link with the word \"Privacy\" to your home page, usually in the footer, pointing to your privacy "
+        "policy."),
+    "Change-password URL": (
+        "/.well-known/change-password is a standard address that redirects to the page where users change their "
+        "password (W3C, \"A Well-Known URL for Changing Passwords\", an Editor's Draft).",
+        "Password managers, including those built into Safari, Chrome and Firefox, use it to send users straight "
+        "to your change-password page when a password is weak, reused or found in a breach. Without it, users "
+        "have to find the page themselves, and fewer of them change the password. It only matters for sites "
+        "with accounts.",
+        "Redirect /.well-known/change-password (302 or 303) to your change-password page, or to your sign-in "
+        "page if users must sign in first."),
     "DMARC np": (
         "np= sets the DMARC policy for subdomains that don't exist in your DNS, such as invoices.yourdomain.com "
         "when you never created it (RFC 9989 §4.7). Without it, they follow sp=, or p= when sp= isn't set.",
@@ -1714,6 +1765,34 @@ def _ev_delegation(G):
     return out
 
 
+def _ev_spf_size(G):
+    s = G("spf")
+    return _kv(("TXT answer size", f'{s["txt_size"]} octets (fits in one packet up to 512)' if s.get("txt_size") else None))
+
+
+def _ev_ruf(G):
+    d = G("dmarc")
+    return _list("ruf= addresses", d.get("ruf")) + _list("Outside your organization", d.get("ruf_outside"))
+
+
+def _ev_compression(G):
+    s = G("server_header")
+    return _kv(("Content-Encoding", s.get("content_encoding") or "none"),
+               ("Content-Type", s.get("content_type")),
+               ("Page size (uncompressed)", f'{s["body_bytes"]:,} bytes' if s.get("body_bytes") else None))
+
+
+def _ev_privacy(G):
+    a = G("page_signals").get("a11y") or {}
+    return _kv(("Privacy policy link", a.get("privacy_link") or "none found on the home page"))
+
+
+def _ev_change_password(G):
+    c = G("change_password")
+    return _kv(("/.well-known/change-password", c.get("status")), ("Redirects to", c.get("location")),
+               ("A made-up /.well-known/ address answered", c.get("control_status")))
+
+
 def _ev_ns_tcp(G):
     tcp = G("ns_health").get("tcp") or {}
     return _list("Answers over TCP, by nameserver", [f"{h}: {'yes' if ok else 'no'}" for h, ok in tcp.items()])
@@ -1811,6 +1890,8 @@ _EVIDENCE = {
     "DNSSEC DS digest": _ev_ds, "Nameserver delegation match": _ev_delegation,
     "Nameserver SOA serials": _ev_serials,
     "Nameservers over TCP": _ev_ns_tcp, "Nameserver EDNS": _ev_ns_edns,
+    "SPF record size": _ev_spf_size, "DMARC failure reports": _ev_ruf, "Compression": _ev_compression,
+    "Privacy policy link": _ev_privacy, "Change-password URL": _ev_change_password,
     "DNSSEC signature expiry": _ev_dnssec_sigs, "DNSSEC RSA key size": _ev_dnssec_rsa,
     "DNSSEC CDS/CDNSKEY": _ev_cds,
     "Nameservers on IPv6": _ev_infra("ns"), "Nameserver networks": _ev_infra("ns"),

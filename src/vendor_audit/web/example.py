@@ -35,6 +35,7 @@ FILENAME = "vendor-audit-example-report"
 # Checks that only apply when something this vendor doesn't have is in
 # place. Every other check in rubric.json must be rated from results().
 NOT_RATED = {
+    "DMARC failure reports": "only rated when ruf= is set; this vendor asks for aggregate reports only",
     "DNSSEC signature expiry": "only rated for a DNSSEC-signed zone; this vendor's isn't signed",
     "DNSSEC RSA key size": "only rated for a DNSSEC-signed zone with an RSA key; this vendor's isn't signed",
     "DNSSEC CDS/CDNSKEY": "only rated when DNSSEC validates; this vendor's isn't signed",
@@ -78,6 +79,8 @@ def results(now: datetime | None = None) -> dict:
         "stack": ["PHP", "WordPress"], "csp": None, "csp_report_only": None, "csp_quality": "missing",
         "public_key_pins": None, "expect_ct": None,
         "cache_control": "no-store, no-cache, must-revalidate", "expires": "Thu, 19 Nov 1981 08:52:00 GMT",
+        # 3.5.60
+        "status_code": 200, "content_type": "text/html; charset=UTF-8", "content_encoding": None, "body_bytes": 61234,
     }
     tls = {
         "error": None, "version": "TLSv1.3", "cert_names_match": True,
@@ -95,7 +98,7 @@ def results(now: datetime | None = None) -> dict:
         "spf": {"status": "softfail",
                 "record": "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
                 "lookup_count": 6, "record_count": 1, "void_lookups": 0, "uses_ptr": False,
-                "missing_includes": []},
+                "missing_includes": [], "txt_size": 236},
         "dmarc": {"present": True, "policy": "quarantine", "pct": None, "sp": "none", "ruf": [],
                   "rua": [f"mailto:dmarc@{d}"], "record_count": 1, "inherited_from": None,
                   "record": f"v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@{d}", "rua_external": [],
@@ -175,6 +178,7 @@ def results(now: datetime | None = None) -> dict:
                          "final_url": f"https://{d}/.well-known/security.txt",
                          "canonical": [f"https://{d}/.well-known/security.txt"]},
         "error_page": error_page,
+        "change_password": {"outcome": "missing", "status": 404, "location": None, "control_status": 404, "error": None},
         "cors": {"outcome": "no_cors"},
         "clock": {"outcome": "in_sync", "skew_seconds": 0.4, "server_time": now.strftime("%Y-%m-%d %H:%M:%S UTC")},
         "page_signals": {"parsed": True, "sri_outcome": "external_without_sri", "mixed_outcome": "none",
@@ -185,7 +189,8 @@ def results(now: datetime | None = None) -> dict:
                                   "images_missing_alt": 2, "inputs_total": 3, "inputs_unlabeled": 0,
                                   "viewport": "width=device-width, initial-scale=1, maximum-scale=1",
                                   "viewport_blocks_zoom": True,
-                                  "title_set": True, "title": "Sample Vendor — Payroll for small teams"}},
+                                  "title_set": True, "title": "Sample Vendor — Payroll for small teams",
+                                  "privacy_link": "/privacy-policy/"}},
         "script_domains": {"checked": ["googletagmanager.com", "jsdelivr.net"], "untrusted": [],
                            "missing": [], "unknown": []},
         # End-of-life: judged live against the bundled end-of-life data.

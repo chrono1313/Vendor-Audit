@@ -1826,3 +1826,93 @@ def test_dns_batch_3_5_59():
     for label in want:
         what, why, fix = ar.explanation_for(label)
         check(what and why and fix, f"{label} has what/why/fix")
+
+
+def test_batch_2_3_5_60():
+    """3.5.60: SPF answer size (RFC 7208 §3.4), DMARC failure reports
+    (RFC 9991), compression (RFC 9110 §8.4), privacy policy link (CalOPPA)
+    and /.well-known/change-password (W3C)."""
+    from test_findings import sample
+
+    # SPF answer size.
+    check(ac.txt_answer_size("example.com", ["x" * 50]) == 12 + 13 + 4 + 2 + 10 + 50 + 1, "one short record")
+    check(ac.txt_answer_size("example.com", ["x" * 300]) == 12 + 13 + 4 + 2 + 10 + 300 + 2, "a record split in two strings")
+    spf = {"status": "softfail", "record": "v=spf1 ~all"}
+    check(ac.spf_size_outcome({**spf, "txt_size": 512}) == "fits", "512 fits")
+    check(ac.spf_size_outcome({**spf, "txt_size": 513}) == "too_large", "513 doesn't")
+    check(ac.spf_size_outcome({"status": "missing", "txt_size": 900}) is None, "no SPF record, no row")
+    with mock.patch.object(ac, "resolve", return_value=["v=spf1 include:_spf.example.net ~all", "google-site-verification=" + "a" * 400]):
+        got = ac.check_spf("example.com")
+    check(got["txt_size"] > 450 and got["status"] == "softfail", f"check_spf measures every TXT record: {got.get('txt_size')}")
+
+    # DMARC failure reports.
+    with mock.patch.object(ac, "_org_domain", side_effect=lambda x: ".".join(x.split(".")[-2:])):
+        check(ac._ruf_outside("example.com", ["mailto:f@example.com", "mailto:f@mail.example.com!10m"]) == [], "own domain")
+        check(ac._ruf_outside("example.com", ["mailto:f@example.com", "mailto:x@reports.uriports.com"]) == ["reports.uriports.com"],
+              "another organization")
+    base = {"present": True, "policy": "reject", "record_count": 1}
+    check(ac.dmarc_ruf_outcome({**base, "ruf": [], "ruf_outside": []}) is None, "no ruf=, no row")
+    check(ac.dmarc_ruf_outcome({**base, "ruf": ["mailto:f@example.com"], "ruf_outside": []}) == ("own", []), "ruf own")
+    check(ac.dmarc_ruf_outcome({**base, "ruf": ["mailto:x@r.example.net"], "ruf_outside": ["r.example.net"]})[0] == "external",
+          "ruf external")
+
+    # Compression.
+    page = {"status_code": 200, "content_type": "text/html; charset=utf-8", "body_bytes": 20000}
+    check(ac.compression_outcome({**page, "content_encoding": "gzip"}) == "compressed", "gzip")
+    check(ac.compression_outcome({**page, "content_encoding": "br"}) == "compressed", "brotli")
+    check(ac.compression_outcome({**page, "content_encoding": None}) == "uncompressed", "none")
+    check(ac.compression_outcome({**page, "body_bytes": 900}) is None, "a tiny page isn't rated")
+    check(ac.compression_outcome({**page, "status_code": 404}) is None, "only a 200 page")
+    check(ac.compression_outcome({**page, "content_type": "application/json"}) is None, "only HTML")
+    check(ac.compression_outcome({**page, "bot_challenge": True}) is None, "not a bot-defence page")
+
+    # Privacy policy link.
+    def link(html):
+        return ac.check_page_security_signals(html, "https://example.com/", "example.com")["a11y"]["privacy_link"]
+    check(link('<a href="/legal/privacy-policy">Legal</a>') == "/legal/privacy-policy", "by address")
+    check(link('<a href="/legal">Privacy Policy</a>') == "/legal", "by text")
+    check(link('<a href="/datenschutz">Datenschutzerklärung</a>') == "/datenschutz", "German")
+    check(link('<a href="/about">About</a><a href="/terms">Terms</a>') is None, "none")
+    check("Privacy policy link" in ac.DEEP_ONLY_CHECKS, "deep scans only (it reads the page)")
+
+    # /.well-known/change-password.
+    import httpx
+
+    def run(main, control):
+        def fake_get(url, **kw):
+            st, loc = main if "change-password" in url else control
+            if st is None:
+                raise httpx.ConnectError("refused")
+            return httpx.Response(st, headers={"Location": loc} if loc else {})
+        with mock.patch.object(ac, "_http_get", side_effect=fake_get):
+            return ac.check_change_password("example.com")["outcome"]
+    check(run((302, "/account/password"), (404, None)) == "present", "redirects")
+    check(run((302, "/"), (302, "/")) is None, "everything redirects home: can't tell")
+    check(run((200, None), (404, None)) == "present", "a page of its own")
+    check(run((200, None), (200, None)) is None, "every path answers 200: can't tell")
+    check(run((404, None), (404, None)) == "missing", "missing")
+    check(run((403, None), (403, None)) is None, "blocked: no outcome")
+    check(run((None, None), (None, None)) is None, "unreachable: no outcome")
+
+    # Rated and rendered.
+    d = sample()
+    d["spf"] = {**d["spf"], "txt_size": 700}
+    d["dmarc"] = {**base, "sp": None, "pct": None, "rua": ["mailto:d@example.com"], "ruf": ["mailto:x@r.example.net"],
+                  "ruf_outside": ["r.example.net"], "record": "v=DMARC1; p=reject"}
+    d["server_header"] = {**d.get("server_header", {}), **page, "content_encoding": None}
+    d["change_password"] = {"outcome": "missing", "status": 404}
+    d.setdefault("security_txt", {"present": False, "contact": [], "error": None})
+    got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+    want = {"SPF record size": ("low", "too_large"), "DMARC failure reports": ("info", "external"),
+            "Compression": ("low", "uncompressed"), "Change-password URL": ("info", "missing")}
+    for label, w in want.items():
+        check(got.get(label) == w, f"{label}: {got.get(label)}, want {w}")
+    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+                                                                  "2026-11-29T00:00:00Z", "3.5.60")))
+    for words in ("TXT answer is 700 octets, over the 512", "DMARC failure reports (ruf=) go to r.example.net",
+                  "is sent without compression", "No /.well-known/change-password (optional)"):
+        check(words in t, f"report says: {words}")
+    from vendor_audit import audit_records as ar
+    for label in list(want) + ["Privacy policy link"]:
+        what, why, fix = ar.explanation_for(label)
+        check(what and why and fix, f"{label} has what/why/fix")

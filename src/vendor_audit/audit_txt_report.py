@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.59"
+__version__ = "3.5.60"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -449,6 +449,11 @@ _CRITICALITY_RANK_TABLE = {
     "DMARC pct":                    25,
     "DMARC sp":                     26,
     "DMARC np":                     26,
+    "SPF record size":              28,
+    "DMARC failure reports":        92,
+    "Compression":                  60,
+    "Privacy policy link":         111,
+    "Change-password URL":          95,
     "DMARC rua reporting":          27,
     "DMARC external reports":       27,
     "SPF lookup count":             28,
@@ -1751,6 +1756,16 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 check=chk + "SPF single record"))
         elif n_spf == 1:
             out.append(_status("pass", "One SPF record published", check=chk + "SPF single record"))
+        # 3.5.60: the TXT answer's size (RFC 7208 §3.4).
+        from .audit_checks import spf_size_outcome
+        size_o = spf_size_outcome(spf)
+        if size_o == "fits":
+            out.append(_status("pass", f"Your SPF answer fits in one DNS packet ({spf['txt_size']} of 512 octets)",
+                               check=chk + "SPF record size"))
+        elif size_o == "too_large":
+            out.append(_status("warn", f"Your domain's TXT answer is {spf['txt_size']} octets, over the 512 that fit in "
+                               "one DNS packet — some email systems skip your SPF record, so email you send can "
+                               "fail SPF (RFC 7208 §3.4)", check=chk + "SPF record size"))
         if "void_lookups" in spf:
             missing_inc = spf.get("missing_includes") or []
             voids = spf.get("void_lookups") or 0
@@ -1913,6 +1928,16 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             else:
                 out.append(_st("warn",
                     "No rua= tag — you can't see who sends email in your name, or which of your own email fails (RFC 9989 §4.7)", check=chk + "DMARC rua reporting"))
+            # 3.5.60: failure reports (RFC 9991).
+            from .audit_checks import dmarc_ruf_outcome
+            ruf_o = dmarc_ruf_outcome(dmarc)
+            if ruf_o and ruf_o[0] == "own":
+                out.append(_st("pass", "DMARC failure reports (ruf=) go to your own domain",
+                               check=chk + "DMARC failure reports"))
+            elif ruf_o:
+                out.append(_st("info", f"DMARC failure reports (ruf=) go to {', '.join(ruf_o[1])} — they can include "
+                               "addresses and content from email that fails DMARC (RFC 9991 §7.1)",
+                               check=chk + "DMARC failure reports"))
 
             # 3.5.25: alignment modes (RFC 9989 §4.4); 3.5.19: not for a
             # domain that sends no mail.
@@ -3327,6 +3352,16 @@ def _render_http_section(data):
     elif hv.get("error"):
         parts.append(_status("info",
             f"HTTP version check failed: {hv['error']}", check="HTTP version"))
+    # 3.5.60: compression (RFC 9110 §8.4).
+    from .audit_checks import compression_outcome
+    comp = compression_outcome(server)
+    if comp == "compressed":
+        parts.append(_status("pass", f"Your home page is sent compressed ({server.get('content_encoding')})",
+                             check="Compression"))
+    elif comp == "uncompressed":
+        parts.append(_status("warn", f"Your home page ({server.get('body_bytes') // 1024} KB) is sent without "
+                             "compression — it downloads more slowly, especially on mobile connections",
+                             check="Compression"))
 
     # 3.4: HTTPS (SVCB) DNS record, RFC 9460.
     https_rr = r.get("https_rr") or {}
@@ -4060,6 +4095,16 @@ def _render_security_txt_section(data):
         parts.append(_status("warn", "No security.txt — researchers who find a problem on your site have no clear way "
                              "to tell you (RFC 9116)", check="security.txt"))
 
+    # 3.5.60: /.well-known/change-password (W3C).
+    cp = data.results.get("change_password") or {}
+    if cp.get("outcome") == "present":
+        where = f" (redirects to {cp['location']})" if cp.get("location") else ""
+        parts.append(_status("pass", f"/.well-known/change-password works{where} — password managers can send your "
+                             "users straight to your change-password page", check="Change-password URL"))
+    elif cp.get("outcome") == "missing":
+        parts.append(_status("info", "No /.well-known/change-password (optional) — password managers can't send your "
+                             "users straight to the page for changing their password", check="Change-password URL"))
+
     return "\n".join(parts)
 
 
@@ -4349,6 +4394,15 @@ def _render_page_analysis_section(data):
             parts.append(_status("pass", "The form on the page submits over HTTPS" if n_forms == 1
                                  else f"All {n_forms} forms on the page submit over HTTPS",
                                  check="Forms submit over HTTPS"))
+    # 3.5.60: a privacy policy link (CalOPPA).
+    a_pp = page.get("a11y") or {}
+    if "privacy_link" in a_pp:
+        if a_pp["privacy_link"]:
+            parts.append(_status("pass", f"Privacy policy link: {a_pp['privacy_link']}", check="Privacy policy link"))
+        else:
+            parts.append(_status("info", "No privacy policy link found on your home page — California law (CalOPPA) "
+                                 "expects sites that collect personal information to link one from the home page",
+                                 check="Privacy policy link"))
     third = page.get("third_party_origins", []) or []
     if third:
         parts.append(_status("info",
