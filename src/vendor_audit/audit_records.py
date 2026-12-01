@@ -358,11 +358,14 @@ _CHECK_TEXT = {
     "Certificate lifetime": (
         "How long the site's TLS certificate is valid, from issue to expiry.",
         "A long-lived certificate usually means renewal is done by hand, and a stolen key stays useful for longer. The maximum lifetime public CAs may issue drops to 100 days on March 15, 2027 and to 47 days on March 15, 2029 (CA/Browser Forum Ballot SC081v3), so manual renewal will soon mean doing it every few weeks, and one missed renewal makes browsers block your site.",
-        "Issue certificates through an automated client (ACME) with a lifetime of 90 days or less."),
+        "Issue certificates through an automated client (ACME) with a lifetime of 90 days or less, or put your "
+        "site behind a CDN or managed hosting provider that issues and renews certificates for you. If one "
+        "already serves your site, switch to its managed certificates instead of one you uploaded."),
     "Certificate renewal": (
         "How much of the certificate's lifetime is left.",
         "Automated renewal replaces a certificate well before it expires. One that is nearly spent suggests renewal is manual or has failed, and once it expires, browsers block your site with a full-page warning.",
-        "Renew the certificate now, then automate renewal so it happens well before expiry."),
+        "Renew the certificate now, then automate renewal so it happens well before expiry, or put your site "
+        "behind a CDN or managed hosting provider that renews certificates for you."),
     "Certificate name match": (
         "The certificate must list the name the visitor asked for.",
         "When it doesn't, browsers show a full-page warning in place of your site, and apps and scripts refuse to connect, unless the certificate covers the other form of the name (www or bare), which browsers quietly accept.",

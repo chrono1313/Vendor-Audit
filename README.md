@@ -423,6 +423,17 @@ turned on once, under Settings → Actions → General.
 Releases already in the files expire on schedule without a refresh. The
 refresh is what teaches the audit about releases published since
 (`tests/test_eol_data.py` fails once the data is a year old).
+
+### Cloudflare beacon hash
+
+The site's Content-Security-Policy allows Cloudflare's Web Analytics beacon
+by its hash. When Cloudflare ships a new beacon, browsers block it until the
+hash is updated, and analytics stop without any error on the site. Check it
+from anywhere that reaches the site:
+
+```bash
+python3 tools/check_beacon_hash.py   # exit 0: current; 1: prints the new CF_BEACON_HASH line
+```
 Entries without an `endoflife` block are curated by hand and cite a `source`:
 projects with no published policy, and projects whose own maintainers have
 declared them discontinued (Moment.js, CryptoJS, oidc-client-js and others).

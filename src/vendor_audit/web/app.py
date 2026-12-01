@@ -636,9 +636,9 @@ def front_page_figures():
 # Firefox 116, Safari 15.6). Beacon version 2024.11.0. When Cloudflare
 # updates the beacon, browsers block it (analytics stop, the console logs
 # a CSP error) until this is updated. Cloudflare only inserts the tag for
-# browser-like requests, so read the current value with:
-#   curl -s --compressed -A 'Mozilla/5.0 Chrome/131.0' -H 'Accept: text/html' \
-#     https://vendoraudit.org/ | grep -o 'integrity="[^"]*"'
+# browser-like requests. 3.5.64: tools/check_beacon_hash.py reads the live
+# page, compares its hash with this one, and prints the new line if it
+# changed.
 CF_BEACON_HASH = "'sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw=='"
 
 
