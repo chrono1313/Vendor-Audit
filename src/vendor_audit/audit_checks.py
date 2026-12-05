@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.64"
+__version__ = "3.5.65"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -3364,6 +3364,9 @@ _OID_NAMES = {
 }
 _EC_CURVE_BITS = {"1.2.840.10045.3.1.7": 256, "1.3.132.0.34": 384, "1.3.132.0.35": 521,
                   "1.3.132.0.10": 256, "1.2.840.10045.3.1.1": 192, "1.3.132.0.33": 224}
+# 3.5.65: the curve's name, for the P-256 findings.
+_EC_CURVE_NAMES = {"1.2.840.10045.3.1.7": "P-256", "1.3.132.0.34": "P-384", "1.3.132.0.35": "P-521",
+                   "1.3.132.0.10": "secp256k1", "1.2.840.10045.3.1.1": "P-192", "1.3.132.0.33": "P-224"}
 
 
 def _der(buf, i):
@@ -3412,7 +3415,7 @@ def _cert_key_info(der):
     alg_parts = _der_children(der, alg[1], alg[2])
     key_oid = _oid(der, alg_parts[0][1], alg_parts[0][2])
     kind = _OID_NAMES.get(key_oid, key_oid)
-    bits = None
+    bits = curve = None
     if kind == "rsaEncryption":
         kind = "RSA"
         _t, ms, me = _der_children(der, key[1] + 1, key[2])[0]      # skip unused-bits byte
@@ -3421,12 +3424,74 @@ def _cert_key_info(der):
     elif kind == "ecPublicKey":
         kind = "EC"
         if len(alg_parts) > 1 and alg_parts[1][0] == 0x06:
-            bits = _EC_CURVE_BITS.get(_oid(der, alg_parts[1][1], alg_parts[1][2]))
+            curve_oid = _oid(der, alg_parts[1][1], alg_parts[1][2])
+            bits = _EC_CURVE_BITS.get(curve_oid)
+            curve = _EC_CURVE_NAMES.get(curve_oid)
     elif kind == "Ed25519":
         bits = 256
     elif kind == "Ed448":
         bits = 456
-    return {"cert_key_type": kind, "cert_key_bits": bits, "cert_sig_alg": _OID_NAMES.get(sig, sig)}
+    return {"cert_key_type": kind, "cert_key_bits": bits, "cert_key_curve": curve,
+            "cert_sig_alg": _OID_NAMES.get(sig, sig)}
+
+
+def _cert_subject_name(der):
+    """3.5.65: the subject's commonName (or organizationName) of a DER
+    certificate, for naming CA certificates in the evidence. None when
+    it has neither."""
+    _t, cs, ce = _der(der, 0)
+    tbs = _der_children(der, cs, ce)[0]
+    fields = _der_children(der, tbs[1], tbs[2])
+    if fields and fields[0][0] == 0xA0:
+        fields = fields[1:]
+    found = {}
+    for _s, ss, se in _der_children(der, fields[4][1], fields[4][2]):     # RDNSequence
+        for _a, as_, ae in _der_children(der, ss, se):                    # AttributeTypeAndValue
+            parts = _der_children(der, as_, ae)
+            if len(parts) == 2 and parts[0][0] == 0x06:
+                oid = _oid(der, parts[0][1], parts[0][2])
+                found.setdefault(oid, der[parts[1][1]:parts[1][2]].decode("utf-8", "replace"))
+    return found.get("2.5.4.3") or found.get("2.5.4.10")
+
+
+def _chain_ders(ssock, verified=True):
+    """3.5.65: the certificate chain as DER bytes, leaf first. The public
+    get_verified_chain / get_unverified_chain came in Python 3.13; the
+    _ssl methods behind them exist in 3.10-3.12 too. [] when neither works."""
+    name = "get_verified_chain" if verified else "get_unverified_chain"
+    try:
+        if hasattr(ssock, name):
+            return list(getattr(ssock, name)() or [])
+        chain = getattr(ssock._sslobj, name)() or []
+        return [c.public_bytes(ssl._ssl.ENCODING_DER) for c in chain]
+    except Exception:                   # noqa: BLE001 — no chain is "not read", not a TLS failure
+        return []
+
+
+def _ca_keys(ders):
+    """3.5.65: [{"name", "key", "curve"}] for each CA certificate in a
+    chain (every certificate after the leaf, the root included)."""
+    out = []
+    for der in ders[1:]:
+        try:
+            info = _cert_key_info(der)
+            name = _cert_subject_name(der)
+        except Exception:               # noqa: BLE001 — an odd certificate is skipped
+            continue
+        kind, bits, curve = info["cert_key_type"], info["cert_key_bits"], info["cert_key_curve"]
+        key = f"EC {curve}" if curve else (f"{kind} {bits}-bit" if bits else str(kind))
+        out.append({"name": name or "(no name)", "key": key, "curve": curve})
+    return out
+
+
+def ca_key_outcome(tls):
+    """3.5.65: "p256" when a CA certificate in the chain has a P-256 key
+    (Chrome distrusts these chains from March 15, 2027), "ok", or None
+    when the chain wasn't read."""
+    keys = tls.get("ca_keys")
+    if not keys:
+        return None
+    return "p256" if any(k.get("curve") == "P-256" for k in keys) else "ok"
 
 
 def _cert_aki(der):
@@ -3589,7 +3654,9 @@ def check_tls_legacy(domain, port=443):
     "accepted", "refused", "unreachable", "unprobed"; {"rc4", "des3", "cbc"},
     each "accepted", "refused" or "unreachable", with "<key>_suite" naming
     the suite the server chose; and "pq": "offered", "not_offered" or
-    "unreachable", with "pq_group" naming the group (3.5.25)."""
+    "unreachable", with "pq_group" naming the group (3.5.25); and
+    "classic": the group the server picks from P-384, X25519 and P-256
+    when offered in that order, named in "classic_group" (3.5.65)."""
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -3608,6 +3675,7 @@ def check_tls_legacy(domain, port=443):
         "des3": (tls_hello.cipher_probe, (domain, tls_hello.DES3_SUITES, port, _LEGACY_PROBE_TIMEOUT)),
         "cbc":  (tls_hello.cipher_probe, (domain, tls_hello.CBC_SUITES, port, _LEGACY_PROBE_TIMEOUT)),
         "pq":   (tls_hello.pq_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),
+        "classic": (tls_hello.classic_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),   # 3.5.65
     }
     with ThreadPoolExecutor(max_workers=len(contexts) + len(raw)) as ex:
         futs = {k: ex.submit(_tls_probe, domain, port, ctx) for k, ctx in contexts.items()}
@@ -3622,7 +3690,7 @@ def check_tls_legacy(domain, port=443):
         if r.get("suite"):
             out[f"{k}_suite"] = r["suite"]
         if r.get("group"):
-            out["pq_group"] = r["group"]
+            out[f"{k}_group"] = r["group"]
     return out
 
 
@@ -3689,7 +3757,9 @@ def _check_tls_once(domain, port=443):
         # Public key and signature of the leaf certificate (3.4)
         "cert_key_type":      None,    # 'RSA' | 'EC' | 'Ed25519' | 'Ed448' | other
         "cert_key_bits":      None,
+        "cert_key_curve":     None,    # 'P-256' | 'P-384' | … for EC keys (3.5.65)
         "cert_sig_alg":       None,    # e.g. 'sha256WithRSAEncryption'
+        "ca_keys":            None,    # [{"name", "key", "curve"}] for the CA certificates (3.5.65)
     }
 
     try:
@@ -3752,6 +3822,15 @@ def _check_tls_once(domain, port=443):
                     matched, names = _cert_matches_domain(domain, cert)
                     result["cert_names_match"] = matched
                     result["cert_san_names"]   = names
+
+                # 3.5.65: the keys of the CA certificates. Chrome blocks a
+                # chain with any P-256 CA key from March 15, 2027. The
+                # chain OpenSSL verified is the one a browser would most
+                # likely build; the chain the server sent stands in when
+                # it can't be read.
+                ders = _chain_ders(ssock, verified=True) or _chain_ders(ssock, verified=False)
+                if len(ders) > 1:
+                    result["ca_keys"] = _ca_keys(ders)
 
                 # ── Chain completeness inspection ────────────────────────
                 # get_verified_chain / get_unverified_chain were added in
@@ -8458,18 +8537,25 @@ def _cbc_outcome(legacy):
 
 
 def _pq_outcome(legacy):
-    """3.5.25: hybrid post-quantum key exchange offered in TLS 1.3."""
-    return {"offered": "offered", "not_offered": "not_offered"}.get(legacy.get("pq"))
+    """3.5.25: hybrid post-quantum key exchange offered in TLS 1.3.
+    3.5.65: "not_offered_p256" when there is none and the server picks
+    P-256 even with P-384 offered first."""
+    out = {"offered": "offered", "not_offered": "not_offered"}.get(legacy.get("pq"))
+    if out == "not_offered" and legacy.get("classic_group") == "P-256":
+        return "not_offered_p256"
+    return out
 
 
 def _cert_key_outcome(tls):
-    """The leaf certificate's key size: "strong", "weak_key", or None when
-    the key wasn't read."""
+    """The leaf certificate's key size: "strong", "weak_key", "p256"
+    (3.5.65), or None when the key wasn't read."""
     kind, bits = tls.get("cert_key_type"), tls.get("cert_key_bits")
     if not kind:
         return None
     if (kind == "RSA" and bits is not None and bits < 2048) or (kind == "EC" and bits is not None and bits < 256):
         return "weak_key"
+    if kind == "EC" and tls.get("cert_key_curve") == "P-256":
+        return "p256"                   # 3.5.65: a newly reported weakness
     return "strong"
 
 
@@ -8527,6 +8613,21 @@ def _delegation_outcome(ns_health):
 # DNSKEY algorithms fit for signing (RFC 8624, RFC 9905): RSASHA256,
 # ECDSAP256SHA256, ECDSAP384SHA384, ED25519, ED448.
 _DNSSEC_MODERN_ALGS = {8, 13, 14, 15, 16}
+
+
+def dnssec_alg_outcome(dom):
+    """"modern", "p256" (3.5.65: the only current algorithm is
+    ECDSAP256SHA256, 13), "not_recommended" (RSASHA512, 10),
+    "deprecated", or None when the zone isn't signed. A zone that also
+    carries another current key (during a rollover) validates through it."""
+    algs = set(dom.get("algorithms") or [])
+    if not (dom.get("dnskey") and algs):
+        return None
+    if algs & (_DNSSEC_MODERN_ALGS - {13}):
+        return "modern"
+    if 13 in algs:
+        return "p256"
+    return "not_recommended" if 10 in algs else "deprecated"
 
 
 def _soa_issues(soa):
@@ -8978,14 +9079,9 @@ def _collect_outcomes(results):
         # 8624 forbids 1, 3, 6 and 12: validators treat a zone signed only
         # with those as unsigned. A zone that also carries a modern key
         # (during a rollover) validates through it.
-        algs = set(dom_d.get("algorithms") or [])
-        if dom_d.get("dnskey") and algs:
-            if algs & _DNSSEC_MODERN_ALGS:
-                _p("DNSSEC algorithm", "modern")
-            elif 10 in algs:
-                _p("DNSSEC algorithm", "not_recommended")
-            else:
-                _p("DNSSEC algorithm", "deprecated")
+        outcome = dnssec_alg_outcome(dom_d)
+        if outcome:
+            _p("DNSSEC algorithm", outcome)
         # 3.5.12: the DS digest in the parent zone.
         outcome = _ds_digest_outcome(dom_d) if dom_d.get("dnskey") else None
         if outcome:
@@ -9038,6 +9134,9 @@ def _collect_outcomes(results):
         outcome = _cert_sig_outcome(tls)
         if outcome:
             _p("Certificate signature", outcome)
+        outcome = ca_key_outcome(tls)          # 3.5.65
+        if outcome:
+            _p("Certificate CA key", outcome)
 
         lifetime = tls.get("cert_lifetime_days")
         if lifetime is not None:

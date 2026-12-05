@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.64"
+__version__ = "3.5.65"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -492,6 +492,7 @@ _CRITICALITY_RANK_TABLE = {
     "Cert chain completeness":      45,
     "Certificate key size":         45,
     "Certificate signature":        45,
+    "Certificate CA key":           45,
     "Cert covers www variant":      46,
     "Certificate lifetime":         47,
     "Certificate renewal":          47,   # about to lapse — same tier as lifetime
@@ -2504,11 +2505,16 @@ def _render_dns_section(data):
                                  "detected (RFC 4033)", check="DNSSEC"))
         algs = dom_d.get("algorithms") or []
         if dom_d.get("dnskey") and algs:
-            from .audit_checks import _DNSSEC_MODERN_ALGS
+            from .audit_checks import dnssec_alg_outcome
+            alg_o = dnssec_alg_outcome(dom_d)
             names = ", ".join(f"{a} ({_DNSSEC_ALG_NAMES.get(a, 'unknown')})" for a in algs)
-            if set(algs) & _DNSSEC_MODERN_ALGS:
+            if alg_o == "modern":
                 parts.append(_status("pass", f"Signing algorithm: {names}", check="DNSSEC algorithm"))
-            elif 10 in algs:
+            elif alg_o == "p256":
+                parts.append(_status("warn", f"Signing algorithm: {names} — P-256, which has a newly reported "
+                                     "weakness; roll to algorithm 14 (P-384) when your DNS provider offers it",
+                                     check="DNSSEC algorithm"))
+            elif alg_o == "not_recommended":
                 parts.append(_status("warn", f"Signing algorithm: {names} — not recommended for signing (RFC 9904)",
                                      check="DNSSEC algorithm"))
             else:
@@ -3206,13 +3212,25 @@ def _render_tls_section(data):
             parts.append(_status("warn", "No post-quantum key exchange (X25519MLKEM768, RFC 10024) — traffic recorded "
                                  "today can be decrypted once its key exchange is broken",
                                  check="Post-quantum key exchange"))
+        elif po == "not_offered_p256":
+            parts.append(_status("warn", "No post-quantum key exchange (X25519MLKEM768, RFC 10024), and your server "
+                                 "picks P-256, which has a newly reported weakness — traffic recorded today can be "
+                                 "decrypted once its key exchange is broken",
+                                 sub_lines=["Offered P-384, X25519 and P-256, in the order Firefox now uses"],
+                                 check="Post-quantum key exchange"))
 
         ko, so = _cert_key_outcome(tls), _cert_sig_outcome(tls)
         kind, bits, sig = tls.get("cert_key_type"), tls.get("cert_key_bits"), tls.get("cert_sig_alg") or "?"
         key = f"{kind} {bits}-bit" if bits else str(kind)
+        if tls.get("cert_key_curve"):
+            key = f"{key} ({tls['cert_key_curve']})"
         if ko == "weak_key":
             parts.append(_status("fail", f"Certificate key {key} — below 2048-bit RSA or 256-bit EC; an attacker who "
                                  "factors it can impersonate your site",
+                                 check="Certificate key size"))
+        elif ko == "p256":
+            parts.append(_status("warn", f"Certificate key {key} — P-256 has a newly reported weakness; request a "
+                                 "P-384 or RSA 3072-bit key at your next renewal",
                                  check="Certificate key size"))
         elif ko:
             parts.append(_status("pass", f"Certificate key {key}", check="Certificate key size"))
@@ -3222,6 +3240,19 @@ def _render_tls_section(data):
                                  check="Certificate signature"))
         elif so:
             parts.append(_status("pass", f"Certificate signed with {sig}", check="Certificate signature"))
+        # 3.5.65: P-256 CA keys, which Chrome distrusts from March 15, 2027.
+        from .audit_checks import ca_key_outcome
+        cao = ca_key_outcome(tls)
+        ca_p256 = [k["name"] for k in tls.get("ca_keys") or [] if k.get("curve") == "P-256"]
+        if cao == "p256":
+            parts.append(_status("fail", f"P-256 key in your certificate's chain ({', '.join(ca_p256)}) — Chrome "
+                                 "stops trusting these chains on March 15, 2027, and its visitors will see a "
+                                 "full-page warning instead of your site",
+                                 sub_lines=["Get a replacement certificate from a CA that uses P-384 or RSA"],
+                                 check="Certificate CA key"))
+        elif cao == "ok":
+            parts.append(_status("pass", "No P-256 key among the certificate authorities in your chain",
+                                 check="Certificate CA key"))
 
         names_match = tls.get("cert_names_match")
         san_names   = tls.get("cert_san_names", []) or []

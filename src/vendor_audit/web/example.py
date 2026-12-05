@@ -88,7 +88,10 @@ def results(now: datetime | None = None) -> dict:
         "error": None, "version": "TLSv1.3", "cert_names_match": True,
         "cert_issued": _day(issued), "cert_expires": _day(expires), "cert_lifetime_days": 90,
         "cert_remaining_pct": 66.7, "cert_remaining_seconds": 60 * 86400, "chain_status": "complete",
-        "cert_key_type": "EC", "cert_key_bits": 256, "cert_sig_alg": "ecdsa-with-SHA384",
+        "cert_key_type": "EC", "cert_key_bits": 256, "cert_key_curve": "P-256", "cert_sig_alg": "ecdsa-with-SHA384",
+        # 3.5.65
+        "ca_keys": [{"name": "R12", "key": "RSA 2048-bit", "curve": None},
+                    {"name": "ISRG Root X1", "key": "RSA 4096-bit", "curve": None}],
         "cert_issuer": "R12", "cert_sans": [d, f"www.{d}"],
         "cert_aki": "00B529F22D8E6F31E89B4CAD783EFADCE90CD1D2",      # Let's Encrypt R12 (CCADB)
         "cipher": "TLS_AES_256_GCM_SHA384", "forward_secrecy": True,
@@ -158,7 +161,8 @@ def results(now: datetime | None = None) -> dict:
         "tls": tls,
         "tls_legacy": {"tls1_0": "refused", "tls1_1": "refused", "static_rsa": "refused", "null_cipher": "refused",
                        "rc4": "refused", "des3": "refused", "cbc": "accepted",
-                       "cbc_suite": "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "pq": "not_offered"},
+                       "cbc_suite": "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "pq": "not_offered",
+                       "classic": "chosen", "classic_group": "X25519"},
         "cert_variant": {"outcome": "covers"},
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
                  "preload_directive": False, "preloaded": False},

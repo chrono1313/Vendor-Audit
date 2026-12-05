@@ -247,3 +247,31 @@ def pq_probe(host, port=443, timeout=1.5):
         else:
             out["result"] = "not_offered"
     return out
+
+
+# 3.5.65: the classic (non-hybrid) group, offered in the order Firefox has
+# used since December 2026 when hybrid key exchange isn't available.
+CLASSIC_ORDER = [0x0018, 0x001D, 0x0017]                     # secp384r1, x25519, secp256r1
+CLASSIC_NAMES = {0x0018: "P-384", 0x001D: "X25519", 0x0017: "P-256"}
+
+
+def classic_probe(host, port=443, timeout=1.5):
+    """Which classic key-exchange group does the server pick in TLS 1.3
+    when offered P-384, X25519 and P-256, in that order? One connection,
+    no key share, so the server names its pick in a HelloRetryRequest.
+
+    {"result": "chosen" | "refused" | "unreachable", "group": name or None}"""
+    got = _exchange(host, port, client_hello(host, TLS13_SUITES, tls13=True, groups=CLASSIC_ORDER), timeout)
+    out = {"result": "unreachable", "group": None}
+    if got[0] == "refused" or (got[0] == "reply" and got[1] == "alert"):
+        out["result"] = "refused"
+    elif got[0] == "reply" and got[2] == 2:
+        try:
+            sh = parse_server_hello(got[3])
+        except (IndexError, ValueError):
+            return out
+        ks = sh["extensions"].get(0x0033) or b""
+        group = int.from_bytes(ks[:2], "big") if len(ks) >= 2 else None
+        if sh["hrr"] and group in CLASSIC_NAMES:
+            out.update(result="chosen", group=CLASSIC_NAMES[group])
+    return out

@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.64",
+  "rubric_version": "3.5.65",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -191,6 +191,7 @@
       "Cert chain completeness",
       "Certificate key size",
       "Certificate signature",
+      "Certificate CA key",
       "HSTS",
       "HSTS max-age",
       "HSTS includeSubDomains",
@@ -1508,6 +1509,10 @@
         "pass",
         "DNSSEC signs with a current algorithm"
       ],
+      "p256": [
+        "low",
+        "DNSSEC signs with P-256 (algorithm 13), which has a newly reported weakness — roll to algorithm 14 (P-384) when your DNS provider offers it"
+      ],
       "not_recommended": [
         "low",
         "DNSSEC signs with RSASHA512 (algorithm 10), which is not recommended for signing (RFC 9904)"
@@ -1698,11 +1703,15 @@
     "Certificate key size": {
       "strong": [
         "pass",
-        "Certificate key is at least 2048-bit RSA or 256-bit EC"
+        "Certificate key is strong enough (RSA 2048-bit or larger, or EC P-384 or larger)"
       ],
       "weak_key": [
         "high",
         "Your certificate's key is too short (under 2048-bit RSA or 256-bit EC) — an attacker who factors it can impersonate your site"
+      ],
+      "p256": [
+        "low",
+        "Your certificate key uses P-256, which has a newly reported weakness — request a P-384 or RSA 3072-bit key at your next renewal"
       ]
     },
     "Certificate signature": {
@@ -1713,6 +1722,16 @@
       "weak_signature": [
         "high",
         "Your certificate is signed with SHA-1 or MD5 — browsers reject it, and such signatures can be forged"
+      ]
+    },
+    "Certificate CA key": {
+      "ok": [
+        "pass",
+        "No certificate authority in your chain uses a P-256 key"
+      ],
+      "p256": [
+        "high",
+        "A certificate authority in your chain uses a P-256 key — Chrome stops trusting these chains on March 15, 2027, and its visitors will see a full-page warning instead of your site"
       ]
     },
     "CSP object-src": {
@@ -1883,6 +1902,10 @@
       "not_offered": [
         "low",
         "No post-quantum key exchange — traffic recorded today can be decrypted once its key exchange is broken"
+      ],
+      "not_offered_p256": [
+        "low",
+        "No post-quantum key exchange, and your server picks P-256, which has a newly reported weakness — traffic recorded today can be decrypted once its key exchange is broken"
       ]
     },
     "Known-vulnerable libraries": {

@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 120 checks in one to two seconds, and `--deep` adds 14 more
+A default run makes 121 checks in one to two seconds, and `--deep` adds 14 more
 and 3–5 seconds. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
 it runs one domain at a time and adds 1–2 minutes per domain, because SSL
@@ -144,7 +144,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 135 checks in six categories: 120 run on every scan, 14 more
+Vendor Audit has 136 checks in six categories: 121 run on every scan, 14 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -177,7 +177,8 @@ servers' addresses, plus mail servers on IPv6. ASN is reported for context only.
 
 **TLS** — Cert validity, SAN coverage, lifetime (91 days or less reads as
 automated issuance), renewal headroom (under 10% of the lifetime left is
-overdue), name match, `www`-variant coverage, key size and signature, TLS 1.3
+overdue), name match, `www`-variant coverage, key size and signature, P-256
+certificate authority keys (distrusted by Chrome from March 15, 2027), TLS 1.3
 support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA and NULL
 ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2,
 post-quantum key exchange (ML-KEM, RFC 10024), HSTS (presence, `includeSubDomains`, preload list, `max-age`

@@ -381,8 +381,10 @@ def test_dnssec_algorithm_and_soa():
                    "domain": {"dnskey": True, "ad_flag": True, "algorithms": [5]}}
     check(findings(d).get("DNSSEC algorithm") == "medium", "SHA-1 only → medium")
     check(line(detail(d), "MEDIUM", "5 (RSASHA1) — must not be used"), "algorithm line reads MEDIUM")
+    d["dnssec"]["domain"]["algorithms"] = [5, 14]
+    check(findings(d).get("DNSSEC algorithm") == "pass", "a rollover to 14 validates")
     d["dnssec"]["domain"]["algorithms"] = [5, 13]
-    check(findings(d).get("DNSSEC algorithm") == "pass", "a rollover to 13 validates")
+    check(findings(d).get("DNSSEC algorithm") == "low", "a rollover to 13 is P-256 → low (3.5.65)")
     d["dnssec"]["domain"]["algorithms"] = [10]
     check(findings(d).get("DNSSEC algorithm") == "low", "RSASHA512 → low")
 
@@ -2120,3 +2122,101 @@ def test_retries_and_timeouts_3_5_63():
     flat = " ".join(t.split())
     check("The HTTPS connection to your site was reset, on both tries (by the site, or a network between it and "
           "Vendor Audit)" in flat, "the reset is described as seen")
+
+
+# 3.5.65: test certificates made with openssl for this test (public certificates only).
+_P256_CA_PEM = """-----BEGIN CERTIFICATE-----
+MIIBwDCCAUWgAwIBAgIUV9qH5jO7gIG8TaWT1p4/PUxxmlQwCgYIKoZIzj0EAwIw
+GTEXMBUGA1UEAwwOVGVzdCBSb290IFAzODQwHhcNMjYxMjA1MjAyMzM1WhcNMjcw
+MTA0MjAyMzM1WjAhMR8wHQYDVQQDDBZUZXN0IEludGVybWVkaWF0ZSBQMjU2MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExlao0QmZVc45XveQCNT85qY2R/7FVjJ3
+ALKnsJS3mmKzNPBv3Xsg7qEMy9hSnDM+aq0xxp2owu7y6yih0rcq7qNjMGEwDwYD
+VR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFC4FQOl81j52
+0p8Rmt78EDgoCaN1MB8GA1UdIwQYMBaAFHXNJVSRxyPgD6R3BZ83gt5VMyQbMAoG
+CCqGSM49BAMCA2kAMGYCMQCYiHNcjYENFv/mGQcIlNwD/67Db6+CqgydYqLGjuAT
+a3S/ILZXDQtQCHcNo4inuZ0CMQDtKGJoUCCEszeRmLICa9RU53WqMNDCQDNPVciI
+MC0n7E0iQylgdzeJW0OOFsl0J7g=
+-----END CERTIFICATE-----"""
+_P384_LEAF_PEM = """-----BEGIN CERTIFICATE-----
+MIIBzzCCAVWgAwIBAgIUV9qH5jO7gIG8TaWT1p4/PUxxmlUwCgYIKoZIzj0EAwIw
+GTEXMBUGA1UEAwwOVGVzdCBSb290IFAzODQwHhcNMjYxMjA1MjAyMzM2WhcNMjYx
+MjI1MjAyMzM2WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwdjAQBgcqhkjOPQIBBgUr
+gQQAIgNiAASciH05/D3Z/XnmAjeZcnUdSvMIfCXMEQIM3Gg4dbYVbfpkjvMHB6Oo
+QK/BkAH3hgddYiDDXa373XL/K3tBGSycj1dMMVJrEl4zP8t9qulZFQ4Cs1uXgO5R
+VPaUys7GXAujYzBhMBQGA1UdEQQNMAuCCWxvY2FsaG9zdDAJBgNVHRMEAjAAMB8G
+A1UdIwQYMBaAFHXNJVSRxyPgD6R3BZ83gt5VMyQbMB0GA1UdDgQWBBTObz3SEkJr
+s+csnReI11/TUBkY8jAKBggqhkjOPQQDAgNoADBlAjBUYdnquY+JLcaQ9sh1Kgp8
+lSTV5JK+7DFUD/mO1GKycLgQ4XqytpS1NozczkyeDbICMQDXBlSB1tiyiH9SeFhI
+js6sDHiZjb9ktF27Vb2A/sNdYvYwkO0EYXJ8YpABYcLwUTA=
+-----END CERTIFICATE-----"""
+
+
+def test_p256_3_5_65():
+    """3.5.65: P-256 CA keys in the chain (Chrome distrusts them from March 15,
+    2027), and P-256 in the leaf key, DNSSEC algorithm 13 and key exchange."""
+    import ssl as _ssl
+    from test_findings import sample
+
+    ca = _ssl.PEM_cert_to_DER_cert(_P256_CA_PEM)
+    leaf = _ssl.PEM_cert_to_DER_cert(_P384_LEAF_PEM)
+    check(ac._cert_key_info(ca)["cert_key_curve"] == "P-256", "the CA key is read as P-256")
+    check(ac._cert_key_info(leaf)["cert_key_curve"] == "P-384", "the leaf key is read as P-384")
+    check(ac._cert_subject_name(ca) == "Test Intermediate P256", f"CA name: {ac._cert_subject_name(ca)}")
+    keys = ac._ca_keys([leaf, ca])
+    check(keys == [{"name": "Test Intermediate P256", "key": "EC P-256", "curve": "P-256"}], f"CA keys: {keys}")
+    check(ac._ca_keys([leaf]) == [], "a leaf alone has no CA keys")
+    check(ac.ca_key_outcome({"ca_keys": keys}) == "p256", "a P-256 CA → p256")
+    check(ac.ca_key_outcome({"ca_keys": [{"name": "R12", "key": "RSA 2048-bit", "curve": None}]}) == "ok", "RSA CA → ok")
+    check(ac.ca_key_outcome({"ca_keys": None}) is None, "chain not read → no row")
+
+    check(ac._cert_key_outcome({"cert_key_type": "EC", "cert_key_bits": 256, "cert_key_curve": "P-256"}) == "p256", "P-256 leaf")
+    check(ac._cert_key_outcome({"cert_key_type": "EC", "cert_key_bits": 384, "cert_key_curve": "P-384"}) == "strong", "P-384 leaf")
+    check(ac._cert_key_outcome({"cert_key_type": "EC", "cert_key_bits": 256}) == "strong", "curve unknown: not guessed")
+    check(ac._cert_key_outcome({"cert_key_type": "RSA", "cert_key_bits": 2048}) == "strong", "RSA 2048")
+
+    alg = ac.dnssec_alg_outcome
+    check(alg({"dnskey": True, "algorithms": [13]}) == "p256", "13 → p256")
+    check(alg({"dnskey": True, "algorithms": [13, 14]}) == "modern", "13 with 14 → modern")
+    check(alg({"dnskey": True, "algorithms": [8]}) == "modern", "8 → modern")
+    check(alg({"dnskey": True, "algorithms": [10]}) == "not_recommended", "10")
+    check(alg({"dnskey": False, "algorithms": [13]}) is None, "unsigned → none")
+
+    check(ac._pq_outcome({"pq": "not_offered", "classic": "chosen", "classic_group": "P-256"}) == "not_offered_p256", "no PQ, P-256")
+    check(ac._pq_outcome({"pq": "not_offered", "classic": "chosen", "classic_group": "X25519"}) == "not_offered", "no PQ, X25519")
+    check(ac._pq_outcome({"pq": "offered", "classic": "chosen", "classic_group": "P-256"}) == "offered", "PQ offered")
+
+    # The classic-group probe reads the group a HelloRetryRequest names.
+    from vendor_audit import tls_hello as th
+    def hrr(group):
+        exts = th._ext(0x002B, th._u16(0x0304)) + th._ext(0x0033, th._u16(group))
+        return th._u16(0x0303) + th.HRR_RANDOM + b"\x00" + th._u16(0x1301) + b"\x00" + th._vec16(exts)
+    for group, name in ((0x0017, "P-256"), (0x0018, "P-384"), (0x001D, "X25519")):
+        with mock.patch.object(th, "_exchange", return_value=("reply", "handshake", 2, hrr(group))):
+            check(th.classic_probe("example.com") == {"result": "chosen", "group": name}, f"HRR names {name}")
+    with mock.patch.object(th, "_exchange", return_value=("reply", "alert", 70)):
+        check(th.classic_probe("example.com")["result"] == "refused", "TLS 1.2-only server: refused")
+    sent = th.client_hello("example.com", th.TLS13_SUITES, tls13=True, groups=th.CLASSIC_ORDER)
+    check(bytes.fromhex("0006001800 1d0017".replace(" ", "")) in sent, "P-384, X25519, P-256 offered in that order")
+
+    # Rated and reported.
+    d = sample()
+    d["tls"].update(cert_key_type="EC", cert_key_bits=256, cert_key_curve="P-256",
+                    ca_keys=[{"name": "Test Intermediate P256", "key": "EC P-256", "curve": "P-256"},
+                             {"name": "Test Root", "key": "EC P-384", "curve": "P-384"}])
+    d["tls_legacy"] = {**(d.get("tls_legacy") or {}), "pq": "not_offered", "classic": "chosen", "classic_group": "P-256"}
+    d["dnssec"] = {"tld": {"signed": True, "tld": "com"}, "domain": {"dnskey": True, "ad_flag": True, "algorithms": [13]}}
+    got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+    check(got.get("Certificate CA key") == ("high", "p256"), f"CA key: {got.get('Certificate CA key')}")
+    check(got.get("Certificate key size") == ("low", "p256"), f"leaf: {got.get('Certificate key size')}")
+    check(got.get("DNSSEC algorithm") == ("low", "p256"), f"DNSSEC: {got.get('DNSSEC algorithm')}")
+    check(got.get("Post-quantum key exchange") == ("low", "not_offered_p256"), f"kex: {got.get('Post-quantum key exchange')}")
+    text = detail(d)
+    check(line(text, "HIGH", "P-256 key in your certificate's chain (Test Intermediate P256)"), "CA line reads HIGH")
+    check(line(text, "LOW", "P-256 has a newly reported weakness"), "leaf line reads LOW")
+    check(line(text, "LOW", "13 (ECDSAP256SHA256)"), "DNSSEC line reads LOW")
+    check(line(text, "LOW", "No post-quantum key exchange (X25519MLKEM768, RFC 10024), and"), "kex line reads LOW")
+    from vendor_audit import audit_records as ar
+    for key in (("Certificate key size", "p256"), ("DNSSEC algorithm", "p256"),
+                ("Post-quantum key exchange", "not_offered_p256")):
+        check(key in ar._OUTCOME_TEXT and "newly reported weakness" not in ar._OUTCOME_TEXT[key][2], f"text for {key}")
+    check("Certificate CA key" in ar._CHECK_TEXT, "CA key check text")

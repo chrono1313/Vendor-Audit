@@ -116,7 +116,7 @@ _TOPIC = {
     "Legacy TLS disabled": "tls",
     "Forward secrecy": "tls", "Obsolete ciphers": "tls", "TLS 1.2 CBC ciphers": "tls",
     "Post-quantum key exchange": "tls",
-    "Certificate key size": "tls", "Certificate signature": "tls",
+    "Certificate key size": "tls", "Certificate signature": "tls", "Certificate CA key": "tls",
     "CSP object-src": "csp",
     "CSP base-uri": "csp",
     "security.txt location": "security_txt",
@@ -236,6 +236,7 @@ _STANDARD = {
     "Post-quantum key exchange": "RFC 10024; NIST FIPS 203",
     "Certificate key size": "CA/B Forum BR §6.1.5",
     "Certificate signature": "CA/B Forum BR §7.1.3.2",
+    "Certificate CA key": "Chrome Root Program, December 3, 2026",
     "CSP object-src": "CSP Level 3",
     "CSP base-uri": "CSP Level 3",
     "security.txt location": "RFC 9116 §3",
@@ -679,7 +680,7 @@ _CHECK_TEXT = {
     "DNSSEC algorithm": (
         "The algorithm your zone's DNSSEC keys sign with. Since RFC 9904 (2025), the recommended algorithms are listed in IANA's DNS Security Algorithm Numbers registry.",
         "RFC 9905 §2 says the SHA-1 algorithms, RSASHA1 (5) and RSASHA1-NSEC3-SHA1 (7), \"MUST NOT be used\" for signing, and that validating resolvers must treat them \"as unsupported, rendering responses insecure\". A zone signed only with one gets no DNSSEC protection, so forged answers for your domain can't be detected. RSASHA512 (10) still works but is \"NOT RECOMMENDED\" for signing.",
-        "Roll the keys over to ECDSAP256SHA256 (algorithm 13), Ed25519 (15) or RSASHA256 (8). Most DNS providers do this with a setting change; if your registrar holds a DS record, it changes with the keys."),
+        "Roll the keys over to ECDSAP384SHA384 (algorithm 14), or RSASHA256 (8) with a key of 3072 bits or more. Most DNS providers do this with a setting change; if your registrar holds a DS record, it changes with the keys."),
     "SOA timers": (
         "The SOA record's timers tell secondary nameservers how often to refresh the zone, when to give up on the primary, and how long resolvers keep a 'does not exist' answer.",
         "An expire under a week means secondary nameservers stop answering for your domain if the primary is down that long, and a long negative TTL (the minimum field) keeps a name you just added \"not found\" for a day or more for resolvers that looked it up before.",
@@ -731,11 +732,25 @@ _CHECK_TEXT = {
     "Certificate key size": (
         "The size of the certificate's public key.",
         "An attacker who factors a short RSA key can impersonate your site with a certificate browsers accept. Public CAs stopped issuing keys under 2048 bits years ago (CA/Browser Forum Baseline Requirements §6.1.5), so one usually means a private CA or a very old certificate.",
-        "Issue a new certificate with an RSA 2048-bit or larger key, or ECDSA P-256."),
+        "Issue a new certificate with an ECDSA P-384 key, or an RSA key of 3072 bits or more."),
     "Certificate signature": (
         "The hash the certificate authority signed the certificate with.",
         "A SHA-1 or MD5 signature can be forged, and browsers reject both, so visitors see a warning in place of your site. Public CAs stopped using them years ago, so one usually means a private CA or a very old certificate.",
         "Get a new certificate from a CA that signs with SHA-256 or stronger."),
+    # 3.5.65
+    "Certificate CA key": (
+        "The keys of the certificate authorities (CAs) in your certificate's chain: the intermediate that "
+        "signed your certificate, and the certificates above it. From March 15, 2027, Chrome blocks any "
+        "certificate whose chain includes a CA key on the P-256 elliptic curve.",
+        "After that date, Chrome visitors see a full-page security warning instead of your site, even if your "
+        "certificate hasn't expired. Chrome is moving this fast because of a newly reported weakness in P-256. "
+        "In December 2026 the NSA told U.S. national security systems to stop using every elliptic curve "
+        "except P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some "
+        "cryptography currently in use\". Mozilla said it is evaluating ways to move away from \"weaker "
+        "cryptosystems like P-256\". The weakness hasn't been published.",
+        "Before March 15, 2027, get a replacement certificate whose chain has no P-256 CA key, from a CA that "
+        "uses P-384 or RSA. If a CDN or managed hosting provider issues your certificate, check whether it has "
+        "already switched."),
     "CSP object-src": (
         "object-src controls what <object> and <embed> elements may load.",
         "Left open, an attacker who can inject HTML can load script through them and get around script-src.",
@@ -785,8 +800,8 @@ _CHECK_TEXT = {
         "NIST SP 800-131A Rev. 2 (Table 2) lists RSA keys under 2048 bits as \"Disallowed\" for creating "
         "signatures, because breaking them is within reach of a well-funded attacker. Someone who breaks your "
         "key can sign forged DNS answers for your domain that every DNSSEC-checking resolver accepts.",
-        "Roll to a new key of 2048 bits or more, or move to ECDSA P-256 (algorithm 13), which is shorter, "
-        "faster and recommended (RFC 9904). Most DNS providers do this with one setting."),
+        "Roll to a new key of 3072 bits or more, or move to ECDSA P-384 (algorithm 14), which is shorter "
+        "and faster. Most DNS providers do this with one setting."),
     "DNSSEC CDS/CDNSKEY": (
         "CDS and CDNSKEY records (RFC 7344, RFC 8078) let your zone tell your registry which DS record it should "
         "publish, so DS updates can happen automatically.",
@@ -886,7 +901,37 @@ _CHECK_TEXT["IPv6 IRR/RIS"] = _CHECK_TEXT["IPv4 IRR/RIS"]
 _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot continue. Visitors who click "
                  "through, and apps and scripts that skip the check, lose the protection a certificate gives "
                  "against someone on the network impersonating the site.")
+# 3.5.65: why a P-256 key matters, shared by the three Low findings.
+_P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 2026 it was dropped on months' "
+             "notice: the NSA told U.S. national security systems to stop using every elliptic curve except "
+             "P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some "
+             "cryptography currently in use\"; Chrome set a date to stop trusting P-256 certificate authorities, "
+             "citing \"emerging attacks\"; and Mozilla said it is evaluating ways to move away from \"weaker "
+             "cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit "
+             "isn't known.")
 _OUTCOME_TEXT = {
+    # 3.5.65
+    ("Certificate key size", "p256"): (
+        "Your certificate's key uses the P-256 elliptic curve. Browsers still accept it, but they and the NSA "
+        "are moving away from it.",
+        "If P-256's newly reported weakness lets someone recover your private key, they can impersonate "
+        "your site. " + _P256_WHY,
+        "Request your next certificate with a P-384 or RSA 3072-bit key. If a provider manages your "
+        "certificate, check its key setting."),
+    ("DNSSEC algorithm", "p256"): (
+        "Your zone's DNSSEC keys sign with ECDSAP256SHA256 (algorithm 13), which uses the P-256 elliptic curve.",
+        "If P-256's newly reported weakness lets someone recover your signing key, they can forge DNS answers "
+        "for your domain, and DNS resolvers that check DNSSEC will accept them. " + _P256_WHY,
+        "Roll your keys to ECDSAP384SHA384 (algorithm 14), or RSASHA256 (algorithm 8) with a 3072-bit key. If "
+        "your registrar holds a DS record, it changes with the keys. If your DNS provider doesn't offer "
+        "algorithm 14, ask when it will."),
+    ("Post-quantum key exchange", "not_offered_p256"): (
+        "Your server doesn't offer hybrid post-quantum key exchange, and when offered P-384, X25519 and P-256, "
+        "in the order Firefox now uses, it picks P-256.",
+        "If P-256's newly reported weakness can be exploited, traffic recorded today can be decrypted, "
+        "including passwords and session cookies. " + _P256_WHY,
+        "Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where that isn't available, make P-384 "
+        "the server's first choice."),
     # 3.5.51
     ("CSP script-src safety", "report_only"): (
         "Your site sends Content-Security-Policy-Report-Only and no enforcing Content-Security-Policy.",
@@ -1839,13 +1884,24 @@ def _ev_tls_legacy(G):
                ("RC4 ciphers", chose("rc4")), ("3DES ciphers", chose("des3")),
                ("CBC ciphers in TLS 1.2", chose("cbc")),
                ("Post-quantum key exchange", (f'{pq.get(l.get("pq"))} ({l["pq_group"]})' if l.get("pq_group")
-                                              else pq.get(l.get("pq")))))
+                                              else pq.get(l.get("pq")))),
+               ("Classic group picked (P-384, X25519, P-256 offered)",
+                l.get("classic_group") or {"refused": "none", "unreachable": "no answer"}.get(l.get("classic"))))
 
 
 def _ev_cert_key(G):
     t = G("tls")
-    return _kv(("Key", f'{t.get("cert_key_type")} {t.get("cert_key_bits")}-bit' if t.get("cert_key_bits")
-                else t.get("cert_key_type")), ("Signature", t.get("cert_sig_alg")))
+    key = (f'{t.get("cert_key_type")} {t.get("cert_key_bits")}-bit' if t.get("cert_key_bits")
+           else t.get("cert_key_type"))
+    if t.get("cert_key_curve"):
+        key = f'{key} ({t["cert_key_curve"]})'
+    return _kv(("Key", key), ("Signature", t.get("cert_sig_alg")))
+
+
+def _ev_ca_keys(G):
+    """3.5.65: each CA certificate in the chain and its key."""
+    return _list("CA certificates in the chain", [f'{k.get("name")}: {k.get("key")}'
+                                                  for k in G("tls").get("ca_keys") or []])
 
 
 def _ev_deprecated_headers(G):
@@ -2065,6 +2121,7 @@ _EVIDENCE = {
     "CAA allows current CA": _ev_caa_issuer,
     "DMARC alignment": _ev_dmarc_alignment, "Mail server certificates": _ev_mail_certs,
     "Certificate key size": _ev_cert_key, "Certificate signature": _ev_cert_key,
+    "Certificate CA key": _ev_ca_keys,
     "CSP object-src": _ev_csp, "CSP base-uri": _ev_csp,
     "security.txt location": _ev_security_txt, "security.txt Canonical": _ev_security_txt,
     "HPKP absent": _ev_deprecated_headers, "Expect-CT absent": _ev_deprecated_headers,
