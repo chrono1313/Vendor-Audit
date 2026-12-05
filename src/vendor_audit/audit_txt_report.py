@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.65"
+__version__ = "3.5.66"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3653,15 +3653,17 @@ def _render_server_disclosure_section(data):
     val = srv.get("server")
     try:
         from .audit_checks import classify_server
-        kind = classify_server(val)
+        kind = classify_server(val, srv.get("cdn"))
     except Exception:
         kind = "unknown"
+    cdn = srv.get("cdn")
 
     if kind == "absent":
-        parts.append(_status("pass", "Server header not present", check="Server header"))
+        parts.append(_status("pass", "Server header not present" + (f" (behind {cdn})" if cdn else ""),
+                             check="Server header"))
     elif kind == "good_proxy":
         parts.append(_status("pass",
-            f"Server: {val} — reverse proxy / CDN", check="Server header"))
+            f"Server: {val} — reverse proxy / CDN" + (f" ({cdn})" if cdn else ""), check="Server header"))
     elif kind == "origin_with_version":
         parts.append(_status("fail",
             f"Server: {val} — reveals your software and version, so attackers can match it to known "

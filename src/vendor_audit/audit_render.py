@@ -32,7 +32,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.65"
+__version__ = "3.5.66"
 
 import sys
 from datetime import datetime, timezone
@@ -499,7 +499,7 @@ def results_to_csv_row(original_domain, audit_domain, results, timestamp):
 
     # ── Server / Web rollup ───────────────────────────────────────────────────
     server_val  = srv.get("server") or ""
-    server_kind = classify_server(server_val) if server_val else "absent"
+    server_kind = classify_server(server_val, srv.get("cdn")) if server_val else "absent"
 
     # ── SSL Labs ──────────────────────────────────────────────────────────────
     ssl_assessed_utc = ""

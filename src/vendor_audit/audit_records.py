@@ -1527,6 +1527,12 @@ def _header(name, key, absent="not sent"):
     return build
 
 
+def _ev_server(G):
+    """3.5.66: the Server header, and the CDN other headers identify."""
+    s = G("server_header")
+    return _kv(("Server header", s.get("server") or "not sent"), ("CDN (from other headers)", s.get("cdn")))
+
+
 def _ev_powered_by(G):
     s = G("server_header")
     return _kv(("X-Powered-By header", s.get("x_powered_by") or "not sent"),
@@ -2068,7 +2074,7 @@ _EVIDENCE = {
     "HTTP version": _ev_http_version, "HTTP→HTTPS redirect": _ev_http_redirect,
     "Redirect first-hop hygiene": _ev_first_hop,
     "www and apex resolve": _ev_www_apex, "www and apex unified": _ev_www_apex,
-    "Server header": _header("Server", "server"),
+    "Server header": _ev_server,
     "X-Powered-By absent": _ev_powered_by,
     "Clickjacking protection": _ev_clickjacking,
     "X-Content-Type-Options": _header("X-Content-Type-Options", "x_content_type"),

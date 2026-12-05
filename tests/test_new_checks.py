@@ -2220,3 +2220,43 @@ def test_p256_3_5_65():
                 ("Post-quantum key exchange", "not_offered_p256")):
         check(key in ar._OUTCOME_TEXT and "newly reported weakness" not in ar._OUTCOME_TEXT[key][2], f"text for {key}")
     check("Certificate CA key" in ar._CHECK_TEXT, "CA key check text")
+
+
+def test_cdn_detection_3_5_66():
+    """3.5.66: more CDN and proxy Server values, and CDNs named by their
+    own response headers."""
+    from test_findings import sample
+    for value, kind in (("CloudFront", "good_proxy"), ("Google Frontend", "good_proxy"), ("gws", "good_proxy"),
+                        ("GSE", "good_proxy"), ("Vercel", "good_proxy"), ("Netlify", "good_proxy"),
+                        ("GitHub.com", "good_proxy"), ("Sucuri/Cloudproxy", "good_proxy"), ("heroku", "good_proxy"),
+                        ("BigIP", "good_proxy"), ("Tengine/Aserver", "good_proxy"),
+                        ("Tengine/2.3.3", "origin_with_version"), ("BigSearch", "unknown"),
+                        ("Server", "unknown")):
+        check(ac.classify_server(value) == kind, f"classify_server({value!r}) -> {ac.classify_server(value)}, want {kind}")
+    # A CDN named by other headers makes an unrecognized, version-less value the CDN's own.
+    check(ac.classify_server("Server", "Amazon CloudFront") == "good_proxy", "amazon.com's Server: Server")
+    check(ac.classify_server("Apache/2.4.62", "Amazon CloudFront") == "origin_with_version", "origin passed through")
+    check(ac.classify_server("Apache", "Cloudflare") == "origin_no_version", "origin name passed through")
+    check(ac.classify_server("MyServer/1.2", "Fastly") == "origin_with_version", "an unknown version stays")
+
+    H = lambda **kw: {k.replace("_", "-"): v for k, v in kw.items()}
+    for headers, cdn in ((H(**{"CF-Ray": "8a1b2c3d4e5f-SJC"}), "Cloudflare"),
+                         ({"X-Amz-Cf-Id": "abc=="}, "Amazon CloudFront"),
+                         ({"Via": "1.1 0123abcd.cloudfront.net (CloudFront)"}, "Amazon CloudFront"),
+                         ({"X-Served-By": "cache-sjc10043-SJC"}, "Fastly"),
+                         ({"X-Served-By": "web-01"}, None),
+                         ({"Akamai-GRN": "0.1234"}, "Akamai"), ({"X-Azure-Ref": "0abc"}, "Azure Front Door"),
+                         ({"X-Vercel-Id": "sfo1::abc"}, "Vercel"), ({"X-NF-Request-Id": "01H"}, "Netlify"),
+                         ({"X-Sucuri-ID": "11004"}, "Sucuri"), ({"X-Iinfo": "1-2-3"}, "Imperva"),
+                         ({"X-CDN": "Incapsula"}, "Imperva"), ({"Via": "1.1 google"}, "Google Cloud"),
+                         ({"Via": "1.1 varnish (Varnish/6.0)"}, None), ({}, None)):
+        import httpx
+        got = ac._cdn_from_headers(httpx.Headers(headers))
+        check(got == cdn, f"{headers}: {got}, want {cdn}")
+
+    d = sample()
+    d["server_header"] = {**d["server_header"], "server": "Server", "cdn": None}
+    check(findings(d).get("Server header") == "low", "an unrecognized value with no CDN is unchanged (low)")
+    d["server_header"]["cdn"] = "Amazon CloudFront"
+    check(findings(d).get("Server header") == "pass", "with a CDN identified it passes")
+    check(line(detail(d), "PASS", "Server: Server — reverse proxy / CDN (Amazon CloudFront)"), "server line names the CDN")

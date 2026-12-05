@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.65"
+__version__ = "3.5.66"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -107,6 +107,9 @@ _FINDINGS = RUBRIC["findings"]
 _THRESH = RUBRIC["thresholds"]
 STRONG_REFERRER_POLICIES = frozenset(RUBRIC["strong_referrer_policies"])
 GOOD_PROXIES   = frozenset(RUBRIC["good_proxies"])
+# 3.5.66: short Server values matched whole, not as part of a longer word:
+# Google's own front ends send "gws" (Search) and "GSE" (Blogger, Sites).
+GOOD_PROXIES_EXACT = frozenset(RUBRIC.get("good_proxies_exact", []))
 ORIGIN_SERVERS = frozenset(RUBRIC["origin_servers"])
 SSL_GRADE_ORDER = list(RUBRIC["ssl_grade_order"])
 
@@ -5232,6 +5235,7 @@ def check_server_header(domain, _cached_response=None):
 
         return {
             "server":              h.get("Server"),
+            "cdn":                 _cdn_from_headers(h),          # 3.5.66
             "x_powered_by":        h.get("X-Powered-By"),
             "x_aspnet_version":    h.get("X-AspNet-Version"),
             "x_aspnetmvc_version": h.get("X-AspNetMvc-Version"),
@@ -5309,7 +5313,7 @@ def check_server_header(domain, _cached_response=None):
         }
 
     _EMPTY = {
-        "server": None, "x_powered_by": None, "final_url": None, "stack": [],
+        "server": None, "cdn": None, "x_powered_by": None, "final_url": None, "stack": [],
         "status_code": None, "bot_challenge": False, "bot_challenge_kind": None,
         "http3_advertised": None, "alt_svc": None,
         "csp": None, "csp_report_only": None, "csp_quality": None, "csp_frame_ancestors": False,
@@ -5398,23 +5402,67 @@ def _plain_error(err):
 # header ("nginx/1.10.3") is a disclosure like any origin server's. Managed
 # CDNs and load balancers (cloudflare, awselb/2.0, ...) are not affected:
 # their version, if any, says nothing about software the site runs.
-_SELF_RUN_PROXIES = ("nginx", "varnish", "squid", "envoy")
+# 3.5.66: F5 BIG-IP and Tengine are run by the site too.
+_SELF_RUN_PROXIES = ("nginx", "varnish", "squid", "envoy", "bigip", "tengine")
 
 
-def classify_server(value):
-    """Returns: 'absent', 'good_proxy', 'origin_no_version', 'origin_with_version', 'unknown'"""
+def classify_server(value, cdn=None):
+    """Returns: 'absent', 'good_proxy', 'origin_no_version', 'origin_with_version', 'unknown'
+
+    3.5.66: cdn names a CDN the response's other headers identify
+    (_cdn_from_headers). A Server value this list doesn't recognize, with
+    no version in it ("Server", as amazon.com sends), is then the CDN's own,
+    so it reads as a proxy. Origin software a CDN passes through
+    ("Apache/2.4.62") is still a disclosure."""
     if not value:
         return "absent"
     low = value.lower()
     has_version = any(ch.isdigit() for ch in value)
-    if any(p in low for p in GOOD_PROXIES):
-        managed = any(p in low for p in GOOD_PROXIES if p not in _SELF_RUN_PROXIES)
+    if any(p in low for p in GOOD_PROXIES) or low.strip() in GOOD_PROXIES_EXACT:
+        managed = (any(p in low for p in GOOD_PROXIES if p not in _SELF_RUN_PROXIES)
+                   or low.strip() in GOOD_PROXIES_EXACT)
         if has_version and not managed:
             return "origin_with_version"
         return "good_proxy"
     if any(o in low for o in ORIGIN_SERVERS):
         return "origin_with_version" if has_version else "origin_no_version"
-    return "origin_with_version" if has_version else "unknown"
+    if has_version:
+        return "origin_with_version"
+    return "good_proxy" if cdn else "unknown"
+
+
+# 3.5.66: response headers that only a CDN or edge network sets, each with
+# the service it names. A request ID like these is a positive identification
+# where a Server header can say anything (or nothing).
+_CDN_HEADERS = (
+    ("CF-Ray", "Cloudflare"),
+    ("X-Amz-Cf-Id", "Amazon CloudFront"), ("X-Amz-Cf-Pop", "Amazon CloudFront"),
+    ("Akamai-GRN", "Akamai"), ("X-Akamai-Request-ID", "Akamai"), ("X-Akamai-Transformed", "Akamai"),
+    ("X-Azure-Ref", "Azure Front Door"),
+    ("X-Vercel-Id", "Vercel"),
+    ("X-NF-Request-Id", "Netlify"),
+    ("X-Sucuri-ID", "Sucuri"),
+    ("X-Iinfo", "Imperva"),
+    ("Fly-Request-Id", "Fly.io"),
+)
+
+
+def _cdn_from_headers(h):
+    """The CDN the response headers identify, or None."""
+    for name, cdn in _CDN_HEADERS:
+        if h.get(name):
+            return cdn
+    if (h.get("X-Served-By") or "").lower().startswith("cache-"):
+        return "Fastly"
+    via = (h.get("Via") or "").lower()
+    if "cloudfront" in via:
+        return "Amazon CloudFront"
+    if via.split(",")[-1].strip() in ("1.1 google", "2 google", "2.0 google"):
+        return "Google Cloud"
+    x_cdn = (h.get("X-CDN") or "").strip()
+    if x_cdn:
+        return "Imperva" if x_cdn.lower() in ("imperva", "incapsula") else x_cdn
+    return None
 
 
 # ── CSP analyzer (Google Evaluator-style) ────────────────────────────────────
@@ -9250,7 +9298,7 @@ def _collect_outcomes(results):
 
     # ── Server / disclosure ───────────────────────────────────────────────────
     if not srv.get("error") and not no_web_presence:
-        kind = classify_server(srv.get("server"))
+        kind = classify_server(srv.get("server"), srv.get("cdn"))
         if kind in ("absent", "good_proxy"):
             _p("Server header", "absent_or_proxy")
         elif kind == "origin_no_version":
