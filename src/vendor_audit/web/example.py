@@ -51,6 +51,7 @@ NOT_RATED = {
     "MTA-STS policy MX match": "only rated when MTA-STS is published",
     "Null MX on no-mail domain": "only rated for a domain that receives no mail",
     "SSL Labs grade": "only rated when the SSL Labs option is chosen",
+    "Encrypted Client Hello": "only rated when an HTTPS DNS record is published; this vendor has none",
 }
 
 _MX = {"mx1.mailhost.example": ("198.51.100.25", "2001:db8:25::1"),
@@ -162,7 +163,7 @@ def results(now: datetime | None = None) -> dict:
         "tls_legacy": {"tls1_0": "refused", "tls1_1": "refused", "static_rsa": "refused", "null_cipher": "refused",
                        "rc4": "refused", "des3": "refused", "cbc": "accepted",
                        "cbc_suite": "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "pq": "not_offered",
-                       "classic": "chosen", "classic_group": "X25519"},
+                       "classic": "chosen", "classic_group": "X25519", "reneg": "secure"},
         "cert_variant": {"outcome": "covers"},
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
                  "preload_directive": False, "preloaded": False},
@@ -187,6 +188,7 @@ def results(now: datetime | None = None) -> dict:
                          "canonical": [f"https://{d}/.well-known/security.txt"]},
         "error_page": error_page,
         "change_password": {"outcome": "missing", "status": 404, "location": None, "control_status": 404, "error": None},
+        "gpc": {"outcome": "missing", "status": 404, "gpc": None, "error": None},          # 3.5.67
         "cors": {"outcome": "no_cors"},
         "clock": {"outcome": "in_sync", "skew_seconds": 0.4, "server_time": now.strftime("%Y-%m-%d %H:%M:%S UTC")},
         "page_signals": {"parsed": True, "sri_outcome": "external_without_sri", "mixed_outcome": "none",
@@ -198,7 +200,11 @@ def results(now: datetime | None = None) -> dict:
                                   "viewport": "width=device-width, initial-scale=1, maximum-scale=1",
                                   "viewport_blocks_zoom": True,
                                   "title_set": True, "title": "Sample Vendor — Payroll for small teams",
-                                  "privacy_link": "/privacy-policy/"}},
+                                  "privacy_link": "/privacy-policy/",
+                                  # 3.5.67
+                                  "links_total": 34, "empty_links": 1, "buttons_total": 5, "empty_buttons": 0,
+                                  "iframes_shown": 1, "iframes_untitled": 1, "h1_count": 1,
+                                  "password_forms": [{"method": "post", "action": "/login", "post_button": False}]}},
         "script_domains": {"checked": ["googletagmanager.com", "jsdelivr.net"], "untrusted": [],
                            "missing": [], "unknown": []},
         # End-of-life: judged live against the bundled end-of-life data.

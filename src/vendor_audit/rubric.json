@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.66",
+  "rubric_version": "3.5.67",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -44,7 +44,9 @@
     "fm3",
     "protonmail",
     "protonmail2",
-    "protonmail3"
+    "protonmail3",
+    "sig1",
+    "mesmtp"
   ],
   "strong_referrer_policies": [
     "no-referrer",
@@ -164,6 +166,7 @@
       "DNSSEC CDS/CDNSKEY",
       "CAA records",
       "CAA allows current CA",
+      "CAA account binding",
       "Nameserver count",
       "Authoritative delegation",
       "Nameserver delegation match",
@@ -197,6 +200,7 @@
       "Obsolete ciphers",
       "TLS 1.2 CBC ciphers",
       "Post-quantum key exchange",
+      "Secure renegotiation",
       "Certificate lifetime",
       "Certificate renewal",
       "Certificate name match",
@@ -215,6 +219,7 @@
       "HTTP version",
       "Compression",
       "HTTPS DNS record",
+      "Encrypted Client Hello",
       "HTTP→HTTPS redirect",
       "Redirect first-hop hygiene",
       "HTTPS redirect permanent",
@@ -247,20 +252,26 @@
       "security.txt location",
       "security.txt Canonical",
       "Change-password URL",
+      "Global Privacy Control",
       "Default error page",
       "CORS configuration",
       "Server clock accuracy",
       "Subresource Integrity",
       "Mixed content (in-page)",
       "Forms submit over HTTPS",
+      "Password form method",
       "Page language declared",
       "Known-vulnerable libraries",
       "Third-party scripts",
       "Script source domains",
       "Image alt text",
       "Form labels",
+      "Link names",
+      "Button names",
+      "Frame titles",
       "Page zoom allowed",
       "Page title",
+      "Page heading",
       "Privacy policy link",
       "Cache-Control on cookie responses"
     ]
@@ -521,6 +532,10 @@
       "not_found": [
         "info",
         "No DKIM key found at the common selectors — your services may use their own selector names, so this doesn't mean DKIM is off"
+      ],
+      "provider_missing": [
+        "medium",
+        "Your email provider's DKIM keys aren't published — the mail it sends isn't signed with your domain, so it can fail DMARC"
       ]
     },
     "DKIM key strength": {
@@ -1677,6 +1692,16 @@
         "No HTTPS DNS record (optional) — browsers learn your site's HTTPS and HTTP/3 support only after connecting"
       ]
     },
+    "Encrypted Client Hello": {
+      "offered": [
+        "pass",
+        "Your HTTPS DNS record publishes an Encrypted Client Hello key"
+      ],
+      "not_offered": [
+        "info",
+        "No Encrypted Client Hello key in your HTTPS DNS record (optional) — networks between your visitors and your site can see which site they're opening"
+      ]
+    },
     "Legacy TLS disabled": {
       "disabled": [
         "pass",
@@ -1801,6 +1826,16 @@
         "No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password"
       ]
     },
+    "Global Privacy Control": {
+      "present": [
+        "pass",
+        "Your site states that it honors Global Privacy Control opt-out signals"
+      ],
+      "missing": [
+        "info",
+        "No /.well-known/gpc.json (optional) — your site doesn't state whether it honors Global Privacy Control opt-out signals"
+      ]
+    },
     "HPKP absent": {
       "none": [
         "pass",
@@ -1919,6 +1954,20 @@
       "not_offered_p256": [
         "low",
         "No post-quantum key exchange, and your server picks P-256, which has a newly reported weakness — traffic recorded today can be decrypted once its key exchange is broken"
+      ],
+      "not_offered_x25519": [
+        "low",
+        "No post-quantum key exchange, and your server picks X25519 over P-384 — the NSA's December 2026 advisory leaves X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available"
+      ]
+    },
+    "Secure renegotiation": {
+      "secure": [
+        "pass",
+        "Your server supports secure renegotiation in TLS 1.2"
+      ],
+      "insecure": [
+        "medium",
+        "Your server doesn't confirm secure renegotiation in TLS 1.2 — an attacker in the network path may be able to inject data into your visitors' connections"
       ]
     },
     "Known-vulnerable libraries": {
@@ -1969,6 +2018,36 @@
         "Some form fields have no label — visitors using screen readers can't tell what to enter (WCAG 2.2 SC 1.3.1, 4.1.2)"
       ]
     },
+    "Link names": {
+      "all": [
+        "pass",
+        "Every link on your page has text a screen reader can announce"
+      ],
+      "missing": [
+        "low",
+        "Some links have no text — visitors using screen readers hear only \"link\" and can't tell where it goes (WCAG 2.2 SC 2.4.4, 4.1.2)"
+      ]
+    },
+    "Button names": {
+      "all": [
+        "pass",
+        "Every button on your page has a name"
+      ],
+      "missing": [
+        "low",
+        "Some buttons have no name — visitors using screen readers hear only \"button\" and can't tell what it does (WCAG 2.2 SC 4.1.2)"
+      ]
+    },
+    "Frame titles": {
+      "all": [
+        "pass",
+        "Every frame on your page has a title"
+      ],
+      "missing": [
+        "low",
+        "Some frames have no title — visitors using screen readers can't tell what's in them (WCAG 2.2 SC 4.1.2)"
+      ]
+    },
     "Cache-Control on cookie responses": {
       "not_shared": [
         "pass",
@@ -1987,6 +2066,16 @@
       "not_allowed": [
         "medium",
         "Your CAA records don't allow the CA that issued your current certificate — it must refuse to renew it, so visitors get certificate errors once it expires"
+      ]
+    },
+    "CAA account binding": {
+      "bound": [
+        "pass",
+        "Your CAA records allow certificates only for your own ACME account"
+      ],
+      "not_bound": [
+        "info",
+        "Your CAA records don't name your ACME account (accounturi, optional) — someone who briefly controls your DNS or web server could get a certificate from an allowed CA with their own account"
       ]
     },
     "SPF address ranges": {
@@ -2099,6 +2188,16 @@
         "A form on your page sends what's typed to an http:// address — logins and other details travel unencrypted"
       ]
     },
+    "Password form method": {
+      "post": [
+        "pass",
+        "Your page's password forms submit with POST"
+      ],
+      "get": [
+        "high",
+        "A password form on your page submits with GET — passwords end up in the address, where server logs, browser history and other sites can see them"
+      ]
+    },
     "Script source domains": {
       "ok": [
         "pass",
@@ -2131,6 +2230,16 @@
       "missing": [
         "low",
         "Your page has no <title> — screen readers have nothing to announce, and tabs and bookmarks show only the address"
+      ]
+    },
+    "Page heading": {
+      "set": [
+        "pass",
+        "Your page has a top-level heading (<h1>)"
+      ],
+      "missing": [
+        "info",
+        "Your page has no top-level heading (<h1>) — visitors using screen readers can't jump to the main content by heading"
       ]
     },
     "Privacy policy link": {

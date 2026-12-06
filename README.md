@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 121 checks in one to two seconds, and `--deep` adds 14 more
+A default run makes 125 checks in one to two seconds, and `--deep` adds 19 more
 and 3–5 seconds. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
 it runs one domain at a time and adds 1–2 minutes per domain, because SSL
@@ -144,7 +144,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 136 checks in six categories: 121 run on every scan, 14 more
+Vendor Audit has 145 checks in six categories: 125 run on every scan, 19 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -154,7 +154,7 @@ Forum baseline requirement) — no made-up checks.
 
 **Email** — SPF (one record, ending, lookup count, lookups that return
 nothing, `ptr`, includes with no SPF record, `redirect=` resolution, very wide
-address ranges), DKIM (common-selector probe, key strength, keys left in testing
+address ranges), DKIM (common-selector probe, providers' fixed selectors for Microsoft 365, Fastmail and Proton, key strength, keys left in testing
 mode, keys limited to SHA-1), DMARC (one record, `p=` policy, `pct=`,
 `sp=`, `rua=` reporting address, authorization of reports sent to other
 domains, strict or relaxed alignment), MX records (hygiene, hosts that don't resolve, reverse DNS), null MX
@@ -163,9 +163,9 @@ covering every MX host, `max_age`), TLS-RPT, BIMI, DANE TLSA on MX (`--deep`),
 STARTTLS-MX and the mail servers' certificates (`--deep`).
 
 **DNS** — DNSSEC chain validation (TLD signing, DNSKEY, AD flag), signing
-algorithm, DS digest and NSEC3 settings (RFC 9276), CAA records and whether they still allow the CA
+algorithm, DS digest and NSEC3 settings (RFC 9276), CAA records, whether they still allow the CA
 that issued the current certificate (matched through CCADB's list of CAA
-identifiers), nameserver count, authoritative
+identifiers) and whether they name an ACME account (RFC 8657), nameserver count, authoritative
 delegation, parent and zone listing the same nameservers, every nameserver
 serving the same SOA serial, open resolvers, SOA timers, nameservers on IPv6
 and spread over networks, CNAMEs that point at names which no longer
@@ -180,11 +180,13 @@ automated issuance), renewal headroom (under 10% of the lifetime left is
 overdue), name match, `www`-variant coverage, key size and signature, P-256
 certificate authority keys (distrusted by Chrome from March 15, 2027), TLS 1.3
 support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA and NULL
-ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2,
+ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2, secure
+renegotiation (RFC 5746),
 post-quantum key exchange (ML-KEM, RFC 10024), HSTS (presence, `includeSubDomains`, preload list, `max-age`
 strength), and an optional SSL Labs grade with per-condition findings (`--ssl`).
 
-**HTTP** — HTTP/2 / HTTP/3 (Alt-Svc) support, HTTPS DNS record (RFC 9460),
+**HTTP** — HTTP/2 / HTTP/3 (Alt-Svc) support, HTTPS DNS record (RFC 9460) and
+Encrypted Client Hello (RFC 9849),
 HTTP→HTTPS redirect presence, first-hop redirect hygiene, `www` / apex
 unification. Response time is reported for context only.
 
@@ -196,19 +198,21 @@ Cross-Origin-Opener-Policy, Cross-Origin-Resource-Policy, and the deprecated
 X-XSS-Protection, Public-Key-Pins and Expect-CT), cookie attributes (Secure,
 HttpOnly, SameSite, `__Host-` / `__Secure-` prefixes, whether shared caches may
 store the response that sets them), security.txt (contact,
-expiry, location, Canonical), default error page, CORS, server clock,
+expiry, location, Canonical), change-password URL, Global Privacy Control
+support file, default error page, CORS, server clock,
 end-of-life detection for the operating system, server software and
 client-side libraries, library versions with known vulnerabilities (from
 retire.js's data), and under `--deep` a regex-light page parse for
-Subresource Integrity, mixed content, forms that send to `http://`, page
-language and title, zoom, image alt text, form labels and the other sites the
+Subresource Integrity, mixed content, forms that send to `http://`, password
+forms sent with GET, page language, title and `<h1>`, zoom, image alt text, form
+labels, link, button and frame names, and the other sites the
 page runs scripts from, with a DNS check that each of those sites still exists
 and isn't a CDN run by the operator behind the 2024 polyfill.io attack.
 
 The checks that open extra connections to the audited server are the TLS
-1.0 / 1.1, cipher and key-exchange probes: eight connections, in parallel,
+1.0 / 1.1, cipher, key-exchange and renegotiation probes: ten connections, in parallel,
 each capped at 1.5 seconds. OpenSSL 3 can no longer offer RC4 or 3DES, and
-Python can't choose the key-exchange groups it offers, so four of them send a
+Python can't choose the key-exchange groups it offers, so six of them send a
 hand-built ClientHello that offers only what is being asked about and read
 the server's first reply (`tls_hello.py`). One connection answers one
 yes-or-no question; listing every cipher suite a server supports, as SSL Labs

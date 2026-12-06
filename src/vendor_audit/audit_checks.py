@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.66"
+__version__ = "3.5.67"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -1469,6 +1469,18 @@ def _same_ip(text, want):
 # issue certs for it. Missing CAA = any public CA can issue. Detection is a
 # single TXT-style DNS query; analysis is pure parsing.
 
+def caa_binding_outcome(caa):
+    """3.5.67: "bound" when every CAA issue/issuewild record that allows a
+    CA carries accounturi= (RFC 8657 §3), so only your ACME account can get
+    certificates; "not_bound"; None when no record allows a CA."""
+    if caa.get("error") or not caa.get("present"):
+        return None
+    allowing = [v for v in (caa.get("issue") or []) + (caa.get("issue_wild") or []) if v.split(";")[0].strip()]
+    if not allowing:
+        return None
+    return "bound" if all(re.search(r";\s*accounturi\s*=", v, re.I) for v in allowing) else "not_bound"
+
+
 def check_caa(domain):
     """Look up CAA records for the domain (and walk up to org domain if absent).
 
@@ -1924,6 +1936,40 @@ def _parse_dkim_record(rec):
     else:
         out["strength"] = "broken"
     return out
+
+
+# 3.5.67: mail providers whose DKIM selectors are fixed, found by their MX
+# hosts. Microsoft 365 uses selector1 and selector2 (MX under
+# mail.protection.outlook.com, or mx.microsoft with DNSSEC); Fastmail fm1-fm3
+# (messagingengine.com); Proton protonmail, protonmail2, protonmail3
+# (protonmail.ch). iCloud's sig1 is left out: its key isn't reliably
+# answered over DNS, so a missing key there proves nothing.
+_DKIM_PROVIDERS = (
+    ("Microsoft 365", (".mail.protection.outlook.com", ".mx.microsoft"), ("selector1", "selector2")),
+    ("Fastmail", (".messagingengine.com",), ("fm1", "fm2", "fm3")),
+    ("Proton Mail", (".protonmail.ch",), ("protonmail", "protonmail2", "protonmail3")),
+)
+
+
+def dkim_provider(mx):
+    """3.5.67: (provider, selectors) for the first MX host at a provider in
+    _DKIM_PROVIDERS, or (None, ())."""
+    for e in (mx or {}).get("entries") or []:
+        host = "." + str(e.get("host") or "").lower().rstrip(".")
+        for name, suffixes, selectors in _DKIM_PROVIDERS:
+            if host.endswith(suffixes):
+                return name, selectors
+    return None, ()
+
+
+def dkim_selector_outcome(dkim, mx):
+    """"found", "not_found", or "provider_missing" (3.5.67): the MX shows a
+    provider with fixed selectors, and none of them has a key."""
+    provider, selectors = dkim_provider(mx)
+    found = set(dkim.get("found") or [])
+    if provider and not found & set(selectors):
+        return "provider_missing"
+    return "found" if found else "not_found"
 
 
 def check_dkim_common(domain):
@@ -3659,7 +3705,9 @@ def check_tls_legacy(domain, port=443):
     the suite the server chose; and "pq": "offered", "not_offered" or
     "unreachable", with "pq_group" naming the group (3.5.25); and
     "classic": the group the server picks from P-384, X25519 and P-256
-    when offered in that order, named in "classic_group" (3.5.65)."""
+    when offered in that order, named in "classic_group" (3.5.65); and
+    "reneg": "secure" | "insecure" | "refused" | "unreachable", whether a
+    TLS 1.2 ServerHello confirms secure renegotiation (RFC 5746) (3.5.67)."""
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -3679,6 +3727,7 @@ def check_tls_legacy(domain, port=443):
         "cbc":  (tls_hello.cipher_probe, (domain, tls_hello.CBC_SUITES, port, _LEGACY_PROBE_TIMEOUT)),
         "pq":   (tls_hello.pq_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),
         "classic": (tls_hello.classic_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),   # 3.5.65
+        "reneg": (tls_hello.reneg_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),       # 3.5.67
     }
     with ThreadPoolExecutor(max_workers=len(contexts) + len(raw)) as ex:
         futs = {k: ex.submit(_tls_probe, domain, port, ctx) for k, ctx in contexts.items()}
@@ -4527,6 +4576,35 @@ def check_change_password(domain):
             out["outcome"] = "present"
     elif status in (404, 410):
         out["outcome"] = "missing"
+    return out
+
+
+def check_gpc(domain):
+    """3.5.67: the GPC support resource, /.well-known/gpc.json (Global
+    Privacy Control §4): a site MAY publish {"gpc": true} there to state
+    that it honors GPC opt-out signals. One request, following redirects.
+
+    Returns {"outcome": "present"|"missing"|None, "status", "gpc", "error"}:
+    "present" for a JSON object with gpc true, "missing" for any other
+    answer, None when the request failed."""
+    wait = float(_http_timeout) if site_is_slow(domain) else 2.0
+    timeout = httpx.Timeout(wait, connect=_http_connect_timeout)
+    out = {"outcome": None, "status": None, "gpc": None, "error": None}
+    try:
+        r = _http_get(f"https://{domain}/.well-known/gpc.json", verify=False, allow_redirects=True, timeout=timeout)
+    except Exception as e:                      # noqa: BLE001 — any failure: no outcome
+        out["error"] = str(e) or type(e).__name__
+        return out
+    out["status"] = r.status_code
+    value = None
+    if r.status_code == 200:
+        try:
+            data = json.loads(r.text[:4096])
+            value = data.get("gpc") if isinstance(data, dict) else None
+        except ValueError:
+            value = None
+    out["gpc"] = value if isinstance(value, bool) else None
+    out["outcome"] = "present" if value is True else "missing"
     return out
 
 
@@ -7434,6 +7512,15 @@ class _DeepHTMLParser(HTMLParser):
         self._in_title      = False
         self._title_parts   = []
         self._svg_depth     = 0
+        # 3.5.67
+        self.links_total    = 0      # <a href> elements
+        self.buttons_total  = 0
+        self.iframes_shown  = 0      # iframes a visitor can reach (see _iframe_hidden)
+        self.iframes_untitled = 0
+        self.h1_count       = 0
+        self.forms          = []     # {"id", "method", "action", "password", "post_button"}
+        self._form_idx      = None   # index into forms while inside <form>
+        self._noscript_depth = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict((k.lower(), (v or "").strip()) for k, v in attrs)
@@ -7459,11 +7546,28 @@ class _DeepHTMLParser(HTMLParser):
             self.images_total += 1
             if "alt" not in a:
                 self.images_no_alt += 1
+            # 3.5.67: an image's alt text names the link or button it sits in.
+            if a.get("alt"):
+                if self._in_button:
+                    self._button_text.append("[alt]")
+                elif self._in_anchor:
+                    self._anchor_text.append("[alt]")
         elif tag == "iframe":
             self.iframes.append(a.get("src", ""))
+            if not (self._noscript_depth or _iframe_hidden(a)):
+                self.iframes_shown += 1
+                if not (a.get("title") or a.get("aria-label") or a.get("aria-labelledby")):
+                    self.iframes_untitled += 1
+        elif tag == "noscript":
+            self._noscript_depth += 1
+        elif tag == "h1":
+            self.h1_count += 1
         elif tag == "button":
+            self.buttons_total += 1
             self._in_button = True
             self._button_text = []
+            if a.get("formmethod", "").lower() == "post":
+                self._form_post_button(a)
             if a.get("aria-label") or a.get("aria-labelledby") or a.get("title"):
                 # Pre-credit: button has an accessible name even if empty body
                 self._button_text = ["[aria]"]
@@ -7471,13 +7575,23 @@ class _DeepHTMLParser(HTMLParser):
             self._in_anchor = True
             self._anchor_text = []
             self._anchor_href = a.get("href", "")
+            if "href" in a:
+                self.links_total += 1
             if a.get("aria-label") or a.get("aria-labelledby") or a.get("title"):
                 self._anchor_text = ["[aria]"]
             if self.privacy_link is None and _PRIVACY_WORDS.search(
                     " ".join((a.get("href", ""), a.get("aria-label", ""), a.get("title", "")))):
                 self.privacy_link = a.get("href") or "(link)"
         elif tag in ("input", "select", "textarea"):
-            if tag == "input" and a.get("type", "text").lower() in ("hidden", "submit", "button", "reset", "image"):
+            kind = a.get("type", "text").lower()
+            # 3.5.67: password fields, and submit buttons that post.
+            if tag == "input" and kind == "password":
+                f = self._form_for(a)
+                if f is not None:
+                    f["password"] = True
+            if tag == "input" and kind in ("submit", "image") and a.get("formmethod", "").lower() == "post":
+                self._form_post_button(a)
+            if tag == "input" and kind in ("hidden", "submit", "button", "reset", "image"):
                 return  # not a form field that needs a label
             self.inputs_total += 1
             # 3.5.25: an accessible name from aria-label / aria-labelledby /
@@ -7503,12 +7617,32 @@ class _DeepHTMLParser(HTMLParser):
         elif tag == "form":
             self.forms_total += 1
             self.form_actions.append(a.get("action", ""))
+            # 3.5.67: no method attribute means GET (HTML §4.10.18.6).
+            self.forms.append({"id": a.get("id"), "method": (a.get("method") or "").lower() or None,
+                               "action": a.get("action", ""), "password": False, "post_button": False})
+            self._form_idx = len(self.forms) - 1
         elif tag == "svg":
             self._svg_depth += 1
         elif tag == "title" and not self._svg_depth and self.title_text is None:
             self._in_title, self._title_parts = True, []
 
+    def _form_for(self, a):
+        """3.5.67: the form a field belongs to: its form= attribute names
+        one by id, otherwise the form it sits in. None for neither."""
+        if a.get("form"):
+            return next((f for f in self.forms if f["id"] == a["form"]), None)
+        return self.forms[self._form_idx] if self._form_idx is not None else None
+
+    def _form_post_button(self, a):
+        f = self._form_for(a)
+        if f is not None:
+            f["post_button"] = True
+
     def handle_endtag(self, tag):
+        if tag == "form":
+            self._form_idx = None
+        elif tag == "noscript":
+            self._noscript_depth = max(0, self._noscript_depth - 1)
         if tag == "svg":
             self._svg_depth = max(0, self._svg_depth - 1)
         elif tag == "title" and self._in_title:
@@ -7525,7 +7659,7 @@ class _DeepHTMLParser(HTMLParser):
             self._in_button = False
         elif tag == "a":
             txt = "".join(self._anchor_text).strip()
-            if not txt:
+            if not txt and self._anchor_href:      # 3.5.67: only links (<a href>) need a name
                 self.empty_links += 1
             elif self.privacy_link is None and _PRIVACY_WORDS.search(txt):
                 self.privacy_link = self._anchor_href or "(link)"
@@ -7545,6 +7679,27 @@ class _DeepHTMLParser(HTMLParser):
         for input_id in self._inputs_with_id:
             if input_id not in self._labels:
                 self.inputs_unlabeled += 1
+
+
+def _iframe_hidden(a):
+    """3.5.67: an iframe no visitor reaches (aria-hidden, hidden, display:none,
+    visibility:hidden, or zero size), such as a tag manager's tracking frame.
+    WCAG asks for titles on the frames people can reach."""
+    style = a.get("style", "").replace(" ", "").lower()
+    return (a.get("aria-hidden", "").lower() == "true" or "hidden" in a
+            or "display:none" in style or "visibility:hidden" in style
+            or a.get("width") in ("0", "1") or a.get("height") in ("0", "1"))
+
+
+def password_form_outcome(a11y):
+    """3.5.67: "get" when a form with a password field submits with GET
+    (method="get", or no method at all, which HTML treats as GET) and no
+    submit button posts it instead; "post"; or None when the page has no
+    password field in a form."""
+    forms = [f for f in (a11y.get("password_forms") or [])]
+    if not forms:
+        return None
+    return "get" if any(f.get("method") in (None, "get") and not f.get("post_button") for f in forms) else "post"
 
 
 # 3.5.60: "privacy" in a link's text or address, and the word in common
@@ -7676,6 +7831,14 @@ def check_page_security_signals(html, page_url, audit_domain):
         "inputs_unlabeled":    parser.inputs_unlabeled,
         "empty_buttons":       parser.empty_buttons,
         "empty_links":         parser.empty_links,
+        # 3.5.67
+        "buttons_total":       parser.buttons_total,
+        "links_total":         parser.links_total,
+        "iframes_shown":       parser.iframes_shown,
+        "iframes_untitled":    parser.iframes_untitled,
+        "h1_count":            parser.h1_count,
+        "password_forms":      [{k: f[k] for k in ("method", "action", "post_button")}
+                                for f in parser.forms if f["password"]][:10],
         # 3.5.60
         "privacy_link":        parser.privacy_link,
         # 3.5.35
@@ -8587,11 +8750,21 @@ def _cbc_outcome(legacy):
 def _pq_outcome(legacy):
     """3.5.25: hybrid post-quantum key exchange offered in TLS 1.3.
     3.5.65: "not_offered_p256" when there is none and the server picks
-    P-256 even with P-384 offered first."""
+    P-256 even with P-384 offered first; 3.5.67: "not_offered_x25519" when
+    it picks X25519."""
     out = {"offered": "offered", "not_offered": "not_offered"}.get(legacy.get("pq"))
     if out == "not_offered" and legacy.get("classic_group") == "P-256":
         return "not_offered_p256"
+    if out == "not_offered" and legacy.get("classic_group") == "X25519":
+        return "not_offered_x25519"             # 3.5.67
     return out
+
+
+def reneg_outcome(legacy):
+    """3.5.67: "secure" or "insecure" (no renegotiation_info in the TLS 1.2
+    ServerHello, RFC 5746 §3.6); None when TLS 1.2 wasn't offered or the
+    probe got no answer. TLS 1.3 has no renegotiation."""
+    return legacy.get("reneg") if legacy.get("reneg") in ("secure", "insecure") else None
 
 
 def _cert_key_outcome(tls):
@@ -9082,6 +9255,9 @@ def _collect_outcomes(results):
     https_rr = results.get("https_rr") or {}
     if not no_web_presence and https_rr.get("present") is not None:
         _p("HTTPS DNS record", "present" if https_rr["present"] else "missing")
+        # 3.5.67: Encrypted Client Hello (RFC 9849), published in the HTTPS record (RFC 9848).
+        if https_rr["present"]:
+            _p("Encrypted Client Hello", "offered" if https_rr.get("ech") else "not_offered")
 
     # ── IPv4 routing ─────────────────────────────────────────────────────────
     if (not v4.get("error") or v4.get("address")) and not v4_unrouted:
@@ -9169,7 +9345,8 @@ def _collect_outcomes(results):
             # 3.5.25: weak ciphers and post-quantum key exchange (tls_hello.py).
             for label, fn in (("Obsolete ciphers", _obsolete_cipher_outcome),
                               ("TLS 1.2 CBC ciphers", _cbc_outcome),
-                              ("Post-quantum key exchange", _pq_outcome)):
+                              ("Post-quantum key exchange", _pq_outcome),
+                              ("Secure renegotiation", reneg_outcome)):
                 outcome = fn(legacy)
                 if outcome:
                     _p(label, outcome)
@@ -9381,6 +9558,9 @@ def _collect_outcomes(results):
     cp = (results.get("change_password") or {}).get("outcome")
     if cp and not no_web_presence:
         _p("Change-password URL", cp)
+    gpc = (results.get("gpc") or {}).get("outcome")           # 3.5.67
+    if gpc and not no_web_presence:
+        _p("Global Privacy Control", gpc)
 
     # ── security.txt ──────────────────────────────────────────────────────────
     sectxt = results.get("security_txt", {})
@@ -9457,6 +9637,9 @@ def _collect_outcomes(results):
             _p("CAA records", "with_iodef" if caa.get("iodef") else "present")
         else:
             _p("CAA records", "missing")
+    outcome = caa_binding_outcome(caa)        # 3.5.67
+    if outcome:
+        _p("CAA account binding", outcome)
     # 3.5.25: do those records still allow the CA that issued the current certificate?
     outcome = _caa_issuer_outcome(caa, tls) if not no_web_presence else None
     if outcome:
@@ -9701,8 +9884,7 @@ def _collect_outcomes(results):
 
         dkim = results.get("dkim", {})
         if dkim and dkim.get("checked"):
-            _p("DKIM (common selectors)",
-               "found" if dkim.get("found") else "not_found")
+            _p("DKIM (common selectors)", dkim_selector_outcome(dkim, mx))
             # Key strength is scored only when at least one selector was
             # found — otherwise we have no key to evaluate. Maps the
             # check's worst_strength directly to a rubric outcome key.
@@ -9892,6 +10074,19 @@ def _collect_outcomes(results):
         # 3.5.60: a link to a privacy policy (CalOPPA, Cal. Bus. & Prof. Code §22577(b)).
         if "privacy_link" in a11y:
             _p("Privacy policy link", "found" if a11y["privacy_link"] else "missing")
+        # 3.5.67: names for links, buttons and frames (WCAG 2.2 SC 2.4.4,
+        # 4.1.2), a top-level heading, and password forms sent with GET.
+        if "links_total" in a11y:
+            if a11y["links_total"]:
+                _p("Link names", "missing" if a11y.get("empty_links") else "all")
+            if a11y.get("buttons_total"):
+                _p("Button names", "missing" if a11y.get("empty_buttons") else "all")
+            if a11y.get("iframes_shown"):
+                _p("Frame titles", "missing" if a11y.get("iframes_untitled") else "all")
+            _p("Page heading", "set" if a11y.get("h1_count") else "missing")
+        outcome = password_form_outcome(a11y)
+        if outcome:
+            _p("Password form method", outcome)
     # 3.5.35 (deep): the domains the page loads scripts from.
     sd_outcome = script_domains_outcome(results.get("script_domains"))
     if sd_outcome and not no_web_presence:
@@ -10098,6 +10293,8 @@ _DNS_BASED_WEB_CHECKS = {"HTTPS DNS record", "www and apex resolve"}
 # Checks that run only with --deep / Deep checks, and only with --ssl (CLI).
 # Everything else in rubric.json runs on every scan where it applies.
 DEEP_ONLY_CHECKS = {"DANE TLSA on MX", "STARTTLS-MX", "Subresource Integrity",
+                    # 3.5.67
+                    "Link names", "Button names", "Frame titles", "Page heading", "Password form method",
                     "Mixed content (in-page)", "Page language declared",
                     # 3.5.25
                     "Mail server certificates", "Third-party scripts", "Image alt text", "Form labels",
@@ -10186,7 +10383,8 @@ _CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains"}
 # 3.5.61: Website checks a challenge page can't pass by accident, so they
 # stay rated: security.txt must hold real Contact and Expires fields, and
 # the change-password URL must redirect somewhere a made-up address doesn't.
-_CHALLENGE_PROOF = {"security.txt", "security.txt location", "security.txt Canonical", "Change-password URL"}
+_CHALLENGE_PROOF = {"security.txt", "security.txt location", "security.txt Canonical", "Change-password URL",
+                    "Global Privacy Control"}
 
 
 def severity_counts(findings):

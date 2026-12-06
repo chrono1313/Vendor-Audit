@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.66"
+__version__ = "3.5.67"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -481,6 +481,16 @@ _CRITICALITY_RANK_TABLE = {
     "Forward secrecy":              40,
     "CAA records":                  42,   # any CA can issue for the domain
     "CAA allows current CA":        42,   # next renewal will be refused
+    # 3.5.67
+    "Password form method":         40,
+    "Secure renegotiation":         60,
+    "Link names":                  110,
+    "Button names":                110,
+    "Frame titles":                110,
+    "Page heading":                112,
+    "CAA account binding":         112,
+    "Encrypted Client Hello":      112,
+    "Global Privacy Control":      112,
     "DNSSEC TLD signed":            43,
     "DNSSEC":                       44,
     "DNSSEC algorithm":             44,
@@ -2277,10 +2287,19 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             found   = dkim.get("found", []) or []
             checked = dkim.get("checked", []) or []
             keys    = dkim.get("keys", {}) or {}
+            # 3.5.67: a provider with fixed selectors (Microsoft 365, Fastmail,
+            # Proton) whose selectors have no key.
+            from .audit_checks import dkim_provider, dkim_selector_outcome
+            provider, p_sels = dkim_provider(mx)
+            if dkim_selector_outcome(dkim, mx) == "provider_missing":
+                items.append(_status("warn",
+                    f"Your mail is hosted by {provider}, but its DKIM selectors ({', '.join(p_sels)}) have no key — "
+                    "the mail it sends isn't signed with your domain", check=chk + "DKIM (common selectors)"))
             if found:
                 items.append(_status("pass",
                     f"DKIM key found at selector{'s' if len(found) > 1 else ''}: {', '.join(found)}",
-                    note_lines=[f"Checked: {', '.join(checked)}"], check=chk + "DKIM (common selectors)"))
+                    note_lines=[f"Checked: {', '.join(checked)}"],
+                    check=None if provider and not set(found) & set(p_sels) else chk + "DKIM (common selectors)"))
                 # Key strength — independent rubric line
                 ws = dkim.get("worst_strength")
                 def _keydesc(sel, k):
@@ -2348,7 +2367,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         check=chk + "DKIM hash algorithm"))
                 elif live:
                     items.append(_status("pass", "DKIM keys allow SHA-256", check=chk + "DKIM hash algorithm"))
-            else:
+            elif not provider:
                 items.append(_status("warn",
                     f"No DKIM at common selectors ({', '.join(checked)})",
                     note_lines=_OneNote([
@@ -2819,6 +2838,15 @@ def _render_dns_section(data):
                     parts.append(_status("warn", f"The current certificate's CA ({who}) is not allowed — it must refuse "
                                          "to renew, so visitors get certificate errors once it expires (RFC 8659 §4.2)",
                                          sub_lines=[f"That CA's CAA names: {', '.join(names)}"], check="CAA allows current CA"))
+            # 3.5.67: accounturi= (RFC 8657).
+            from .audit_checks import caa_binding_outcome
+            bo = caa_binding_outcome(caa)
+            if bo == "bound":
+                parts.append(_status("pass", "CAA records name your ACME account (accounturi, RFC 8657)",
+                                     check="CAA account binding"))
+            elif bo == "not_bound":
+                parts.append(_status("info", "CAA records don't name your ACME account (accounturi, RFC 8657) — optional; "
+                                     "only for certificates you get yourself through ACME", check="CAA account binding"))
             if caa.get("iodef"):
                 parts.append(_status("pass",
                     "Security reporting contact (iodef=) set"))
@@ -3218,6 +3246,21 @@ def _render_tls_section(data):
                                  "decrypted once its key exchange is broken",
                                  sub_lines=["Offered P-384, X25519 and P-256, in the order Firefox now uses"],
                                  check="Post-quantum key exchange"))
+        elif po == "not_offered_x25519":
+            parts.append(_status("warn", "No post-quantum key exchange (X25519MLKEM768, RFC 10024), and your server "
+                                 "picks X25519 over P-384, which the NSA's December 2026 advisory leaves out",
+                                 sub_lines=["Offered P-384, X25519 and P-256, in the order Firefox now uses"],
+                                 check="Post-quantum key exchange"))
+        # 3.5.67: secure renegotiation (RFC 5746).
+        from .audit_checks import reneg_outcome
+        ro = reneg_outcome(legacy) if legacy else None
+        if ro == "secure":
+            parts.append(_status("pass", "Secure renegotiation confirmed in TLS 1.2 (RFC 5746)",
+                                 check="Secure renegotiation"))
+        elif ro == "insecure":
+            parts.append(_status("warn", "Secure renegotiation not confirmed in TLS 1.2 (RFC 5746) — someone in the "
+                                 "network path may be able to inject data into visitors' connections (CVE-2009-3555)",
+                                 check="Secure renegotiation"))
 
         ko, so = _cert_key_outcome(tls), _cert_sig_outcome(tls)
         kind, bits, sig = tls.get("cert_key_type"), tls.get("cert_key_bits"), tls.get("cert_sig_alg") or "?"
@@ -3490,6 +3533,12 @@ def _render_http_section(data):
             extra.append("Encrypted ClientHello key")
         parts.append(_status("pass", "HTTPS DNS record published" + (f" ({'; '.join(extra)})" if extra else ""),
                              check="HTTPS DNS record"))
+        # 3.5.67: Encrypted Client Hello (RFC 9849, RFC 9848).
+        if https_rr.get("ech"):
+            parts.append(_status("pass", "Encrypted Client Hello key published (RFC 9849)", check="Encrypted Client Hello"))
+        else:
+            parts.append(_status("info", "No Encrypted Client Hello key (RFC 9849) — optional; networks in between can "
+                                 "see which site your visitors open", check="Encrypted Client Hello"))
     elif https_rr.get("present") is False:
         parts.append(_status("info", "No HTTPS DNS record (RFC 9460) — optional; browsers learn your site's HTTPS and "
                              "HTTP/3 support only after connecting", check="HTTPS DNS record"))
@@ -4256,6 +4305,15 @@ def _render_security_txt_section(data):
         parts.append(_status("info", "No /.well-known/change-password (optional) — password managers can't send your "
                              "users straight to the page for changing their password", check="Change-password URL"))
 
+    # 3.5.67: /.well-known/gpc.json (Global Privacy Control).
+    gpc = data.results.get("gpc") or {}
+    if gpc.get("outcome") == "present":
+        parts.append(_status("pass", "/.well-known/gpc.json says your site honors Global Privacy Control",
+                             check="Global Privacy Control"))
+    elif gpc.get("outcome") == "missing":
+        parts.append(_status("info", "No /.well-known/gpc.json (optional) — your site doesn't state whether it honors "
+                             "Global Privacy Control opt-out signals", check="Global Privacy Control"))
+
     return "\n".join(parts)
 
 
@@ -4545,6 +4603,19 @@ def _render_page_analysis_section(data):
             parts.append(_status("pass", "The form on the page submits over HTTPS" if n_forms == 1
                                  else f"All {n_forms} forms on the page submit over HTTPS",
                                  check="Forms submit over HTTPS"))
+    # 3.5.67: password forms sent with GET (CWE-598).
+    from .audit_checks import password_form_outcome
+    pfo = password_form_outcome(page.get("a11y") or {})
+    if pfo == "get":
+        pw = [f for f in (page.get("a11y") or {}).get("password_forms") or []
+              if f.get("method") in (None, "get") and not f.get("post_button")]
+        parts.append(_status("fail", "A password form submits with GET — passwords end up in the address, where "
+                             "logs, browser history and other sites can see them",
+                             sub_lines=[f'<form method="{f["method"]}">' if f.get("method")
+                                        else "<form> with no method (HTML uses GET)" for f in pw],
+                             check="Password form method"))
+    elif pfo == "post":
+        parts.append(_status("pass", "Password forms submit with POST", check="Password form method"))
     # 3.5.60: a privacy policy link (CalOPPA).
     a_pp = page.get("a11y") or {}
     if "privacy_link" in a_pp:
@@ -4631,26 +4702,29 @@ def _render_page_analysis_section(data):
                 parts.append(_status("warn", "No <title> — screen readers and browser tabs have no page name",
                                      check="Page title"))
 
-        empty_b = a.get("empty_buttons", 0)
-        if empty_b > 0:
-            parts.append(_status("warn",
-                f"{empty_b} empty <button> element(s) (no text and no aria-label/title)"))
-        else:
-            parts.append(_status("pass",
-                "No empty <button> elements"))
-
-        empty_a = a.get("empty_links", 0)
-        if empty_a > 0:
-            parts.append(_status("warn",
-                f"{empty_a} empty <a> element(s) (no text and no aria-label/title)"))
-        else:
-            parts.append(_status("pass",
-                "No empty <a> elements"))
+        # 3.5.67: links, buttons and frames without a name, and the top-level heading.
+        for label, bad, total, what in (("Link names", a.get("empty_links", 0), a.get("links_total"), "link"),
+                                        ("Button names", a.get("empty_buttons", 0), a.get("buttons_total"), "button"),
+                                        ("Frame titles", a.get("iframes_untitled", 0), a.get("iframes_shown"), "frame")):
+            if not total:
+                continue
+            noun = "a title" if what == "frame" else "a name"
+            if bad:
+                parts.append(_status("warn", f"{bad} of {total} {what}s have no {noun[2:]} — screen readers can't "
+                                     f"say what {'it is' if bad == 1 else 'they are'}", check=label))
+            else:
+                parts.append(_status("pass", f"All {total} {what}s have {noun}" if total > 1
+                                     else f"The {what} has {noun}", check=label))
+        if "h1_count" in a:
+            if a["h1_count"]:
+                parts.append(_status("pass", "Top-level heading (<h1>) present", check="Page heading"))
+            else:
+                parts.append(_status("info", "No top-level heading (<h1>) — screen reader users can't jump to the "
+                                     "main content by heading", check="Page heading"))
 
         parts.append("")
-        para = ("Page language, title, zoom, image alt text and form labels are rated; empty buttons and "
-                "links are listed for awareness only. This is a quick read of one page, not an "
-                "accessibility audit: for that use WebAIM WAVE, Axe DevTools, or pa11y.")
+        para = ("This is a quick read of one page, not an accessibility audit: for that use WebAIM WAVE, "
+                "Axe DevTools, or pa11y.")
         parts.append(_para(para))
 
     return "\n".join(parts)

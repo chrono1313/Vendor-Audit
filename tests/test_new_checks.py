@@ -2182,7 +2182,9 @@ def test_p256_3_5_65():
     check(alg({"dnskey": False, "algorithms": [13]}) is None, "unsigned → none")
 
     check(ac._pq_outcome({"pq": "not_offered", "classic": "chosen", "classic_group": "P-256"}) == "not_offered_p256", "no PQ, P-256")
-    check(ac._pq_outcome({"pq": "not_offered", "classic": "chosen", "classic_group": "X25519"}) == "not_offered", "no PQ, X25519")
+    check(ac._pq_outcome({"pq": "not_offered", "classic": "chosen", "classic_group": "X25519"}) == "not_offered_x25519",
+          "no PQ, X25519 (3.5.67)")
+    check(ac._pq_outcome({"pq": "not_offered", "classic": "chosen", "classic_group": "P-384"}) == "not_offered", "no PQ, P-384")
     check(ac._pq_outcome({"pq": "offered", "classic": "chosen", "classic_group": "P-256"}) == "offered", "PQ offered")
 
     # The classic-group probe reads the group a HelloRetryRequest names.
@@ -2260,3 +2262,123 @@ def test_cdn_detection_3_5_66():
     d["server_header"]["cdn"] = "Amazon CloudFront"
     check(findings(d).get("Server header") == "pass", "with a CDN identified it passes")
     check(line(detail(d), "PASS", "Server: Server — reverse proxy / CDN (Amazon CloudFront)"), "server line names the CDN")
+
+
+def test_easy_batch_3_5_67():
+    """3.5.67: provider DKIM selectors, CAA account binding, ECH, secure
+    renegotiation, X25519, link/button/frame names and <h1>, GPC, and
+    password forms sent with GET."""
+    # ── Page parse ──────────────────────────────────────────────────────────
+    html = """<html lang="en"><head><title>T</title></head><body>
+      <h1>Welcome</h1>
+      <a href="/a">Text</a> <a href="/b"><img src="x.png" alt="Home"></a> <a href="/c"><img src="i.png"></a>
+      <a name="anchor"></a>
+      <button>Go</button> <button aria-label="Close"><svg></svg></button> <button><svg></svg></button>
+      <iframe src="https://maps.example/" title="Map"></iframe> <iframe src="https://video.example/"></iframe>
+      <iframe src="https://t.example/" style="display: none"></iframe> <iframe src="https://t.example/" width="0"></iframe>
+      <noscript><iframe src="https://www.googletagmanager.com/ns.html"></iframe></noscript>
+      <form action="/login"><input type="password" name="p"></form>
+      <form method="POST" action="/login2"><input type="password" name="p"></form>
+      <form id="f3" method="get"></form><input type="password" form="f3">
+      <form action="/x"><input type="password"><button formmethod="post">Sign in</button></form>
+      <form action="/search"><input type="text" aria-label="q"></form>
+    </body></html>"""
+    page = ac.check_page_security_signals(html, "https://example.com/", "example.com")
+    a = page["a11y"]
+    check((a["links_total"], a["empty_links"]) == (3, 1), f"links {a['links_total']}/{a['empty_links']}")
+    check((a["buttons_total"], a["empty_buttons"]) == (4, 1), f"buttons {a['buttons_total']}/{a['empty_buttons']}")
+    check((a["iframes_shown"], a["iframes_untitled"]) == (2, 1), f"frames {a['iframes_shown']}/{a['iframes_untitled']}")
+    check(a["h1_count"] == 1, "one h1")
+    methods = [(f["method"], f["post_button"]) for f in a["password_forms"]]
+    check(methods == [(None, False), ("post", False), ("get", False), (None, True)], f"password forms: {methods}")
+    check(ac.password_form_outcome(a) == "get", "a GET password form → get")
+    check(ac.password_form_outcome({"password_forms": [{"method": "post"}, {"method": None, "post_button": True}]})
+          == "post", "POST and a posting button → post")
+    check(ac.password_form_outcome({"password_forms": []}) is None, "no password form → not rated")
+    bare = ac.check_page_security_signals("<html><body><p>Hi</p></body></html>", "https://example.com/", "example.com")
+    check(bare["a11y"]["h1_count"] == 0 and bare["a11y"]["links_total"] == 0, "no h1, no links")
+
+    # ── CAA account binding ────────────────────────────────────────────────
+    caa = {"present": True, "issue": ["letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/1"],
+           "issue_wild": [";"]}
+    check(ac.caa_binding_outcome(caa) == "bound", "accounturi on every allowing record → bound")
+    caa["issue"].append("pki.goog")
+    check(ac.caa_binding_outcome(caa) == "not_bound", "one record without → not_bound")
+    check(ac.caa_binding_outcome({"present": True, "issue": [";"], "issue_wild": []}) is None, "issue ; → not rated")
+    check(ac.caa_binding_outcome({"present": False}) is None, "no CAA → not rated")
+
+    # ── DKIM provider selectors ────────────────────────────────────────────
+    m365 = {"entries": [{"priority": 0, "host": "example-com.mail.protection.outlook.com."}]}
+    dane = {"entries": [{"priority": 0, "host": "example-com.a1b2-v1.mx.microsoft"}]}
+    check(ac.dkim_provider(m365)[0] == "Microsoft 365" and ac.dkim_provider(dane)[0] == "Microsoft 365", "M365 MX")
+    check(ac.dkim_provider({"entries": [{"host": "in1-smtp.messagingengine.com"}]})[0] == "Fastmail", "Fastmail MX")
+    check(ac.dkim_provider({"entries": [{"host": "mail.protonmail.ch"}]})[0] == "Proton Mail", "Proton MX")
+    check(ac.dkim_provider({"entries": [{"host": "mx01.mail.icloud.com"}]})[0] is None, "iCloud left out")
+    check(ac.dkim_provider({"entries": [{"host": "aspmx.l.google.com"}]})[0] is None, "Google: no fixed selector")
+    check(ac.dkim_selector_outcome({"found": ["google"]}, m365) == "provider_missing", "M365 without selector1/2")
+    check(ac.dkim_selector_outcome({"found": ["selector2"]}, m365) == "found", "M365 with selector2")
+    check(ac.dkim_selector_outcome({"found": []}, {"entries": [{"host": "mx.example.net"}]}) == "not_found", "other")
+    check("sig1" in ac.DKIM_COMMON_SELECTORS and "mesmtp" in ac.DKIM_COMMON_SELECTORS, "selectors added")
+
+    # ── Renegotiation probe ────────────────────────────────────────────────
+    from vendor_audit import tls_hello as th
+    def sh(exts, cipher=0xC02F):
+        return th._u16(0x0303) + os.urandom(32) + b"\x00" + th._u16(cipher) + b"\x00" + th._vec16(exts)
+    with mock.patch.object(th, "_exchange", return_value=("reply", "handshake", 2, sh(th._ext(0xFF01, b"\x00")))):
+        check(th.reneg_probe("example.com")["result"] == "secure", "renegotiation_info answered → secure")
+    with mock.patch.object(th, "_exchange", return_value=("reply", "handshake", 2, sh(th._ext(0x0017)))):
+        check(th.reneg_probe("example.com")["result"] == "insecure", "no renegotiation_info → insecure")
+    with mock.patch.object(th, "_exchange", return_value=("reply", "alert", 70)):
+        check(th.reneg_probe("example.com")["result"] == "refused", "TLS 1.3 only → refused")
+    check(ac.reneg_outcome({"reneg": "refused"}) is None, "refused → not rated")
+
+    # ── GPC ────────────────────────────────────────────────────────────────
+    class R:
+        def __init__(self, status, text):
+            self.status_code, self.text = status, text
+    for status, text, outcome in ((200, '{"gpc": true, "lastUpdate": "2026-01-01"}', "present"),
+                                  (200, '{"gpc": false}', "missing"), (200, "<html>home</html>", "missing"),
+                                  (404, "", "missing")):
+        with mock.patch.object(ac, "_http_get", return_value=R(status, text)):
+            got = ac.check_gpc("example.com")["outcome"]
+        check(got == outcome, f"gpc {status} {text[:20]!r}: {got}, want {outcome}")
+    with mock.patch.object(ac, "_http_get", side_effect=OSError("reset")):
+        check(ac.check_gpc("example.com")["outcome"] is None, "request failed → not rated")
+
+    # ── Rated and reported ─────────────────────────────────────────────────
+    d = sample()
+    d["mx"] = {**(d.get("mx") or {}), "entries": m365["entries"], "null_mx": False, "error": None}
+    d["dkim"] = {"checked": ac.DKIM_COMMON_SELECTORS, "found": ["google"], "records": {}, "keys": {},
+                 "worst_strength": "good"}
+    d["caa"] = {"present": True, "issue": ["letsencrypt.org"], "issue_wild": [], "iodef": [], "records": [],
+                "inherited_from": None}
+    d["https_rr"] = {"present": True, "records": ['1 . alpn="h2,h3"'], "alpn": ["h2", "h3"], "ech": False, "error": None}
+    d["tls_legacy"] = {**(d.get("tls_legacy") or {}), "pq": "not_offered", "classic": "chosen",
+                       "classic_group": "X25519", "reneg": "insecure"}
+    d["gpc"] = {"outcome": "missing", "status": 404, "gpc": None, "error": None}
+    d["page_signals"] = page
+    got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
+    for label, want in (("DKIM (common selectors)", ("medium", "provider_missing")),
+                        ("CAA account binding", ("info", "not_bound")),
+                        ("Encrypted Client Hello", ("info", "not_offered")),
+                        ("Secure renegotiation", ("medium", "insecure")),
+                        ("Post-quantum key exchange", ("low", "not_offered_x25519")),
+                        ("Global Privacy Control", ("info", "missing")),
+                        ("Link names", ("low", "missing")), ("Button names", ("low", "missing")),
+                        ("Frame titles", ("low", "missing")), ("Page heading", ("pass", "set")),
+                        ("Password form method", ("high", "get"))):
+        check(got.get(label) == want, f"{label}: {got.get(label)}, want {want}")
+    text = detail(d)
+    for word, phrase in (("MEDIUM", "Your mail is hosted by Microsoft 365, but its DKIM selectors"),
+                         ("INFO", "CAA records don't name your ACME account"),
+                         ("INFO", "No Encrypted Client Hello key (RFC 9849)"),
+                         ("MEDIUM", "Secure renegotiation not confirmed in TLS 1.2"),
+                         ("LOW", "No post-quantum key exchange (X25519MLKEM768, RFC 10024), and"),
+                         ("INFO", "No /.well-known/gpc.json (optional)"),
+                         ("HIGH", "A password form submits with GET"),
+                         ("LOW", "1 of 3 links have no name"), ("LOW", "1 of 4 buttons have no name"),
+                         ("LOW", "1 of 2 frames have no title"),
+                         ("PASS", "Top-level heading (<h1>) present")):
+        check(line(text, word, phrase), f"report line {word}: {phrase}")
+    check("No DKIM at common selectors" not in text, "provider line replaces the generic one")
+    check(ac.check_counts()["total"] == 145, f"145 checks: {ac.check_counts()}")

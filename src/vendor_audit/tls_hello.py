@@ -275,3 +275,30 @@ def classic_probe(host, port=443, timeout=1.5):
         if sh["hrr"] and group in CLASSIC_NAMES:
             out.update(result="chosen", group=CLASSIC_NAMES[group])
     return out
+
+
+# 3.5.67: TLS 1.2 with the AEAD suites current servers accept, for reading
+# the renegotiation_info extension (RFC 5746) from the ServerHello.
+TLS12_AEAD_SUITES = [0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8, 0x009E, 0x009F]
+
+
+def reneg_probe(host, port=443, timeout=1.5):
+    """Does the server confirm secure renegotiation in TLS 1.2? Our hello
+    sends an empty renegotiation_info, and RFC 5746 §3.6 says a server that
+    supports it MUST answer with one. One connection.
+
+    {"result": "secure" | "insecure" | "refused" | "unreachable"}"""
+    got = _exchange(host, port, client_hello(host, TLS12_AEAD_SUITES), timeout)
+    out = {"result": "unreachable"}
+    if got[0] in ("refused", "unreachable"):
+        out["result"] = got[0]
+    elif got[1] == "alert":
+        out["result"] = "refused"                       # no TLS 1.2 with these suites
+    elif got[2] == 2:
+        try:
+            sh = parse_server_hello(got[3])
+        except (IndexError, ValueError):
+            return out
+        if sh["version"] == TLS12 and not sh["hrr"] and sh["cipher"] in TLS12_AEAD_SUITES:
+            out["result"] = "secure" if 0xFF01 in sh["extensions"] else "insecure"
+    return out

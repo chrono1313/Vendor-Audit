@@ -50,7 +50,12 @@ _TOPIC = {
     "DKIM (common selectors)": "dkim", "DKIM key strength": "dkim",
     "BIMI": "bimi",
     "DNSSEC": "dnssec", "DNSSEC TLD signed": "dnssec",
-    "CAA records": "caa",
+    "CAA records": "caa", "CAA account binding": "caa",
+    # 3.5.67
+    "Encrypted Client Hello": "http_version", "Secure renegotiation": "tls",
+    "Password form method": "page_analysis", "Global Privacy Control": "page_analysis",
+    "Link names": "page_analysis", "Button names": "page_analysis", "Frame titles": "page_analysis",
+    "Page heading": "page_analysis",
     "Nameserver count": "nameservers", "Authoritative delegation": "nameservers",
     "NS not open resolver": "nameservers",
     "IPv6": "ipv6",
@@ -159,6 +164,11 @@ _STANDARD = {
     "BIMI": "draft-brand-indicators-for-message-identification (IETF Internet-Draft)",
     "DNSSEC": "RFC 4033", "DNSSEC TLD signed": "RFC 4033",
     "CAA records": "RFC 8659",
+    # 3.5.67
+    "CAA account binding": "RFC 8657 §3", "Encrypted Client Hello": "RFC 9849; RFC 9848",
+    "Secure renegotiation": "RFC 5746", "Password form method": "CWE-598; OWASP ASVS V8.3.1",
+    "Global Privacy Control": "W3C Global Privacy Control §4", "Link names": "WCAG 2.2 SC 2.4.4, 4.1.2",
+    "Button names": "WCAG 2.2 SC 4.1.2", "Frame titles": "WCAG 2.2 SC 4.1.2", "Page heading": "WCAG 2.2 SC 1.3.1, 2.4.1",
     "Nameserver count": "RFC 1034 §4.1; RFC 2182", "Authoritative delegation": "RFC 1034 §4.2",
     "NS not open resolver": "RFC 5358",
     "IPv6": "RFC 8200",
@@ -452,6 +462,67 @@ _CHECK_TEXT = {
         "The other sites your page runs JavaScript from: analytics, tag managers, chat widgets, CDNs.",
         "A script runs with your page's full access: it can read what visitors type and change what they see. Each site listed is part of your supply chain, and a compromise there reaches every visitor to your site.",
         "Remove scripts you don't need, host the rest on your own domain where possible, and pin what stays external with Subresource Integrity and a Content-Security-Policy."),
+    # 3.5.67
+    "CAA account binding": (
+        "CAA records can name the ACME account a CA may issue for, with accounturi= (RFC 8657).",
+        "Without it, anyone who controls your DNS or your web server for a few minutes can get a certificate "
+        "from a CA your records allow, using their own account, and then impersonate your site. With it, the CA "
+        "refuses every account but yours. It's optional, and works only with CAs that support RFC 8657.",
+        "Only if you get certificates yourself through ACME: add accounturi=<your account URL> to each issue "
+        "record, for example 0 issue \"letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/"
+        "12345\". Leave it out where a CDN or hosting provider gets your certificates, or their renewals fail."),
+    "Encrypted Client Hello": (
+        "Encrypted Client Hello (ECH, RFC 9849) encrypts the start of a TLS connection, including the site's name. "
+        "Browsers find its key in the HTTPS DNS record (RFC 9848).",
+        "Without it, your visitors' internet provider and any network in between can see which site they open, "
+        "even over HTTPS. It's optional.",
+        "Turn it on at your CDN or hosting provider if it offers ECH. Running it yourself means publishing an ECH "
+        "key in the HTTPS record and serving it from your TLS server."),
+    "Secure renegotiation": (
+        "Whether the server confirms secure renegotiation (RFC 5746) when a client connects with TLS 1.2.",
+        "Servers without it can be open to a 2009 attack (CVE-2009-3555) that lets someone in the network path "
+        "add their own data to the start of a visitor's connection, such as a request sent with the visitor's "
+        "cookies. Every TLS library has supported the fix since 2010, so a server without it runs very old software.",
+        "Update the server's TLS library, or the load balancer or appliance in front of it. TLS 1.3 has no "
+        "renegotiation, so connections that use it aren't affected."),
+    "Password form method": (
+        "A form's method decides how what's typed is sent: POST sends it in the request body, GET puts it in "
+        "the address. A form with no method attribute uses GET.",
+        "A password sent with GET ends up in server, proxy and CDN logs, in the browser's history, and in the "
+        "Referer header sent to other sites the next page loads. HTTPS doesn't prevent any of that.",
+        "Add method=\"post\" to the form. If a script sends the form, set method=\"post\" anyway, so a visitor "
+        "who submits before the script loads doesn't send the password in the address."),
+    "Global Privacy Control": (
+        "A site can publish /.well-known/gpc.json with {\"gpc\": true} to state that it honors Global Privacy "
+        "Control, a browser signal asking sites not to sell or share a visitor's personal information.",
+        "California's privacy regulations and Colorado's privacy law require businesses they cover to honor "
+        "opt-out signals like GPC. The file is optional: it doesn't make a site honor GPC, but it tells "
+        "visitors and regulators that it does.",
+        "If your site honors GPC, publish /.well-known/gpc.json containing {\"gpc\": true, \"lastUpdate\": "
+        "\"YYYY-MM-DD\"}."),
+    "Link names": (
+        "Each link (<a href>) needs text a screen reader can announce: words inside it, an image with alt text, "
+        "or aria-label.",
+        "A link with none, such as an icon on its own, is announced only as \"link\", so visitors who use a "
+        "screen reader can't tell where it goes. WCAG 2.2 requires a name (success criteria 2.4.4 and 4.1.2).",
+        "Add text, alt text on the image inside, or aria-label=\"…\" to each link."),
+    "Button names": (
+        "Each <button> needs a name: text inside it, an image with alt text, or aria-label.",
+        "A button with none, such as an icon on its own, is announced only as \"button\", so visitors who use "
+        "a screen reader can't tell what it does. WCAG 2.2 requires a name (success criterion 4.1.2).",
+        "Add text, or aria-label=\"…\" for an icon button."),
+    "Frame titles": (
+        "Each <iframe> a visitor can reach needs a title describing what's in it. Hidden frames, such as a tag "
+        "manager's, don't count.",
+        "Screen readers announce a frame by its title; without one, visitors who use one can't tell a video "
+        "from a map or a form before entering it. WCAG 2.2 requires a name (success criterion 4.1.2).",
+        "Add title=\"…\" to each iframe."),
+    "Page heading": (
+        "A top-level heading (<h1>) names the page's main content.",
+        "Visitors who use screen readers often move through a page by its headings; without an <h1>, there's "
+        "no heading to jump to the main content. WCAG 2.2 doesn't require one, but it lists headings as a way to "
+        "meet success criteria 1.3.1 and 2.4.1.",
+        "Mark the page's main title as <h1>."),
     "Image alt text": (
         "The alt attribute on <img> describes the image for people who can't see it. An image that is only decoration takes an empty alt=\"\".",
         "Screen readers read the file name, or nothing, for an image without one, so visitors who use one miss what it shows. WCAG 2.2 requires a text alternative (success criterion 1.1.1), and accessibility laws in many places point to WCAG.",
@@ -910,6 +981,23 @@ _P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 
              "cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit "
              "isn't known.")
 _OUTCOME_TEXT = {
+    # 3.5.67
+    ("DKIM (common selectors)", "provider_missing"): (
+        "Your MX records show a mail provider that always uses the same DKIM selectors (Microsoft 365: "
+        "selector1 and selector2; Fastmail: fm1 to fm3; Proton: protonmail to protonmail3), and none of them "
+        "has a key.",
+        "Mail the provider sends for you isn't signed with your domain, so it can only pass DMARC through SPF, "
+        "and fails whenever it's forwarded. With a DMARC policy of quarantine or reject, that mail can be lost.",
+        "Turn on DKIM for your domain in the provider's admin center, and publish the CNAME records it gives "
+        "you. In Microsoft 365, that's under Email authentication settings in the Defender portal."),
+    ("Post-quantum key exchange", "not_offered_x25519"): (
+        "Your server doesn't offer hybrid post-quantum key exchange, and when offered P-384, X25519 and P-256, "
+        "in the order Firefox now uses, it picks X25519.",
+        "Traffic recorded today can be decrypted once its key exchange is broken. The NSA's December 2026 "
+        "advisory asks for P-384 or P-521 among the classic curves, leaving X25519 out, and Firefox now prefers "
+        "P-384 when hybrid key exchange isn't available.",
+        "Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where that isn't available, make P-384 the "
+        "server's first choice."),
     # 3.5.65
     ("Certificate key size", "p256"): (
         "Your certificate's key uses the P-256 elliptic curve. Browsers still accept it, but they and the NSA "
@@ -1999,6 +2087,36 @@ def _ev_privacy(G):
     return _kv(("Privacy policy link", a.get("privacy_link") or "none found on the home page"))
 
 
+def _ev_reneg(G):
+    """3.5.67"""
+    words = {"secure": "confirmed (renegotiation_info in the ServerHello)", "insecure": "not confirmed",
+             "refused": "TLS 1.2 refused", "unreachable": "no answer"}
+    return _kv(("Secure renegotiation in TLS 1.2", words.get(G("tls_legacy").get("reneg"))))
+
+
+def _ev_password_forms(G):
+    """3.5.67"""
+    forms = (G("page_signals").get("a11y") or {}).get("password_forms") or []
+    return _list("Forms with a password field", [
+        f'method={f.get("method") or "(none: GET)"}, action={f.get("action") or "(this page)"}'
+        + (", a submit button posts it" if f.get("post_button") else "") for f in forms])
+
+
+def _ev_gpc(G):
+    """3.5.67"""
+    g = G("gpc")
+    return _kv(("/.well-known/gpc.json", g.get("status")), ("gpc", g.get("gpc")), ("Error", g.get("error")))
+
+
+def _ev_names(G):
+    """3.5.67: the counts behind the link, button, frame and heading checks."""
+    a = G("page_signals").get("a11y") or {}
+    return _kv(("Links without a name", f'{a.get("empty_links", 0)} of {a.get("links_total", 0)}'),
+               ("Buttons without a name", f'{a.get("empty_buttons", 0)} of {a.get("buttons_total", 0)}'),
+               ("Frames without a title", f'{a.get("iframes_untitled", 0)} of {a.get("iframes_shown", 0)}'),
+               ("<h1> headings", a.get("h1_count")))
+
+
 def _ev_change_password(G):
     c = G("change_password")
     return _kv(("/.well-known/change-password", c.get("status")), ("Redirects to", c.get("location")),
@@ -2128,6 +2246,10 @@ _EVIDENCE = {
     "DMARC alignment": _ev_dmarc_alignment, "Mail server certificates": _ev_mail_certs,
     "Certificate key size": _ev_cert_key, "Certificate signature": _ev_cert_key,
     "Certificate CA key": _ev_ca_keys,
+    # 3.5.67
+    "CAA account binding": _ev_caa, "Encrypted Client Hello": _ev_https_rr, "Secure renegotiation": _ev_reneg,
+    "Password form method": _ev_password_forms, "Global Privacy Control": _ev_gpc,
+    "Link names": _ev_names, "Button names": _ev_names, "Frame titles": _ev_names, "Page heading": _ev_names,
     "CSP object-src": _ev_csp, "CSP base-uri": _ev_csp,
     "security.txt location": _ev_security_txt, "security.txt Canonical": _ev_security_txt,
     "HPKP absent": _ev_deprecated_headers, "Expect-CT absent": _ev_deprecated_headers,
