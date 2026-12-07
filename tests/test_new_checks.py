@@ -2521,3 +2521,28 @@ def test_kev_3_5_70():
 
     # The bundled data has what the audit reads.
     check(ac.KEV.get("catalog_version") and "cves" in ac.KEV and "products" in ac.KEV, "kev.json loads")
+
+
+def test_tls_failure_causes_3_5_72():
+    """3.5.72: a failed TLS connection says why, and gives the fix for that cause."""
+    from test_findings import sample
+    alert = "[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error (_ssl.c:1081)"
+    d = sample()
+    d["tls"] = {"error": alert, "tls_cert_error": False, "host": "example.com:443", "address": "192.0.2.10"}
+    d["www_apex_unified"] = {"apex_host": "example.com", "www_host": "www.example.com",
+                             "www_final": "https://www.example.com/", "apex_final": None, "apex_error": "TLS error"}
+    d["http_redirect"] = {"status": "unreachable"}
+    got = lambda r: next((x["severity"], x["outcome"], x["text"]) for x in ac.assess_results(r)
+                         if x["label"] == "TLS connection")
+    check(got(d)[:2] == ("high", "other_form_works"), f"www works: {got(d)}")
+    check(line(detail(d), "HIGH", "HTTPS fails on this name, but www.example.com works"), "report line")
+    d["www_apex_unified"]["www_final"] = None
+    check(got(d)[:2] == ("critical", "handshake_refused"), f"refused handshake: {got(d)}")
+    check(line(detail(d), "CRITICAL", "Your server refuses HTTPS connections"), "refused report line")
+    d["tls"]["error"] = "[Errno 111] Connection refused"
+    sev, outcome, text = got(d)
+    check(outcome == "no_tls" and "can't reach it securely, or at all" in text, f"nothing on 443, no HTTP: {text}")
+    d["http_redirect"] = {"status": "http_available"}
+    check("travel unprotected" in got(d)[2], "plain HTTP answers: data travels unprotected")
+    from vendor_audit import audit_records as ar
+    check("ALIAS, ANAME or flattened CNAME" in ar.explanation_for("TLS connection", "other_form_works")[2], "fix")

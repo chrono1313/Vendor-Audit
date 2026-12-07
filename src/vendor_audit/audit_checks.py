@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.71"
+__version__ = "3.5.72"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -9635,7 +9635,7 @@ def _collect_outcomes(results):
             # names the cause when OpenSSL reported it.
             reason = tls.get("cert_error_reason")
             if not cert_err:
-                _p("TLS connection", "no_tls")
+                _p("TLS connection", tls_failure_outcome(results))
             elif reason in ("expired", "not_yet_valid", "self_signed", "untrusted"):
                 _p("TLS connection", f"cert_{reason}")
             else:
@@ -10519,6 +10519,41 @@ def check_counts():
     }
 
 
+# 3.5.72: TLS alerts and handshake failures: the server answered on 443 and
+# turned the connection down, usually because nothing is set up for the name.
+_TLS_REFUSED = re.compile(r"ALERT_|HANDSHAKE_FAILURE|UNRECOGNIZED_NAME", re.I)
+
+
+def other_form_works(results):
+    """3.5.72: the other form of the audited name (www, or the bare domain),
+    when it ended at an https:// page in the www/apex check, else None."""
+    w = results.get("www_apex_unified") or {}
+    host = (results.get("tls") or {}).get("host", "").rsplit(":", 1)[0].lower() or None
+    for side, other in (("apex", "www"), ("www", "apex")):
+        if host and (w.get(f"{side}_host") or "").lower() == host:
+            final = w.get(f"{other}_final") or ""
+            return w.get(f"{other}_host") if final.lower().startswith("https://") else None
+    return None
+
+
+def tls_failure_outcome(results):
+    """3.5.72: why the TLS connection failed, for a failure that isn't a
+    certificate error: "other_form_works" when the other form of the name
+    serves the site over HTTPS (whatever the cause), "handshake_refused"
+    when the server answered on 443 and refused the handshake, else
+    "no_tls" (nothing listening, or no answer)."""
+    if other_form_works(results):
+        return "other_form_works"
+    if _TLS_REFUSED.search(str((results.get("tls") or {}).get("error") or "")):
+        return "handshake_refused"
+    return "no_tls"
+
+
+def serves_plain_http(results):
+    """3.5.72: True when http:// answers with pages (no redirect to https)."""
+    return (results.get("http_redirect") or {}).get("status") in ("http_available", "https_downgrade")
+
+
 def assess_results(results):
     """Return the findings for an audit: a list of dicts, one per check that
     applied, in assessment order.
@@ -10557,6 +10592,9 @@ def assess_results(results):
             elif severity == "pass":
                 severity = "info"
                 text = f"{label}: not checked — the site answered with a bot challenge page"
+        if label == "TLS connection" and outcome == "no_tls" and not serves_plain_http(results):
+            # 3.5.72: nothing travels unprotected when plain HTTP doesn't answer either.
+            text = "No HTTPS — the TLS connection to your site failed, so visitors can't reach it securely, or at all"
         findings.append({
             "label":    label,
             "outcome":  outcome,

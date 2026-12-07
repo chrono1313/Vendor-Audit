@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.71"
+__version__ = "3.5.72"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3181,20 +3181,31 @@ def _render_tls_section(data):
         parts.append(_status("fail", head + " — browsers block your site with a full-page warning", sub_lines=sub,
                              check="TLS connection"))
     elif tls.get("error"):
-        from .audit_checks import _transient
-        if _transient(tls["error"]):
+        from .audit_checks import _transient, tls_failure_outcome, other_form_works, serves_plain_http
+        why = tls_failure_outcome(r)
+        if why == "other_form_works":
+            parts.append(_status("warn",
+                f"HTTPS fails on this name, but {other_form_works(r)} works — visitors who type this one get an error "
+                "instead of your site", sub_lines=[f"Error: {tls['error']}"], check="TLS connection"))
+        elif why == "handshake_refused":
+            parts.append(_status("fail",
+                "Your server refuses HTTPS connections — it answers on port 443 but has no certificate or site set up "
+                "for this name", sub_lines=[f"Error: {tls['error']}"], check="TLS connection"))
+        elif _transient(tls["error"]):
+            plain = ("without HTTPS, pages, passwords and cookies travel unprotected" if serves_plain_http(r)
+                     else "visitors can't reach your site securely, or at all")
             # 3.5.63: say what was seen. A reset or timeout can come from the
             # site or from a network between it and the audit.
             how = "was reset" if "reset" in str(tls["error"]).lower() else "timed out"
             tries = ", on both tries" if tls.get("retried") else ""
             parts.append(_status("fail",
                 f"The HTTPS connection to your site {how}{tries} (by the site, or a network between it and Vendor "
-                "Audit) — visitors may be unable to connect, and without HTTPS, pages, passwords and cookies travel "
-                "unprotected", sub_lines=[f"Error: {tls['error']}"], check="TLS connection"))
+                f"Audit) — {plain}", sub_lines=[f"Error: {tls['error']}"], check="TLS connection"))
         else:
-            parts.append(_status("fail",
-                f"Couldn't connect on port 443: {tls['error']} — without HTTPS, pages, passwords and cookies travel "
-                "unprotected", check="TLS connection"))
+            plain = ("without HTTPS, pages, passwords and cookies travel unprotected" if serves_plain_http(r)
+                     else "visitors can't reach your site securely, or at all")
+            parts.append(_status("fail", f"Couldn't connect on port 443: {tls['error']} — {plain}",
+                                 check="TLS connection"))
     else:
         ver = tls.get("version", "unknown")
         if ver == "TLSv1.3":

@@ -1185,9 +1185,26 @@ _OUTCOME_TEXT = {
         "Reissue the certificate with both the bare name and the www name."),
     ("TLS connection", "no_tls"): (
         "The server does not complete an HTTPS (TLS) connection on port 443.",
-        "Without HTTPS every page, password and cookie travels in plain text, readable and changeable by "
-        "anyone on the network path, and browsers mark the site Not Secure.",
+        # 3.5.72: true whether or not the site still answers over plain HTTP.
+        "If the site still answers over plain HTTP, every page, password and cookie travels readable and "
+        "changeable by anyone on the network path, and browsers mark it Not Secure. If it doesn't, visitors "
+        "can't reach it at all.",
         "Enable HTTPS on port 443 with a certificate from a public CA, then redirect HTTP to HTTPS."),
+    # 3.5.72
+    ("TLS connection", "other_form_works"): (
+        "HTTPS fails on this name, while the other form of your domain (with or without www) serves your site.",
+        "Visitors who type this form, or follow a link that uses it, get a browser error instead of your site. "
+        "Usually this name's DNS points at a server or service that isn't set up for it.",
+        "Serve this name from the same place as the one that works: point its DNS there (an ALIAS, ANAME or "
+        "flattened CNAME at the bare domain), and have that service redirect it, with a certificate that covers "
+        "both names. If this name is meant to point where it does, add a certificate and a site for it on that "
+        "server."),
+    ("TLS connection", "handshake_refused"): (
+        "Your server answers on port 443 but refuses the HTTPS handshake.",
+        "Browsers show an error instead of your site. A server or CDN usually refuses the handshake this way when "
+        "it has no certificate or site set up for the name it was asked for.",
+        "Set up a certificate for this name on the server or CDN that answers for it, then redirect HTTP to "
+        "HTTPS."),
 }
 
 
