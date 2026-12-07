@@ -10,6 +10,7 @@ The web layer wraps the audit library in a small HTTP service:
   GET  /robots.txt             — front page open to crawlers, /audit closed
   GET  /learn/                 — index of the explainer pages (web/learn.py)
   GET  /learn/example-report   — example report for a fictional vendor
+  GET  /learn/checks-and-ratings — every check, its standard and every rated result
                                  (web/example.py), plus .md and .html
   GET  /learn/<page>           — explainer page for one topic
   GET  /sitemap.xml            — the front page and the explainer pages
@@ -799,6 +800,17 @@ async def learn_index(request: Request):
 @app.get("/sitemap.xml", include_in_schema=False)
 async def sitemap():
     return Response(content=learn.sitemap_xml(), media_type="application/xml")
+
+
+# 3.5.69: every check, its standard and every result with its rating.
+# Registered before /learn/{topic}, which would match this path.
+@app.get(learn.CHECKS_PATH, response_class=HTMLResponse)
+@limiter.limit(LIMIT_FORM)
+async def checks_and_ratings(request: Request):
+    return templates.TemplateResponse(
+        request=request, name="learn_checks.html",
+        context={"c": learn.checks_and_ratings(), "version": audit.__version__},
+    )
 
 
 # The example report (web/example.py). Fixed sample results, rendered by the

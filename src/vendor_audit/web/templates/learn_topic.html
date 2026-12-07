@@ -79,6 +79,20 @@
   .try button:hover { background: var(--accent-hover); }
   .toc { margin: 0 0 0.5rem; padding-left: 1.2rem; color: var(--muted); }
   .names { color: var(--muted); }
+  /* 3.5.69: lists set apart from the prose around them */
+  .bullets { margin: 0 0 0.9rem; padding-left: 1.3rem; }
+  .bullets li { margin: 0.2rem 0; }
+  .tracked {
+    background: var(--surface); border: 1px solid var(--border-soft);
+    border-radius: 8px; padding: 0.3rem 1rem 0.9rem; margin: 1rem 0;
+  }
+  .tracked h3 { margin-top: 0.9rem; font-size: 1rem; }
+  .tracked .count { color: var(--muted-soft); font-weight: 400; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; margin: 0.5rem 0 0; padding: 0; }
+  .chips li {
+    background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: 999px;
+    padding: 0.1rem 0.65rem; font-size: 0.9rem; color: var(--fg);
+  }
   .toc li { margin: 0.15rem 0; }
   .check {
     background: var(--surface); border: 1px solid var(--border-soft);
@@ -148,7 +162,9 @@
 <h2 id="how-it-works">How {{ p.meta.name }} works</h2>
 {% for heading, text in p.details %}
 {% if heading %}<h3>{{ heading }}</h3>{% endif %}
-<p>{{ text }}</p>
+{% if text is mapping %}<p>{{ text.lead }}</p>
+<ul class="bullets">{% for item in text["items"] %}<li>{{ item }}</li>{% endfor %}</ul>
+{% else %}<p>{{ text }}</p>{% endif %}
 {% endfor %}
 
 <h2 id="fix">How to fix it</h2>
@@ -161,8 +177,10 @@
 <h2 id="tracked">What Vendor Audit recognises</h2>
 <p>Each of these is judged against its published end-of-life dates, from endoflife.date or from the project's own announcement. End-of-life findings are rated separately and are not counted among the checks.</p>
 {% for heading, names in p.lists %}
-<h3>{{ heading }}</h3>
-<p class="names">{{ names | join(" · ") }}</p>
+<section class="tracked">
+  <h3>{{ heading }} <span class="count">· {{ names | length }}</span></h3>
+  <ul class="chips">{% for name in names %}<li>{{ name }}</li>{% endfor %}</ul>
+</section>
 {% endfor %}
 {% endif %}
 

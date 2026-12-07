@@ -439,6 +439,8 @@ def page(slug):
         for d in e.get("details") or []:
             if isinstance(d, tuple):
                 details.append((d[0].rstrip("."), codeify(d[1])))
+            elif isinstance(d, dict):                 # 3.5.69: a lead-in and a bulleted list
+                details.append((None, {"lead": codeify(d["lead"]), "items": [codeify(x) for x in d["items"]]}))
             else:
                 details.append((None, codeify(d)))
     return {
@@ -456,6 +458,45 @@ def page(slug):
     }
 
 
+CHECKS_PATH = "/learn/checks-and-ratings"
+
+
+@lru_cache(maxsize=None)
+def checks_and_ratings():
+    """3.5.69: every check, the standard it cites and every result with its
+    rating and the report's wording, by category: the same table as the
+    Checks and Ratings doc, built from rubric.json so it can't drift."""
+    rubric = audit_checks.RUBRIC
+    every = [l for ls in rubric["categories"].values() for l in ls]
+    extra = audit_checks.DEEP_ONLY_CHECKS | audit_checks.SSL_ONLY_CHECKS
+    standard = [l for l in every if l not in extra]
+
+    def tally(labels):
+        outcomes = [o for l in labels for o in rubric["findings"][l].values()]
+        return len(labels), len(outcomes), sum(1 for sev, _t in outcomes if sev != "pass")
+
+    cats = []
+    for cat, labels in rubric["categories"].items():
+        checks = []
+        for label in labels:
+            url = url_for_check(label)
+            checks.append({
+                "name": label, "anchor": audit_records.slug(label),
+                "url": url[len(SITE):] if url and url.startswith(SITE) else url,
+                "standard": standard_html(audit_records._STANDARD.get(label)),
+                "when": ("Deep checks" if label in audit_checks.DEEP_ONLY_CHECKS
+                         else "SSL Labs option" if label in audit_checks.SSL_ONLY_CHECKS else None),
+                "results": [{"severity": sev, "label": _SEVERITY_LABEL[sev], "text": text}
+                            for sev, text in rubric["findings"][label].values()],
+            })
+        cats.append({"name": cat, "anchor": cat.lower(), "checks": checks})
+    total, every_scan = tally(every), tally(standard)
+    return {"url": f"{SITE}{CHECKS_PATH}", "version": rubric.get("rubric_version"),
+            "checks": total[0], "results": total[1], "findings": total[2],
+            "scan_checks": every_scan[0], "scan_results": every_scan[1], "scan_findings": every_scan[2],
+            "categories": cats}
+
+
 @lru_cache(maxsize=None)
 def index():
     """The /learn/ page: every page, by group."""
@@ -471,7 +512,7 @@ def sitemap_xml():
     """sitemap.xml: the front page, every explainer page and the example
     report (web/example.py). /audit pages
     stay out: they run audits and robots.txt closes them."""
-    urls = ([f"{SITE}/", f"{SITE}/learn/", f"{SITE}/learn/example-report"]
+    urls = ([f"{SITE}/", f"{SITE}/learn/", f"{SITE}/learn/example-report", f"{SITE}{CHECKS_PATH}"]
             + [f"{SITE}/learn/{slug}" for slug in PAGES])
     rows = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'

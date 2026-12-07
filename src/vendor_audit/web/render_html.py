@@ -924,7 +924,10 @@ def _render_reference_html(records):
 
 
 def _about_para(p):
-    """One background paragraph; a (heading, text) pair gets a bold lead-in."""
+    """One background paragraph; a (heading, text) pair gets a bold lead-in,
+    and a {"lead", "items"} block a bulleted list (3.5.69)."""
+    if isinstance(p, dict):
+        return (f'<p>{_h(p["lead"])}</p><ul>' + "".join(f"<li>{_h(x)}</li>" for x in p["items"]) + "</ul>")
     if isinstance(p, tuple):
         heading, text = p
         return f'<p><strong>{_h(heading)}</strong> {_h(text)}</p>'

@@ -542,3 +542,30 @@ def run():
 
 if __name__ == "__main__":
     sys.exit(run())
+
+
+def test_checks_and_ratings_page():
+    """3.5.69: /learn/checks-and-ratings lists every check, its standard and
+    every result, with counts from the rubric; linked from the sitemap,
+    the learn index and the front page."""
+    from vendor_audit import audit_checks, audit_records
+    from vendor_audit.web import learn
+    page = _request("GET", "/learn/checks-and-ratings")
+    check(page.status_code == 200, f"page: {page.status_code}")
+    text = page.text
+    labels = [l for ls in audit_checks.RUBRIC["categories"].values() for l in ls]
+    missing = [l for l in labels if f'id="{audit_records.slug(l)}"' not in text]
+    check(not missing, f"every check has a section: {missing[:5]}")
+    c = learn.checks_and_ratings()
+    check(c["checks"] == len(labels) == audit_checks.check_counts()["total"], "check count")
+    check(c["results"] == sum(len(audit_checks.RUBRIC["findings"][l]) for l in labels), "result count")
+    check(text.count('class="sev sev-') == c["results"], "one row per result")
+    check(f"Vendor Audit runs {c['checks']} checks in six categories" in text, "intro counts")
+    check('href="https://www.rfc-editor.org/rfc/rfc7208.html"' in text, "RFCs linked")
+    check("Deep checks</span>" in text, "deep checks marked")
+    check("<loc>https://vendoraudit.org/learn/checks-and-ratings</loc>" in _request("GET", "/sitemap.xml").text,
+          "in the sitemap")
+    check('href="/learn/checks-and-ratings"' in _request("GET", "/learn/").text, "linked from /learn/")
+    check('href="/learn/checks-and-ratings"' in _request("GET", "/").text, "linked from the front page")
+    eol = _request("GET", "/learn/end-of-life").text
+    check('<ul class="chips">' in eol and '<ul class="bullets">' in eol, "end-of-life lists set apart")
