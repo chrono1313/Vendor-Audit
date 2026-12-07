@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vendor-audit"
-version = "3.5.69"
+version = "3.5.70"
 description = "A lightweight, fast, passive best-practice audit for a domain or list of domains."
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -80,6 +80,7 @@ where = ["src"]
 # the package wheel.
 vendor_audit = [
     "rubric.json",
+    "kev.json",
     "library_eol.json",
     "os_eol.json",
     "tech_eol.json",

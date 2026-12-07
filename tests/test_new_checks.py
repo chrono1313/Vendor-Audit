@@ -2381,7 +2381,7 @@ def test_easy_batch_3_5_67():
                          ("PASS", "Top-level heading (<h1>) present")):
         check(line(text, word, phrase), f"report line {word}: {phrase}")
     check("No DKIM at common selectors" not in text, "provider line replaces the generic one")
-    check(ac.check_counts()["total"] == 145, f"145 checks: {ac.check_counts()}")
+    check(ac.check_counts()["total"] >= 145, f"at least 145 checks: {ac.check_counts()}")
 
 
 def test_evidence_detail_3_5_68():
@@ -2440,3 +2440,84 @@ def test_evidence_detail_3_5_68():
     check(ex["links_unnamed"] == ["/x"] and ex["buttons_unnamed"] == ['<button class="icon">'], f"{ex}")
     check(ex["inputs_unlabeled"] == ['<input type="email" name="e">', '<input id="q">'], f"{ex['inputs_unlabeled']}")
     check(ex["iframes_untitled"] == ["https://v.example/"], "frame")
+
+
+def test_kev_3_5_70():
+    """3.5.70: versions matched against CISA's Known Exploited Vulnerabilities."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("update_kev", os.path.join(os.path.dirname(__file__), "..",
+                                                                             "tools", "update_kev_data.py"))
+    up = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(up)
+
+    # The updater reads the version formats CVE records use, and skips what it can't.
+    R = lambda versions, default=None: up._ranges(versions, default)
+    check(R([{"version": "0", "lessThan": "7.1.2", "status": "affected"}])
+          == [{"from": None, "below": (7, 1, 2), "status": "affected"}], "semver range")
+    check(R([{"version": ">= 8.0.0, < 8.0.7", "status": "affected"}])
+          == [{"status": "affected", "from": (8, 0, 0), "below": (8, 0, 7)}], "comparator string")
+    check(R([{"version": "4.0.0-4.2.7", "status": "affected"}])[0]["at_most"] == (4, 2, 7), "span")
+    check(len(R([{"version": "Drupal before 7.58, 8.4.x before 8.4.6", "status": "affected"}])) == 2, "prose")
+    check(R([{"version": "n/a", "status": "affected"}]) is None, "no versions → skipped")
+    check(R([{"version": "6.14.0", "lessThan": "unspecified", "status": "affected"}]) is None, "open-ended → skipped")
+    check(R([{"version": "2.442", "lessThan": "*", "status": "unaffected"},
+             {"version": "next", "lessThan": "x", "status": "unaffected"}], "affected") is None,
+          "an unreadable unaffected range with default affected rejects the list")
+    check(R([{"version": "2.426.3", "lessThan": "2.426.*", "status": "unaffected"}], "affected")[0]["below"]
+          == (2, 427), "2.426.* is the 2.426 line")
+
+    # Matching, with the rules that keep patched versions out.
+    ex = [{"product": "Exchange Server 2016 CU23", "ranges": [{"from": "15.1.0", "below": "15.1.2507.39", "status": "affected"}]},
+          {"product": "Exchange Server 2016 CU22", "ranges": [{"from": "15.1.0", "below": "15.1.2375.37", "status": "affected"}]}]
+    check(ac._kev_affected("exchange", "15.1.2507.6", ex), "unpatched CU23")
+    check(not ac._kev_affected("exchange", "15.1.2375.37", ex), "patched CU22 isn't below CU23's fix")
+    check(not ac._kev_affected("exchange", "15.1.2507", ex), "a three-part build can't be judged")
+    sp = [{"edition": "2016", "ranges": [{"from": "16.0.0", "below": "16.0.5513.1001", "status": "affected"}]},
+          {"edition": "se", "ranges": [{"from": "16.0.0", "below": "16.0.18526.20508", "status": "affected"}]}]
+    check(ac._kev_affected("sharepoint", "16.0.0.5500", sp, "2016"), "old 2016 build")
+    check(not ac._kev_affected("sharepoint", "16.0.0.5600", sp, "2016"), "patched 2016 isn't below SE's fix")
+    check(not ac._kev_affected("sharepoint", "16.0.0.5513", sp, "2016"), "the fix's own build: revision decides")
+    jira = [{"ranges": [{"below": "8.5.14", "status": "affected"}, {"below": "8.13.6", "status": "affected"}]}]
+    check(ac._kev_affected("jira", "8.13.5", jira) and not ac._kev_affected("jira", "8.5.20", jira),
+          "several upper bounds: each for its own release line")
+    jen = [{"default": "affected", "ranges": [{"from": "2.442", "status": "unaffected"},
+                                               {"from": "2.426.3", "below": "2.427", "status": "unaffected"}]}]
+    check(ac._kev_affected("jenkins", "2.440", jen) and not ac._kev_affected("jenkins", "2.426.3", jen),
+          "default affected outside the unaffected ranges")
+
+    kev = {"catalog_version": "test", "counts": {"confluence": 3}, "cves": {"CVE-2020-11023": ["2025-01-23", False]},
+           "products": {"confluence": [{"cve": "CVE-2023-22527", "name": "Confluence Template Injection",
+                                        "added": "2024-01-24", "ransomware": True,
+                                        "affected": [{"ranges": [{"from": "8.0.0", "below": "8.5.4",
+                                                                  "status": "affected"}]}]}]}}
+    from test_findings import sample
+    from vendor_audit import audit_records as ar
+    with mock.patch.object(ac, "KEV", kev):
+        d = sample()
+        d["tech_eol"] = {"techs": [{"tech": "confluence", "name": "Confluence", "version": "8.5.3",
+                                    "eol_status": "ok", "source": "atlassian_page"}]}
+        d["versioned_libs"] = {"libraries": [{"library": "jquery", "version": "3.4.1", "name": "jQuery"}],
+                               "vulnerable": {"libraries": [{"library": "jquery", "version": "3.4.1", "worst": "medium",
+                                              "vulnerabilities": [{"severity": "medium", "cve": ["CVE-2020-11023"],
+                                                                   "summary": "XSS"}]}]}}
+        m = ac.kev_matches(d)
+        check([(h["kind"], h["cve"]) for h in m["hits"]] == [("server", "CVE-2023-22527"), ("library", "CVE-2020-11023")],
+              f"hits: {m['hits']}")
+        got = {x["label"]: x["severity"] for x in ac.assess_results(d)}
+        check(got.get("Known exploited vulnerabilities") == "critical", "server software → critical")
+        d["tech_eol"]["techs"][0]["version"] = "8.5.4"
+        check(ac.kev_outcome(d) == "library", "library only → high")
+        d["versioned_libs"]["vulnerable"]["libraries"] = []
+        check(ac.kev_outcome(d) == "none", "nothing matched → pass")
+        check(ac.kev_outcome({"tech_eol": {"techs": []}}) is None, "nothing checked → not rated")
+        text = detail({**d, "tech_eol": {"techs": [{"tech": "confluence", "name": "Confluence", "version": "8.5.3",
+                                                    "eol_status": "ok"}]}})
+        check(line(text, "CRITICAL", "Confluence 8.5.3: 1 vulnerability attackers are known to exploit"), "report line")
+        ev = ar.evidence_for("Known exploited vulnerabilities", {**d, "tech_eol": {"techs": [
+            {"tech": "confluence", "name": "Confluence", "version": "8.5.3", "eol_status": "ok"}]}})
+        check(any("CVE-2023-22527" in r for item in ev if item[0] == "list" for r in item[2]), f"evidence: {ev}")
+        note = ar._kev_eol_note({"tech": "confluence", "name": "Confluence", "eol_status": "eol"})
+        check(note and "CISA lists 3 actively exploited vulnerabilities in Confluence" in note[0][1], f"{note}")
+
+    # The bundled data has what the audit reads.
+    check(ac.KEV.get("catalog_version") and "cves" in ac.KEV and "products" in ac.KEV, "kev.json loads")

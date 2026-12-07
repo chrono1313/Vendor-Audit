@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.69"
+__version__ = "3.5.70"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -6499,6 +6499,12 @@ def check_versioned_libraries(html: str) -> dict:
 # patterns above found, and retire.js's own patterns matched against each
 # <script src> address. No script is downloaded.
 
+# 3.5.70: CISA's Known Exploited Vulnerabilities, with the affected version
+# ranges of the server software whose version we read (tools/update_kev_data.py).
+_KEV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kev.json")
+with open(_KEV_PATH, encoding="utf-8") as _f:
+    KEV = json.load(_f)
+
 _LIBRARY_VULNS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library_vulns.json")
 with open(_LIBRARY_VULNS_PATH, encoding="utf-8") as _f:
     LIBRARY_VULNS = json.load(_f)["libraries"]
@@ -6979,6 +6985,153 @@ def _annotate_tech_eol(tech: str, version: str, today=None, ignore_gate=False) -
         if entry.get("source"):
             out["eol_source"] = entry["source"]
     return out
+
+
+def _kev_ver(text):
+    """A dotted version as ints, or None ("7.19.16" → (7, 19, 16))."""
+    m = re.match(r"^\s*(\d+(?:\.\d+)*)", str(text or ""))
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
+def _cmp(a, b):
+    """-1 / 0 / 1 comparing versions, or None when `a` is a shorter version
+    equal to the start of `b` ("15.1.2507" against 15.1.2507.39): the
+    missing part decides, so the answer isn't known."""
+    for x, y in zip(a, b):
+        if x != y:
+            return -1 if x < y else 1
+    if len(a) == len(b):
+        return 0
+    return None if len(a) < len(b) else (1 if any(a[len(b):]) else 0)
+
+
+def _in_range(v, r):
+    """True, False, or None (can't tell) for one range from kev.json."""
+    to = lambda x: tuple(int(p) for p in x.split(".")) if isinstance(x, str) else x
+    if "exact" in r:
+        c = _cmp(v, to(r["exact"]))
+        return None if c is None else c == 0
+    if r.get("from") is not None:
+        c = _cmp(v, to(r["from"]))
+        if c is None or c < 0:
+            return False if c is not None else None
+    if r.get("below") is not None:
+        c = _cmp(v, to(r["below"]))
+        return None if c is None else c < 0
+    if r.get("at_most") is not None:
+        c = _cmp(v, to(r["at_most"]))
+        return None if c is None else c <= 0
+    return True
+
+
+def _kev_affected(key, version, affected, edition=None):
+    """Is `version` of product `key` inside a CVE record's affected ranges?
+
+    Rules that keep patched versions out:
+      - Exchange: each cumulative update has its own range, and a patched
+        server on one update is still "below" the fix of a later one, so a
+        build counts only against the range of its own update (the same
+        first three numbers as the fixed build), and only with all four.
+      - SharePoint: each edition has its own range; the build counts only
+        against its edition's (the release year read from the version).
+      - Several upper bounds with no lower bound (Atlassian's style): each
+        applies only to its own release line (the same first two numbers).
+      - Unknown (a shorter version that equals the fixed one's start): not
+        counted."""
+    v = _kev_ver(version)
+    if not v:
+        return False
+    if key == "sharepoint" and len(v) == 4 and v[2] == 0:
+        v = (v[0], v[1], v[3])                  # header 16.0.0.5508 → 16.0.5508
+    for blk in affected:
+        if key == "sharepoint" and blk.get("edition") != edition:
+            continue
+        ranges = blk.get("ranges") or []
+        hit_ranges = [r for r in ranges if r.get("status") == "affected"]
+        safe = [r for r in ranges if r.get("status") == "unaffected"]
+        open_low = [r for r in hit_ranges if r.get("from") is None and ("below" in r or "at_most" in r)]
+        trains = len(open_low) > 1
+        for r in hit_ranges:
+            bound = r.get("below") or r.get("at_most") or r.get("exact")
+            b = tuple(int(x) for x in bound.split(".")) if isinstance(bound, str) else None
+            if key == "exchange":
+                if len(v) < 4 or not b or v[:3] != b[:3]:
+                    continue
+            elif key == "sharepoint":
+                if b and len(b) >= 3 and _cmp(v[:3], b[:3]) == 0:
+                    continue                    # same build as the fix: the revision decides
+            elif trains and r in open_low and b and v[:2] != b[:2]:
+                continue
+            if _in_range(v, r):
+                return True
+        if blk.get("default") == "affected" and safe and not hit_ranges:
+            results = [_in_range(v, r) for r in safe]
+            if None not in results and not any(results):
+                return True
+    return False
+
+
+_SHAREPOINT_EDITION = {"2010": "2010", "2013": "2013", "2016": "2016", "2019": "2019",
+                       "Subscription Edition": "se"}
+
+
+def kev_matches(results):
+    """3.5.70: the versions we read that are inside the range of a
+    vulnerability on CISA's Known Exploited Vulnerabilities list.
+
+    {"hits": [{"kind": "server" | "library", "product", "version", "cve",
+    "name", "added", "ransomware"}], "checked": [product names]}, or None
+    when no version we can check was read. Server software comes from
+    tech_eol (vendor-built products only, kev.json's "products") and the
+    CMSes in versioned_libs; JavaScript libraries from the CVE numbers in
+    their retire.js vulnerability data."""
+    products = KEV.get("products") or {}
+    cves = KEV.get("cves") or {}
+    hits, checked = [], []
+    for t in (results.get("tech_eol") or {}).get("techs") or []:
+        key = t.get("tech")
+        if key not in products:
+            continue
+        version = t.get("detail") if key in ("exchange", "sharepoint") else t.get("version")
+        edition = _SHAREPOINT_EDITION.get(t.get("version")) if key == "sharepoint" else None
+        label = f'{t.get("name") or key} {t.get("version")}' + (f" (build {t['detail']})" if key in ("exchange", "sharepoint") and t.get("detail") else "")
+        checked.append(label)
+        for e in products[key]:
+            if _kev_affected(key, version, e.get("affected") or [], edition):
+                hits.append({"kind": "server", "product": label, "cve": e["cve"], "name": e.get("name"),
+                             "added": e.get("added"), "ransomware": e.get("ransomware")})
+    vl = results.get("versioned_libs") or {}
+    for lib in vl.get("libraries") or []:
+        key = lib.get("library")
+        label = f'{lib.get("name") or key} {lib.get("version")}'
+        if key in products:
+            checked.append(label)
+            for e in products[key]:
+                if _kev_affected(key, lib.get("version"), e.get("affected") or []):
+                    hits.append({"kind": "server", "product": label, "cve": e["cve"], "name": e.get("name"),
+                                 "added": e.get("added"), "ransomware": e.get("ransomware")})
+        elif lib.get("version"):
+            checked.append(label)
+    for lib in (vl.get("vulnerable") or {}).get("libraries") or []:
+        label = f'{lib.get("library")} {lib.get("version")}'
+        for x in lib.get("vulnerabilities") or []:
+            for cve in x.get("cve") or []:
+                if cve in cves and not any(h["cve"] == cve and h["product"] == label for h in hits):
+                    added, ransomware = cves[cve]
+                    hits.append({"kind": "library", "product": label, "cve": cve, "name": x.get("summary"),
+                                 "added": added, "ransomware": ransomware})
+    if not checked and not hits:
+        return None
+    return {"hits": hits, "checked": checked}
+
+
+def kev_outcome(results):
+    """"server" (Critical), "library" (High), "none", or None."""
+    m = kev_matches(results)
+    if m is None:
+        return None
+    kinds = {h["kind"] for h in m["hits"]}
+    return "server" if "server" in kinds else "library" if "library" in kinds else "none"
 
 
 def check_tech_eol(server_header_result: dict, error_page_result: dict | None = None,
@@ -10155,6 +10308,9 @@ def _collect_outcomes(results):
     vuln = (results.get("versioned_libs") or {}).get("vulnerable")
     if vuln is not None and not no_web_presence:
         _p("Known-vulnerable libraries", vuln.get("worst") or "none")
+    outcome = kev_outcome(results)               # 3.5.70: CISA KEV
+    if outcome:
+        _p("Known exploited vulnerabilities", outcome)
     if not no_web_presence:
         for lib in vlibs:
             if lib.get("eol_status") == "eol":

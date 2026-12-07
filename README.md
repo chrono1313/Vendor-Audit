@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 125 checks in one to two seconds, and `--deep` adds 19 more
+A default run makes 126 checks in one to two seconds, and `--deep` adds 19 more
 and 3–5 seconds. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
 it runs one domain at a time and adds 1–2 minutes per domain, because SSL
@@ -144,7 +144,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 145 checks in six categories: 125 run on every scan, 19 more
+Vendor Audit has 146 checks in six categories: 126 run on every scan, 19 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -202,7 +202,9 @@ expiry, location, Canonical), change-password URL, Global Privacy Control
 support file, default error page, CORS, server clock,
 end-of-life detection for the operating system, server software and
 client-side libraries, library versions with known vulnerabilities (from
-retire.js's data), and under `--deep` a regex-light page parse for
+retire.js's data), versions on CISA's Known Exploited Vulnerabilities list
+(Exchange, SharePoint, Confluence, Jira, Jenkins, Grafana, Kibana, Roundcube,
+WordPress, Drupal, Joomla, TYPO3 and JavaScript libraries), and under `--deep` a regex-light page parse for
 Subresource Integrity, mixed content, forms that send to `http://`, password
 forms sent with GET, page language, title and `<h1>`, zoom, image alt text, form
 labels, link, button and frame names, and the other sites the
@@ -428,6 +430,24 @@ turned on once, under Settings → Actions → General.
 Releases already in the files expire on schedule without a refresh. The
 refresh is what teaches the audit about releases published since
 (`tests/test_eol_data.py` fails once the data is a year old).
+
+### Known exploited vulnerabilities
+
+`kev.json` holds CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
+catalog (CC0) and, for the products above, each entry's affected versions
+from its CVE record ([CVE Program](https://github.com/CVEProject/cvelistV5)).
+Nothing is fetched while auditing. A record whose versions can't be read
+automatically is skipped, so that vulnerability isn't detected; the script
+prints how many were skipped. Software that distributions patch without
+changing the version (Apache httpd, Tomcat, OpenSSL, Exim, BIND) is left out.
+
+```bash
+python3 tools/update_kev_data.py --check   # show what would change
+python3 tools/update_kev_data.py           # rewrite kev.json
+```
+
+It runs on its own on Mondays and Thursdays (`.github/workflows/kev-data.yml`)
+and opens a pull request when anything changed, like the end-of-life refresh.
 
 ### Cloudflare beacon hash
 

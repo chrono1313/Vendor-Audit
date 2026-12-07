@@ -85,6 +85,7 @@ _TOPIC = {
     "CORS configuration": "cors",
     "Subresource Integrity": "page_analysis", "Mixed content (in-page)": "page_analysis",
     "Known-vulnerable libraries": "page_analysis", "Third-party scripts": "page_analysis",
+    "Known exploited vulnerabilities": "kev",                                     # 3.5.70
     "Image alt text": "page_analysis", "Form labels": "page_analysis",
     # 3.5.35
     "SPF address ranges": "spf", "DKIM testing mode": "dkim", "DKIM hash algorithm": "dkim",
@@ -132,6 +133,7 @@ _TOPIC = {
 
 # Short display names for topics, used to title the background reading.
 TOPIC_TITLES = {
+    "kev": "Known exploited vulnerabilities",
     "spf": "SPF", "dmarc": "DMARC", "dkim": "DKIM", "mta_sts": "MTA-STS",
     "tls_rpt": "TLS-RPT", "bimi": "BIMI", "mx": "MX records",
     "mail_transport": "Mail transport security", "dnssec": "DNSSEC", "caa": "CAA",
@@ -198,6 +200,7 @@ _STANDARD = {
     "CORS configuration": "WHATWG Fetch",
     "Subresource Integrity": "W3C SRI", "Mixed content (in-page)": "W3C Mixed Content",
     "Known-vulnerable libraries": "OWASP Top 10 A06:2021; retire.js",
+    "Known exploited vulnerabilities": "CISA Known Exploited Vulnerabilities catalog",
     "Third-party scripts": "W3C SRI; OWASP Third-Party JavaScript Management",
     "Image alt text": "WCAG 2.2 SC 1.1.1", "Form labels": "WCAG 2.2 SC 1.3.1, 4.1.2",
     # 3.5.35
@@ -454,6 +457,14 @@ _CHECK_TEXT = {
         "Whether the response that sets your site's cookies lets shared caches (CDNs, corporate proxies) store it.",
         "A Set-Cookie header does not stop caching (RFC 9111 §7.3). If a shared cache stores the response, it can hand one visitor's session cookie to the next.",
         "Send Cache-Control: private or no-store on responses that set cookies."),
+    "Known exploited vulnerabilities": (
+        "Whether a software version the site shows is affected by a vulnerability on CISA's Known Exploited "
+        "Vulnerabilities (KEV) list: flaws attackers are using against real systems, not just ones that exist.",
+        "A version on this list is being attacked now, usually by automated scans of the whole internet, often "
+        "within days of the flaw being published. Many are used to break in and install ransomware. U.S. federal "
+        "agencies must patch them by a set date; for anyone else, they're the patches to do first.",
+        "Update to the fixed version the vendor names for each listed CVE. If you can't update right away, take "
+        "the service off the internet or put it behind a VPN until you can."),
     "Known-vulnerable libraries": (
         "The version of each JavaScript library the page loads, read from the script addresses and the page itself, checked against retire.js's list of known vulnerabilities. Scripts are not downloaded, so a library bundled into the site's own files is not seen.",
         "Most of these are cross-site scripting flaws: with the right input, an attacker runs code in visitors' browsers on the site. They are public, with fixes, so they are among the first things attackers try.",
@@ -1817,6 +1828,18 @@ def _ev_sri(G):
             + _list("Third-party origins", p.get("third_party_origins")))
 
 
+def _ev_kev(G):
+    """3.5.70: each version that matched, with the CISA details, and what was checked."""
+    from .audit_checks import kev_matches, KEV
+    m = kev_matches(G("__all__")) or {}
+    rows = [f'{h["product"]}: {h["cve"]}' + (f' — {h["name"]}' if h.get("name") else "")
+            + f' (added {h["added"]}' + (", used in ransomware" if h.get("ransomware") else "") + ")"
+            for h in m.get("hits") or []]
+    return (_list("On CISA's Known Exploited Vulnerabilities list", rows)
+            + _list("Versions checked", m.get("checked"))
+            + _kv(("KEV catalog version", KEV.get("catalog_version"))))
+
+
 def _ev_vulnerable_libs(G):
     v = G("versioned_libs").get("vulnerable") or {}
     out = []
@@ -2361,6 +2384,7 @@ _EVIDENCE = {
     "Obsolete ciphers": _legacy_rows("Obsolete ciphers"), "TLS 1.2 CBC ciphers": _legacy_rows("TLS 1.2 CBC ciphers"),
     "Post-quantum key exchange": _legacy_rows("Post-quantum key exchange"),
     "Known-vulnerable libraries": _ev_vulnerable_libs, "Third-party scripts": _ev_third_party_scripts,
+    "Known exploited vulnerabilities": _ev_kev,
     "Image alt text": _a11y_count("Images without alt text", "images_missing_alt", "images_total",
                                   "images_no_alt", "Images without alt text (up to 5)"),
     "Form labels": _a11y_count("Form fields without a label", "inputs_unlabeled", "inputs_total",
@@ -2390,6 +2414,18 @@ _EVIDENCE = {
     "HPKP absent": _ev_deprecated_headers, "Expect-CT absent": _ev_deprecated_headers,
     "Page language declared": _ev_lang,
 }
+
+
+def _kev_eol_note(tech):
+    """3.5.70: vendors don't assess versions past end of life, so a
+    known-exploited flaw listed for newer versions may apply too."""
+    from .audit_checks import KEV
+    n = (KEV.get("counts") or {}).get(tech.get("tech")) or 0
+    if not n or tech.get("eol_status") != "eol":
+        return []
+    name = tech.get("name") or tech.get("tech")
+    return [("note", f"CISA lists {n} actively exploited vulnerabilit{'y' if n == 1 else 'ies'} in {name}. Versions "
+                     "past end of life aren't assessed for them, so this one may be open to any of them.")]
 
 
 def _ev_eol(label, results):
@@ -2423,7 +2459,7 @@ def _ev_eol(label, results):
     for tech in ((results.get("tech_eol") or {}).get("techs") or []):
         if label.endswith(f'{tech.get("tech")} {tech.get("version")}'):
             src = tech.get("source") or ""
-            return rows(tech, f'{tech.get("name") or tech.get("tech")} {tech.get("version")}',
+            return _kev_eol_note(tech) + rows(tech, f'{tech.get("name") or tech.get("tech")} {tech.get("version")}',
                         (("Build", tech.get("detail") if tech.get("tech") == "exchange" else None),
                          ("Mail servers", tech.get("detail") if src == "smtp_banner" else None),
                          ("Nameservers", tech.get("detail") if src == "version_bind" else None),
@@ -2437,6 +2473,8 @@ def evidence_for(label, results):
     base = _base_label(label)
 
     def G(key):
+        if key == "__all__":                  # 3.5.70: builders that need several results
+            return results
         if redirect_target:
             return results.get(f"redirect_target_{key}") or {}
         return results.get(key) or {}

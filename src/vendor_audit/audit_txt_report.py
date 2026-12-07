@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.69"
+__version__ = "3.5.70"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -444,6 +444,7 @@ _CRITICALITY_RANK_TABLE = {
 
     # ── Tier 2: enables phishing / MITM / takeover ──────────────────────
     "Legacy TLS disabled":          20,   # TLS 1.0 / 1.1 still accepted
+    "Known exploited vulnerabilities": 20,   # 3.5.70: attacked now (CISA KEV)
     "Known-vulnerable libraries":   21,   # public exploits against visitors
     "Obsolete ciphers":             22,   # RC4 / 3DES
     "DMARC pct":                    25,
@@ -1003,6 +1004,23 @@ EXPLANATIONS = {
             "In the United States IPv6 is now the majority: Cisco's 6lab measurements (November 2026) put it at 55% of users, 68% of popular content and 81% of transit networks, and many mobile networks are IPv6-only behind NAT64. IPv4 is the legacy protocol on the way out — addresses cost real money (AWS bills per public IPv4 per hour) and a growing fraction of users sit behind carrier-grade NAT or NAT64, where an IPv4-only domain looks slow at best and unreachable at worst. If you haven't enabled IPv6 yet, now is the time.",
             "Enabling IPv6 is usually trivial. Every major cloud provider (AWS, GCP, Azure, Cloudflare, Fastly, Akamai) offers IPv6 with a config-flag toggle. The DNS record is an AAAA pointing to the IPv6 address; that's the entire DNS-side change. Server-side, every modern web server (nginx, Apache, IIS) listens on IPv6 by default; if you're running them on a VPS, the provider has likely already assigned you a /64.",
             "The check looks for an AAAA record on the apex domain. A common deployment mistake is to enable IPv6 on www but not on the apex (or vice versa) — both should resolve to IPv6 addresses. If the audit reports IPv6 not configured on a site you know has IPv6, double-check that AAAA exists for the exact hostname in the report (apex vs. www). The audit also checks that the domain's nameservers and mail servers have IPv6 addresses, since DNS and mail have to work for IPv6-only clients and servers too.",
+        ],
+    },
+    # 3.5.70: CISA's Known Exploited Vulnerabilities catalog.
+    "kev": {
+        "what": "CISA's Known Exploited Vulnerabilities (KEV) catalog lists the vulnerabilities attackers are known to be exploiting.",
+        "why":  "A vulnerability on it isn't a risk in theory: it is being used to break into real systems now.",
+        "fix":  "Update to the fixed version the vendor names for each listed vulnerability. Until you can, take the service off the internet or put it behind a VPN.",
+        "details": [
+            "The U.S. Cybersecurity and Infrastructure Security Agency (CISA) adds a vulnerability to the catalog when it has reliable evidence of exploitation in the wild. U.S. federal agencies must patch each one by a set date; for everyone else it's the most useful list of what to patch first. Many entries are marked as used in ransomware campaigns.",
+            {"lead": "Vendor Audit compares the versions a site already shows with the catalog:",
+             "items": ["Microsoft Exchange (the Outlook Web App build) and SharePoint (the MicrosoftSharePointTeamServices header)",
+                       "Atlassian Confluence and Jira, Jenkins, Grafana, Kibana and Roundcube (from their pages and headers)",
+                       "WordPress, Drupal, Joomla and TYPO3 (from the page)",
+                       "JavaScript libraries, through the CVE numbers in their vulnerability data"]},
+            "The affected versions come from each vulnerability's official CVE record, as the vendor publishes them. A vulnerability whose record doesn't give versions in a form that can be compared isn't checked, so a clean result means none of the vulnerabilities that could be checked matched, not that the site has none.",
+            "Software that Linux distributions patch without changing its version number (Apache httpd, Tomcat, OpenSSL, Exim, BIND) isn't compared: the version shown can't tell a patched distribution build from an unpatched one. Their end-of-life check still applies.",
+            "Vendors list only the versions they still support. A version past end of life usually isn't assessed for a new vulnerability at all, so it isn't matched here; its end-of-life finding says how many known-exploited vulnerabilities the product has.",
         ],
     },
     "page_analysis": {
@@ -3878,6 +3896,36 @@ def _render_vulnerable_libraries_lines(data):
     return out
 
 
+def _render_kev_lines(data):
+    """3.5.70: versions on CISA's Known Exploited Vulnerabilities list."""
+    from .audit_checks import kev_matches
+    m = kev_matches(data.results)
+    if m is None:
+        return []
+    if not m["hits"]:
+        return [_status("pass", f"No version on CISA's Known Exploited Vulnerabilities list ({len(m['checked'])} checked)",
+                        sub_lines=m["checked"], check="Known exploited vulnerabilities")]
+    out = []
+    by_product = {}
+    for h in m["hits"]:
+        by_product.setdefault((h["product"], h["kind"]), []).append(h)
+    for (product, kind), hs in by_product.items():
+        sub = [f'{h["cve"]}' + (f' — {h["name"]}' if h.get("name") else "") + f' (added {h["added"]}'
+               + (", used in ransomware" if h.get("ransomware") else "") + ")" for h in hs]
+        out.append(_status("fail", f"{product}: {len(hs)} vulnerabilit{'y' if len(hs) == 1 else 'ies'} attackers are "
+                           "known to exploit (CISA KEV)", sub_lines=sub, check="Known exploited vulnerabilities"))
+    return out
+
+
+def _render_kev_section(data):
+    """3.5.70: its own section, since it covers server software too."""
+    lines = _render_kev_lines(data)
+    if not lines:
+        return ""
+    return "\n".join(["", _heading("KNOWN EXPLOITED VULNERABILITIES (CISA KEV)"), "",
+                      *_section_explanation_lines("kev"), *lines])
+
+
 def _render_versioned_libraries_section(data):
     vlibs = (data.results.get("versioned_libs") or {}).get("libraries") or []
     vuln_lines = _render_vulnerable_libraries_lines(data)
@@ -5073,6 +5121,7 @@ def _render_detail_sections(data):
         _render_hsts_section,
         _render_server_disclosure_section,
         _render_versioned_libraries_section,
+        _render_kev_section,
         _render_browser_security_headers_section,
         _render_security_txt_section,
         _render_error_page_section,

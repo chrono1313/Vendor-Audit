@@ -127,7 +127,8 @@ def test_sample_counts():
     counts = ac.severity_counts(ac.assess_results(sample()))
     # 3.5.56: the sample's SPF ends in ~all with no DMARC, Low again (3.5.38-3.5.55
     # passed it, wrongly).
-    want = {"critical": 2, "high": 4, "medium": 12, "low": 10, "info": 2}
+    # 3.5.70: its jQuery 1.9.1 is in range of CVE-2020-11023, on CISA's KEV list (High).
+    want = {"critical": 2, "high": 5, "medium": 12, "low": 10, "info": 2}
     for s, n in want.items():
         check(counts[s] == n, f"sample domain: {counts[s]} {s}, want {n}")
     f = by_label(sample())
@@ -143,14 +144,14 @@ def test_sample_counts():
     # CSV sorting columns.
     from vendor_audit import audit_render
     key = audit_render.findings_sort_key
-    check(key(counts) == 2004012010, f"sort key for 2/4/12/10 should be 2004012010, got {key(counts)}")
+    check(key(counts) == 2005012010, f"sort key for 2/5/12/10 should be 2005012010, got {key(counts)}")
     check(key({"medium": 50}) < key({"high": 1}), "fifty mediums must still sort ahead of one high")
     check(key({"high": 900, "medium": 900, "low": 900}) < key({"critical": 1}), "nothing below outweighs a critical")
     check(key({}) == 0 and key({"low": 5000}) == 999, "clean is 0; counts cap at 999")
     row = audit_render._score_csv(sample())
-    check(row["findings_issues"] == "28" and row["findings_critical_high"] == "6",
+    check(row["findings_issues"] == "29" and row["findings_critical_high"] == "7",
           f"issues / critical+high columns wrong: {row['findings_issues']}, {row['findings_critical_high']}")
-    check(row["findings_passed_pct"] == str(round(100 * counts["pass"] / (counts["pass"] + 28))),
+    check(row["findings_passed_pct"] == str(round(100 * counts["pass"] / (counts["pass"] + 29))),
           "passed_pct should be passed / (passed + issues)")
     check(set(row) <= set(__import__("vendor_audit.cli", fromlist=["CSV_FIELDS"]).CSV_FIELDS),
           "every findings column must be in the CSV field list")
@@ -256,8 +257,9 @@ def test_page_budget():
     check(kb < 250, f"page is {kb:.0f} KB; budget is 250 KB")
     # 3.5.35: 44.8 KB before the eight checks added then, 45.1 KB after.
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
-    check(wire < 52, f"page is {wire:.0f} KB compressed; budget is 52 KB on the wire")
-    check("2 critical and 4 high findings" in page, "headline should state the two worst severities")
+    # 3.5.70: 54 KB, for the known-exploited check and its explanation.
+    check(wire < 54, f"page is {wire:.0f} KB compressed; budget is 54 KB on the wire")
+    check("2 critical and 5 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
     check('class="ring"' in page and "passed of" in page, "pass-rate ring should be on the page")
     rows = re.findall(r'<tr data-sev="(\w+)" data-id="([\w-]+)">', page)

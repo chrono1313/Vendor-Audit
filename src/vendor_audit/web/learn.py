@@ -31,7 +31,7 @@ from .. import audit_checks, audit_records, audit_txt_report
 
 SITE = os.environ.get("VENDOR_AUDIT_SERVICE_URL", "https://vendoraudit.org").rstrip("/")
 
-GROUPS = ["Email", "DNS", "TLS", "HTTP", "Website", "Routing", "End of life"]
+GROUPS = ["Email", "DNS", "TLS", "HTTP", "Website", "Routing", "End of life", "Vulnerabilities"]
 
 # slug → page. "topics" are audit topic keys (audit_records.topic_for);
 # by default the one named like the slug.
@@ -274,7 +274,16 @@ PAGES = {
         "h1": "End-of-life software",
         "description": ("How Vendor Audit spots unsupported operating systems, web servers, applications, mail "
                         "and DNS servers and JavaScript libraries from what servers volunteer, and what to do."),
-        "related": ["server-headers", "error-pages", "page-content"],
+        "related": ["server-headers", "error-pages", "page-content", "known-exploited-vulnerabilities"],
+    },
+    # 3.5.70
+    "known-exploited-vulnerabilities": {
+        "group": "Vulnerabilities", "name": "CISA KEV", "topics": ["kev"],
+        "title": "Known exploited vulnerabilities: checking a site against CISA's KEV catalog",
+        "h1": "Known exploited vulnerabilities (CISA KEV)",
+        "description": ("How Vendor Audit compares the software versions a site shows with CISA's catalog of "
+                        "vulnerabilities attackers are exploiting, what it can and can't see, and what to do."),
+        "related": ["end-of-life", "server-headers", "page-content"],
     },
 }
 
@@ -301,6 +310,7 @@ _STANDARD_URLS = {
     "W3C SRI": "https://www.w3.org/TR/SRI/",
     "WCAG 2.1 SC 3.1.1": "https://www.w3.org/TR/WCAG21/#language-of-page",
     "WHATWG Fetch": "https://fetch.spec.whatwg.org/",
+    "CISA Known Exploited Vulnerabilities catalog": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
     "WHATWG HTML": "https://html.spec.whatwg.org/",
     "RFC 6265bis": "https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/",
 }
