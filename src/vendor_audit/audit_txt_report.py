@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.72"
+__version__ = "3.5.73"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -461,6 +461,7 @@ _CRITICALITY_RANK_TABLE = {
     "Cookie Domain scope":          79,
     "DMARC failure reports":        92,
     "Compression":                  60,
+    "Connection reliability":       45,   # 3.5.73
     "Privacy policy link":         111,
     "Change-password URL":          95,
     "DMARC rua reporting":          27,
@@ -1463,6 +1464,15 @@ class _ReportData:
         # audit host without IPv6), say "not checked" rather than leaving a
         # row that reads "no issues, 0 passed".
         unreached = {"TLS", "HTTP", "Website"} if auditor_cannot_reach(self.results) else set()
+        # 3.5.73: TLS worked but the home page never came back, so no
+        # Website check had a page to read.
+        from .audit_checks import home_page_missing
+        # Only when nothing in Website was rated: a security.txt that did
+        # come back keeps the row.
+        self.home_page_missing = home_page_missing(self.results) and not unreached and not any(
+            r["category"] == "Website" and r["severity"] != "info" for r in self.finding_rows)
+        if self.home_page_missing:
+            unreached = {"Website"}
         rows = []
         for cat in order:
             in_cat = [r for r in self.finding_rows if r["category"] == cat]
@@ -1625,7 +1635,9 @@ def _render_score_panel(data):
         rows = []
         for r in cat_rows:
             if r.get("not_checked"):
-                rows.append((r["category"], "not checked (site unreachable from this audit server)", "—"))
+                why = ("home page couldn't be fetched" if getattr(data, "home_page_missing", False)
+                       else "site unreachable from this audit server")
+                rows.append((r["category"], f"not checked ({why})", "—"))
             else:
                 rows.append((r["category"], severity_summary(r["counts"]), str(r["passed"])))
         out += [""] + _md_table(("Category", "Findings", "Passed"), rows)
@@ -3460,11 +3472,18 @@ def _render_http_section(data):
     # 3.5.36: the first redirect from http://, where the rule applies.
     hr_fh = r.get("http_redirect", {}) or {}
     first_hop = hr_fh.get("first_hop_url")
+    # 3.5.73: "http:// redirects to HTTPS" once, first; the first-hop and
+    # permanence lines below then say only what they add.
+    redirects_ok = hr_fh.get("status") == "https_only"
+    if redirects_ok:
+        final = hr_fh.get("final_url") or ""
+        parts.append(_status("pass", "http:// redirects to HTTPS" + (f" (ends at {final})" if final else ""),
+                             check="HTTP→HTTPS redirect"))
     if first_hop and hr_fh.get("status") == "https_only":
         from .audit_checks import first_hop_ok
         asked = hr_fh.get("start_host") or data.audit_domain
         if first_hop_ok(hr_fh, data.audit_domain):
-            parts.append(_status("pass", f"First redirect from http:// goes to HTTPS on the same host ({first_hop})",
+            parts.append(_status("pass", f"The first redirect goes to HTTPS on the same host ({first_hop})",
                                  check="Redirect first-hop hygiene"))
         else:
             same_host = urlparse(first_hop).hostname == asked
@@ -3481,7 +3500,8 @@ def _render_http_section(data):
     perm = redirect_permanence_outcome(hr_fh)
     codes = ", ".join(str(c) for c in hr_fh.get("redirect_codes") or [])
     if perm == "permanent":
-        parts.append(_status("pass", f"http:// redirects to HTTPS permanently ({codes})", check="HTTPS redirect permanent"))
+        parts.append(_status("pass", f"The redirect is permanent ({codes})" if redirects_ok
+                             else f"http:// redirects to HTTPS permanently ({codes})", check="HTTPS redirect permanent"))
     elif perm == "temporary":
         parts.append(_status("warn", f"http:// redirects to HTTPS with a temporary redirect ({codes}) — browsers and "
                              "search engines keep going to http:// first instead of remembering HTTPS (RFC 9110 §15.4)",
@@ -3563,6 +3583,14 @@ def _render_http_section(data):
         parts.append(_status("warn", f"Your home page ({server.get('body_bytes') // 1024} KB) is sent without "
                              "compression — it downloads more slowly, especially on mobile connections",
                              check="Compression"))
+    # 3.5.73: requests the site dropped during the audit.
+    from .audit_checks import reliability_text
+    rel = r.get("connection_reliability") or {}
+    if rel.get("status") in ("ok", "some_dropped", "most_dropped") and (r.get("tls") or {}).get("version"):
+        sev = {"ok": "pass", "some_dropped": "warn", "most_dropped": "fail"}[rel["status"]]
+        failed = [f"{f['label']}: {f['text']}" for f in rel.get("failed_by_label") or []]
+        parts.append(_status(sev, reliability_text(r, rel["status"]), sub_lines=failed or None,
+                             check="Connection reliability"))
 
     # 3.4: HTTPS (SVCB) DNS record, RFC 9460.
     https_rr = r.get("https_rr") or {}
@@ -3600,10 +3628,7 @@ def _render_http_section(data):
         return detail or None
 
     if hr_status == "https_only":
-        trimmed = _trim_redundant_prefix(hr_detail, "http:// redirects to HTTPS")
-        notes = [trimmed] if trimmed else None
-        parts.append(_status("pass", "http:// redirects to HTTPS",
-                             note_lines=notes, check="HTTP→HTTPS redirect"))
+        pass                                    # 3.5.73: shown first, above
     elif hr_status == "https_downgrade":
         # 3.5.36
         parts.append(_status("fail", "HTTPS redirects back to plain HTTP — visitors end up on an unencrypted page "
@@ -3736,8 +3761,10 @@ def _render_server_disclosure_section(data):
     parts.extend(_section_explanation_lines("server_disclosure"))
 
     if srv.get("error"):
-        parts.append(_para("Site unreachable. Server and security headers cannot be evaluated.", 4))
-        parts.append(_para(str(srv['error']), 4))
+        # 3.5.73: the TLS connection may well have worked; the page didn't come back.
+        from .audit_checks import _plain_error
+        parts.append(_para(f"Couldn't fetch your home page ({_plain_error(srv['error'])}), so the server and security "
+                           "headers couldn't be checked.", 4))
         return "\n".join(parts)
 
     val = srv.get("server")
@@ -5046,6 +5073,18 @@ def ipv6_only_note(results):
     ]
 
 
+def home_page_note(results, domain):
+    """3.5.73: (heading, lines) when TLS worked but the home page couldn't be
+    fetched, so the Website checks didn't run; else None."""
+    from .audit_checks import home_page_missing, auditor_cannot_reach
+    if not home_page_missing(results) or auditor_cannot_reach(results):
+        return None
+    return "Home page not fetched", [
+        f"{domain} didn't answer several of the audit's requests, so the",
+        "Website checks couldn't run. Try the audit again later.",
+    ]
+
+
 def bot_challenge_note(server_header):
     """(heading, lines) for the notice shown when a bot defence answered the
     audit instead of the site, or None. Shared by the text report and the page."""
@@ -5089,7 +5128,7 @@ def _render_markdown(data):
         out += [f"**⚠ Partial audit:** {_md_inline(reason)}", ""]
 
     for note in (bot_challenge_note(data.results.get("server_header")),
-                 ipv6_only_note(data.results)):
+                 ipv6_only_note(data.results), home_page_note(data.results, data.audit_domain)):
         if note:
             head, lines = note
             out += [f"**{head}:** {_md_inline(' '.join(lines))}", ""]

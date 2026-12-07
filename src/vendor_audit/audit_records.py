@@ -97,6 +97,7 @@ _TOPIC = {
     "DMARC single record": "dmarc",
     "DMARC external reports": "dmarc",
     "SPF record size": "spf", "DMARC failure reports": "dmarc", "Compression": "http_version",
+    "Connection reliability": "http",   # 3.5.73
     "SPF syntax": "spf", "DMARC tags": "dmarc", "NS targets not CNAMEs": "nameservers",
     "Private addresses in DNS": "dangling_dns", "HTTPS redirect permanent": "http_redirect",
     "Debug headers": "server_disclosure", "Character encoding": "security_headers", "Cookie Domain scope": "cookies",
@@ -184,6 +185,7 @@ _STANDARD = {
     "HSTS includeSubDomains": "RFC 6797 §6.1.2", "HSTS preload": "hstspreload.org",
     "HTTP version": "RFC 9113, 9114", "HTTP→HTTPS redirect": "RFC 6797 §7.2",
     "Redirect first-hop hygiene": "RFC 6797", "www and apex resolve": "MDN",
+    "Connection reliability": "RFC 9293 §3.5.2",   # 3.5.73: what a reset is; no standard sets a limit
     "www and apex unified": "MDN",
     "Server header": "RFC 9110 §10.2.4", "X-Powered-By absent": "OWASP Secure Headers",
     "Server clock accuracy": "RFC 9110 §6.6.1",
@@ -660,6 +662,16 @@ _CHECK_TEXT = {
         "Lighthouse flags it as \"Enable text compression\".",
         "Turn on gzip or Brotli for text responses (HTML, CSS, JavaScript, JSON) in your web server or CDN: in "
         "nginx, gzip on; in Apache, mod_deflate; most CDNs have a setting."),
+    # 3.5.73
+    "Connection reliability": (
+        "How many of the audit's ordinary HTTPS requests to your site were reset or got no answer. The audit "
+        "makes about a dozen of these, spread over a few seconds.",
+        "If your site drops the audit's requests, it probably drops some visitors' too: they see slow pages, or "
+        "an error until they reload. It can mean the server, or a firewall or load balancer in front of it, is "
+        "overloaded, or is limiting how many connections one address may open.",
+        "Check your server's or CDN's error logs around the time of the audit for resets, timeouts or a "
+        "connection limit. If you limit connections per address on purpose, leave room for a browser, which "
+        "opens up to six at once to one site."),
     "Privacy policy link": (
         "A link from your home page to your privacy policy, found by the word \"privacy\" (or its translation) in "
         "the link's text or address.",
@@ -2255,6 +2267,16 @@ def _ev_compression(G):
                ("Page size (uncompressed)", f'{s["body_bytes"]:,} bytes' if s.get("body_bytes") else None))
 
 
+def _ev_reliability(G):
+    """3.5.73: how many requests were answered, and each one dropped."""
+    c = G("connection_reliability")
+    if not c.get("requests"):
+        return []
+    rows = [("Answered", f'{c["requests"] - c["dropped"]} of {c["requests"]}')]
+    rows += [(f["label"], f["text"]) for f in c.get("failed_by_label") or []]
+    return _kv(*rows)
+
+
 def _ev_privacy(G):
     a = G("page_signals").get("a11y") or {}
     return _kv(("Privacy policy link", a.get("privacy_link") or "none found on the home page"))
@@ -2419,6 +2441,7 @@ _EVIDENCE = {
     # 3.5.67
     "CAA account binding": _ev_caa, "Encrypted Client Hello": _ev_https_rr, "Secure renegotiation": _ev_reneg,
     "Password form method": _ev_password_forms, "Global Privacy Control": _ev_gpc,
+    "Connection reliability": _ev_reliability,     # 3.5.73
     "Link names": _a11y_count("Links without a name", "empty_links", "links_total",
                               "links_unnamed", "Links without a name (up to 5)"),
     "Button names": _a11y_count("Buttons without a name", "empty_buttons", "buttons_total",

@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 126 checks in one to two seconds, and `--deep` adds 19 more
+A default run makes 127 checks in one to two seconds, and `--deep` adds 19 more
 and 3–5 seconds. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
 it runs one domain at a time and adds 1–2 minutes per domain, because SSL
@@ -144,7 +144,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 146 checks in six categories: 126 run on every scan, 19 more
+Vendor Audit has 147 checks in six categories: 127 run on every scan, 19 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -188,7 +188,9 @@ strength), and an optional SSL Labs grade with per-condition findings (`--ssl`).
 **HTTP** — HTTP/2 / HTTP/3 (Alt-Svc) support, HTTPS DNS record (RFC 9460) and
 Encrypted Client Hello (RFC 9849),
 HTTP→HTTPS redirect presence, first-hop redirect hygiene, `www` / apex
-unification. Response time is reported for context only.
+unification, and how many of the audit's own HTTPS requests the site dropped
+(resets and timeouts; no extra requests). Response time is reported for
+context only.
 
 **Website** — Server / X-Powered-By header disclosure, security headers (CSP
 analyzed Google-Evaluator-style: `script-src`, `object-src`, `base-uri`,

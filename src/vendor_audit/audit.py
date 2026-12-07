@@ -107,7 +107,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.72"
+__version__ = "3.5.73"
 
 log = logging.getLogger(__name__)
 
@@ -307,6 +307,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     body_cap = (
         audit_checks._DEEP_BODY_SNIFF_BYTES if deep else audit_checks._BODY_SNIFF_BYTES
     )
+    # 3.5.73: note which requests to the site are answered or dropped.
+    watched = _site_hosts(web_host)
+    audit_checks.watch_site(watched, reset=True)
     t = time.monotonic()
     # Hard-timeout check_redirect so it can't eat the audit's whole
     # budget on a blackholing host. check_redirect tries https:// then
@@ -315,7 +318,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # ~10s. We give it 6s here so a normal multi-hop redirect chain
     # has time, but a hard blackhole gives up fast and the parallel
     # pool gets to run.
-    REDIRECT_HARD_TIMEOUT_S = 6
+    # 3.5.73: 8s, as the second try now waits up to 3s to connect.
+    REDIRECT_HARD_TIMEOUT_S = 8
     try:
         redirect = audit_checks._run_with_hard_timeout(
             lambda: check_redirect(web_host, body_cap=body_cap),
@@ -358,6 +362,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         redirect["www_fallback_host"] = web_host
 
     audit_domain = redirect["final"] if redirect["redirected"] else web_host
+    watched |= _site_hosts(audit_domain)
+    audit_checks.watch_site(watched)
 
     if redirect["redirected"]:
         log.warning(
@@ -737,6 +743,10 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     except Exception as exc:
         results["tech_eol"] = {"techs": [], "any_eol": False, "error": str(exc)}
     check_timings["tech_eol"] = round(time.monotonic() - tech_t0, 3)
+
+    # 3.5.73: requests the site dropped. Ones still in flight are left out.
+    results["connection_reliability"] = audit_checks.connection_reliability(
+        audit_checks.take_site_requests(watched))
 
     # ── Record total scan wall time + per-check timings for the report ───
     scan_elapsed = round(time.monotonic() - scan_t0, 3)

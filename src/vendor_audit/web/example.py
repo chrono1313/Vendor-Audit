@@ -178,6 +178,9 @@ def results(now: datetime | None = None) -> dict:
         "www_apex_unified": {"outcome": "unified", "apex_host": d, "www_host": f"www.{d}",
                              "apex_resolves": True, "www_resolves": True},
         "http_version": {"version": "HTTP/2"},
+        # 3.5.73
+        "connection_reliability": {"requests": 14, "dropped": 0, "hosts": [d, f"www.{d}"], "failed": [],
+                                   "failed_by_label": [], "status": "ok"},
         "https_rr": {"present": False, "records": [], "alpn": [], "ech": False, "error": None},
         "wildcard_dns": {"wildcard": False, "name": f"va-3f9c2a71b0d4.{d}", "addresses": [], "error": None},
         # ── Website ──

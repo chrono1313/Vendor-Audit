@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.72"
+__version__ = "3.5.73"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -385,6 +385,8 @@ def _get_client():
     """
     if not hasattr(_tls, "client"):
         _tls.client = httpx.Client(
+            # 3.5.73: the transport tallies requests to the audited site.
+            transport=_CountingTransport(http2=True, http1=True, verify=False),
             http2=True,
             http1=True,
             verify=False,
@@ -396,6 +398,133 @@ def _get_client():
             timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout),
         )
     return _tls.client
+
+
+# ── Requests to the audited site, answered or dropped (3.5.73) ───────────────
+# Every HTTPS request the checks send through the shared client, and the TLS
+# connection check, is noted here when its host is one audit.py watches for
+# the current audit: answered (any response at all, even an error status) or
+# dropped (reset, closed before answering, or no answer before the timeout).
+# Other errors (a TLS alert, a refused connection, a name that doesn't
+# resolve) are left out: the server answered, or there was nothing there.
+# Measured on the server (badssl.com, 2026-12-07): two home-page fetches,
+# the HSTS, header, CORS and error-page fetches and one TLS connection were
+# all dropped in one scan, and nothing in the report said so.
+_watch_lock = threading.Lock()
+_watched: dict = {}                 # host -> [(label, why or None), ...]
+_WATCH_MAX = 200                    # per host, so nothing grows without bound
+
+
+def watch_site(hosts, reset=False):
+    """Start noting requests to `hosts`; reset=True clears earlier notes."""
+    with _watch_lock:
+        if len(_watched) > 500:         # audits that raised before taking theirs
+            _watched.clear()
+        for h in hosts:
+            h = (h or "").lower().rstrip(".")
+            if h and (reset or h not in _watched):
+                _watched[h] = []
+
+
+def take_site_requests(hosts):
+    """Stop watching `hosts` and return {host: [(label, why or None), ...]}."""
+    with _watch_lock:
+        return {h: _watched.pop(h, []) for h in {(x or "").lower().rstrip(".") for x in hosts} if h}
+
+
+def _dropped_why(exc):
+    """Plain words for a dropped request, or None when the error is an answer
+    (a TLS alert), nothing there (refused, no address), or our own limit."""
+    if isinstance(exc, httpx.PoolTimeout):
+        return None
+    if isinstance(exc, (httpx.TimeoutException, socket.timeout, TimeoutError)):
+        return "no answer"
+    text = str(exc) or type(exc).__name__
+    low = text.lower()
+    if "disconnected" in low or "closed" in low or "eof" in low:
+        return "closed without answering"
+    if "reset" in low or "aborted" in low:
+        return "reset"
+    if "timed out" in low or "timeout" in low:
+        return "no answer"
+    return None
+
+
+def _note_request(host, label, why):
+    host = (host or "").lower().rstrip(".")
+    with _watch_lock:
+        notes = _watched.get(host)
+        if notes is not None and len(notes) < _WATCH_MAX:
+            notes.append((label, why))
+
+
+class _CountingTransport(httpx.HTTPTransport):
+    """An HTTPTransport that notes each HTTPS request to a watched host."""
+
+    def handle_request(self, request):
+        try:
+            resp = super().handle_request(request)
+        except Exception as e:
+            if request.url.scheme == "https":
+                why = _dropped_why(e)
+                if why:
+                    _note_request(request.url.host, f"https://{request.url.host}{request.url.path}", why)
+            raise
+        if request.url.scheme == "https":
+            _note_request(request.url.host, f"https://{request.url.host}{request.url.path}", None)
+        return resp
+
+
+# Fewest requests to rate, and the dropped share for each rating.
+RELIABILITY_MIN_REQUESTS = 6
+RELIABILITY_MIN_DROPPED = 2
+RELIABILITY_SOME = 0.2
+RELIABILITY_MOST = 0.5
+
+
+def connection_reliability(notes):
+    """3.5.73: how many of the audit's requests to the site were dropped.
+
+    `notes` is take_site_requests' answer. Only hosts that answered at least
+    once count: a host that never answered is down, not unreliable, and other
+    checks report it (TLS connection, www and apex). status: "ok",
+    "some_dropped", "most_dropped", "too_few", or "unreachable" when no host
+    answered."""
+    counted = {h: n for h, n in notes.items() if any(why is None for _l, why in n)}
+    rows = [x for h in sorted(counted) for x in counted[h]]
+    total = len(rows)
+    dropped = [(label, why) for label, why in rows if why]
+    groups: dict = {}
+    for label, why in dropped:
+        groups.setdefault(label, {}).setdefault(why, 0)
+        groups[label][why] += 1
+    out = {"requests": total, "dropped": len(dropped), "hosts": sorted(counted),
+           "failed": [{"label": label, "why": why, "count": c}
+                      for label, whys in groups.items() for why, c in whys.items()]}
+    # One line per address: "no answer (3 times), reset (twice)".
+    times = {1: "once", 2: "twice"}
+    out["failed_by_label"] = [{"label": label, "text": ", ".join(f"{why} ({times.get(c, f'{c} times')})"
+                                                                for why, c in whys.items())}
+                              for label, whys in groups.items()]
+    if not counted:
+        out["status"] = "unreachable"
+    elif total < RELIABILITY_MIN_REQUESTS:
+        out["status"] = "too_few"
+    elif len(dropped) >= RELIABILITY_MIN_DROPPED and len(dropped) >= RELIABILITY_MOST * total:
+        out["status"] = "most_dropped"
+    elif len(dropped) >= RELIABILITY_MIN_DROPPED and len(dropped) >= RELIABILITY_SOME * total:
+        out["status"] = "some_dropped"
+    else:
+        out["status"] = "ok"
+    return out
+
+
+def home_page_missing(results):
+    """3.5.73: True when the site's TLS worked but its home page couldn't be
+    fetched, so the Website checks had no page to read."""
+    rd, sh = results.get("redirect") or {}, results.get("server_header") or {}
+    tls = results.get("tls") or {}
+    return bool(rd.get("error") and sh.get("error") and tls.get("version"))
 
 
 # ── Hard-deadline watchdog ────────────────────────────────────────────────────
@@ -3761,11 +3890,23 @@ def check_tls(domain, port=443):
     """_check_tls_once, tried again after a pause when the connection was
     reset or timed out (3.5.63). retried: True when the second try's
     result is the one returned."""
+    label = f"TLS connection to {domain}"
     r = _check_tls_once(domain, port)
+    _note_tls(domain, label, r)
     if r.get("error") and not r.get("tls_cert_error") and _transient(r["error"]):
         time.sleep(RETRY_PAUSE_S)
         r = {**_check_tls_once(domain, port), "retried": True}
+        _note_tls(domain, label, r)
     return r
+
+
+def _note_tls(domain, label, r):
+    """3.5.73: a TLS connection that finished, or failed on its certificate,
+    was answered; one reset or timed out was dropped."""
+    if not r.get("error") or r.get("tls_cert_error"):
+        _note_request(domain, label, None)
+    elif _transient(r["error"]):
+        _note_request(domain, label, _dropped_why(Exception(r["error"])) or "no answer")
 
 
 def _check_tls_once(domain, port=443):
@@ -4046,11 +4187,12 @@ def check_redirect(domain, body_cap=None):
     r = _check_redirect_once(domain, body_cap)
     if r.get("error") == "unreachable" and (r.get("_https_timed_out") or _transient(r.get("_why"))):
         time.sleep(RETRY_PAUSE_S)
-        r = {**_check_redirect_once(domain, body_cap), "retried": True}
+        # 3.5.73: the second try waits as long to connect as the TLS check does.
+        r = {**_check_redirect_once(domain, body_cap, connect_timeout=_http_timeout), "retried": True}
     return r
 
 
-def _check_redirect_once(domain, body_cap=None):
+def _check_redirect_once(domain, body_cap=None, connect_timeout=None):
     """Follow HTTP redirects; return final domain plus a cached response.
 
     The cached httpx.Response is returned under '_response' so callers can
@@ -4099,6 +4241,7 @@ def _check_redirect_once(domain, body_cap=None):
             with _http_stream(
                 f"{scheme}://{domain}",
                 follow_redirects=True,
+                timeout=httpx.Timeout(_http_timeout, connect=connect_timeout or _http_connect_timeout),
             ) as resp:
                 # 3.5.7: the shared reader, which also stops a server that
                 # drips its page a byte at a time.
@@ -9608,6 +9751,10 @@ def _collect_outcomes(results):
         comp = compression_outcome(srv_h)
         if comp:
             _p("Compression", comp)
+        # 3.5.73: requests the site dropped during the audit.
+        rel = (results.get("connection_reliability") or {}).get("status")
+        if rel in ("ok", "some_dropped", "most_dropped", "too_few"):
+            _p("Connection reliability", rel)
     else:
         # TLS errored. Distinguish two cases:
         #   1. Hard error (connection refused, cert mismatch, etc.) — the
@@ -10549,6 +10696,24 @@ def tls_failure_outcome(results):
     return "no_tls"
 
 
+def reliability_text(results, outcome):
+    """3.5.73: the Connection reliability line, with the audit's numbers."""
+    c = results.get("connection_reliability") or {}
+    n, k = c.get("requests") or 0, c.get("dropped") or 0
+    if not n:
+        return None
+    if outcome == "ok":
+        return (f"Your site answered all {n} of the audit's HTTPS requests" if not k
+                else f"Your site answered {n - k} of the audit's {n} HTTPS requests")
+    if outcome == "some_dropped":
+        return (f"Your site dropped {k} of the audit's {n} HTTPS requests — visitors may see slow pages or errors "
+                "until they reload")
+    if outcome == "most_dropped":
+        return (f"Your site dropped {k} of the audit's {n} HTTPS requests — many visitors may get an error instead "
+                "of your site")
+    return None
+
+
 def serves_plain_http(results):
     """3.5.72: True when http:// answers with pages (no redirect to https)."""
     return (results.get("http_redirect") or {}).get("status") in ("http_available", "https_downgrade")
@@ -10595,6 +10760,8 @@ def assess_results(results):
         if label == "TLS connection" and outcome == "no_tls" and not serves_plain_http(results):
             # 3.5.72: nothing travels unprotected when plain HTTP doesn't answer either.
             text = "No HTTPS — the TLS connection to your site failed, so visitors can't reach it securely, or at all"
+        if label == "Connection reliability":
+            text = reliability_text(results, outcome) or text
         findings.append({
             "label":    label,
             "outcome":  outcome,

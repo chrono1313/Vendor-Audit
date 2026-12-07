@@ -56,7 +56,7 @@ from datetime import datetime
 
 from .. import audit_txt_report
 from .. import audit_records
-from ..audit_txt_report import _ReportData, bot_challenge_note, ipv6_only_note
+from ..audit_txt_report import _ReportData, bot_challenge_note, ipv6_only_note, home_page_note
 from . import learn
 
 
@@ -440,6 +440,12 @@ def _render_banners_html(data):
         head, lines = note
         out.append(f'<div class="banner banner-warn" role="note"><strong>{_h(head)}:</strong> '
                    f'{_h(" ".join(lines))}</div>')
+    # 3.5.73
+    note = home_page_note(r, data.audit_domain)
+    if note:
+        head, lines = note
+        out.append(f'<div class="banner banner-warn" role="note"><strong>{_h(head)}:</strong> '
+                   f'{_h(" ".join(lines))}</div>')
     return out
 
 
@@ -717,7 +723,9 @@ def _render_categories_html(data):
             out.append(f'    <div class="cat-card">')
             out.append(f'      <span class="cat-head"><span class="cat-name">{_h(r["category"])}</span>'
                        f'<span class="cat-total">not checked</span></span>')
-            out.append('      <span class="cat-desc">Site unreachable from this audit server (no IPv6)</span>')
+            why = ("Home page couldn't be fetched" if getattr(data, "home_page_missing", False)
+                   else "Site unreachable from this audit server (no IPv6)")
+            out.append(f'      <span class="cat-desc">{why}</span>')
             out.append('    </div>')
             continue
         desc = audit_txt_report.severity_summary(r["counts"], ", ")

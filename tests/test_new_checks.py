@@ -2546,3 +2546,147 @@ def test_tls_failure_causes_3_5_72():
     check("travel unprotected" in got(d)[2], "plain HTTP answers: data travels unprotected")
     from vendor_audit import audit_records as ar
     check("ALIAS, ANAME or flattened CNAME" in ar.explanation_for("TLS connection", "other_form_works")[2], "fix")
+
+
+def test_connection_reliability_3_5_73():
+    """3.5.73: requests the site dropped are counted and rated; a home page
+    that never came back says so instead of reading as a clean Website row."""
+    import socket as _socket
+    import struct
+    import threading
+    import httpx
+
+    # A dropped request is a reset, a close before answering, or no answer;
+    # a TLS alert, a refusal or our own pool limit is not.
+    check(ac._dropped_why(httpx.ConnectError("[Errno 104] Connection reset by peer")) == "reset", "reset")
+    check(ac._dropped_why(httpx.ConnectTimeout("")) == "no answer", "timeout")
+    check(ac._dropped_why(httpx.RemoteProtocolError("Server disconnected without sending a response.")) ==
+          "closed without answering", "closed")
+    check(ac._dropped_why(httpx.ConnectError("[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error")) is None,
+          "an alert is an answer")
+    check(ac._dropped_why(httpx.ConnectError("[Errno 111] Connection refused")) is None, "refused")
+    check(ac._dropped_why(httpx.PoolTimeout("")) is None, "our own pool limit")
+
+    # The transport notes answered and dropped requests to watched hosts only.
+    ac.watch_site({"site.example"}, reset=True)
+    t = ac._CountingTransport()
+    with mock.patch.object(httpx.HTTPTransport, "handle_request", return_value=httpx.Response(404)):
+        t.handle_request(httpx.Request("GET", "https://site.example/missing"))
+        t.handle_request(httpx.Request("GET", "https://other.example/"))
+        t.handle_request(httpx.Request("GET", "http://site.example/"))
+    with mock.patch.object(httpx.HTTPTransport, "handle_request", side_effect=httpx.ReadTimeout("")):
+        try:
+            t.handle_request(httpx.Request("GET", "https://site.example/"))
+        except httpx.ReadTimeout:
+            pass
+    notes = ac.take_site_requests({"site.example"})
+    check(notes == {"site.example": [("https://site.example/missing", None), ("https://site.example/", "no answer")]},
+          f"notes: {notes}")
+
+    # A real reset from a local server, through the shared client.
+    srv = _socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    port = srv.getsockname()[1]
+
+    def serve():
+        c, _ = srv.accept()
+        c.setsockopt(_socket.SOL_SOCKET, _socket.SO_LINGER, struct.pack("ii", 1, 0))
+        c.recv(1024)
+        c.close()
+    threading.Thread(target=serve, daemon=True).start()
+    ac.watch_site({"127.0.0.1"}, reset=True)
+    with mock.patch.dict(os.environ, {"NO_PROXY": "*", "no_proxy": "*"}):
+        client = httpx.Client(transport=ac._CountingTransport(verify=False), trust_env=False)
+        try:
+            client.get(f"https://127.0.0.1:{port}/", timeout=3)
+        except httpx.HTTPError:
+            pass
+    srv.close()
+    got = ac.take_site_requests({"127.0.0.1"})["127.0.0.1"]
+    check([why for _l, why in got] in (["reset"], ["closed without answering"]), f"local reset: {got}")
+
+    # Ratings: hosts that never answered don't count; few requests aren't rated.
+    def notes_for(answered, dropped, dead=0):
+        n = {"site.example": [("https://site.example/", None)] * answered + [("https://site.example/", "reset")] * dropped}
+        if dead:
+            n["www.site.example"] = [("https://www.site.example/", "no answer")] * dead
+        return n
+    rel = ac.connection_reliability
+    check(rel(notes_for(14, 0))["status"] == "ok", "all answered")
+    check(rel(notes_for(13, 1))["status"] == "ok", "one dropped is noise")
+    check(rel(notes_for(10, 4))["status"] == "some_dropped", "4 of 14")
+    check(rel(notes_for(7, 7))["status"] == "most_dropped", "7 of 14")
+    check(rel(notes_for(14, 0, dead=5))["status"] == "ok", "a dead other form isn't counted")
+    check(rel(notes_for(3, 1))["status"] == "too_few", "4 requests")
+    check(rel({"site.example": [("x", "reset")] * 8})["status"] == "unreachable", "nothing answered")
+    r = rel(notes_for(5, 9))
+    check(r["failed"] == [{"label": "https://site.example/", "why": "reset", "count": 9}], f"grouped: {r['failed']}")
+
+    # Assessment, finding text and report line.
+    d = sample()
+    d["connection_reliability"] = rel({"site.example": [("https://site.example/", None)] * 5 +
+                                                       [("https://site.example/", "reset")] * 7 +
+                                                       [("https://site.example/", "no answer")] * 1 +
+                                                       [("TLS connection to site.example", "no answer")]})
+    f = next(x for x in ac.assess_results(d) if x["label"] == "Connection reliability")
+    check((f["severity"], f["text"]) == ("high", "Your site dropped 9 of the audit's 14 HTTPS requests — many "
+                                         "visitors may get an error instead of your site"), f"finding: {f}")
+    text = detail(d)
+    check(line(text, "HIGH", "Your site dropped 9 of the audit's 14"), "report line")
+    check("https://site.example/: reset (7 times), no answer (once)" in text and
+          "TLS connection to site.example: no answer (once)" in text, "each address listed once")
+    d["connection_reliability"] = rel(notes_for(14, 0))
+    f = next(x for x in ac.assess_results(d) if x["label"] == "Connection reliability")
+    check((f["severity"], f["text"]) == ("pass", "Your site answered all 14 of the audit's HTTPS requests"), f"{f}")
+    from vendor_audit import audit_records as ar
+    check("opens up to six at once" in ar.explanation_for("Connection reliability", "some_dropped")[2], "fix text")
+
+    # The TLS check notes each try.
+    ac.watch_site({"site.example"}, reset=True)
+    tries = iter([{"error": "[Errno 104] Connection reset by peer"}, {"version": "TLSv1.3", "error": None}])
+    with mock.patch.object(ac, "_check_tls_once", side_effect=lambda *a: next(tries)), \
+            mock.patch.object(ac.time, "sleep"):
+        ac.check_tls("site.example")
+    check(ac.take_site_requests({"site.example"})["site.example"] ==
+          [("TLS connection to site.example", "reset"), ("TLS connection to site.example", None)], "TLS tries noted")
+
+    # The home page retry waits as long to connect as the TLS check.
+    calls = []
+
+    def once(domain, body_cap=None, connect_timeout=None):
+        calls.append(connect_timeout)
+        return {"error": "unreachable", "_https_timed_out": True}
+    with mock.patch.object(ac, "_check_redirect_once", side_effect=once), mock.patch.object(ac.time, "sleep"):
+        ac.check_redirect("site.example")
+    check(calls == [None, ac._http_timeout], f"retry connect timeout: {calls}")
+
+    # Home page never came back while TLS worked: the Website row says so,
+    # a notice says so, and the server section doesn't claim the site is down.
+    d = sample()
+    d["redirect"] = {"redirected": False, "final": "example.com", "error": "unreachable"}
+    d["server_header"] = {"error": "Timeout exceeded for https://example.com"}
+    for k in list(d):
+        if k in ("page_signals", "security_txt", "change_password", "cors", "error_page", "gpc", "hsts", "clock",
+                 "csp_analysis", "os_eol", "tech_eol", "versioned_libs"):
+            d.pop(k)
+    d["security_txt"] = {"error": "http:// redirects to the https:// address that failed"}
+    data = atr._ReportData("example.com", "example.com", d, "2026-12-07T00:00:00Z", "3.5.73")
+    md = atr.render_markdown(data)
+    check("| Website | not checked (home page couldn't be fetched) | — |" in md, "Website row")
+    check("**Home page not fetched:** example.com didn't answer several of the audit's requests" in md, "notice")
+    check("Couldn't fetch your home page (timed out), so the server and security headers couldn't be checked." in md
+          and "Site unreachable" not in md, "server section wording")
+
+
+def test_https_redirect_said_once_3_5_73():
+    """3.5.73: the HTTP section says "http:// redirects to HTTPS" once."""
+    d = sample()
+    d["http_redirect"] = {"status": "https_only", "detail": "http:// redirects to HTTPS (final: https://example.com/)",
+                          "final_url": "https://example.com/", "first_hop_url": "https://example.com/",
+                          "start_host": "example.com", "redirect_codes": [301]}
+    text = detail(d)
+    check(text.count("http:// redirects to HTTPS") == 1, f"once: {text.count('http:// redirects to HTTPS')}")
+    check(line(text, "PASS", "http:// redirects to HTTPS (ends at https://example.com/)"), "main line")
+    check(line(text, "PASS", "The first redirect goes to HTTPS on the same host"), "first hop")
+    check(line(text, "PASS", "The redirect is permanent (301)"), "permanent")
