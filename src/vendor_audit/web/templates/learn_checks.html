@@ -76,6 +76,9 @@
     border: none; border-radius: 5px; cursor: pointer;
   }
   .try button:hover { background: var(--accent-hover); }
+  .try .opts { grid-column: 1 / -1; color: var(--muted); font-size: 0.92rem; display: flex; gap: 0.45rem; align-items: center; }
+  .try .opts input { width: auto; padding: 0; margin: 0; accent-color: var(--accent); }
+  .try .opts b { color: var(--fg); font-weight: 600; }
   .toc { margin: 0 0 0.5rem; padding-left: 1.2rem; color: var(--muted); }
   .names { color: var(--muted); }
   /* 3.5.69: lists set apart from the prose around them */
@@ -163,6 +166,14 @@
 {% set words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] %}
 <p class="lede">Vendor Audit runs {{ c.checks }} checks in {{ words[c.categories | length] }} categories, with {{ c.results }} rated results between them, {{ c.findings }} of which are findings. Every scan runs {{ c.scan_checks }} checks with {{ c.scan_results }} rated results ({{ c.scan_findings }} findings); the rest run with Deep checks or the SSL Labs option.</p>
 <p>Each check has a fixed set of results, and each result has one rating. Below is every result, with the exact wording the report uses and the standard behind each check. The page is built from the audit's own rules, so it always matches the running version (v{{ c.version }}).</p>
+
+<form class="try" method="get" action="/audit">
+  <label for="domain">Check a domain against all of these:</label>
+  <input id="domain" type="text" name="domain" placeholder="example.com" required
+         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button type="submit">Audit</button>
+  <label class="opts"><input type="checkbox" name="deep" value="1"> <span><b>Deep checks</b> — mail encryption and page content. Adds 3–5 seconds.</span></label>
+</form>
 
 <ul class="cats">
 {% for cat in c.categories %}<li><a href="#{{ cat.anchor }}">{{ cat.name }} · {{ cat.checks | length }}</a></li>{% endfor %}

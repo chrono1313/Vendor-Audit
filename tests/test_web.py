@@ -569,3 +569,12 @@ def test_checks_and_ratings_page():
     check('href="/learn/checks-and-ratings"' in _request("GET", "/").text, "linked from the front page")
     eol = _request("GET", "/learn/end-of-life").text
     check('<ul class="chips">' in eol and '<ul class="bullets">' in eol, "end-of-life lists set apart")
+
+
+def test_learn_audit_bars_3_5_71():
+    """3.5.71: every learn page's audit bar offers Deep checks, and the
+    checks-and-ratings page has one."""
+    from vendor_audit.web import learn
+    for path in ["/learn/", "/learn/checks-and-ratings"] + [f"/learn/{s}" for s in learn.PAGES]:
+        body = _request("GET", path).text
+        check('action="/audit"' in body and 'name="deep" value="1"' in body, f"{path}: audit bar with Deep checks")

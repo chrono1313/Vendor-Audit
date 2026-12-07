@@ -77,6 +77,9 @@
     border: none; border-radius: 5px; cursor: pointer;
   }
   .try button:hover { background: var(--accent-hover); }
+  .try .opts { grid-column: 1 / -1; color: var(--muted); font-size: 0.92rem; display: flex; gap: 0.45rem; align-items: center; }
+  .try .opts input { width: auto; padding: 0; margin: 0; accent-color: var(--accent); }
+  .try .opts b { color: var(--fg); font-weight: 600; }
   .toc { margin: 0 0 0.5rem; padding-left: 1.2rem; color: var(--muted); }
   .names { color: var(--muted); }
   /* 3.5.69: lists set apart from the prose around them */
@@ -149,6 +152,7 @@
   <input id="domain" type="text" name="domain" placeholder="example.com" required
          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
   <button type="submit">Audit</button>
+  <label class="opts"><input type="checkbox" name="deep" value="1"> <span><b>Deep checks</b> — mail encryption and page content. Adds 3–5 seconds.</span></label>
 </form>
 
 {% set n = p.checks | length %}

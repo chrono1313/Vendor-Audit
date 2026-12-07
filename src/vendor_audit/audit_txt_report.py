@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.70"
+__version__ = "3.5.71"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -890,7 +890,7 @@ EXPLANATIONS = {
     },
     "eol_os": {
         "what": "An end-of-life operating system no longer receives security patches from its vendor.",
-        "why":  "Newly-discovered vulnerabilities — including remote code execution and privilege escalation — will never be fixed on this system.",
+        "why":  "Newly-discovered vulnerabilities — including remote code execution and privilege escalation — will never be fixed on this system. Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life versions for them, so it usually isn't even listed as affected.",
         "fix":  "Upgrade to a supported OS version. If business constraints require staying on this version, isolate it heavily and document the risk.",
         "details": [
             "Operating systems have defined support lifecycles after which their vendors stop releasing security updates. Once an OS is end-of-life, every newly-discovered kernel, library, or service vulnerability is permanent — no patch will ever be issued, and any exploit becomes a zero-day for the lifetime of the deployment.",
@@ -901,7 +901,7 @@ EXPLANATIONS = {
     },
     "eol_libraries": {
         "what": "An end-of-life client-side library (jQuery, Bootstrap, Angular, etc.) no longer receives security or compatibility updates.",
-        "why":  "Browser environments evolve constantly; an unmaintained library is increasingly likely to break or harbour known XSS vulnerabilities.",
+        "why":  "Browser environments evolve constantly; an unmaintained library is increasingly likely to break or harbour known XSS vulnerabilities. Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life versions for them, so it usually isn't even listed as affected.",
         "fix":  "Upgrade to the current major version of the library, or migrate to a supported alternative.",
         "details": [
             "Client-side JavaScript libraries have their own support lifecycles — usually shorter than operating systems, often 18-36 months from a major release. jQuery, Bootstrap, Angular, Vue, Ember, the WordPress / Drupal / Joomla CMSes, and many smaller libraries publish a support policy that names which majors still receive security fixes.",
@@ -912,7 +912,7 @@ EXPLANATIONS = {
     },
     "eol_tech": {
         "what": "End-of-life server software (web server, runtime, TLS library, application platform) disclosed in your HTTP headers no longer receives security patches.",
-        "why":  "Fixes for newly found flaws are no longer released for this version, and the headers state exactly which version is running.",
+        "why":  "Fixes for newly found flaws are no longer released for this version, and the headers state exactly which version is running. Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life versions for them, so it usually isn't even listed as affected.",
         "fix":  "Upgrade to a release that is still supported, then stop advertising versions (ServerTokens Prod, server_tokens off, expose_php = Off).",
         "details": [
             "Server software has a fixed support lifecycle just like an operating system. PHP releases get two years of active support and two of security fixes. Apache httpd maintains only the 2.4 branch. OpenSSL, Tomcat, Python, Ruby and Perl each publish end-of-life dates per release. Past that date no fixes are issued.",
@@ -934,7 +934,7 @@ EXPLANATIONS = {
     # 3.5.9: DNS server software named in a version.bind answer.
     "eol_dns": {
         "what": "End-of-life DNS server software, named by the domain's own nameservers when asked for version.bind, no longer receives security patches.",
-        "why":  "A nameserver answers anyone on the internet, and an unpatched one can be crashed (taking the domain offline) or, with some flaws, made to serve forged answers.",
+        "why":  "A nameserver answers anyone on the internet, and an unpatched one can be crashed (taking the domain offline) or, with some flaws, made to serve forged answers. Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life versions for them, so it usually isn't even listed as affected.",
         "fix":  "Upgrade BIND to a supported release, or to the version your distribution still patches, then set version \"none\"; (or any text) in named.conf options so it stops giving its version.",
         "details": [
             "BIND answers a query for version.bind in the CHAOS class with its version unless told otherwise. Vendor Audit sends that one query to each nameserver, alongside the lame-delegation and open-resolver checks; most DNS providers refuse it or answer with a placeholder, and only a real BIND version string is judged.",
@@ -944,7 +944,7 @@ EXPLANATIONS = {
     # 3.5.4: mail server software named in the SMTP greeting (deep scans).
     "eol_mail": {
         "what": "End-of-life mail server software, named in the greeting the domain's mail servers send to every connecting server, no longer receives security patches.",
-        "why":  "Mail servers face the whole internet, and the greeting states exactly which version is running. Exim has had remotely exploitable flaws, such as CVE-2019-10149, that were attacked at scale soon after they were published.",
+        "why":  "Mail servers face the whole internet, and the greeting states exactly which version is running. Exim has had remotely exploitable flaws, such as CVE-2019-10149, that were attacked at scale soon after they were published. Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life versions for them, so it usually isn't even listed as affected.",
         "fix":  "Upgrade to a supported release, or to the version your distribution still patches, then set smtp_banner so the greeting no longer names the version.",
         "details": [
             "Every mail server greets a connecting server with a line starting 220. Exim's default names its version (\"ESMTP Exim 4.94.2\"). The deep scan already connects to each mail server to test STARTTLS, so it reads that line at no extra cost.",
