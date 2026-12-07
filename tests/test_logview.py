@@ -241,6 +241,17 @@ def test_page_and_server():
             check("vendoraudit.org" in body and ">example.com<" not in body, "an IP typed in the search box")
             body = get("/?domain=EXAMPLE.COM.", tok)[1]
             check(">example.com<" in body and "vendoraudit.org" not in body, "filter by domain")
+            # The search box matches part of a domain or IP.
+            body = get("/?q=.org", tok)[1]
+            check(">vendoraudit.org<" in body and ">example.com<" not in body, "search: part of a domain")
+            body = get("/?q=EXAM", tok)[1]
+            check(">example.com<" in body and ">deep.example<" in body and ">vendoraudit.org<" not in body,
+                  "search: case-insensitive, matches anywhere")
+            body = get("/?q=203.0.", tok)[1]
+            check(">example.com<" in body and ">vendoraudit.org<" not in body, "search: part of an IP")
+            check('name=q' in body and 'value="203.0."' in body, "the search box keeps the text")
+            body = get("/?domain=example", tok)[1]
+            check(">example.com<" not in body, "domain= from a link still matches exactly")
             check("--since" in ran[-1] and ran[-1][ran[-1].index("--since") + 1] == "30 days ago",
                   "a filter looks back 30 days")
             body = get("/?view=top&since=7d", tok)[1]

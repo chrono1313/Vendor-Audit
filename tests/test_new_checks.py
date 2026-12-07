@@ -2382,3 +2382,61 @@ def test_easy_batch_3_5_67():
         check(line(text, word, phrase), f"report line {word}: {phrase}")
     check("No DKIM at common selectors" not in text, "provider line replaces the generic one")
     check(ac.check_counts()["total"] == 145, f"145 checks: {ac.check_counts()}")
+
+
+def test_evidence_detail_3_5_68():
+    """3.5.68: evidence names what was checked and which elements failed."""
+    import copy
+    from vendor_audit import audit_records as ar
+    from vendor_audit.web import example
+    res = example.results()
+
+    def ev(label, r=res):
+        out = {}
+        for item in ar.evidence_for(label, r):
+            if item[0] == "kv":
+                out.update(item[1])
+            elif item[0] in ("list", "code"):
+                out[item[1]] = item[2]
+        return out
+
+    # TLS connection: host, address, what the error means, the other form.
+    r = copy.deepcopy(res)
+    r["tls"] = {"error": "[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error (_ssl.c:1081)",
+                "tls_cert_error": False, "host": "eugene-or.gov:443", "address": "192.0.2.10"}
+    r["www_apex_unified"] = {"apex_host": "eugene-or.gov", "www_host": "www.eugene-or.gov",
+                             "www_final": "https://www.eugene-or.gov/", "apex_error": "TLS error"}
+    e = ev("TLS connection", r)
+    check(e.get("Host tried") == "eugene-or.gov:443 (192.0.2.10)", f"host tried: {e}")
+    check("no certificate set up for this name" in e.get("What it means", ""), "error explained")
+    check(e.get("www.eugene-or.gov") == "works (ends at https://www.eugene-or.gov/)", "other form shown")
+    check(ev("TLS connection").get("Connected to") == "sample-vendor.example:443 (192.0.2.80)", "connected to")
+    # HSTS: the list entry that covers the domain.
+    r["hsts"] = {"present": True, "max_age": 31536000, "preloaded": True, "preload_status": "preloaded",
+                 "preloaded_via": "dev"}
+    check(ev("HSTS preload", r).get("Covered by the list entry for") == "the .dev top-level domain", "TLD entry")
+    # Redirect hops and nameservers by host.
+    check(ev("HTTPS redirect permanent").get("Redirects (status: from → to)")
+          == ["302: http://sample-vendor.example → https://sample-vendor.example/"], "redirect hops")
+    check(ev("Authoritative delegation")["By nameserver"][0] == "ns1.dnshost.example: answers authoritatively", "auth")
+    check(ev("NS not open resolver")["By nameserver"][0] == "ns1.dnshost.example: refuses recursive queries", "open")
+    # Accessibility checks show their own count and which elements.
+    check(ev("Image alt text") == {"Images without alt text": "2 of 12", "Images without alt text (up to 5)":
+                                   ["/img/team-photo.jpg", "/img/office.jpg"]}, f"alt: {ev('Image alt text')}")
+    check("Buttons without a name" not in ev("Link names"), "link card shows only links")
+    check(len(ev("Subresource Integrity").get("Without an integrity attribute", [])) == 2, "SRI names the scripts")
+    # Passes say what was checked.
+    for label in ("SPF syntax", "DMARC tags", "NS targets not CNAMEs", "Debug headers", "Cookie Domain scope"):
+        check(ev(label), f"{label}: a pass shows what was checked")
+    check(ev("Cookie name prefixes") == {"PHPSESSID": "no prefix", "__Host-csrf": "__Host- prefix"}, "prefixes")
+    check(list(ev("Obsolete ciphers")) == ["RC4 ciphers", "3DES ciphers"], "cipher card shows its own rows")
+
+    # The parser keeps up to five examples of each problem.
+    html = ("<html><body>" + "".join(f'<img src="/i{n}.png">' for n in range(7))
+            + '<a href="/x"></a><button class="icon"></button><input type="email" name="e">'
+            + '<input id="q"><iframe src="https://v.example/"></iframe></body></html>')
+    ex = ac.check_page_security_signals(html, "https://example.com/", "example.com")["a11y"]["examples"]
+    check(ex["images_no_alt"] == [f"/i{n}.png" for n in range(5)], f"five images: {ex['images_no_alt']}")
+    check(ex["links_unnamed"] == ["/x"] and ex["buttons_unnamed"] == ['<button class="icon">'], f"{ex}")
+    check(ex["inputs_unlabeled"] == ['<input type="email" name="e">', '<input id="q">'], f"{ex['inputs_unlabeled']}")
+    check(ex["iframes_untitled"] == ["https://v.example/"], "frame")

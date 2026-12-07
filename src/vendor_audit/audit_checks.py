@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.67"
+__version__ = "3.5.68"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -3812,6 +3812,8 @@ def _check_tls_once(domain, port=443):
         "cert_key_curve":     None,    # 'P-256' | 'P-384' | … for EC keys (3.5.65)
         "cert_sig_alg":       None,    # e.g. 'sha256WithRSAEncryption'
         "ca_keys":            None,    # [{"name", "key", "curve"}] for the CA certificates (3.5.65)
+        "host":               f"{domain}:{port}",   # 3.5.68: what was connected to, for the evidence
+        "address":            None,               # 3.5.68: the IP address reached
     }
 
     try:
@@ -3819,6 +3821,10 @@ def _check_tls_once(domain, port=443):
 
         def _connect():
             sock_holder[0] = socket.create_connection((domain, port), timeout=_http_timeout)
+            try:
+                result["address"] = sock_holder[0].getpeername()[0]     # 3.5.68
+            except OSError:
+                pass
             return sock_holder[0]
 
         def _close_sock():
@@ -4003,7 +4009,9 @@ def check_hsts(domain, _cached_response=None):
             status = data.get("status", "") or ""
             out["preload_status"] = status  # raw value for renderers
             out["preloaded"]      = (status == "preloaded")
-            out["preloaded_via"]  = domain if out["preloaded"] else None
+            # 3.5.68: the list entry that covers the domain: itself, a parent
+            # with includeSubDomains, or a whole TLD ("dev").
+            out["preloaded_via"]  = (data.get("preloadedDomain") or domain) if out["preloaded"] else None
         except Exception as e:
             out["preload_error"] = str(e)
         return out
@@ -4242,6 +4250,7 @@ def check_http_redirect(domain):
             if 300 <= code < 400 and location:
                 result.setdefault("redirect_codes", []).append(code)    # 3.5.62
                 nxt = str(httpx.URL(url).join(location))
+                result.setdefault("redirect_hops", []).append(f"{code}: {url} → {nxt}")   # 3.5.68
                 if hop == 0:
                     # 3.5.36: the first redirect from http://, for first-hop
                     # hygiene (RFC 6797 §7.2: to https:// on the same host).
@@ -7519,6 +7528,11 @@ class _DeepHTMLParser(HTMLParser):
         self.iframes_untitled = 0
         self.h1_count       = 0
         self.forms          = []     # {"id", "method", "action", "password", "post_button"}
+        # 3.5.68: up to _EXAMPLES of each problem, so the evidence can say which.
+        self.examples       = {"images_no_alt": [], "inputs_unlabeled": [], "links_unnamed": [],
+                               "buttons_unnamed": [], "iframes_untitled": []}
+        self._input_desc    = {}     # id -> description, for fields labelled by <label for=>
+        self._button_desc   = ""
         self._form_idx      = None   # index into forms while inside <form>
         self._noscript_depth = 0
 
@@ -7546,6 +7560,7 @@ class _DeepHTMLParser(HTMLParser):
             self.images_total += 1
             if "alt" not in a:
                 self.images_no_alt += 1
+                self._example("images_no_alt", a.get("src") or _describe("img", a))
             # 3.5.67: an image's alt text names the link or button it sits in.
             if a.get("alt"):
                 if self._in_button:
@@ -7558,6 +7573,7 @@ class _DeepHTMLParser(HTMLParser):
                 self.iframes_shown += 1
                 if not (a.get("title") or a.get("aria-label") or a.get("aria-labelledby")):
                     self.iframes_untitled += 1
+                    self._example("iframes_untitled", a.get("src") or _describe("iframe", a))
         elif tag == "noscript":
             self._noscript_depth += 1
         elif tag == "h1":
@@ -7566,6 +7582,7 @@ class _DeepHTMLParser(HTMLParser):
             self.buttons_total += 1
             self._in_button = True
             self._button_text = []
+            self._button_desc = _describe("button", a)
             if a.get("formmethod", "").lower() == "post":
                 self._form_post_button(a)
             if a.get("aria-label") or a.get("aria-labelledby") or a.get("title"):
@@ -7601,8 +7618,10 @@ class _DeepHTMLParser(HTMLParser):
                 pass
             elif a.get("id"):
                 self._inputs_with_id.append(a["id"])
+                self._input_desc[a["id"]] = _describe(tag, a)
             else:
                 self.inputs_unlabeled += 1   # no id and no aria label = unlabelable
+                self._example("inputs_unlabeled", _describe(tag, a))
         elif tag == "label":
             self._label_depth += 1
             f = a.get("for")
@@ -7656,11 +7675,13 @@ class _DeepHTMLParser(HTMLParser):
             txt = "".join(self._button_text).strip()
             if not txt:
                 self.empty_buttons += 1
+                self._example("buttons_unnamed", self._button_desc)
             self._in_button = False
         elif tag == "a":
             txt = "".join(self._anchor_text).strip()
             if not txt and self._anchor_href:      # 3.5.67: only links (<a href>) need a name
                 self.empty_links += 1
+                self._example("links_unnamed", self._anchor_href)
             elif self.privacy_link is None and _PRIVACY_WORDS.search(txt):
                 self.privacy_link = self._anchor_href or "(link)"
             self._in_anchor = False
@@ -7679,6 +7700,22 @@ class _DeepHTMLParser(HTMLParser):
         for input_id in self._inputs_with_id:
             if input_id not in self._labels:
                 self.inputs_unlabeled += 1
+                self._example("inputs_unlabeled", self._input_desc.get(input_id) or f"#{input_id}")
+
+    def _example(self, kind, text):
+        if len(self.examples[kind]) < _EXAMPLES:
+            self.examples[kind].append(str(text)[:200])
+
+
+# 3.5.68: how many of each problem the evidence names.
+_EXAMPLES = 5
+
+
+def _describe(tag, a):
+    """3.5.68: a short tag for an element with no address to name it by:
+    <input type="email" name="user">."""
+    attrs = " ".join(f'{k}="{a[k][:60]}"' for k in ("type", "name", "id", "class") if a.get(k))
+    return f"<{tag}{' ' + attrs if attrs else ''}>"
 
 
 def _iframe_hidden(a):
@@ -7785,6 +7822,9 @@ def check_page_security_signals(html, page_url, audit_domain):
     external_total   = len(external_scripts) + len(external_styles)
     sri_protected    = (sum(1 for s in external_scripts if s["integrity"]) +
                         sum(1 for s in external_styles  if s["integrity"]))
+    # 3.5.68: the ones without, for the evidence.
+    sri_missing      = ([s["src"] for s in external_scripts if not s["integrity"]]
+                        + [s["href"] for s in external_styles if not s["integrity"]])[:10]
 
     if external_total == 0:
         sri_outcome = "no_external_scripts"
@@ -7839,6 +7879,7 @@ def check_page_security_signals(html, page_url, audit_domain):
         "h1_count":            parser.h1_count,
         "password_forms":      [{k: f[k] for k in ("method", "action", "post_button")}
                                 for f in parser.forms if f["password"]][:10],
+        "examples":            parser.examples,     # 3.5.68
         # 3.5.60
         "privacy_link":        parser.privacy_link,
         # 3.5.35
@@ -7867,6 +7908,7 @@ def check_page_security_signals(html, page_url, audit_domain):
         "sri_protected":        sri_protected,
         "sri_external_total":   external_total,
         "sri_outcome":          sri_outcome,
+        "sri_missing":          sri_missing,
         "mixed_active":         mixed_active[:20],   # cap at 20 for readability
         "mixed_active_count":   len(mixed_active),
         "mixed_outcome":        mixed_outcome,

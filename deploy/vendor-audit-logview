@@ -14,6 +14,8 @@ Access is refused even if the tunnel or DNS were ever misconfigured.
         ?since=7d    24h | 7d | 30d
         ?ip=…        one visitor (all 30 days unless since= is given)
         ?domain=…    one audited domain (likewise)
+        ?q=…         the search box: any domain or visitor IP containing
+                     the text (".gov", "eug", "198.51."), likewise
         ?view=top    busiest visitors and domains
         ?all=1       include re-audits' follow-up cache hits
     GET /healthz     "ok" (no sign-in; says nothing about the log)
@@ -236,13 +238,16 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
     q = {k: (v[0] if v else "") for k, v in query.items()}
     ip = q.get("ip", "").strip()[:64]
     domain = q.get("domain", "").strip().lower().rstrip(".")[:253]
-    try:                                          # the one search box takes either
+    try:                                          # an IP given as domain= (older links)
         ip, domain = str(ipaddress.ip_address(domain)), ""
     except ValueError:
         pass
+    # The search box: part of a domain or IP (".gov", "eug"). Links on the
+    # page still use domain= and ip=, which match exactly.
+    term = q.get("q", "").strip().lower()[:253]
     view = "top" if q.get("view") == "top" else "list"
     show_all = q.get("all") == "1"
-    since = q.get("since") if q.get("since") in SINCE else ("30d" if (ip or domain or view == "top") else "24h")
+    since = q.get("since") if q.get("since") in SINCE else ("30d" if (ip or domain or term or view == "top") else "24h")
     esc = html.escape
 
     error = None
@@ -254,24 +259,27 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
         rows = [r for r in rows if r["ip"] == ip]
     if domain:
         rows = [r for r in rows if r["domain"].lower() == domain]
+    if term:
+        rows = [r for r in rows if term in r["domain"].lower() or term in r["ip"]]
 
-    keep = dict(ip=ip, domain=domain, all="1" if show_all else "")
+    keep = dict(ip=ip, domain=domain, q=term, all="1" if show_all else "")
     chips = []
     for key, label in (("24h", "24 hours"), ("7d", "7 days"), ("30d", "30 days")):
         cls = ' class="on"' if (since == key and view == "list") else ""
         chips.append(f'<a{cls} href="{esc(_href(since=key, **keep))}">{label}</a>')
     cls = ' class="on"' if view == "top" else ""
     chips.append(f'<a{cls} href="{esc(_href(view="top", since=since, **keep))}">Top</a>')
-    if ip or domain:
+    if ip or domain or term:
         chips.append(f'<a href="{esc(_href(since=since))}">Clear filter</a>')
 
     parts = [f"<h1>Audit log</h1><div class=mute>{len(rows)} request{'s' if len(rows) != 1 else ''}, "
              f"last {esc({'24h': '24 hours', '7d': '7 days', '30d': '30 days'}[since])}"
              + (f" · visitor {esc(ip)}" if ip else "") + (f" · {esc(domain)}" if domain else "")
+             + (f" · matching “{esc(term)}”" if term else "")
              + f" · times {esc(tz_name)}</div>",
              "<nav>" + "".join(chips) + "</nav>",
-             '<form method=get action="/"><input name=domain placeholder="Domain or visitor IP" '
-             f'value="{esc(domain or ip)}" autocapitalize=off autocorrect=off spellcheck=false>'
+             '<form method=get action="/"><input name=q placeholder="Domain or visitor IP, or part of one" '
+             f'value="{esc(term or domain or ip)}" autocapitalize=off autocorrect=off spellcheck=false>'
              f'<input type=hidden name=since value="{esc(since)}"><button>Filter</button></form>']
     if error:
         parts.append(f"<p>Could not read the log: {esc(error)}</p>")
@@ -301,7 +309,7 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
             parts.append(f"<p class=mute>Showing the newest {MAX_ROWS}. Narrow it with a filter.</p>")
         if not rows:
             parts.append("<p class=mute>Nothing in this period.</p>")
-    other = _href(since=since, ip=ip, domain=domain, view="top" if view == "top" else "",
+    other = _href(since=since, ip=ip, domain=domain, q=term, view="top" if view == "top" else "",
                   all="" if show_all else "1")
     parts.append(f'<p class=mute><a href="{esc(other)}">'
                  + ("Fold re-audit follow-ups" if show_all else "Show re-audit follow-ups") + "</a>"

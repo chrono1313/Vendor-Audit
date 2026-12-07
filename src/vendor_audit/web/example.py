@@ -87,6 +87,7 @@ def results(now: datetime | None = None) -> dict:
     }
     tls = {
         "error": None, "version": "TLSv1.3", "cert_names_match": True,
+        "host": f"{DOMAIN}:443", "address": "192.0.2.80",                      # 3.5.68
         "cert_issued": _day(issued), "cert_expires": _day(expires), "cert_lifetime_days": 90,
         "cert_remaining_pct": 66.7, "cert_remaining_seconds": 60 * 86400, "chain_status": "complete",
         "cert_key_type": "EC", "cert_key_bits": 256, "cert_key_curve": "P-256", "cert_sig_alg": "ecdsa-with-SHA384",
@@ -169,7 +170,8 @@ def results(now: datetime | None = None) -> dict:
                  "preload_directive": False, "preloaded": False},
         # ── HTTP ──
         "http_redirect": {"status": "https_only", "start_host": d, "first_hop_url": f"https://{d}/",
-                          "final_url": f"https://{d}/", "redirect_codes": [302]},
+                          "final_url": f"https://{d}/", "redirect_codes": [302],
+                          "redirect_hops": [f"302: http://{d} → https://{d}/"]},
         "private_addrs": {"names": {d: ["198.51.100.20"], f"www.{d}": ["198.51.100.20"]}, "private": [], "error": None},
         "redirect": {"redirected": False, "original": d, "final": d, "first_hop_url": f"https://{d}/",
                      "first_hop_https": True, "first_hop_same_host": True},
@@ -192,6 +194,10 @@ def results(now: datetime | None = None) -> dict:
         "cors": {"outcome": "no_cors"},
         "clock": {"outcome": "in_sync", "skew_seconds": 0.4, "server_time": now.strftime("%Y-%m-%d %H:%M:%S UTC")},
         "page_signals": {"parsed": True, "sri_outcome": "external_without_sri", "mixed_outcome": "none",
+                         # 3.5.68: the counts and URLs behind the SRI rating
+                         "external_scripts": 2, "external_styles": 0, "sri_protected": 0, "sri_external_total": 2,
+                         "sri_missing": ["https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
+                                         "https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"],
                          "third_party_script_origins": ["cdn.jsdelivr.net", "www.googletagmanager.com"],
                          # 3.5.35
                          "forms_total": 1, "forms_https_page": True, "forms_http_action": [],
@@ -204,7 +210,12 @@ def results(now: datetime | None = None) -> dict:
                                   # 3.5.67
                                   "links_total": 34, "empty_links": 1, "buttons_total": 5, "empty_buttons": 0,
                                   "iframes_shown": 1, "iframes_untitled": 1, "h1_count": 1,
-                                  "password_forms": [{"method": "post", "action": "/login", "post_button": False}]}},
+                                  "password_forms": [{"method": "post", "action": "/login", "post_button": False}],
+                                  # 3.5.68
+                                  "examples": {"images_no_alt": ["/img/team-photo.jpg", "/img/office.jpg"],
+                                               "inputs_unlabeled": [], "links_unnamed": ["https://twitter.com/samplevendor"],
+                                               "buttons_unnamed": [],
+                                               "iframes_untitled": ["https://www.youtube.com/embed/abc123"]}}},
         "script_domains": {"checked": ["googletagmanager.com", "jsdelivr.net"], "untrusted": [],
                            "missing": [], "unknown": []},
         # End-of-life: judged live against the bundled end-of-life data.

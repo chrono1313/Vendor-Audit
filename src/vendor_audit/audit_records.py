@@ -1432,6 +1432,23 @@ def _ev_ns_health(G):
             + _list("Could not be probed", h.get("unprobed")))
 
 
+def _ns_by_host(kind):
+    """3.5.68: each nameserver and its own result."""
+    def build(G):
+        h = G("ns_health")
+        lame, opened, unprobed = (set(h.get(k) or []) for k in ("lame_ns", "open_resolver_ns", "unprobed"))
+        rows = []
+        for ns in h.get("ns_list") or []:
+            if ns in unprobed:
+                rows.append(f"{ns}: could not be probed")
+            elif kind == "auth":
+                rows.append(f"{ns}: {'not authoritative (lame)' if ns in lame else 'answers authoritatively'}")
+            else:
+                rows.append(f"{ns}: {'answers recursive queries from anyone' if ns in opened else 'refuses recursive queries'}")
+        return (_list("By nameserver", rows) + _kv(("Lookup error", h.get("error")))) or _ev_ns_health(G)
+    return build
+
+
 def _ev_family(family):
     def build(G):
         af = (G("ip_routing").get(family) or {})
@@ -1466,11 +1483,57 @@ def _days_from_now(iso):
     return (when - datetime.now(timezone.utc)).days
 
 
+# 3.5.68: what common handshake errors usually mean, by the OpenSSL text in them.
+_TLS_ERROR_WORDS = (
+    ("TLSV1_ALERT_INTERNAL_ERROR", "The server ended the handshake with an \"internal error\" alert. This often "
+                                   "means it has no certificate set up for this name."),
+    ("TLSV1_UNRECOGNIZED_NAME", "The server doesn't recognize this name. It has no site set up for it."),
+    ("UNRECOGNIZED_NAME", "The server doesn't recognize this name. It has no site set up for it."),
+    ("SSLV3_ALERT_HANDSHAKE_FAILURE", "The server refused the handshake. It may share no TLS version or cipher with "
+                                      "current browsers, or have no certificate for this name."),
+    ("TLSV1_ALERT_PROTOCOL_VERSION", "The server accepts none of the TLS versions current browsers offer."),
+    ("WRONG_VERSION_NUMBER", "Something answered on port 443 that doesn't speak TLS, often a plain HTTP server."),
+    ("UNEXPECTED_EOF", "The server closed the connection during the handshake."),
+    ("EOF occurred", "The server closed the connection during the handshake."),
+    ("reset by peer", "The connection was reset during the handshake, by the server or a network in between."),
+    ("timed out", "No answer within the time limit."),
+    ("Connection refused", "Nothing accepts connections on port 443."),
+    ("Name or service not known", "The name doesn't resolve to an address."),
+    ("No address associated", "The name doesn't resolve to an address."),
+    ("Network is unreachable", "The address can't be reached from the audit server."),
+)
+
+
+def _tls_error_words(err):
+    for needle, words in _TLS_ERROR_WORDS:
+        if needle.lower() in (err or "").lower():
+            return words
+    return None
+
+
 def _ev_tls(G):
     t = G("tls")
+    # 3.5.68: where it connected, what the error means, and how the other
+    # form of the name (www, or the bare domain) fared.
+    other = None
+    if t.get("error") and not t.get("tls_cert_error"):
+        w = G("www_apex_unified")
+        host = (t.get("host") or "").rsplit(":", 1)[0].lower()
+        for side in ("www", "apex"):
+            name = w.get(f"{side}_host")
+            if name and name.lower() != host:
+                final, err = w.get(f"{side}_final"), w.get(f"{side}_error")
+                other = (name, f"works (ends at {final})" if final else (f"fails too ({err})" if err else None))
+    host = t.get("host")
+    if host and t.get("address"):
+        host = f'{host} ({t["address"]})'
     out = _kv(("Negotiated", t.get("version")), ("ALPN protocol", t.get("alpn_protocol")),
               ("Why verification failed", _CERT_REASON_WORDS.get(t.get("cert_error_reason"))),
-              ("Connection error", t.get("error")))
+              ("Connection error", t.get("error")),
+              ("What it means", _tls_error_words(t.get("error")) if not t.get("tls_cert_error") else None),
+              ("Connected to" if t.get("version") else "Host tried", host),
+              ("Tries", "2 (the first was reset or timed out)" if t.get("retried") else None),
+              other or (None, None))
     c = t.get("cert_failed_details") or {}
     if c:
         days = _days_from_now(c.get("not_after"))
@@ -1548,14 +1611,23 @@ def _ev_hsts(G):
     h = G("hsts")
     if not h.get("present"):
         return _kv(("Strict-Transport-Security header", "not sent"),
-                   ("Preload list", h.get("preload_status") if h.get("preloaded") else None))
+                   ("Preload list", h.get("preload_status") if h.get("preloaded") else None),
+                   ("Covered by the list entry for", _preload_entry(h)))
     age = h.get("max_age")
     age_txt = None if age is None else f"{age} seconds ({age // 86400} days)"
     return _kv(("max-age", age_txt), ("includeSubDomains", _yn(h.get("includes_subdomains"))),
                ("preload directive", _yn(h.get("preload_directive"))),
                ("Browser preload list", h.get("preload_status")),
-               ("Preloaded through", h.get("preloaded_via")
-                if h.get("preloaded_via") and h.get("preloaded") else None))
+               ("Covered by the list entry for", _preload_entry(h)))
+
+
+def _preload_entry(h):
+    """3.5.68: the preload-list entry that covers the domain: itself, a
+    parent with includeSubDomains, or a whole TLD (".dev")."""
+    via = h.get("preloaded_via") if h.get("preloaded") else None
+    if not via:
+        return None
+    return f"the .{via} top-level domain" if "." not in via else via
 
 
 def _ev_ssl_labs(G):
@@ -1576,7 +1648,9 @@ def _ev_http_redirect(G):
     # 3.5.32: for a redirect to HTTPS, the first https:// address (the check
     # stops there); otherwise where http:// ends up.
     where = "Redirects to" if r.get("status") == "https_only" else "Final address"
+    codes = r.get("redirect_codes") or []
     return _kv(("Result", r.get("detail")), (where, r.get("final_url")),
+               ("First redirect status", codes[0] if codes else None),     # 3.5.68
                ("Final status", r.get("status_code")))
 
 
@@ -1661,6 +1735,29 @@ def _ev_csp(G):
     return out
 
 
+def _cookie_attr(which):
+    """3.5.68: each cookie's value for one attribute, so each cookie check
+    shows its own attribute first."""
+    def word(c):
+        if which == "secure":
+            return "Secure" if c.get("secure") else "no Secure"
+        if which == "httponly":
+            return "HttpOnly" if c.get("httponly") else "no HttpOnly"
+        if which == "samesite":
+            return f'SameSite={c["samesite"]}' if c.get("samesite") else "no SameSite"
+        name = c.get("name") or ""
+        return ("__Host- prefix" if name.startswith("__Host-")
+                else "__Secure- prefix" if name.startswith("__Secure-") else "no prefix")
+
+    def build(G):
+        cookies = G("server_header").get("cookies") or []
+        if not cookies:
+            return _ev_cookies(G)
+        return [("kv", [(c.get("name") or "(unnamed)",
+                         word(c) + (" · set by the CDN or firewall" if c.get("infra") else "")) for c in cookies])]
+    return build
+
+
 def _ev_cookies(G):
     cookies = G("server_header").get("cookies") or []
     if not cookies:
@@ -1716,6 +1813,7 @@ def _ev_sri(G):
     return (_kv(("External scripts", p.get("external_scripts")),
                 ("External stylesheets", p.get("external_styles")),
                 ("With an integrity attribute", f'{p.get("sri_protected", 0)} of {p.get("sri_external_total", 0)}'))
+            + _list("Without an integrity attribute", p.get("sri_missing"))          # 3.5.68
             + _list("Third-party origins", p.get("third_party_origins")))
 
 
@@ -1793,10 +1891,17 @@ def _ev_title(G):
     return _kv(("Title", a.get("title") or "none"))
 
 
-def _ev_alt_labels(G):
-    a = G("page_signals").get("a11y") or {}
-    return _kv(("Images", a.get("images_total")), ("Images without alt", a.get("images_missing_alt")),
-               ("Form fields", a.get("inputs_total")), ("Fields without a label", a.get("inputs_unlabeled")))
+
+
+def _a11y_count(label, bad_key, total_key, example_key, example_caption):
+    """3.5.68: one accessibility check's own count, and up to five of the
+    elements it found, so the site owner can find them."""
+    def build(G):
+        a = G("page_signals").get("a11y") or {}
+        bad, total = a.get(bad_key) or 0, a.get(total_key)
+        return (_kv((label, f"{bad} of {total}" if total is not None else None))
+                + (_list(example_caption, (a.get("examples") or {}).get(example_key)) if bad else []))
+    return build
 
 
 def _ev_cache_cookies(G):
@@ -1983,6 +2088,22 @@ def _ev_tls_legacy(G):
                 l.get("classic_group") or {"refused": "none", "unreachable": "no answer"}.get(l.get("classic"))))
 
 
+_LEGACY_ROWS = {          # 3.5.68: the rows each TLS probe check leads with
+    "Legacy TLS disabled": ("TLS 1.0", "TLS 1.1"),
+    "Forward secrecy": ("Static RSA key exchange", "NULL ciphers"),
+    "Obsolete ciphers": ("RC4 ciphers", "3DES ciphers"),
+    "TLS 1.2 CBC ciphers": ("CBC ciphers in TLS 1.2",),
+    "Post-quantum key exchange": ("Post-quantum key exchange", "Classic group picked (P-384, X25519, P-256 offered)"),
+}
+
+
+def _legacy_rows(label):
+    def build(G):
+        rows = dict(_ev_tls_legacy(G)[0][1]) if _ev_tls_legacy(G) else {}
+        return _kv(*[(k, rows.get(k)) for k in _LEGACY_ROWS[label]])
+    return build
+
+
 def _ev_cert_key(G):
     t = G("tls")
     key = (f'{t.get("cert_key_type")} {t.get("cert_key_bits")}-bit' if t.get("cert_key_bits")
@@ -2026,16 +2147,21 @@ def _ev_delegation(G):
 
 
 def _ev_spf_syntax(G):
-    return _list("Invalid terms", G("spf").get("syntax_errors"))
+    # 3.5.68: a pass shows the record that was checked.
+    s = G("spf")
+    return _list("Invalid terms", s.get("syntax_errors")) + _code("SPF record checked", s.get("record"))
 
 
 def _ev_dmarc_tags(G):
-    return _list("Ignored tags", G("dmarc").get("bad_tags"))
+    d = G("dmarc")
+    return _list("Ignored tags", d.get("bad_tags")) + _code("DMARC record checked", d.get("record"))
 
 
 def _ev_ns_cname(G):
-    c = G("ns_health").get("ns_cname") or {}
-    return _list("Nameserver names that are CNAMEs", [f"{h} → {t}" for h, t in c.items()])
+    h = G("ns_health")
+    c = h.get("ns_cname") or {}
+    return (_list("Nameserver names that are CNAMEs", [f"{n} → {t}" for n, t in c.items()])
+            or _list("Nameserver names checked (none is a CNAME)", h.get("ns_list")))
 
 
 def _ev_private(G):
@@ -2045,13 +2171,18 @@ def _ev_private(G):
 
 
 def _ev_redirect_codes(G):
-    codes = G("http_redirect").get("redirect_codes") or []
-    return _kv(("Redirect status codes", ", ".join(str(c) for c in codes)))
+    r = G("http_redirect")
+    codes = r.get("redirect_codes") or []
+    # 3.5.68: each hop, so it's clear which address answered with which code.
+    return (_list("Redirects (status: from → to)", r.get("redirect_hops"))
+            or _kv(("Redirect status codes", ", ".join(str(c) for c in codes))))
 
 
 def _ev_debug(G):
+    from .audit_checks import _DEBUG_HEADERS
     h = G("server_header").get("debug_headers") or {}
-    return _list("Debugging headers", [f"{k}: {v}" for k, v in h.items()])
+    return (_list("Debugging headers", [f"{k}: {v}" for k, v in h.items()])
+            or _kv(("Debugging headers sent", "none"), ("Looked for", ", ".join(_DEBUG_HEADERS))))
 
 
 def _ev_charset(G):
@@ -2061,8 +2192,10 @@ def _ev_charset(G):
 
 
 def _ev_cookie_domain(G):
-    ck = [c for c in G("server_header").get("cookies") or [] if not c.get("infra") and c.get("domain")]
-    return _list("Cookies with a Domain attribute", [f'{c["name"]}: Domain={c["domain"]}' for c in ck])
+    own = [c for c in G("server_header").get("cookies") or [] if not c.get("infra")]
+    ck = [c for c in own if c.get("domain")]
+    return (_list("Cookies with a Domain attribute", [f'{c["name"]}: Domain={c["domain"]}' for c in ck])
+            or _kv(("Cookies with a Domain attribute", f"none of {len(own)}" if own else None)))
 
 
 def _ev_spf_size(G):
@@ -2108,13 +2241,6 @@ def _ev_gpc(G):
     return _kv(("/.well-known/gpc.json", g.get("status")), ("gpc", g.get("gpc")), ("Error", g.get("error")))
 
 
-def _ev_names(G):
-    """3.5.67: the counts behind the link, button, frame and heading checks."""
-    a = G("page_signals").get("a11y") or {}
-    return _kv(("Links without a name", f'{a.get("empty_links", 0)} of {a.get("links_total", 0)}'),
-               ("Buttons without a name", f'{a.get("empty_buttons", 0)} of {a.get("buttons_total", 0)}'),
-               ("Frames without a title", f'{a.get("iframes_untitled", 0)} of {a.get("iframes_shown", 0)}'),
-               ("<h1> headings", a.get("h1_count")))
 
 
 def _ev_change_password(G):
@@ -2178,7 +2304,7 @@ _EVIDENCE = {
     "DNSSEC": _ev_dnssec, "DNSSEC TLD signed": _ev_dnssec,
     "CAA records": _ev_caa,
     "Nameserver count": _ev_nameservers,
-    "Authoritative delegation": _ev_ns_health, "NS not open resolver": _ev_ns_health,
+    "Authoritative delegation": _ns_by_host("auth"), "NS not open resolver": _ns_by_host("open"),
     "IPv6": _ev_family("v6"),
     "IPv4 RPKI": _ev_family("v4"), "IPv4 IRR/RIS": _ev_family("v4"),
     "IPv6 RPKI": _ev_family("v6"), "IPv6 IRR/RIS": _ev_family("v6"),
@@ -2202,8 +2328,8 @@ _EVIDENCE = {
     "Cross-Origin-Resource-Policy": _ev_cross_origin,
     "X-XSS-Protection deprecated": _header("X-XSS-Protection", "x_xss_protection"),
     "CSP script-src safety": _ev_csp,
-    "Cookie Secure": _ev_cookies, "Cookie HttpOnly": _ev_cookies,
-    "Cookie SameSite": _ev_cookies, "Cookie name prefixes": _ev_cookies,
+    "Cookie Secure": _cookie_attr("secure"), "Cookie HttpOnly": _cookie_attr("httponly"),
+    "Cookie SameSite": _cookie_attr("samesite"), "Cookie name prefixes": _cookie_attr("prefix"),
     "security.txt": _ev_security_txt,
     "Default error page": _ev_error_page,
     "CORS configuration": _ev_cors,
@@ -2231,11 +2357,14 @@ _EVIDENCE = {
     "Nameserver RPKI": _ev_infra("ns"),
     "Mail servers on IPv6": _ev_infra("mx"), "Mail server RPKI": _ev_infra("mx"),
     "HTTPS DNS record": _ev_https_rr,
-    "Legacy TLS disabled": _ev_tls_legacy, "Forward secrecy": _ev_tls_legacy,
-    "Obsolete ciphers": _ev_tls_legacy, "TLS 1.2 CBC ciphers": _ev_tls_legacy,
-    "Post-quantum key exchange": _ev_tls_legacy,
+    "Legacy TLS disabled": _legacy_rows("Legacy TLS disabled"), "Forward secrecy": _legacy_rows("Forward secrecy"),
+    "Obsolete ciphers": _legacy_rows("Obsolete ciphers"), "TLS 1.2 CBC ciphers": _legacy_rows("TLS 1.2 CBC ciphers"),
+    "Post-quantum key exchange": _legacy_rows("Post-quantum key exchange"),
     "Known-vulnerable libraries": _ev_vulnerable_libs, "Third-party scripts": _ev_third_party_scripts,
-    "Image alt text": _ev_alt_labels, "Form labels": _ev_alt_labels,
+    "Image alt text": _a11y_count("Images without alt text", "images_missing_alt", "images_total",
+                                  "images_no_alt", "Images without alt text (up to 5)"),
+    "Form labels": _a11y_count("Form fields without a label", "inputs_unlabeled", "inputs_total",
+                               "inputs_unlabeled", "Fields without a label (up to 5)"),
     # 3.5.35
     "SPF address ranges": _ev_spf_ranges, "DKIM testing mode": _ev_dkim_flags,
     "DKIM hash algorithm": _ev_dkim_flags, "NSEC3 parameters": _ev_nsec3,
@@ -2249,7 +2378,13 @@ _EVIDENCE = {
     # 3.5.67
     "CAA account binding": _ev_caa, "Encrypted Client Hello": _ev_https_rr, "Secure renegotiation": _ev_reneg,
     "Password form method": _ev_password_forms, "Global Privacy Control": _ev_gpc,
-    "Link names": _ev_names, "Button names": _ev_names, "Frame titles": _ev_names, "Page heading": _ev_names,
+    "Link names": _a11y_count("Links without a name", "empty_links", "links_total",
+                              "links_unnamed", "Links without a name (up to 5)"),
+    "Button names": _a11y_count("Buttons without a name", "empty_buttons", "buttons_total",
+                                "buttons_unnamed", "Buttons without a name (up to 5)"),
+    "Frame titles": _a11y_count("Frames without a title", "iframes_untitled", "iframes_shown",
+                                "iframes_untitled", "Frames without a title (up to 5)"),
+    "Page heading": lambda G: _kv(("<h1> headings", (G("page_signals").get("a11y") or {}).get("h1_count"))),
     "CSP object-src": _ev_csp, "CSP base-uri": _ev_csp,
     "security.txt location": _ev_security_txt, "security.txt Canonical": _ev_security_txt,
     "HPKP absent": _ev_deprecated_headers, "Expect-CT absent": _ev_deprecated_headers,
