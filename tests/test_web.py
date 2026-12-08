@@ -309,7 +309,7 @@ def test_fast_clicks_share_one_audit():
         return
     calls = []
 
-    async def fake_run(pool, domain, *, deep=False, progress_id=None):
+    async def fake_run(pool, domain, *, deep=False, progress_id=None, fresh=False):
         calls.append((domain, deep))
         await asyncio.sleep(0.2)
         return {"ok": True, "domain": domain, "deep": deep}

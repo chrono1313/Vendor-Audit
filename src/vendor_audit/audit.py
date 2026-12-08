@@ -108,7 +108,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.77"
+__version__ = "3.5.78"
 
 log = logging.getLogger(__name__)
 
@@ -837,6 +837,7 @@ def safe_run_audit(
     dns_server: Optional[str] = None,
     ssl_active: bool = False,
     progress_path: Optional[str] = None,
+    ripe_fresh: bool = False,
 ) -> dict:
     """Run an audit and ALWAYS return the {ok, error, ...} envelope.
 
@@ -894,6 +895,7 @@ def safe_run_audit(
         # 2. Configure module state (per-worker)
         audit_checks.set_deep(deep)
         audit_checks.set_http_timeout(http_timeout)
+        audit_checks.set_ripe_fresh(ripe_fresh)         # 3.5.78: re-audit
         if dns_server is not None:
             audit_checks.set_dns_server(dns_server)
 

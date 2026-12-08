@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.77"
+__version__ = "3.5.78"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -2976,6 +2976,11 @@ def _render_routing_section(data):
 
     parts = ["", _heading("IP / ASN / RPKI (RFC 6480)"), ""]
     parts.extend(_section_explanation_lines("routing"))
+    # 3.5.78: whether the routing data was cached, and since when.
+    if ipr.get("v4", {}).get("prefix") or ipr.get("v6", {}).get("prefix"):
+        from .audit_checks import ripe_source_text
+        parts.append(_para("Routing data: " + ripe_source_text(ipr.get("ripe_cached_at"), ipr.get("ripe_fresh")) + ".",
+                           4))
 
     # 3.4.3: the routing check was cut off by the audit deadline. Say so,
     # rather than printing two empty address-family blocks.
@@ -3053,7 +3058,9 @@ def _render_routing_section(data):
         elif rpki == "invalid":
             sub.append(_status("fail",
                 "RPKI: invalid — the route is announced by a network its ROA doesn't authorize, so networks that "
-                "check RPKI drop it; a misconfiguration or a hijack (RFC 6811)", check=af_label + " RPKI"))
+                "check RPKI drop it; a misconfiguration or a hijack (RFC 6811)",
+                sub_lines=[f"Why: {af['rpki_detail']}"] if af.get("rpki_detail") else None,
+                check=af_label + " RPKI"))
         elif rpki == "not-found":
             sub.append(_status("warn",
                 "RPKI: not-found — no ROA for this prefix, so networks can't tell a hijacked route from the real "
@@ -3108,7 +3115,9 @@ def _render_routing_section(data):
                 rows.append(_status("pass", f"{label} RPKI valid: {where}", check=f"{label} RPKI"))
             elif st == "invalid":
                 rows.append(_status("fail", f"{label} RPKI invalid: {where} — the route contradicts its ROA, so "
-                                    "networks that check RPKI drop it (RFC 6811)", check=f"{label} RPKI"))
+                                    "networks that check RPKI drop it (RFC 6811)",
+                                    sub_lines=[f"Why: {l['rpki_detail']}"] if l.get("rpki_detail") else None,
+                                    check=f"{label} RPKI"))
             elif st == "not-found":
                 rows.append(_status("warn", f"{label} RPKI not-found: {where} — no ROA, so "
                                     + ("someone who hijacks the route can answer DNS for your domain" if kind == "ns"
@@ -3126,6 +3135,10 @@ def _render_routing_section(data):
         parts.append("")
         parts.append("")
         parts.extend(_subheading_with_explanation("Nameserver and mail server addresses", "infra_routing"))
+        # 3.5.78: the oldest cached answer behind these lines.
+        from .audit_checks import infra_cached_at, ripe_source_text
+        if any((infra.get(k) or {}).get("lookups") for k in ("ns", "mx")):
+            parts.append(_para("Routing data: " + ripe_source_text(infra_cached_at(infra)) + ".", 4))
         parts.extend(rows)
 
     return "\n".join(parts)

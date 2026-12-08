@@ -1514,10 +1514,17 @@ def _ev_family(family):
         if af.get("error") == "no BGP prefix announced for this IP":
             return _kv(("Address", af.get("address")),
                        ("Routing", "not announced in BGP — no route to this address on the internet"))
+        from .audit_checks import ripe_source_text
+        ipr = G("ip_routing")
+        rpki = af.get("rpki_status")
+        if rpki and af.get("rpki_detail"):          # 3.5.78: why it's invalid
+            rpki = f'{rpki}: {af["rpki_detail"]}'
         return _kv(("Address", af.get("address")), ("Other addresses", ", ".join(extra)),
                    ("Announced prefix", af.get("prefix")), ("Origin network", asn),
-                   ("RPKI status", af.get("rpki_status")),
+                   ("RPKI status", rpki),
                    ("Seen in the RIS routing table", _yn(af.get("irr_in_ris"))),
+                   ("Routing data", ripe_source_text(ipr.get("ripe_cached_at"), ipr.get("ripe_fresh"))
+                    if af.get("prefix") else None),
                    ("Lookup error", af.get("error")))
     return build
 
@@ -2116,6 +2123,7 @@ def _ev_infra(kind):
         hosts = [f'{h}: ' + (", ".join((i.get("v4") or []) + (i.get("v6") or [])) or "no address")
                  for h, i in (block.get("hosts") or {}).items()]
         looks = [f'{l["host"]} {l["address"]}: ' + (f'AS{l["asn"]} {l["prefix"]}, RPKI {l.get("rpki_status") or "unknown"}'
+                                                     + (f' ({l["rpki_detail"]})' if l.get("rpki_detail") else "")
                                                      if l.get("prefix") else (l.get("error") or "no data"))
                  for l in block.get("lookups") or []]
         # 3.4.5: say when the sample or the lookup cap left hosts out.
@@ -2127,7 +2135,9 @@ def _ev_infra(kind):
         cap = G("infra_routing").get("max_lookups") or _INFRA_MAX_LOOKUPS
         skipped = (f"{block['unchecked']} more not looked up (at most {cap} routing lookups per scan)"
                    if block.get("unchecked") else None)
-        return (_kv(("Hosts checked", sampled), ("Addresses", skipped))
+        from .audit_checks import infra_cached_at, ripe_source_text
+        source = ripe_source_text(infra_cached_at(G("infra_routing"))) if block.get("lookups") else None
+        return (_kv(("Hosts checked", sampled), ("Addresses", skipped), ("Routing data", source))  # 3.5.78
                 + _list("Hosts and addresses", hosts) + _list("Routing (RIPEstat)", looks))
     return build
 

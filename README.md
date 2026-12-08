@@ -174,6 +174,9 @@ exist (subdomain takeover), and wildcard records.
 **Routing** — IPv6 reachability, IPv4 / IPv6 RPKI ROA coverage, IPv4 / IPv6
 IRR/RIS presence (via RIPEstat), and RPKI for the nameservers' and mail
 servers' addresses, plus mail servers on IPv6. ASN is reported for context only.
+The web service keeps RIPEstat answers for 4 hours, shared by its workers, and
+the report says when cached data was looked up; a re-audit looks the site's own
+addresses up live.
 
 **TLS** — Cert validity, SAN coverage, lifetime (91 days or less reads as
 automated issuance), renewal headroom (under 10% of the lifetime left is

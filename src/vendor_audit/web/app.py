@@ -142,6 +142,10 @@ LIMIT_STATUS = os.environ.get("VENDOR_AUDIT_LIMIT_STATUS", "300/minute")
 PROGRESS_DIR = os.environ.get("VENDOR_AUDIT_PROGRESS_DIR") or os.path.join(
     tempfile.gettempdir(), "vendor-audit-progress")
 
+# 3.5.78: RIPEstat answers shared by every worker (audit_checks.set_ripe_cache_file).
+RIPE_CACHE_FILE = os.environ.get("VENDOR_AUDIT_RIPE_CACHE_FILE") or os.path.join(
+    tempfile.gettempdir(), "vendor-audit-ripe-cache.sqlite")
+
 # When True, the app trusts the X-Forwarded-For / CF-Connecting-IP headers.
 # This must be True in production (cloudflared sends connections from
 # 127.0.0.1 with the real client IP in headers) and False in local dev.
@@ -431,9 +435,11 @@ def _worker_init(ripe_slots) -> None:
     """Run once in each worker process as it starts."""
     netguard.install()
     audit_checks.set_ripe_slots(ripe_slots)
+    audit_checks.set_ripe_cache_file(RIPE_CACHE_FILE)      # 3.5.78
 
 
-def _worker_audit(domain: str, *, deep: bool = False, progress_id: str | None = None) -> dict:
+def _worker_audit(domain: str, *, deep: bool = False, progress_id: str | None = None,
+                  fresh: bool = False) -> dict:
     """Top-level function for the process pool. Must be picklable.
 
     safe_run_audit handles the per-worker config setters (set_deep,
@@ -445,7 +451,7 @@ def _worker_audit(domain: str, *, deep: bool = False, progress_id: str | None = 
     netguard.install()          # already done by the pool initializer; cheap and idempotent
     try:
         path = _progress_path(progress_id) if progress_id else None
-        return audit.safe_run_audit(domain, deep=deep, progress_path=path)
+        return audit.safe_run_audit(domain, deep=deep, progress_path=path, ripe_fresh=fresh)
     finally:
         # 3.5.7: nothing this audit opened stays open once it has returned:
         # connections a check's deadline cut off, and idle keep-alive ones
@@ -1162,7 +1168,7 @@ async def _run_audit_and_render(request: Request, domain: str, *,
     )
 
     envelope = await _run_audit_shared(
-        request.app.state.pool, validated.domain, deep=deep, progress_token=progress_token)
+        request.app.state.pool, validated.domain, deep=deep, progress_token=progress_token, fresh=fresh)
 
     if envelope["ok"]:
         body = render_html.render_result(envelope)
@@ -1530,7 +1536,8 @@ def _remember_token(token: str, job_id: str, deep: bool, domain: str) -> None:
 
 
 async def _run_audit_shared(pool: ProcessPoolExecutor, domain: str,
-                            *, deep: bool = False, progress_token: str | None = None) -> dict:
+                            *, deep: bool = False, progress_token: str | None = None,
+                            fresh: bool = False) -> dict:
     """_run_audit_in_pool, shared with any request already auditing `domain`."""
     key = domain + ("::deep" if deep else "")
     task = _inflight.get(key)
@@ -1548,7 +1555,7 @@ async def _run_audit_shared(pool: ProcessPoolExecutor, domain: str,
         _job_of_key[key] = job_id
         if progress_token:
             _remember_token(progress_token, job_id, deep, domain)
-        task = asyncio.ensure_future(_run_audit_in_pool(pool, domain, deep=deep, progress_id=job_id))
+        task = asyncio.ensure_future(_run_audit_in_pool(pool, domain, deep=deep, progress_id=job_id, fresh=fresh))
         _inflight[key] = task
 
         def _done(t, key=key, job_id=job_id):
@@ -1567,7 +1574,8 @@ async def _run_audit_shared(pool: ProcessPoolExecutor, domain: str,
 
 
 async def _run_audit_in_pool(pool: ProcessPoolExecutor, domain: str,
-                              *, deep: bool = False, progress_id: str | None = None) -> dict:
+                              *, deep: bool = False, progress_id: str | None = None,
+                              fresh: bool = False) -> dict:
     """Submit the audit to the worker pool with a wall-clock cap.
 
     Returns the safe_run_audit envelope. On wall-clock timeout we
@@ -1582,7 +1590,7 @@ async def _run_audit_in_pool(pool: ProcessPoolExecutor, domain: str,
     loop = asyncio.get_running_loop()
     started_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     started_mono = time.monotonic()
-    submit = functools.partial(_worker_audit, domain, deep=deep, progress_id=progress_id)
+    submit = functools.partial(_worker_audit, domain, deep=deep, progress_id=progress_id, fresh=fresh)
     future = loop.run_in_executor(pool, submit)
     try:
         return await asyncio.wait_for(future, timeout=AUDIT_TIMEOUT_S)

@@ -586,7 +586,7 @@ def test_ripestat_hedged_and_cached():
                     ac.ripestat_json("rpki-validation", {"resource": "64500", "prefix": "192.0.2.0/24"}, 3)
         finally:
             stop()
-        check(again == (data, 0, True), f"a repeat is answered from the cache: {again[1:]}")
+        check(again[:2] == (data, 0) and isinstance(again[2], float), f"a repeat is answered from the cache: {again[1:]}")
         check(len(seen) == 4, f"requests: {len(seen)} (want 4: first, other address, expired twice)")
 
         # Both copies fail: an error, within hedge + timeout, not twice the timeout.

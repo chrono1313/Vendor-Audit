@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.77"
+__version__ = "3.5.78"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -47,6 +47,7 @@ import os
 import re
 import ssl
 import json
+import random
 import time
 import uuid
 import base64
@@ -2684,7 +2685,10 @@ def _parent_delegation(domain, timeout=2.5):
 RIPESTAT_BASE = "https://stat.ripe.net/data"
 RIPESTAT_SOURCEAPP = "vendoraudit-org"     # polite-usage id; no dots allowed
 RIPE_HEDGE_AFTER = 0.8
-RIPE_CACHE_TTL = 3600
+# 3.5.78: answers are kept 4 hours, in memory and, in the web service, in a
+# SQLite file all workers share (set_ripe_cache_file). VENDOR_AUDIT_RIPE_CACHE_TTL
+# overrides it, in seconds.
+RIPE_CACHE_TTL = int(os.environ.get("VENDOR_AUDIT_RIPE_CACHE_TTL", "14400"))
 RIPE_CACHE_MAX = 4000
 RIPE_MAX_IN_FLIGHT = 8
 RIPE_SLOT_WAIT = 2.0
@@ -2732,20 +2736,97 @@ def ripe_cache_clear():
         _ripe_cache.clear()
 
 
-def ripestat_json(endpoint, params, timeout):
-    """GET a RIPEstat data call; returns (json, attempts, cached).
+# ── Shared RIPEstat cache (3.5.78) ───────────────────────────────────────────
+# One SQLite file for all of the web service's workers, in WAL mode: any
+# number of readers at once, and one writer at a time, each write a single
+# small row. Every error, and a lock held longer than _RIPE_DB_WAIT, makes
+# that one lookup skip the file and ask RIPEstat as before. The data can
+# always be fetched again, so writes aren't synced to disk.
+_RIPE_DB_WAIT = 0.2
+_ripe_db_path = None
+_ripe_db_local = threading.local()
+_ripe_fresh = False
+
+
+def set_ripe_cache_file(path):
+    """Share RIPEstat answers with other processes through `path`."""
+    global _ripe_db_path
+    _ripe_db_path = path
+
+
+def set_ripe_fresh(fresh):
+    """3.5.78: a re-audit looks the site's own addresses up live."""
+    global _ripe_fresh
+    _ripe_fresh = bool(fresh)
+
+
+def _ripe_db():
+    if not _ripe_db_path:
+        return None
+    con = getattr(_ripe_db_local, "con", None)
+    if con is not None and getattr(_ripe_db_local, "path", None) == _ripe_db_path:
+        return con
+    import sqlite3
+    con = sqlite3.connect(_ripe_db_path, timeout=_RIPE_DB_WAIT, isolation_level=None, check_same_thread=False)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=OFF")
+    con.execute("CREATE TABLE IF NOT EXISTS ripe (key TEXT PRIMARY KEY, value TEXT NOT NULL, "
+                "fetched_at REAL NOT NULL)")
+    _ripe_db_local.con, _ripe_db_local.path = con, _ripe_db_path
+    return con
+
+
+def _ripe_db_get(key):
+    """(value, fetched_at) from the shared file, or None."""
+    try:
+        con = _ripe_db()
+        if con is None:
+            return None
+        row = con.execute("SELECT value, fetched_at FROM ripe WHERE key = ? AND fetched_at > ?",
+                          (key, time.time() - RIPE_CACHE_TTL)).fetchone()
+        return (json.loads(row[0]), row[1]) if row else None
+    except Exception as e:              # noqa: BLE001 — the cache is optional
+        log.debug("RIPEstat cache read skipped: %s", e)
+        return None
+
+
+def _ripe_db_put(key, value, fetched_at):
+    try:
+        con = _ripe_db()
+        if con is None:
+            return
+        con.execute("INSERT OR REPLACE INTO ripe (key, value, fetched_at) VALUES (?, ?, ?)",
+                    (key, json.dumps(value, separators=(",", ":")), fetched_at))
+        if random.random() < 0.01:      # now and then, drop what has expired
+            con.execute("DELETE FROM ripe WHERE fetched_at <= ?", (time.time() - RIPE_CACHE_TTL,))
+    except Exception as e:              # noqa: BLE001
+        log.debug("RIPEstat cache write skipped: %s", e)
+
+
+def ripestat_json(endpoint, params, timeout, fresh=False):
+    """GET a RIPEstat data call; returns (json, attempts, cached_at).
 
     attempts is how many copies of the request were sent (0 from the
-    cache). Raises the last error when no copy succeeded within
-    RIPE_HEDGE_AFTER + timeout seconds."""
+    cache). cached_at is when a cached answer was fetched (Unix time), or
+    None for a live one. fresh=True skips the cache (3.5.78), and still
+    stores the new answer. Raises the last error when no copy succeeded
+    within RIPE_HEDGE_AFTER + timeout seconds."""
     import queue
     params = {**params, "sourceapp": RIPESTAT_SOURCEAPP}
     key = (endpoint, tuple(sorted((k, str(v)) for k, v in params.items())))
-    now = time.monotonic()
-    with _ripe_cache_lock:
-        hit = _ripe_cache.get(key)
-        if hit and hit[0] > now:
-            return hit[1], 0, True
+    db_key = json.dumps(key, separators=(",", ":"))
+    if not fresh:
+        now = time.time()
+        with _ripe_cache_lock:
+            hit = _ripe_cache.get(key)
+            if hit and hit[0] > now:
+                return hit[1], 0, hit[2]
+        shared = _ripe_db_get(db_key)
+        if shared is not None:
+            value, fetched_at = shared
+            with _ripe_cache_lock:
+                _ripe_cache[key] = (fetched_at + RIPE_CACHE_TTL, value, fetched_at)
+            return value, 0, fetched_at
     url = f"{RIPESTAT_BASE}/{endpoint}/data.json"
     answers = queue.Queue()
     went_out = threading.Event()
@@ -2801,13 +2882,15 @@ def ripestat_json(endpoint, params, timeout):
         outstanding -= 1
         if ok:
             if size <= _RIPE_CACHE_MAX_BYTES:
+                fetched_at = time.time()
                 with _ripe_cache_lock:
                     if len(_ripe_cache) >= RIPE_CACHE_MAX:
                         oldest = sorted(_ripe_cache, key=lambda k: _ripe_cache[k][0])
                         for k in oldest[:RIPE_CACHE_MAX // 4]:
                             del _ripe_cache[k]
-                    _ripe_cache[key] = (time.monotonic() + RIPE_CACHE_TTL, value)
-            return value, sent, False
+                    _ripe_cache[key] = (fetched_at + RIPE_CACHE_TTL, value, fetched_at)
+                _ripe_db_put(db_key, value, fetched_at)
+            return value, sent, None
         last_exc = value
         if sent == 1:                   # failed outright: retry at once
             start(False)
@@ -2891,6 +2974,10 @@ def check_ip_routing(domain):
         s = url.replace(RIPESTAT + "/", "").replace("/data.json", "")
         return s or url
 
+    # 3.5.78: when the cached answers used were fetched, for the report.
+    cached_times: list = []
+    _cached_lock = threading.Lock()
+
     class _Answer:
         """What callers used from an httpx response: .json()."""
         def __init__(self, data):
@@ -2903,12 +2990,16 @@ def check_ip_routing(domain):
         # 3.5.25: hedged and cached (ripestat_json).
         t0 = time.monotonic()
         try:
-            data, attempts, cached = ripestat_json(_short_name(url), params, timeout)
+            # 3.5.78: a re-audit looks the site's own addresses up live.
+            data, attempts, cached_at = ripestat_json(_short_name(url), params, timeout, fresh=_ripe_fresh)
         except Exception:
             timings.append((_short_name(url), time.monotonic() - t0, RETRIES, "error"))
             raise
         timings.append((_short_name(url), time.monotonic() - t0, attempts,
-                        "cached" if cached else "retry-ok" if attempts > 1 else "ok"))
+                        "cached" if cached_at else "retry-ok" if attempts > 1 else "ok"))
+        if cached_at:
+            with _cached_lock:
+                cached_times.append(cached_at)
         return _Answer(data)
 
     def _empty_addr():
@@ -2918,20 +3009,21 @@ def check_ip_routing(domain):
             "asn":         None,
             "asn_name":    None,
             "rpki_status": None,
+            "rpki_detail": None,        # 3.5.78: why an invalid route is invalid
             "irr_in_ris":  False,
             "error":       None,
         }
 
     def _fetch_rpki(asn, prefix):
+        """(status, detail): see rpki_status."""
         try:
             resp = _ripe_get(
                 f"{RIPESTAT}/rpki-validation/data.json",
                 params={"resource": str(asn), "prefix": prefix},
             )
-            status = resp.json().get("data", {}).get("status", "").lower()
-            return "not-found" if status == "unknown" else status or "error"
+            return rpki_status(resp.json().get("data", {}).get("status"))
         except Exception:
-            return "error"
+            return "error", None
 
     def _fetch_ris(asn, afi, prefix):
         try:
@@ -2983,7 +3075,7 @@ def check_ip_routing(domain):
         with ThreadPoolExecutor(max_workers=2) as inner:
             rpki_fut = inner.submit(_fetch_rpki, r["asn"], r["prefix"])
             ris_fut  = inner.submit(_fetch_ris,  r["asn"], afi, r["prefix"])
-        r["rpki_status"] = rpki_fut.result()
+        r["rpki_status"], r["rpki_detail"] = rpki_fut.result()
         if r["rpki_status"] == "error":
             r["error"] = "rpki-validation: request failed"
         r["irr_in_ris"] = ris_fut.result()
@@ -3040,6 +3132,10 @@ def check_ip_routing(domain):
     else:
         result["v6"] = _settle("v6", v6_ip)
         result["v6"]["all_addresses"] = aaaa_records
+    # 3.5.78: when the cached RIPEstat answers used were fetched; None when
+    # every answer was live.
+    result["ripe_cached_at"] = min(cached_times) if cached_times else None
+    result["ripe_fresh"] = _ripe_fresh
 
     # Per-call timing breakdown — single line, easy to grep in journalctl.
     # Format: "ip_routing RIPEstat: <endpoint>=<elapsed>s[/<attempts>x][/error] ..."
@@ -3112,14 +3208,57 @@ _INFRA_MAX_MX = 3
 _INFRA_MAX_LOOKUPS = 8
 
 
+# 3.5.78: RIPEstat's rpki-validation statuses (stat.ripe.net/docs/data-api/
+# api-endpoints/rpki-validation/). There is no plain "invalid": a route is
+# "invalid_asn" or "invalid_length", which until 3.5.78 the audit didn't
+# recognize and reported as a failed lookup.
+_RPKI_DETAIL = {
+    "invalid_asn": "a ROA covers this prefix, but for a different network (AS)",
+    "invalid_length": "the announced prefix is more specific than the ROA's maximum length allows",
+}
+
+
+def rpki_status(raw):
+    """(status, detail) for a RIPEstat rpki-validation status: "valid",
+    "not-found", "invalid" (with what made it invalid), or "error"."""
+    raw = (raw or "").strip().lower()
+    if raw == "valid":
+        return "valid", None
+    if raw in ("unknown", "not-found", "not_found"):
+        return "not-found", None
+    if raw == "invalid" or raw.startswith("invalid"):
+        return "invalid", _RPKI_DETAIL.get(raw)
+    return "error", None
+
+
+def ripe_source_text(cached_at, fresh=False):
+    """3.5.78: where routing data came from, for the report and evidence."""
+    if cached_at:
+        when = datetime.fromtimestamp(cached_at, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        return f"RIPEstat, from cache (looked up {when})"
+    return "RIPEstat, looked up live" + (" (re-audit)" if fresh else " during this audit")
+
+
+def infra_cached_at(infra):
+    """The oldest cached answer behind the nameserver and mail server
+    routing lines, or None when every one was live."""
+    times = [l["cached_at"] for k in ("ns", "mx") for l in ((infra or {}).get(k) or {}).get("lookups") or []
+             if l.get("cached_at")]
+    return min(times) if times else None
+
+
 def _ripe_prefix_rpki(ip):
     """{"address", "prefix", "asn", "rpki_status", "error"} for one address
     from RIPEstat (prefix-overview, then rpki-validation)."""
-    out = {"address": ip, "prefix": None, "asn": None, "rpki_status": None, "error": None}
+    out = {"address": ip, "prefix": None, "asn": None, "rpki_status": None, "rpki_detail": None,
+           "error": None}
 
     def get(endpoint, params):
         # 3.5.25: hedged and cached (ripestat_json).
-        return ripestat_json(endpoint, params, 2.5)[0].get("data", {})
+        data, _attempts, cached_at = ripestat_json(endpoint, params, 2.5)
+        if cached_at:
+            out["cached_at"] = min(cached_at, out.get("cached_at") or cached_at)
+        return data.get("data", {})
 
     try:
         data = get("prefix-overview", {"resource": ip})
@@ -3135,8 +3274,9 @@ def _ripe_prefix_rpki(ip):
         return out
     try:
         data = get("rpki-validation", {"resource": str(out["asn"]), "prefix": out["prefix"]})
-        status = (data.get("status") or "").lower()
-        out["rpki_status"] = "not-found" if status == "unknown" else (status or None)
+        out["rpki_status"], out["rpki_detail"] = rpki_status(data.get("status"))
+        if out["rpki_status"] == "error":
+            out["rpki_status"] = None
     except Exception as e:              # noqa: BLE001
         out["error"] = f"rpki-validation: {e}"
     return out
