@@ -136,7 +136,13 @@
   <span class="pulse" aria-hidden="true"></span>
   Auditing <strong>{{ display_domain }}</strong>&hellip;
 </p>
-<ol class="steps" id="steps" hidden aria-label="Audit progress" data-status="{{ status_url }}"></ol>
+{# 3.5.76: the lines start in the page, all waiting, so the list shows the
+   moment the script runs; the status answers then fill them in. #}
+<ol class="steps" id="steps" hidden aria-label="Audit progress" data-status="{{ status_url }}">
+{%- for line in lines %}
+<li class="pending"><span>{{ line.label }}</span></li>
+{%- endfor %}
+</ol>
 <p class="elapsed" id="elapsed" hidden></p>
 <p class="hint">Most audits complete in 1&ndash;3 seconds. Deep scans take ~5 seconds. Hosts that drop packets may take up to 15 seconds before partial results appear.</p>
 <noscript>
@@ -145,7 +151,10 @@
 </p>
 </noscript>
 </main>
-<script>
+{# 3.5.76: data-cfasync="false" keeps Cloudflare's Rocket Loader from
+   rewriting this script into a form only its own loader can run; the
+   CSP doesn't allow that loader here, so the script never ran. #}
+<script data-cfasync="false">
 (function () {
   "use strict";
   var list = document.getElementById("steps");
@@ -153,14 +162,19 @@
   if (!list || !window.fetch || !window.JSON) { return; }
   var url = list.getAttribute("data-status");
   var busy = false;
+  var started = Date.now();
+  var queued = false;
+  // Shown at once; the elapsed time counts here, between status answers.
+  list.hidden = false;
+  clock.hidden = false;
+  function tick() {
+    var secs = Math.floor((Date.now() - started) / 1000) + " s";
+    clock.textContent = queued ? "Waiting for a free scanner\u2026 " + secs : "Elapsed: " + secs;
+  }
+  tick();
   function show(data) {
-    if (!data || !data.lines || !data.lines.length) {
-      if (data && data.state === "queued") {
-        clock.textContent = "Waiting for a free scanner\u2026";
-        clock.hidden = false;
-      }
-      return;
-    }
+    queued = !!data && data.state === "queued";
+    if (!data || !data.lines || !data.lines.length) { tick(); return; }
     var items = [];
     for (var i = 0; i < data.lines.length; i++) {
       var line = data.lines[i];
@@ -178,9 +192,6 @@
       items.push(li);
     }
     list.replaceChildren.apply(list, items);
-    list.hidden = false;
-    clock.textContent = "Elapsed: " + Math.floor(data.elapsed || 0) + " s";
-    clock.hidden = false;
   }
   function poll() {
     if (busy) { return; }
@@ -190,8 +201,10 @@
       .then(function (d) { busy = false; show(d); })
       .catch(function () { busy = false; });
   }
-  // Most audits finish in a second or two; the list appears only after that.
-  setTimeout(function () { poll(); setInterval(poll, 1000); }, 1200);
+  // The first status request waits 0.3 s: sent at once, it shares the
+  // first moment with the report request and delayed it by a few ms.
+  setTimeout(poll, 300);
+  setInterval(function () { tick(); poll(); }, 1000);
 })();
 </script>
 </body>

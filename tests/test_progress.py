@@ -93,7 +93,10 @@ def test_waiting_page_and_status(tmp_path):
     assert r.headers["cache-control"] == "no-store", "each waiting page has its own token"
     token = re.search(r'data-status="/progress\?p=([A-Za-z0-9_-]+)"', r.text).group(1)
     assert f"p={token}" in re.search(r'url=([^"]+)"', r.text).group(1), "the result request carries the token"
-    script = re.findall(r"<script>(.*?)</script>", r.text, re.S)
+    assert '<script data-cfasync="false">' in r.text, "Cloudflare's Rocket Loader leaves it alone"
+    assert '<li class="pending"><span>Fetching example.com&#39;s home page</span></li>' in r.text, \
+        "the lines are in the page from the start"
+    script = re.findall(r"<script[^>]*>(.*?)</script>", r.text, re.S)
     assert len(script) == 1
     digest = base64.b64encode(hashlib.sha256(script[0].encode()).digest()).decode()
     assert f"'sha256-{digest}'" in r.headers["content-security-policy"], "the inline script is allowed by hash"

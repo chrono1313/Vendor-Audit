@@ -638,7 +638,7 @@ def _loading_script_hash() -> str:
     Inline, so the page loads nothing more and the result request starts
     exactly as soon as before."""
     with open(os.path.join(_TEMPLATE_DIR, "loading.html"), encoding="utf-8") as fh:
-        blocks = re.findall(r"<script>(.*?)</script>", fh.read(), re.S)
+        blocks = re.findall(r"<script[^>]*>(.*?)</script>", fh.read(), re.S)
     return " ".join("'sha256-" + base64.b64encode(hashlib.sha256(b.encode("utf-8")).digest()).decode() + "'"
                     for b in blocks)
 _LOADING_SCRIPT = _loading_script_hash()
@@ -1000,6 +1000,8 @@ async def audit_get(
             "display_domain": domain.strip(),
             "result_url": result_url,
             "status_url": f"/progress?p={token}",
+            # 3.5.76: the list's lines, all waiting, for the first paint.
+            "lines": audit_progress.lines(None, domain.strip(), bool(deep)),
         },
         # Each copy carries its own token, so no cache may keep or share it.
         headers={"Cache-Control": "no-store"},
