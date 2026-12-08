@@ -34,10 +34,11 @@ versioning policy.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import traceback
 from concurrent.futures import (
-    ThreadPoolExecutor, as_completed,
+    FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait,
     TimeoutError as FutureTimeoutError,
 )
 from datetime import datetime, timezone
@@ -108,7 +109,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.80"
+__version__ = "3.5.81"
 
 log = logging.getLogger(__name__)
 
@@ -144,6 +145,16 @@ _JOB_NAMES = {
 }
 _UPSTREAM_JOBS = {"ip_routing", "infra_routing", "ssllabs"}
 _MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx"}
+# 3.5.81: checks that start with the home page fetch. They only ask about
+# the domain that was typed, whatever it redirects to, and none of them
+# contacts its website (all are DNS or RIPEstat lookups), so the fetch is
+# still the only request to the site while it runs. The email checks start
+# then too. www_apex_unified also asks only about the typed domain, but it
+# fetches the site, so it waits.
+_EARLY_WEB = frozenset({"private_addrs", "ns_health", "infra_routing", "dangling_cname", "wildcard_dns"})
+# Checks added to the pool after it starts: the redirect target's six email
+# checks and the typed domain's three mail-server checks.
+_MAX_LATER_JOBS = 9
 
 
 def _partial_reason(keys, total, deadline, follow_up=False):
@@ -268,7 +279,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     check_timings: dict = {}
     scan_t0 = time.monotonic()
     # 3.5.32: no limit left over from an earlier audit in this process; the
-    # homepage fetch below runs alone and decides this audit's.
+    # homepage fetch below is the only request to the site while it runs (3.5.81: DNS and
+    # email checks run beside it) and decides this audit's.
     audit_checks.clear_slow_site()
 
     # ── Pre-flight: www fallback for apex-less domains (1.1) ─────────────
@@ -313,93 +325,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     audit_checks.watch_site(watched, reset=True)
     # 3.5.80: DNS answers under these names are never taken from the cache.
     audit_checks.set_own_names([domain, web_host], reset=True)
-    _progress.start("redirect")                 # 3.5.75: for the waiting page
-    t = time.monotonic()
-    # Hard-timeout check_redirect so it can't eat the audit's whole
-    # budget on a blackholing host. check_redirect tries https:// then
-    # http:// — each can wait the full _http_timeout (5s default) on
-    # a host that drops packets, so the inner default upper bound is
-    # ~10s. We give it 6s here so a normal multi-hop redirect chain
-    # has time, but a hard blackhole gives up fast and the parallel
-    # pool gets to run.
-    # 3.5.73: 8s, as the second try now waits up to 3s to connect.
-    REDIRECT_HARD_TIMEOUT_S = 8
-    try:
-        redirect = audit_checks._run_with_hard_timeout(
-            lambda: check_redirect(web_host, body_cap=body_cap),
-            timeout=REDIRECT_HARD_TIMEOUT_S,
-        )
-    except TimeoutError:
-        # Synthesize a "no usable response" envelope so downstream code
-        # behaves the same as if the host returned no body. The audit
-        # continues against `web_host` (no redirect resolution possible);
-        # checks that need a body will hit their own per-call timeouts.
-        log.warning(
-            "redirect-check hard timeout (%ds) for %s — proceeding without "
-            "redirect/body data",
-            REDIRECT_HARD_TIMEOUT_S, web_host,
-        )
-        redirect = {
-            "redirected":             False,
-            "final":                  web_host,
-            "first_hop_url":          None,
-            "first_hop_https":        None,
-            "first_hop_same_host":    None,
-            "elapsed_ms":             REDIRECT_HARD_TIMEOUT_S * 1000.0,
-            "body_truncated":         False,
-            "body_cap_used":          body_cap,
-            "body_looks_like_html":   False,
-            "error": (
-                f"redirect-check timed out after {REDIRECT_HARD_TIMEOUT_S}s "
-                "(host did not respond)"
-            ),
-        }
-    check_timings["redirect"] = round(time.monotonic() - t, 3)
-    _progress.done("redirect")
 
-    # Annotate the redirect envelope with the www-fallback flag so the
-    # renderers can explain WHY web checks targeted www when the user
-    # typed the apex. This is distinct from a real redirect (apex →
-    # www at the HTTP layer): there's no redirect at all, the apex
-    # simply has no A/AAAA.
-    if www_fallback:
-        redirect["www_fallback"] = True
-        redirect["www_fallback_host"] = web_host
-
-    audit_domain = redirect["final"] if redirect["redirected"] else web_host
-    watched |= _site_hosts(audit_domain)
-    audit_checks.watch_site(watched)
-    audit_checks.set_own_names([audit_domain])
-
-    if redirect["redirected"]:
-        log.warning(
-            "%s redirects to %s — email audited for both domains, "
-            "web/TLS checks against redirect target",
-            web_host, audit_domain,
-        )
-
-    # Pop the cached response before storing redirect (live Response is not
-    # serialisable through pickle / process-pool boundaries).
-    cached_resp = redirect.pop("_response", None)
-
-    # 3.5.32: a site whose homepage, fetched alone, took a second or more
-    # gets at most audit_checks.SLOW_SITE_IN_FLIGHT requests at a time from
-    # the checks below, rather than all of them at once (audit_checks,
-    # set_slow_site, has the measurements).
-    if (redirect.get("elapsed_ms") or 0) >= audit_checks.SLOW_SITE_AFTER_MS:
-        names = _site_hosts(domain, web_host, audit_domain)
-        audit_checks.set_slow_site(names)
-        redirect["slow_site"] = True
-        log.info("%s answered in %.0f ms: at most %d requests at a time to %s",
-                 web_host, redirect["elapsed_ms"], audit_checks.SLOW_SITE_IN_FLIGHT, ", ".join(sorted(names)))
-
-    results: dict = {
-        "redirect":      redirect,
-        "_audit_domain": audit_domain,
-        "_deep_mode":    deep,
-    }
-
-    # ── Check menu ───────────────────────────────────────────────────────
+    # ── Check menu (3.5.81: before the home page fetch) ──────────────────
     # Email checks run against the source domain (always). Web/TLS checks
     # run against audit_domain (after redirect resolution). Email
     # infrastructure belongs to the source — that's the envelope domain
@@ -407,7 +334,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     email_checks = [
         ("spf",     lambda d: check_spf(d)),
         ("dmarc",   lambda d: check_dmarc(d)),
-        ("mx",      lambda d: check_mx(d)),
+        # 3.5.81: the MTA-STS policy, DANE and STARTTLS start once MX is in.
+        ("mx",      lambda d: _mx_then_mail(d)),
         ("mta_sts", lambda d: check_mta_sts(d)),
         ("tls_rpt", lambda d: check_tls_rpt(d)),
         ("bimi",    lambda d: check_bimi(d)),
@@ -462,24 +390,16 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         ("www_apex_unified", lambda _d: check_www_apex_unification(domain)),
     ]
 
-    redirect_email_checks: list = []
-    if redirect["redirected"]:
-        redirect_email_checks = [
-            ("redirect_target_spf",     lambda d: check_spf(d)),
-            ("redirect_target_dmarc",   lambda d: check_dmarc(d)),
-            ("redirect_target_mx",      lambda d: check_mx(d)),
-            ("redirect_target_mta_sts", lambda d: check_mta_sts(d)),
-            ("redirect_target_tls_rpt", lambda d: check_tls_rpt(d)),
-            ("redirect_target_dkim",    lambda d: check_dkim_common(d)),
-        ]
-
-    all_checks = (
-        [(key, fn, domain)       for key, fn in email_checks] +
-        [(key, fn, audit_domain) for key, fn in web_checks] +
-        [(key, fn, audit_domain) for key, fn in redirect_email_checks]
+    # 3.5.81: checks that only ask about what was typed and never contact
+    # the website start now, while the home page is fetched; the rest wait
+    # for it, since they audit where it redirects or reuse its response.
+    # The fetch is still the only request to the site while it runs, so
+    # its time still measures the site alone (set_slow_site below).
+    early_checks = (
+        [(key, fn, domain) for key, fn in email_checks] +
+        [(key, fn, domain) for key, fn in web_checks if key in _EARLY_WEB]
     )
 
-    # ── Run all checks in parallel ───────────────────────────────────────
     # Each check is wrapped in a timer so we can attribute slow wall-time
     # to specific network calls (RIPEstat, hstspreload.org, security.txt
     # candidates, etc.). The wrapper returns (result, elapsed_s, exc).
@@ -493,6 +413,158 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         finally:
             _progress.done(key)
 
+    # One pool for every check before the follow-ups. Futures are added as
+    # checks become possible: the early ones now, the mail-server checks
+    # when MX is in, the rest after the fetch. Once the pool is closed
+    # (deadline or error), nothing more is added.
+    pool_lock = threading.Lock()
+    pool_futs: dict = {}                # future -> key
+    pool_closed = threading.Event()
+    ex = ThreadPoolExecutor(max_workers=len(email_checks) + len(web_checks) + _MAX_LATER_JOBS)
+
+    def _submit(key, fn, target):
+        with pool_lock:
+            if pool_closed.is_set():
+                return
+            pool_futs[ex.submit(_timed, fn, target, key)] = key
+
+    def _close_pool():
+        # wait=False: don't block on stuck threads.
+        # cancel_futures=True (3.9+): drop any not-yet-started work.
+        with pool_lock:
+            pool_closed.set()
+            ex.shutdown(wait=False, cancel_futures=True)
+
+    def _mx_then_mail(d):
+        # The checks of the domain's own mail servers need only its MX
+        # list, so they start as soon as it is in. They're noted on the
+        # waiting page before MX is marked done, so the email line doesn't
+        # tick and then reopen.
+        res = check_mx(d)
+        entries = (res or {}).get("entries") or []
+        if entries:
+            jobs = [("mta_sts_policy", lambda _d: check_mta_sts_policy(domain))]
+            if deep:
+                jobs += [("dane",        lambda _d: check_dane(domain, entries)),
+                         ("starttls_mx", lambda _d: check_starttls_mx(entries))]
+            _progress.plan([key for key, _fn in jobs])
+            for key, fn in jobs:
+                _submit(key, fn, domain)
+        return res
+
+    # Every check known now is noted at once, so a line of the waiting page
+    # gets its tick only when all of its checks are done.
+    _progress.plan([key for key, _fn in email_checks] + [key for key, _fn in web_checks], "pool")
+    for key, fn, target in early_checks:
+        _submit(key, fn, target)
+
+    _progress.start("redirect")                 # 3.5.75: for the waiting page
+    t = time.monotonic()
+    # Hard-timeout check_redirect so it can't eat the audit's whole
+    # budget on a blackholing host. check_redirect tries https:// then
+    # http:// — each can wait the full _http_timeout (5s default) on
+    # a host that drops packets, so the inner default upper bound is
+    # ~10s. We give it 6s here so a normal multi-hop redirect chain
+    # has time, but a hard blackhole gives up fast and the parallel
+    # pool gets to run.
+    # 3.5.73: 8s, as the second try now waits up to 3s to connect.
+    REDIRECT_HARD_TIMEOUT_S = 8
+    try:
+        redirect = audit_checks._run_with_hard_timeout(
+            lambda: check_redirect(web_host, body_cap=body_cap),
+            timeout=REDIRECT_HARD_TIMEOUT_S,
+        )
+    except TimeoutError:
+        # Synthesize a "no usable response" envelope so downstream code
+        # behaves the same as if the host returned no body. The audit
+        # continues against `web_host` (no redirect resolution possible);
+        # checks that need a body will hit their own per-call timeouts.
+        log.warning(
+            "redirect-check hard timeout (%ds) for %s — proceeding without "
+            "redirect/body data",
+            REDIRECT_HARD_TIMEOUT_S, web_host,
+        )
+        redirect = {
+            "redirected":             False,
+            "final":                  web_host,
+            "first_hop_url":          None,
+            "first_hop_https":        None,
+            "first_hop_same_host":    None,
+            "elapsed_ms":             REDIRECT_HARD_TIMEOUT_S * 1000.0,
+            "body_truncated":         False,
+            "body_cap_used":          body_cap,
+            "body_looks_like_html":   False,
+            "error": (
+                f"redirect-check timed out after {REDIRECT_HARD_TIMEOUT_S}s "
+                "(host did not respond)"
+            ),
+        }
+    except BaseException:
+        _close_pool()                   # 3.5.81: the early checks too
+        raise
+    check_timings["redirect"] = round(time.monotonic() - t, 3)
+    _progress.done("redirect")
+
+    # Annotate the redirect envelope with the www-fallback flag so the
+    # renderers can explain WHY web checks targeted www when the user
+    # typed the apex. This is distinct from a real redirect (apex →
+    # www at the HTTP layer): there's no redirect at all, the apex
+    # simply has no A/AAAA.
+    if www_fallback:
+        redirect["www_fallback"] = True
+        redirect["www_fallback_host"] = web_host
+
+    audit_domain = redirect["final"] if redirect["redirected"] else web_host
+    watched |= _site_hosts(audit_domain)
+    audit_checks.watch_site(watched)
+    audit_checks.set_own_names([audit_domain])
+
+    if redirect["redirected"]:
+        log.warning(
+            "%s redirects to %s — email audited for both domains, "
+            "web/TLS checks against redirect target",
+            web_host, audit_domain,
+        )
+
+    # Pop the cached response before storing redirect (live Response is not
+    # serialisable through pickle / process-pool boundaries).
+    cached_resp = redirect.pop("_response", None)
+
+    # 3.5.32: a site whose homepage, the only request to it so far, took a second or more
+    # gets at most audit_checks.SLOW_SITE_IN_FLIGHT requests at a time from
+    # the checks below, rather than all of them at once (audit_checks,
+    # set_slow_site, has the measurements).
+    if (redirect.get("elapsed_ms") or 0) >= audit_checks.SLOW_SITE_AFTER_MS:
+        names = _site_hosts(domain, web_host, audit_domain)
+        audit_checks.set_slow_site(names)
+        redirect["slow_site"] = True
+        log.info("%s answered in %.0f ms: at most %d requests at a time to %s",
+                 web_host, redirect["elapsed_ms"], audit_checks.SLOW_SITE_IN_FLIGHT, ", ".join(sorted(names)))
+
+    results: dict = {
+        "redirect":      redirect,
+        "_audit_domain": audit_domain,
+        "_deep_mode":    deep,
+    }
+
+    redirect_email_checks: list = []
+    if redirect["redirected"]:
+        redirect_email_checks = [
+            ("redirect_target_spf",     lambda d: check_spf(d)),
+            ("redirect_target_dmarc",   lambda d: check_dmarc(d)),
+            ("redirect_target_mx",      lambda d: check_mx(d)),
+            ("redirect_target_mta_sts", lambda d: check_mta_sts(d)),
+            ("redirect_target_tls_rpt", lambda d: check_tls_rpt(d)),
+            ("redirect_target_dkim",    lambda d: check_dkim_common(d)),
+        ]
+    later_checks = (
+        [(key, fn, audit_domain) for key, fn in web_checks if key not in _EARLY_WEB] +
+        [(key, fn, audit_domain) for key, fn in redirect_email_checks]
+    )
+
+    # ── Run the rest in parallel ─────────────────────────────────────────
+    # The deadline counts from here, as before 3.5.81, so the early checks
+    # get the home page fetch's time on top and no audit runs longer.
     pool_t0 = time.monotonic()
     partial_envelope_reason = None
     # Manual ExecutorPool management instead of `with ... as ex:` — the
@@ -507,44 +579,65 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # they finish, but they don't block subsequent audits in this worker
     # because the next audit creates its own pool. The worker process
     # itself eventually recycles, capping the leak.
-    ex = ThreadPoolExecutor(max_workers=len(all_checks))
-    _progress.plan([key for key, _fn, _t in all_checks], "pool")
+    _progress.plan([key for key, _fn in redirect_email_checks])
+    handled: set = set()
+
+    def _take(future):
+        handled.add(future)
+        key = pool_futs[future]
+        res, elapsed, exc = future.result()
+        check_timings[key] = round(elapsed, 3)
+        if exc is None:
+            results[key] = res
+        elif key == "mta_sts_policy":
+            results[key] = {"fetched": False, "error": str(exc)}
+        else:
+            results[key] = {"error": str(exc)}
+
     try:
-        futures = {ex.submit(_timed, fn, target, key): key for key, fn, target in all_checks}
-        try:
-            for future in as_completed(futures, timeout=AUDIT_WALL_DEADLINE_S):
-                key = futures[future]
-                res, elapsed, exc = future.result()
-                check_timings[key] = round(elapsed, 3)
-                if exc is not None:
-                    results[key] = {"error": str(exc)}
-                else:
-                    results[key] = res
-        except FutureTimeoutError:
+        for key, fn, target in later_checks:
+            _submit(key, fn, target)
+        deadline = pool_t0 + AUDIT_WALL_DEADLINE_S
+        while True:
+            # The mail-server checks can be added while this waits, so the
+            # set to wait on is taken again each time round.
+            with pool_lock:
+                pending = [f for f in pool_futs if f not in handled]
+            if not pending:
+                break
+            done, _ = wait(pending, timeout=max(0.0, deadline - time.monotonic()),
+                           return_when=FIRST_COMPLETED)
+            for future in done:
+                _take(future)
+            if done:
+                continue
             # Wall-clock deadline tripped. Mark unfinished checks as
             # skipped and bail. Don't wait for threads — see explanation
             # at the top of this block.
-            unfinished = [(fut, key) for fut, key in futures.items() if not fut.done()]
-            for fut, key in unfinished:
+            with pool_lock:
+                pool_closed.set()       # nothing more is added
+                left = [f for f in pool_futs if f not in handled]
+            for future in [f for f in left if f.done()]:
+                _take(future)
+            unfinished = [(f, pool_futs[f]) for f in left if f not in handled]
+            for _fut, key in unfinished:
                 results[key] = {"error":
                     f"Skipped: audit deadline ({AUDIT_WALL_DEADLINE_S}s) reached"}
                 check_timings[key] = AUDIT_WALL_DEADLINE_S
             partial_envelope_reason = _partial_reason(
-                [key for _fut, key in unfinished], len(all_checks), AUDIT_WALL_DEADLINE_S)
+                [key for _fut, key in unfinished], len(pool_futs), AUDIT_WALL_DEADLINE_S)
             log.warning(
                 "audit deadline exceeded for %s: %d/%d checks unfinished: %s",
-                domain, len(unfinished), len(all_checks),
+                domain, len(unfinished), len(pool_futs),
                 ", ".join(sorted(key for _fut, key in unfinished)),
             )
+            break
     finally:
-        # wait=False: don't block on stuck threads.
-        # cancel_futures=True (3.9+): drop any not-yet-started work.
-        ex.shutdown(wait=False, cancel_futures=True)
+        _close_pool()
     check_timings["_pool_wall"] = round(time.monotonic() - pool_t0, 3)
 
     # ── Post-server-header derived analyses (synchronous, near-instant) ──
     srv = results.get("server_header") or {}
-    mx_entries = (results.get("mx") or {}).get("entries") or []
 
     # CSP analysis from the header we already have
     if not srv.get("error"):
@@ -582,8 +675,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     #     library versions (jQuery, Bootstrap, Font Awesome, etc.) and
     #     cross-reference against library_eol.json. Pure local CPU on
     #     existing data.
-    #   - MTA-STS policy fetch: one HTTPS GET to mta-sts.<domain>. Most
-    #     domains have no such host, so this fast-fails on DNS resolution.
+    #   - the redirect target's MTA-STS policy: one HTTPS GET to
+    #     mta-sts.<target>. (3.5.81: the typed domain's MTA-STS policy,
+    #     DANE and STARTTLS start as soon as its MX is in; see _mx_then_mail.)
     #
     # --deep-only jobs (require explicit opt-in):
     #   - page-level analysis: pure local CPU on the body chunk, but the
@@ -592,14 +686,10 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     #     challenges that produce unreliable findings — opt-in via --deep
     #     so default scans don't pay the bandwidth or get noisy results
     #     from challenge pages.
-    #   - DANE TLSA on each MX host: TLSA queries to MX hosts that don't
+    #   - DANE TLSA on each of the redirect target's MX hosts: TLSA queries to MX hosts that don't
     #     have DANE deployed routinely take 5+ seconds each because many
     #     recursive resolvers handle TLSA poorly when the zone isn't
     #     DNSSEC-signed.
-    #   - STARTTLS-MX probe: opens port 25 to each MX host, EHLO/STARTTLS,
-    #     inspects each cert. 10s timeout per host. Port-25 egress is
-    #     blocked from many cloud providers and residential ISPs, in
-    #     which case the wall time hits the timeout cap.
     #
     # All jobs in the batch run concurrently, so the wall-time addition
     # is bounded by the slowest single one.
@@ -622,8 +712,6 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                 "versioned_libs",
                 lambda: check_versioned_libraries(body_html),
             ))
-        if mx_entries:
-            post_pool_jobs.append(("mta_sts_policy", lambda: check_mta_sts_policy(domain)))
         # The redirect target's policy matters when the target receives mail,
         # whether or not the original domain does.
         if redirect["redirected"] and rt_mx_entries:
@@ -645,9 +733,6 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                 ))
                 # 3.5.35: whether the sites it loads scripts from still exist.
                 post_pool_jobs.append(("script_domains", lambda: check_script_domains(body_html, audit_domain)))
-            if mx_entries:
-                post_pool_jobs.append(("dane", lambda: check_dane(domain, mx_entries)))
-                post_pool_jobs.append(("starttls_mx", lambda: check_starttls_mx(mx_entries)))
             if rt_mx_entries:
                 post_pool_jobs.append((
                     "redirect_target_dane",

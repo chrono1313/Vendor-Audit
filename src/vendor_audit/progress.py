@@ -37,11 +37,13 @@ class Progress:
     def _now(self) -> float:
         return round(time.monotonic() - self.t0, 2)
 
-    def plan(self, keys, phase: str) -> None:
-        """The checks the next phase will run."""
+    def plan(self, keys, phase: str | None = None) -> None:
+        """Checks the audit will run; a phase, when given, is the stage it
+        is in (3.5.81: checks can be added without changing it)."""
         with self._lock:
             self._planned += [k for k in keys if k not in self._planned]
-            self._phase = phase
+            if phase:
+                self._phase = phase
             self._dirty = True
 
     def start(self, key: str) -> None:
@@ -93,7 +95,7 @@ class Progress:
 class _Null:
     """Stands in when no one is watching (the CLI, tests, cached results)."""
 
-    def plan(self, keys, phase):
+    def plan(self, keys, phase=None):
         pass
 
     def start(self, key):
@@ -134,7 +136,8 @@ LINES = [
     ("Mail servers: STARTTLS and DANE", ("starttls_mx", "dane", "redirect_target_dane"), "the mail servers"),
 ]
 SLOW_AFTER_S = 4
-# Checks that run after the main group, once the home page is in.
+# Checks that may be added after the others are planned: the follow-ups
+# once the home page is in, and (3.5.81) the mail-server checks once MX is.
 _POST = {"mta_sts_policy", "redirect_target_mta_sts_policy", "versioned_libs", "page_signals",
          "script_domains", "starttls_mx", "dane", "redirect_target_dane"}
 _DEEP_ONLY = {"versioned_libs", "starttls_mx"}

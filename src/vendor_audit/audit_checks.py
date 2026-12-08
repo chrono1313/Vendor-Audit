@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.80"
+__version__ = "3.5.81"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -2820,7 +2820,7 @@ def set_ripe_fresh(fresh):
 # took from the cache, for the report.
 SHARED_CACHE_MAX = RIPE_CACHE_TTL
 _SHARED_MIN_TTL = 30                 # shorter DNS TTLs aren't worth keeping
-_own_orgs: set = set()
+_own_orgs: frozenset = frozenset()
 _cache_use: dict = {}                # kind -> [count, oldest fetched_at]
 _cache_use_lock = threading.Lock()
 
@@ -2830,19 +2830,24 @@ def set_own_names(names, reset=False):
     always looked up live."""
     global _own_orgs, _cache_use
     if reset:
-        _own_orgs = set()
+        _own_orgs = frozenset()
         with _cache_use_lock:
             _cache_use = {}
+    # 3.5.81: replaced whole, never changed in place: checks that started
+    # during the home page fetch read it while the redirect target is added.
+    added = set()
     for n in names:
         n = (n or "").lower().rstrip(".")
         if n:
-            _own_orgs.add(_org_domain(n) or n)
+            added.add(_org_domain(n) or n)
+    _own_orgs = frozenset(_own_orgs | added)
 
 
 def outside_audit(name):
     """True when `name` isn't under the audited domain (or any is set)."""
     n = (name or "").lower().rstrip(".")
-    return bool(_own_orgs) and bool(n) and not any(n == o or n.endswith("." + o) for o in _own_orgs)
+    orgs = _own_orgs
+    return bool(orgs) and bool(n) and not any(n == o or n.endswith("." + o) for o in orgs)
 
 
 def _note_cache_use(kind, fetched_at):
