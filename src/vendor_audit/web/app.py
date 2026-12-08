@@ -999,6 +999,7 @@ async def audit_get(
     # the result request starts (or joins). It names no domain.
     token = secrets.token_urlsafe(12)
     result_url += f"&p={token}"
+    _issue_token(token)                 # 3.5.82: so /audit/result knows it came from here
     return templates.TemplateResponse(
         request=request,
         name="loading.html",
@@ -1022,7 +1023,9 @@ async def audit_result(request: Request, domain: str = "", fresh: int = 0, deep:
     Shape: same as the old /audit GET — validate, run audit, render.
     Reachable directly (e.g. bookmarked from the URL bar) and reached
     via meta refresh from /audit. Also where the form page submits
-    its result requests via the GET form.
+    its result requests via the GET form. 3.5.82: only a request with a
+    token the waiting page just issued runs an audit; any other request
+    gets the cached report, or is sent to the waiting page.
 
     fresh=1 bypasses the result-page HTML cache (and refreshes the
     cache entry with the new result). The re-audit form submits with
@@ -1036,8 +1039,17 @@ async def audit_result(request: Request, domain: str = "", fresh: int = 0, deep:
     """
     if not domain or not domain.strip():
         return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+    # 3.5.82: a bookmark, a shared link or the log site's View link has no
+    # token from the waiting page (or an old one). It still gets a cached
+    # report at once; without one it goes to the waiting page, which shows
+    # the audit's progress, instead of a blank page while the audit runs.
+    waiting_url = None
+    if not _take_issued_token(p):
+        from urllib.parse import quote
+        waiting_url = (f"/audit?domain={quote(domain.strip())}" + ("&fresh=1" if fresh else "")
+                       + ("&deep=1" if deep else ""))
     return await _run_audit_and_render(request, domain,
-                                        fresh=bool(fresh), deep=bool(deep),
+                                        fresh=bool(fresh), deep=bool(deep), waiting_url=waiting_url,
                                         progress_token=p if _TOKEN_RE.fullmatch(p or "") else None)
 
 
@@ -1068,7 +1080,8 @@ async def audit_status(request: Request, p: str = ""):
 
 async def _run_audit_and_render(request: Request, domain: str, *,
                                  fresh: bool = False, deep: bool = False,
-                                 progress_token: str | None = None):
+                                 progress_token: str | None = None,
+                                 waiting_url: str | None = None):
     """Shared audit→render flow used by both POST and GET /audit.
 
     Returns:
@@ -1139,6 +1152,10 @@ async def _run_audit_and_render(request: Request, domain: str, *,
                      cache_hit_kind, shape_only.domain, _client_ip(request),
                      " deep=1" if deep else "")
             return HTMLResponse(content=_inject_age(cached_html, cached_audit_ts))
+
+    # 3.5.82: not from the waiting page: go there to run the audit.
+    if waiting_url:
+        return RedirectResponse(url=waiting_url, status_code=status.HTTP_303_SEE_OTHER)
 
     # Cache miss (or fresh=True): full validation with DNS / SSRF guard
     # before running the audit. This is the slow path.
@@ -1521,6 +1538,29 @@ _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{16,32}")
 TOKEN_TTL_S = 180
 _job_of_key: dict[str, str] = {}
 _tokens: dict[str, tuple] = {}          # token -> (job id, deep, domain, monotonic time)
+
+
+# 3.5.82: tokens the waiting page was given, until its result request uses
+# them. Kept a short while: the waiting page asks for the result at once.
+ISSUED_TTL_S = 120
+_issued: dict[str, float] = {}          # token -> monotonic time issued
+
+
+def _issue_token(token: str) -> None:
+    now = time.monotonic()
+    if len(_issued) > 1000:
+        for t in [t for t, at in _issued.items() if now - at > ISSUED_TTL_S]:
+            _issued.pop(t, None)
+    _issued[token] = now
+
+
+def _take_issued_token(token: str) -> bool:
+    """True, once, for a token the waiting page was given in the last
+    ISSUED_TTL_S seconds."""
+    if not _TOKEN_RE.fullmatch(token or ""):
+        return False
+    at = _issued.pop(token, None)
+    return at is not None and time.monotonic() - at <= ISSUED_TTL_S
 
 
 def _progress_path(job_id: str) -> str:

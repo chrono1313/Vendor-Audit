@@ -1035,6 +1035,17 @@ _RESULT_JS = """\
   var doc = document, root = doc.documentElement;
   root.className += ' js';
 
+  // 3.5.82: the waiting page's progress token (p=) has done its job once
+  // the report is here, so it leaves the address bar: the address left is
+  // the one to bookmark or share.
+  try {
+    var here = new URL(location.href);
+    if (here.searchParams.has('p')) {
+      here.searchParams.delete('p');
+      history.replaceState(history.state, '', here.pathname + here.search + here.hash);
+    }
+  } catch (e) { /* an old browser keeps the token; it does no harm */ }
+
   var ISSUE = { critical: 1, high: 1, medium: 1, low: 1 };
   var rows = [].slice.call(doc.querySelectorAll('.checks-table tbody tr[data-id]'));
   var infoDivider = doc.getElementById('info-divider');

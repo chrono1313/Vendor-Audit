@@ -149,7 +149,11 @@ def test_slow_dns_does_not_stall_other_requests():
             # blocks the event loop, even the short pause below sits
             # through it, so the time has to be measured from here.
             t = time.perf_counter()
-            slow_req = asyncio.ensure_future(client.get("/audit/result", params={"domain": "slow-dns.example"}))
+            # 3.5.82: a token from the waiting page, so the request runs the
+            # audit rather than going to the waiting page.
+            appmod._issue_token("slowdnstoken0000")
+            slow_req = asyncio.ensure_future(client.get("/audit/result", params={"domain": "slow-dns.example",
+                                                                                  "p": "slowdnstoken0000"}))
             await asyncio.sleep(0.1)              # let it reach the lookup
             r = await client.get("/healthz")
             fast = time.perf_counter() - t
@@ -588,3 +592,72 @@ def test_deep_ticked_by_default_3_5_77():
     for path in ("/", "/learn/", learn.CHECKS_PATH, "/learn/dmarc", example.PATH):
         page = client.get(path).text
         check('name="deep" value="1" checked' in page, f"Deep ticked on {path}")
+
+
+def test_result_without_waiting_page_token_3_5_82():
+    """A bookmark, shared link or log-site link with no fresh token gets the
+    cached report at once, and otherwise the waiting page."""
+    if _skip():
+        return
+    import re
+    from fastapi.testclient import TestClient
+    client = TestClient(appmod.app)
+    ran = []
+
+    async def fake_shared(pool, domain, **kw):
+        ran.append((domain, kw.get("progress_token")))
+        return {"ok": False, "error": {"message": "fake", "kind": "internal"}, "domain": domain}
+
+    real = appmod._run_audit_shared
+    appmod._run_audit_shared = fake_shared
+    real_validate = appmod.validate_domain_input
+    appmod.validate_domain_input = lambda d, dns_check=True: real_validate(d, dns_check=False)
+    appmod.limiter.enabled = False      # the audit limit isn't what's tested here
+    had_pool = hasattr(appmod.app.state, "pool")
+    if not had_pool:
+        appmod.app.state.pool = None    # the fake audit doesn't use it
+    try:
+        # No token, nothing cached: the waiting page, with deep and fresh kept.
+        r = client.get("/audit/result?domain=nocache.example&deep=1", follow_redirects=False)
+        check(r.status_code == 303 and r.headers["location"] == "/audit?domain=nocache.example&deep=1",
+              f"no token: to the waiting page ({r.status_code} {r.headers.get('location')})")
+        r = client.get("/audit/result?domain=nocache.example&fresh=1", follow_redirects=False)
+        check(r.headers.get("location") == "/audit?domain=nocache.example&fresh=1", "re-audit kept")
+        # An old token (a bookmark from yesterday) is treated the same.
+        r = client.get("/audit/result?domain=nocache.example&p=IaAUBOQJGrEOrl4Y", follow_redirects=False)
+        check(r.status_code == 303, "an old token: to the waiting page")
+        check(not ran, "nothing was audited without the waiting page")
+        # The waiting page's own token runs the audit, once.
+        page = client.get("/audit?domain=nocache.example&deep=1")
+        url = re.search(r'url=([^"]+)"', page.text).group(1).replace("&amp;", "&")
+        r = client.get(url, follow_redirects=False)
+        check(r.status_code != 303 and len(ran) == 1, f"the waiting page's token runs the audit ({r.status_code})")
+        token = url.rsplit("p=", 1)[1]
+        check(ran and ran[0][1] == token, "and its progress is tied to that token")
+        r = client.get(url, follow_redirects=False)
+        check(r.status_code == 303 and len(ran) == 1, "a token works once")
+        # Cached: shown at once, with or without a token.
+        appmod._result_cache_set("cached.example", "<p>cached report</p>", "txt", {}, time.time())
+        for url in ("/audit/result?domain=cached.example", "/audit/result?domain=cached.example&p=IaAUBOQJGrEOrl4Y"):
+            r = client.get(url, follow_redirects=False)
+            check(r.status_code == 200 and "cached report" in r.text, f"cached report served at once: {url}")
+        appmod._result_cache.pop("cached.example", None)
+        # An expired token no longer counts.
+        appmod._issue_token("expiredtoken0000")
+        appmod._issued["expiredtoken0000"] -= appmod.ISSUED_TTL_S + 1
+        check(not appmod._take_issued_token("expiredtoken0000"), "an expired token")
+        check(not appmod._take_issued_token("../x"), "a malformed token")
+    finally:
+        appmod._run_audit_shared = real
+        appmod.validate_domain_input = real_validate
+        appmod.limiter.enabled = True
+        if not had_pool:
+            del appmod.app.state.pool
+
+
+def test_report_drops_token_from_address_3_5_82():
+    if _skip():
+        return
+    from vendor_audit.web.render_html import _RESULT_JS
+    check("searchParams.delete('p')" in _RESULT_JS and "history.replaceState" in _RESULT_JS,
+          "the report page removes p= from the address bar")
