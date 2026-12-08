@@ -257,6 +257,26 @@ def test_page_and_server():
             body = get("/?view=top&since=7d", tok)[1]
             check("Visitors (2)" in body and "Domains (4)" in body, "top view")
             check('https://site.example/audit/result?domain=vendoraudit.org' in body, "top view links too")
+            # Top is an on/off toggle, separate from the period.
+            check('<a class="on" href="/?since=7d&amp;view=top">7 days</a>' in body,
+                  "the period stays marked in the top view")
+            check('<a href="/?since=24h&amp;view=top">24 hours</a>' in body, "another period keeps the top view")
+            check('<a class="on" href="/?since=7d">Top</a>' in body, "Top turns off for the same period")
+            check('name=view value="top"' in body, "the search keeps the top view")
+            check("view=top&amp;all=1" in body, "showing follow-ups keeps the top view")
+            body = get("/?since=7d", tok)[1]
+            check('<a class="on" href="/?since=7d">7 days</a>' in body and '<a href="/?since=7d&amp;view=top">Top</a>' in body,
+                  "the list: period marked, Top turns on for it")
+            check("name=view value" not in body, "no view field in the list")
+            # The X in the search bar: only with a search or filter, and it
+            # keeps the period and view.
+            check("class=x" not in body, "no X without a search")
+            body = get("/?q=exam&since=7d&view=top", tok)[1]
+            check('<a class=x href="/?since=7d&amp;view=top" title="Clear search" aria-label="Clear search">\u00d7</a>'
+                  in body, "the X clears the search, keeping period and view")
+            check("Clear filter" not in body, "the X replaces the Clear filter chip")
+            body = get("/?ip=203.0.113.7&all=1", tok)[1]
+            check('<a class=x href="/?since=30d&amp;all=1"' in body, "the X clears an IP filter too")
             check(get("/?since=forever", tok)[0] == 200, "an unknown period falls back")
             check(get("/?" + "&".join(f"a{i}=1" for i in range(50)), tok)[0] == 200, "too many fields: ignored")
     finally:

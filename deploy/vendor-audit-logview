@@ -211,7 +211,11 @@ nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 nav a{padding:5px 10px;border-radius:14px;background:var(--chip);font-size:14px}
 nav a.on{background:var(--fg);color:var(--bg)}
 form{display:flex;gap:6px;margin:8px 0 12px}
+form .box{position:relative;flex:1;min-width:0;display:flex}
+form .box a.x{position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:2px 7px;color:var(--mute);font-size:19px;line-height:1}
+form .box a.x:hover{color:var(--fg)}
 input{flex:1;min-width:0;padding:7px 9px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+form .box input{padding-right:32px}
 button{padding:7px 12px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--chip);color:var(--fg)}
 .row{padding:9px 0;border-top:1px solid var(--line)}
 .row .d{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
@@ -263,14 +267,19 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
         rows = [r for r in rows if term in r["domain"].lower() or term in r["ip"]]
 
     keep = dict(ip=ip, domain=domain, q=term, all="1" if show_all else "")
+    top = "top" if view == "top" else ""
     chips = []
+    # The period and Top are separate: a period chip keeps the view, and Top
+    # turns on and off for the period shown.
     for key, label in (("24h", "24 hours"), ("7d", "7 days"), ("30d", "30 days")):
-        cls = ' class="on"' if (since == key and view == "list") else ""
-        chips.append(f'<a{cls} href="{esc(_href(since=key, **keep))}">{label}</a>')
-    cls = ' class="on"' if view == "top" else ""
-    chips.append(f'<a{cls} href="{esc(_href(view="top", since=since, **keep))}">Top</a>')
-    if ip or domain or term:
-        chips.append(f'<a href="{esc(_href(since=since))}">Clear filter</a>')
+        cls = ' class="on"' if since == key else ""
+        chips.append(f'<a{cls} href="{esc(_href(since=key, view=top, **keep))}">{label}</a>')
+    cls = ' class="on"' if top else ""
+    chips.append(f'<a{cls} href="{esc(_href(since=since, view="" if top else "top", **keep))}">Top</a>')
+    # An X in the search bar clears the search or filter, keeping the
+    # period and the view.
+    clear = (f'<a class=x href="{esc(_href(since=since, view=top, all=keep["all"]))}" '
+             'title="Clear search" aria-label="Clear search">\u00d7</a>') if (ip or domain or term) else ""
 
     parts = [f"<h1>Audit log</h1><div class=mute>{len(rows)} request{'s' if len(rows) != 1 else ''}, "
              f"last {esc({'24h': '24 hours', '7d': '7 days', '30d': '30 days'}[since])}"
@@ -278,9 +287,12 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
              + (f" · matching “{esc(term)}”" if term else "")
              + f" · times {esc(tz_name)}</div>",
              "<nav>" + "".join(chips) + "</nav>",
-             '<form method=get action="/"><input name=q placeholder="Domain or visitor IP, or part of one" '
-             f'value="{esc(term or domain or ip)}" autocapitalize=off autocorrect=off spellcheck=false>'
-             f'<input type=hidden name=since value="{esc(since)}"><button>Filter</button></form>']
+             '<form method=get action="/"><span class=box><input name=q placeholder="Domain or visitor IP, or part of one" '
+             f'value="{esc(term or domain or ip)}" autocapitalize=off autocorrect=off spellcheck=false>{clear}</span>'
+             f'<input type=hidden name=since value="{esc(since)}">'
+             + (f'<input type=hidden name=view value="{top}">' if top else "")
+             + ('<input type=hidden name=all value="1">' if show_all else "")
+             + '<button>Filter</button></form>']
     if error:
         parts.append(f"<p>Could not read the log: {esc(error)}</p>")
     elif view == "top":
@@ -290,9 +302,9 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
             parts.append(f"<h2>{title} ({len(counts)})</h2>")
             for name, n in counts.most_common(25):
                 link = esc(_href(since=since, **{key: name}))
-                view = (f' · <a href="{esc(_result_url(site, name))}" target=_blank rel="noopener noreferrer">View</a>'
-                        if key == "domain" else "")
-                parts.append(f'<div><span><a href="{link}">{esc(name)}</a>{view}</span><span>{n}</span></div>')
+                result = (f' · <a href="{esc(_result_url(site, name))}" target=_blank rel="noopener noreferrer">View</a>'
+                          if key == "domain" else "")
+                parts.append(f'<div><span><a href="{link}">{esc(name)}</a>{result}</span><span>{n}</span></div>')
         parts.append("</div>")
     else:
         shown = list(reversed(rows))[:MAX_ROWS]
@@ -309,8 +321,7 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
             parts.append(f"<p class=mute>Showing the newest {MAX_ROWS}. Narrow it with a filter.</p>")
         if not rows:
             parts.append("<p class=mute>Nothing in this period.</p>")
-    other = _href(since=since, ip=ip, domain=domain, q=term, view="top" if view == "top" else "",
-                  all="" if show_all else "1")
+    other = _href(since=since, ip=ip, domain=domain, q=term, view=top, all="" if show_all else "1")
     parts.append(f'<p class=mute><a href="{esc(other)}">'
                  + ("Fold re-audit follow-ups" if show_all else "Show re-audit follow-ups") + "</a>"
                  + (f" · signed in as {esc(viewer)}" if viewer else "")
