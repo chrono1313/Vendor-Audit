@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.78"
+__version__ = "3.5.79"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -8409,6 +8409,7 @@ def check_page_security_signals(html, page_url, audit_domain):
 
 _STARTTLS_STEP_TIMEOUT = 5
 _STARTTLS_BUDGET = 6.0
+_SMTP_PORT = 25                     # 3.5.79: a constant, so tests can use a local server
 
 # 3.5.7: smtplib reads a reply's lines with no limit on how many. A greeting
 # or EHLO answer is a few lines (EHLO lists one extension per line, rarely
@@ -8493,7 +8494,12 @@ def check_starttls_mx(mx_entries):
                 with _bounded_smtp(timeout) as smtp:
                     # 3.5.4: connect() separately to keep the greeting,
                     # which often names the mail server software (Exim).
-                    code, greeting = smtp.connect(host, 25)
+                    code, greeting = smtp.connect(host, _SMTP_PORT)
+                    # 3.5.79: connect() doesn't record the host the way
+                    # SMTP(host) does, so starttls() sent an empty server
+                    # name and Python refused it (ValueError) before any
+                    # TLS. Every STARTTLS probe since 3.5.4 failed this way.
+                    smtp._host = host
                     if isinstance(greeting, bytes):
                         greeting = greeting.decode("utf-8", "replace")
                     out["banner"] = " ".join(str(greeting).split())[:300] or None
@@ -8517,6 +8523,8 @@ def check_starttls_mx(mx_entries):
                 return None, str(e)
             except (socket.timeout, OSError, smtplib.SMTPException, ssl.SSLError) as e:
                 return None, str(e)
+            except Exception as e:      # noqa: BLE001 — 3.5.79: reported, not mistaken for a timeout
+                return None, f"probe failed: {type(e).__name__}: {e}"
 
         result, err = _do_probe(verify=True)
         verified = not err
@@ -8578,10 +8586,13 @@ def check_starttls_mx(mx_entries):
         if isinstance(res, tuple):
             _h, out = res
         else:
+            # 3.5.79: a probe that raised says so; only one that ran out of
+            # time is reported as no answer.
             out = {"tls_version": None, "cert_subject": None, "cert_issuer": None,
                    "cert_expires": None, "cert_lifetime_days": None, "banner": None,
-                   "error": f"no answer within {_STARTTLS_BUDGET:.0f}s (mail servers often delay "
-                            "or limit connections from unknown hosts)"}
+                   "error": (f"probe failed: {type(res).__name__}: {res}" if isinstance(res, Exception)
+                             else f"no answer within {_STARTTLS_BUDGET:.0f}s (mail servers often delay "
+                                  "or limit connections from unknown hosts)")}
         results[host] = out
 
     return {"mx_count": len(hosts), "results": results}

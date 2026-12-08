@@ -2746,3 +2746,58 @@ def test_names_inside_a_zone_3_5_74():
     d["ns_soa"] = {"nameservers": [], "ns_count": 0, "ns_error": None, "soa": None}
     check(not [f for f in ac.assess_results(d) if f["label"] == "Nameserver count"], "zero isn't rated")
     ac._zone_cache.clear()
+
+
+def test_starttls_probe_reaches_tls_3_5_79():
+    """3.5.79: the STARTTLS probe completes a handshake with a real (local)
+    mail server. Since 3.5.4 it failed before TLS on every host and was
+    reported as "no answer within 6s"."""
+    import socket as _socket
+    import ssl
+    import tempfile
+    import threading
+    with tempfile.TemporaryDirectory() as tmp:
+        made = _make_cert(tmp, "mx", ["rsa:2048"])
+        if made is None:
+            print("    (skipped: no openssl command)")
+            return
+        key, crt = made
+        srv = _socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(2)
+        port = srv.getsockname()[1]
+
+        def serve():
+            for _ in range(2):              # verified try, then the unverified retry
+                try:
+                    c, _ = srv.accept()
+                except OSError:
+                    return
+                f = c.makefile("rb")
+                c.sendall(b"220 mx.test ESMTP Exim 4.97\r\n")
+                f.readline()                                    # EHLO
+                c.sendall(b"250-mx.test\r\n250 STARTTLS\r\n")
+                f.readline()                                    # STARTTLS
+                c.sendall(b"220 go ahead\r\n")
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                ctx.load_cert_chain(crt, key)
+                try:
+                    t = ctx.wrap_socket(c, server_side=True)
+                    t.recv(100)                                 # QUIT, or the close
+                    t.close()
+                except (OSError, ssl.SSLError):
+                    c.close()
+        threading.Thread(target=serve, daemon=True).start()
+        with mock.patch.object(ac, "_SMTP_PORT", port):
+            got = ac.check_starttls_mx([{"priority": 10, "host": "127.0.0.1"}])["results"]["127.0.0.1"]
+        srv.close()
+    check(got["error"] is None and got["tls_version"] in ("TLSv1.2", "TLSv1.3"), f"handshake: {got}")
+    check(got["banner"].startswith("220") or "Exim" in got["banner"], f"greeting kept: {got['banner']}")
+    check(got["cert_verified"] is False and got["cert_subject"], f"self-signed noted, cert read: {got}")
+
+    # A probe that raises says what failed, not "no answer".
+    def boom(*a, **k):
+        raise ValueError("server_hostname cannot be an empty string")
+    with mock.patch.object(ac, "_bounded_smtp", side_effect=boom):
+        err = ac.check_starttls_mx([{"priority": 10, "host": "mx.example"}])["results"]["mx.example"]["error"]
+    check(err.startswith("probe failed: ValueError"), f"real error shown: {err}")
