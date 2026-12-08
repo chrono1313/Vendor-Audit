@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.79"
+__version__ = "3.5.80"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -758,20 +758,37 @@ def resolve(name, rtype, lifetime=None, canonical=None):
     trailing dot). It differs from `name` when `name` is a CNAME. Read from
     the same answer, so finding a CNAME costs no extra query.
     """
+    # 3.5.80: names outside the audited domain (providers' SPF includes, mail
+    # and nameserver hosts) come from the shared cache while their TTL lasts.
+    cache_key = None
+    if _ripe_db_path and outside_audit(name):
+        cache_key = f"dns|{str(name).lower().rstrip('.')}|{rtype}"
+        hit = shared_get(cache_key)
+        if hit is not None:
+            value, fetched_at = hit
+            if canonical is not None:
+                canonical.append(value["canonical"])
+            _note_cache_use("dns", fetched_at)
+            return list(value["records"])
     resolver = _get_resolver()
     saved_lifetime = resolver.lifetime
     if lifetime is not None:
         resolver.lifetime = lifetime
     try:
         answers = resolver.resolve(name, rtype, raise_on_no_answer=False)
+        canon = answers.canonical_name.to_text().rstrip(".").lower()
         if canonical is not None:
-            canonical.append(answers.canonical_name.to_text().rstrip(".").lower())
+            canonical.append(canon)
         result = []
         for r in answers:
             if hasattr(r, "strings"):
                 result.append(b"".join(r.strings).decode("utf-8", errors="replace"))
             else:
                 result.append(r.to_text())
+        if cache_key and result:
+            ttls = [rrset.ttl for rrset in (answers.response.answer if answers.response else [])]
+            if ttls and min(ttls) >= _SHARED_MIN_TTL:
+                shared_put(cache_key, {"records": result, "canonical": canon}, min(ttls))
         return result
     except dns.resolver.NXDOMAIN:
         return []
@@ -2340,6 +2357,8 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     edns:        dict[str, str]            = {}   # 3.5.59: RFC 6891
     soa_sigs:    dict[str, list[int]]      = {}   # 3.5.59: [inception, expiration] of the SOA RRSIG
     ns_cname:    dict[str, str]            = {}   # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3)
+    behaviour_cached: dict[str, float]     = {}   # 3.5.80: when a server's cached behaviour was checked
+    recursion_checked: set                 = set()
     unprobed:    list[tuple[str, str]]     = []
     results_lock = threading.Lock()
 
@@ -2504,6 +2523,8 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                         and not aa_set):
                     with results_lock:
                         open_recur.append(ns_host)
+                with results_lock:
+                    recursion_checked.add(ns_host)      # 3.5.80: a conclusion, either way
             except (dns.exception.DNSException, OSError):
                 # Open-resolver probe failing isn't a finding either way:
                 # it just means we couldn't conclude. We still scored the
@@ -2529,11 +2550,38 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             except (dns.exception.DNSException, OSError, ValueError):
                 pass
 
-        steps = ([_recursion] + ([_soa, _tcp, _edns] if aa_set else [])
-                 + ([_version] if _is_public_ip(ns_ip) else []))
+        # 3.5.80: TCP, EDNS, recursion and version.bind belong to the server,
+        # not the zone, so a provider's nameserver is checked once per
+        # SHARED_CACHE_MAX for every domain it serves. Whether it answers
+        # for this zone, and its SOA, are always checked live.
+        key = f"nsbehav|{ns_host}"
+        hit = shared_get(key) if (aa_set and not _ripe_fresh and outside_audit(ns_host)) else None
+        if hit is not None:
+            value, fetched_at = hit
+            with results_lock:
+                tcp_ok[ns_host] = value["tcp"]
+                edns[ns_host] = value["edns"]
+                if value["open"]:
+                    open_recur.append(ns_host)
+                if value.get("version"):
+                    versions[ns_host] = value["version"]
+                behaviour_cached[ns_host] = fetched_at
+            _note_cache_use("nameserver", fetched_at)
+            steps = [_soa]
+        else:
+            steps = ([_recursion] + ([_soa, _tcp, _edns] if aa_set else [])
+                     + ([_version] if _is_public_ip(ns_ip) else []))
         with ThreadPoolExecutor(max_workers=len(steps)) as qx:
             for f in [qx.submit(step) for step in steps]:
                 f.result()
+        if hit is None and aa_set and outside_audit(ns_host):
+            with results_lock:
+                complete = (ns_host in tcp_ok and edns.get(ns_host) not in (None, "no_answer")
+                            and ns_host in recursion_checked)
+                value = {"tcp": tcp_ok.get(ns_host), "edns": edns.get(ns_host),
+                         "open": ns_host in open_recur, "version": versions.get(ns_host)}
+            if complete:
+                shared_put(key, value, SHARED_CACHE_MAX)
 
     def _probe_parent():
         # 3.5.12: the delegation as the parent zone hands it out. One NS
@@ -2591,6 +2639,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             "edns":             dict(sorted(edns.items())),
             "soa_sigs":         dict(sorted(soa_sigs.items())),
             "ns_cname":         dict(sorted(ns_cname.items())),
+            "behaviour_cached": dict(sorted(behaviour_cached.items())),     # 3.5.80
             "parent":           dict(parent) or {"error": "no_answer"},
             "error":            None,
         }
@@ -2755,9 +2804,115 @@ def set_ripe_cache_file(path):
 
 
 def set_ripe_fresh(fresh):
-    """3.5.78: a re-audit looks the site's own addresses up live."""
+    """3.5.78: a re-audit looks the site's own addresses up live. 3.5.80:
+    and its mail servers, nameserver behaviour and HSTS preload status."""
     global _ripe_fresh
     _ripe_fresh = bool(fresh)
+
+
+# ── Other shared lookups (3.5.80) ────────────────────────────────────────────
+# Facts about shared providers, kept in the same file as RIPEstat's answers
+# (so only in the web service): DNS answers for names outside the audited
+# domain (for as long as their TTL allows, up to SHARED_CACHE_MAX), each mail
+# server's STARTTLS result, each nameserver's behaviour (TCP, EDNS,
+# recursion) and a domain's HSTS preload status (SHARED_CACHE_MAX each). The
+# audited domain's own records are never cached. Each audit counts what it
+# took from the cache, for the report.
+SHARED_CACHE_MAX = RIPE_CACHE_TTL
+_SHARED_MIN_TTL = 30                 # shorter DNS TTLs aren't worth keeping
+_own_orgs: set = set()
+_cache_use: dict = {}                # kind -> [count, oldest fetched_at]
+_cache_use_lock = threading.Lock()
+
+
+def set_own_names(names, reset=False):
+    """The audited names: DNS answers under their registered domains are
+    always looked up live."""
+    global _own_orgs, _cache_use
+    if reset:
+        _own_orgs = set()
+        with _cache_use_lock:
+            _cache_use = {}
+    for n in names:
+        n = (n or "").lower().rstrip(".")
+        if n:
+            _own_orgs.add(_org_domain(n) or n)
+
+
+def outside_audit(name):
+    """True when `name` isn't under the audited domain (or any is set)."""
+    n = (name or "").lower().rstrip(".")
+    return bool(_own_orgs) and bool(n) and not any(n == o or n.endswith("." + o) for o in _own_orgs)
+
+
+def _note_cache_use(kind, fetched_at):
+    with _cache_use_lock:
+        entry = _cache_use.setdefault(kind, [0, fetched_at])
+        entry[0] += 1
+        entry[1] = min(entry[1], fetched_at)
+
+
+def cache_use():
+    """{kind: {"count", "oldest"}} for this audit."""
+    with _cache_use_lock:
+        return {k: {"count": v[0], "oldest": v[1]} for k, v in _cache_use.items()}
+
+
+def shared_get(key):
+    """(value, fetched_at) for an unexpired entry, or None."""
+    if not _ripe_db_path:
+        return None
+    try:
+        con = _ripe_db()
+        row = con.execute("SELECT value, fetched_at FROM shared WHERE key = ? AND expires > ?",
+                          (key, time.time())).fetchone()
+        return (json.loads(row[0]), row[1]) if row else None
+    except Exception as e:              # noqa: BLE001 — the cache is optional
+        log.debug("shared cache read skipped: %s", e)
+        return None
+
+
+def shared_put(key, value, ttl):
+    if not _ripe_db_path or ttl <= 0:
+        return
+    try:
+        con = _ripe_db()
+        now = time.time()
+        con.execute("INSERT OR REPLACE INTO shared (key, value, fetched_at, expires) VALUES (?, ?, ?, ?)",
+                    (key, json.dumps(value, separators=(",", ":")), now, now + min(ttl, SHARED_CACHE_MAX)))
+        if random.random() < 0.01:
+            con.execute("DELETE FROM shared WHERE expires <= ?", (now,))
+    except Exception as e:              # noqa: BLE001
+        log.debug("shared cache write skipped: %s", e)
+
+
+_CACHE_KINDS = (("dns", "DNS answer", "DNS answers", " for names outside the audited domain"),
+                ("ripestat", "routing answer", "routing answers", " (RIPEstat)"),
+                ("starttls", "mail server STARTTLS result", "mail server STARTTLS results", ""),
+                ("nameserver", "nameserver's TCP, EDNS and recursion results",
+                 "nameservers' TCP, EDNS and recursion results", ""),
+                ("hstspreload", "HSTS preload status", "HSTS preload status", " (hstspreload.org)"))
+
+
+def cache_summary(use):
+    """3.5.80: one line on what an audit took from the shared cache, or None."""
+    use = use or {}
+    parts = []
+    for kind, one, many, tail in _CACHE_KINDS:
+        if kind in use and use[kind]["count"]:
+            n = use[kind]["count"]
+            parts.append(f"{n} {one if n == 1 else many}{tail}")
+    if not parts:
+        return None
+    oldest = min(v["oldest"] for v in use.values())
+    when = datetime.fromtimestamp(oldest, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return "; ".join(parts) + f". The oldest was looked up {when}."
+
+
+def cached_text(fetched_at, what="looked up"):
+    """'from cache (looked up 2026-12-07 17:40 UTC)'."""
+    when = datetime.fromtimestamp(fetched_at, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return f"from cache ({what} {when})"
 
 
 def _ripe_db():
@@ -2772,6 +2927,9 @@ def _ripe_db():
     con.execute("PRAGMA synchronous=OFF")
     con.execute("CREATE TABLE IF NOT EXISTS ripe (key TEXT PRIMARY KEY, value TEXT NOT NULL, "
                 "fetched_at REAL NOT NULL)")
+    # 3.5.80: other shared-provider lookups, each with its own expiry.
+    con.execute("CREATE TABLE IF NOT EXISTS shared (key TEXT PRIMARY KEY, value TEXT NOT NULL, "
+                "fetched_at REAL NOT NULL, expires REAL NOT NULL)")
     _ripe_db_local.con, _ripe_db_local.path = con, _ripe_db_path
     return con
 
@@ -2820,12 +2978,15 @@ def ripestat_json(endpoint, params, timeout, fresh=False):
         with _ripe_cache_lock:
             hit = _ripe_cache.get(key)
             if hit and hit[0] > now:
+                if _ripe_db_path:
+                    _note_cache_use("ripestat", hit[2])     # 3.5.80
                 return hit[1], 0, hit[2]
         shared = _ripe_db_get(db_key)
         if shared is not None:
             value, fetched_at = shared
             with _ripe_cache_lock:
                 _ripe_cache[key] = (fetched_at + RIPE_CACHE_TTL, value, fetched_at)
+            _note_cache_use("ripestat", fetched_at)
             return value, 0, fetched_at
     url = f"{RIPESTAT_BASE}/{endpoint}/data.json"
     answers = queue.Queue()
@@ -4331,6 +4492,19 @@ def check_hsts(domain, _cached_response=None):
             return {"error": str(e)}
 
     def _fetch_preload():
+        # 3.5.80: the preload status changes over weeks, so it's kept
+        # SHARED_CACHE_MAX; a re-audit asks hstspreload.org again.
+        key = f"hstspreload|{domain.lower()}"
+        hit = None if _ripe_fresh else shared_get(key)
+        if hit is not None:
+            _note_cache_use("hstspreload", hit[1])
+            return {**hit[0], "preload_cached_at": hit[1]}
+        out = _fetch_preload_live()
+        if "preload_error" not in out:
+            shared_put(key, out, SHARED_CACHE_MAX)
+        return out
+
+    def _fetch_preload_live():
         out = {}
         try:
             pr = _http_get(
@@ -8580,11 +8754,28 @@ def check_starttls_mx(mx_entries):
         return host, out
 
     hosts = [e["host"] for e in mx_entries]
-    got = _run_bounded({h: (_probe, (h,)) for h in hosts}, _STARTTLS_BUDGET, 4)
+    # 3.5.80: a mail server's result is shared by every domain that uses it,
+    # so it's kept SHARED_CACHE_MAX; a re-audit probes them all live.
+    cached = {}
+    if not _ripe_fresh:
+        for h in hosts:
+            hit = shared_get(f"starttls|{h.lower().rstrip('.')}")
+            if hit is not None:
+                cached[h] = hit
+    got = _run_bounded({h: (_probe, (h,)) for h in hosts if h not in cached}, _STARTTLS_BUDGET, 4)
     for host in hosts:
+        if host in cached:
+            out, fetched_at = cached[host]
+            out = {**out, "cached_at": fetched_at}
+            _note_cache_use("starttls", fetched_at)
+            results[host] = out
+            continue
         res = got.get(host)
         if isinstance(res, tuple):
             _h, out = res
+            # Kept: a finished probe, or a server that doesn't offer STARTTLS.
+            if out.get("error") is None or out.get("error") == "Server does not advertise STARTTLS":
+                shared_put(f"starttls|{host.lower().rstrip('.')}", out, SHARED_CACHE_MAX)
         else:
             # 3.5.79: a probe that raised says so; only one that ran out of
             # time is reported as no answer.

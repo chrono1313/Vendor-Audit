@@ -108,7 +108,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.79"
+__version__ = "3.5.80"
 
 log = logging.getLogger(__name__)
 
@@ -311,6 +311,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # 3.5.73: note which requests to the site are answered or dropped.
     watched = _site_hosts(web_host)
     audit_checks.watch_site(watched, reset=True)
+    # 3.5.80: DNS answers under these names are never taken from the cache.
+    audit_checks.set_own_names([domain, web_host], reset=True)
     _progress.start("redirect")                 # 3.5.75: for the waiting page
     t = time.monotonic()
     # Hard-timeout check_redirect so it can't eat the audit's whole
@@ -367,6 +369,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     audit_domain = redirect["final"] if redirect["redirected"] else web_host
     watched |= _site_hosts(audit_domain)
     audit_checks.watch_site(watched)
+    audit_checks.set_own_names([audit_domain])
 
     if redirect["redirected"]:
         log.warning(
@@ -768,6 +771,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         "version":       __version__,
         # 3.4.3: whether this machine could reach IPv6-only sites at all.
         "auditor_ipv6":  auditor_has_ipv6(),
+        # 3.5.80: what came from the shared cache: {kind: {"count", "oldest"}}
+        "cache":         audit_checks.cache_use(),
     }
 
     log.info("done %s (%.1fs)", domain, scan_elapsed)

@@ -1015,6 +1015,12 @@ def _render_footer_html(data, domain, example=False):
         out.append('  <div class="timings"><span class="timings-label">Slowest checks:</span>'
                    + "".join(f'<span class="timing">{_h(k)} ({v:.1f}s)</span>' for k, v in slow)
                    + '</div>')
+    # 3.5.80: what came from the shared cache.
+    from ..audit_checks import cache_summary
+    cached = cache_summary((data.results.get("_scan") or {}).get("cache"))
+    if cached:
+        out.append(f'  <div class="timings"><span class="timings-label">From cache:</span>'
+                   f'<span class="timing">{_h(cached)}</span></div>')
     out.append('</footer>')
     return "\n".join(out)
 

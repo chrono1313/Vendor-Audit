@@ -176,7 +176,11 @@ IRR/RIS presence (via RIPEstat), and RPKI for the nameservers' and mail
 servers' addresses, plus mail servers on IPv6. ASN is reported for context only.
 The web service keeps RIPEstat answers for 4 hours, shared by its workers, and
 the report says when cached data was looked up; a re-audit looks the site's own
-addresses up live.
+addresses up live. It does the same for other facts about shared providers: DNS
+answers for names outside the audited domain (for as long as their TTL allows,
+up to 4 hours), each mail server's STARTTLS result, each nameserver's TCP, EDNS
+and recursion behaviour, and HSTS preload status. The audited domain's own
+records are always looked up live.
 
 **TLS** — Cert validity, SAN coverage, lifetime (91 days or less reads as
 automated issuance), renewal headroom (under 10% of the lifetime left is

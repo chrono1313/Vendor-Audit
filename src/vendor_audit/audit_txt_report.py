@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.79"
+__version__ = "3.5.80"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -2773,6 +2773,12 @@ def _render_dns_section(data):
                             sub_lines=[f"{h}: {v}" for h, v in serials.items()],
                             check="Nameserver SOA serials"))
 
+                # 3.5.80: servers whose TCP, EDNS and recursion results are cached.
+                cached_ns = ns_health.get("behaviour_cached") or {}
+                if cached_ns:
+                    from .audit_checks import cached_text
+                    parts.append(_para(f"TCP, EDNS and recursion results for {', '.join(cached_ns)}: "
+                                       f"{cached_text(min(cached_ns.values()), 'checked')}.", 4))
                 # 3.5.59: TCP (RFC 7766 §5) and EDNS (RFC 6891).
                 from .audit_checks import ns_tcp_outcome, ns_edns_outcome
                 got = ns_tcp_outcome(ns_health)
@@ -3760,6 +3766,12 @@ def _render_hsts_section(data):
         parts.append(_status("warn", "Not on the HSTS preload list — a browser's first visit to your site isn't "
                              "protected", check="HSTS preload",
                              note_lines=_HSTS_PRELOAD_STEPS))
+
+    # 3.5.80: the preload status kept from an earlier audit.
+    if hsts.get("preload_cached_at"):
+        from .audit_checks import cached_text
+        parts.append(_para(f"Preload status: hstspreload.org, {cached_text(hsts['preload_cached_at'], 'checked')}.",
+                           4))
 
     if hsts.get("present") and hsts.get("raw"):
         parts.append("")
@@ -4982,6 +4994,11 @@ def _render_starttls_hosts(data):
     if not rows:
         parts.append(_para("No probe results.", 4))
         return "\n".join(parts)
+    # 3.5.80: results kept from an earlier probe of the same mail server.
+    from .audit_checks import cached_text
+    for host, info_d in rows.items():
+        if info_d.get("cached_at"):
+            parts.append(_para(f"{host}: {cached_text(info_d['cached_at'], 'probed')}.", 4))
 
     # Per-host vertical block — three lines per host (MX Host / TLS /
     # Detail), separated by a blank line. Aligns with the rest of the
@@ -5072,6 +5089,11 @@ def _render_scan_footer(data):
         ("Version",      f"v{scan_ver}"),
         ("Options",      opts_str),
     ]
+    # 3.5.80: what came from the shared cache, and how old it is.
+    from .audit_checks import cache_summary
+    cached = cache_summary(scan.get("cache"))
+    if cached:
+        pairs.append(("From cache", cached))
 
     parts = ["", _heading("SCAN"), ""]
     parts.append(_kv(pairs))

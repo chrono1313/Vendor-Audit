@@ -1403,11 +1403,13 @@ def _ev_starttls(G):
     rows = []
     for host, r in (s.get("results") or {}).items():
         r = r or {}
+        from .audit_checks import cached_text
+        cached = cached_text(r["cached_at"], "probed") if r.get("cached_at") else None   # 3.5.80
         if r.get("error"):
-            rows.append((host, f'not reached ({r["error"]})'))
+            rows.append((host, f'not reached ({r["error"]})' + (f" · {cached}" if cached else "")))
         else:
             bits = [r.get("tls_version"), _t._expand_cert_issuer(r.get("cert_issuer")),
-                    f'certificate expires {r["cert_expires"]}' if r.get("cert_expires") else None]
+                    f'certificate expires {r["cert_expires"]}' if r.get("cert_expires") else None, cached]
             rows.append((host, " · ".join(b for b in bits if b)))
     out = [("kv", rows)] if rows else []
     if not rows:
@@ -1498,7 +1500,8 @@ def _ns_by_host(kind):
             elif kind == "auth":
                 rows.append(f"{ns}: {'not authoritative (lame)' if ns in lame else 'answers authoritatively'}")
             else:
-                rows.append(f"{ns}: {'answers recursive queries from anyone' if ns in opened else 'refuses recursive queries'}")
+                rows.append(f"{ns}: {'answers recursive queries from anyone' if ns in opened else 'refuses recursive queries'}"
+                            + _cached_suffix(h, ns))
         return (_list("By nameserver", rows) + _kv(("Lookup error", h.get("error")))) or _ev_ns_health(G)
     return build
 
@@ -1674,14 +1677,23 @@ def _ev_hsts(G):
     h = G("hsts")
     if not h.get("present"):
         return _kv(("Strict-Transport-Security header", "not sent"),
-                   ("Preload list", h.get("preload_status") if h.get("preloaded") else None),
+                   ("Preload list", _preload_status(h) if h.get("preloaded") else None),
                    ("Covered by the list entry for", _preload_entry(h)))
     age = h.get("max_age")
     age_txt = None if age is None else f"{age} seconds ({age // 86400} days)"
     return _kv(("max-age", age_txt), ("includeSubDomains", _yn(h.get("includes_subdomains"))),
                ("preload directive", _yn(h.get("preload_directive"))),
-               ("Browser preload list", h.get("preload_status")),
+               ("Browser preload list", _preload_status(h)),
                ("Covered by the list entry for", _preload_entry(h)))
+
+
+def _preload_status(h):
+    """3.5.80: the preload status, and when hstspreload.org gave it if cached."""
+    status = h.get("preload_status")
+    if status and h.get("preload_cached_at"):
+        from .audit_checks import cached_text
+        return f"{status} (hstspreload.org, {cached_text(h['preload_cached_at'], 'checked')})"
+    return status
 
 
 def _preload_entry(h):
@@ -2031,8 +2043,10 @@ def _ev_mail_certs(G):
         state = ("valid" if r.get("cert_verified")
                  else reason.get(r.get("cert_verify_reason"), "did not validate")
                  + (" (DANE TLSA record published)" if host in dane else ""))
+        from .audit_checks import cached_text
         bits = [state, _t._expand_cert_issuer(r.get("cert_issuer")),
-                f'expires {r["cert_expires"]}' if r.get("cert_expires") else None]
+                f'expires {r["cert_expires"]}' if r.get("cert_expires") else None,
+                cached_text(r["cached_at"], "probed") if r.get("cached_at") else None]   # 3.5.80
         rows.append((host, " · ".join(b for b in bits if b)))
     return [("kv", rows)] if rows else [("note", "Mail servers are probed on port 25 only with the Deep option.")]
 
@@ -2340,9 +2354,21 @@ def _ev_change_password(G):
                ("A made-up /.well-known/ address answered", c.get("control_status")))
 
 
+def _cached_suffix(h, host):
+    """3.5.80: ' (from cache (checked ...))' when this nameserver's
+    behaviour came from the shared cache."""
+    at = (h.get("behaviour_cached") or {}).get(host)
+    if not at:
+        return ""
+    from .audit_checks import cached_text
+    return f" ({cached_text(at, 'checked')})"
+
+
 def _ev_ns_tcp(G):
-    tcp = G("ns_health").get("tcp") or {}
-    return _list("Answers over TCP, by nameserver", [f"{h}: {'yes' if ok else 'no'}" for h, ok in tcp.items()])
+    h = G("ns_health")
+    tcp = h.get("tcp") or {}
+    return _list("Answers over TCP, by nameserver",
+                 [f"{ns}: {'yes' if ok else 'no'}{_cached_suffix(h, ns)}" for ns, ok in tcp.items()])
 
 
 _EDNS_WORDS = {"ok": "correct", "no_answer": "no answer to an EDNS query", "no_edns": "answers without EDNS",
@@ -2351,8 +2377,10 @@ _EDNS_WORDS = {"ok": "correct", "no_answer": "no answer to an EDNS query", "no_e
 
 
 def _ev_ns_edns(G):
-    edns = G("ns_health").get("edns") or {}
-    return _list("EDNS, by nameserver", [f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in edns.items()])
+    h = G("ns_health")
+    edns = h.get("edns") or {}
+    return _list("EDNS, by nameserver", [f"{ns}: {_EDNS_WORDS.get(o, o)}{_cached_suffix(h, ns)}"
+                                         for ns, o in edns.items()])
 
 
 def _ev_dnssec_sigs(G):
