@@ -291,7 +291,7 @@ def _render_top_bar_html(data, domain, example=False):
     """
     deep = bool(data.results.get("_scan", {}).get("deep", False))
     md_href, html_href = _download_hrefs(domain, deep, example)
-    checked = " checked" if deep and not example else ""
+    checked = " checked"            # 3.5.77: Deep is on by default everywhere
     # The example's domain is fictional: no "from", so the form is a plain
     # audit of whatever is typed.
     from_field = ("" if example else

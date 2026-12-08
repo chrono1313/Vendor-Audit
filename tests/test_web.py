@@ -578,3 +578,13 @@ def test_learn_audit_bars_3_5_71():
     for path in ["/learn/", "/learn/checks-and-ratings"] + [f"/learn/{s}" for s in learn.PAGES]:
         body = _request("GET", path).text
         check('action="/audit"' in body and 'name="deep" value="1"' in body, f"{path}: audit bar with Deep checks")
+
+
+def test_deep_ticked_by_default_3_5_77():
+    """3.5.77: every audit form starts with Deep ticked."""
+    from fastapi.testclient import TestClient
+    from vendor_audit.web import app as webapp, example, learn
+    client = TestClient(webapp.app)
+    for path in ("/", "/learn/", learn.CHECKS_PATH, "/learn/dmarc", example.PATH):
+        page = client.get(path).text
+        check('name="deep" value="1" checked' in page, f"Deep ticked on {path}")

@@ -33,8 +33,8 @@ and as a formatted page wherever Markdown is shown. The web page (`.html`)
 is a saved copy of the report page that works offline, with its filters
 and check details, and makes no network requests when opened.
 
-The **Deep** checkbox adds DANE, the STARTTLS check on mail servers and a
-read of the home page, for 3–5 extra seconds. SSL Labs grades (`--ssl`) and
+The **Deep** checkbox, ticked by default, adds DANE, the STARTTLS check on
+mail servers and a read of the home page, for 3–5 extra seconds. SSL Labs grades (`--ssl`) and
 bulk mode (`--file`) are command-line only: the SSL Labs Terms of Use don't
 permit exposing their API on a public website, and bulk mode is meant for
 generating a CSV of many domains.
