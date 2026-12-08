@@ -89,6 +89,30 @@
   .hint.hint-noscript { margin-top: 0.6rem; }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
+
+  /* 3.5.75: live progress, filled in by the script below. Hidden until the
+     first status answer, so fast audits never show it. */
+  .steps {
+    list-style: none;
+    margin: 1.2rem auto 0;
+    padding: 0.7rem 0.9rem;
+    max-width: 420px;
+    text-align: left;
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    font-size: 0.9rem;
+  }
+  .steps li { display: grid; grid-template-columns: 1.3rem 1fr; padding: 0.18rem 0; color: var(--muted); }
+  .steps li::before { content: "\25CB"; color: var(--border); }
+  .steps li.running { color: var(--fg); }
+  .steps li.running::before { content: "\25CF"; color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .steps li.done::before { content: "\2713"; color: #8fd18f; }
+  .steps .note { grid-column: 2; font-size: 0.82rem; color: #e0c27a; }
+  .elapsed { color: var(--muted); font-size: 0.82rem; margin: 0.5rem 0 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse, .steps li.running::before { animation: none; }
+  }
 </style>
 </head>
 <body>
@@ -112,6 +136,8 @@
   <span class="pulse" aria-hidden="true"></span>
   Auditing <strong>{{ display_domain }}</strong>&hellip;
 </p>
+<ol class="steps" id="steps" hidden aria-label="Audit progress" data-status="{{ status_url }}"></ol>
+<p class="elapsed" id="elapsed" hidden></p>
 <p class="hint">Most audits complete in 1&ndash;3 seconds. Deep scans take ~5 seconds. Hosts that drop packets may take up to 15 seconds before partial results appear.</p>
 <noscript>
 <p class="hint hint-noscript">
@@ -119,5 +145,54 @@
 </p>
 </noscript>
 </main>
+<script>
+(function () {
+  "use strict";
+  var list = document.getElementById("steps");
+  var clock = document.getElementById("elapsed");
+  if (!list || !window.fetch || !window.JSON) { return; }
+  var url = list.getAttribute("data-status");
+  var busy = false;
+  function show(data) {
+    if (!data || !data.lines || !data.lines.length) {
+      if (data && data.state === "queued") {
+        clock.textContent = "Waiting for a free scanner\u2026";
+        clock.hidden = false;
+      }
+      return;
+    }
+    var items = [];
+    for (var i = 0; i < data.lines.length; i++) {
+      var line = data.lines[i];
+      var li = document.createElement("li");
+      li.className = line.state;
+      var label = document.createElement("span");
+      label.textContent = line.label;
+      li.appendChild(label);
+      if (line.note) {
+        var note = document.createElement("span");
+        note.className = "note";
+        note.textContent = line.note;
+        li.appendChild(note);
+      }
+      items.push(li);
+    }
+    list.replaceChildren.apply(list, items);
+    list.hidden = false;
+    clock.textContent = "Elapsed: " + Math.floor(data.elapsed || 0) + " s";
+    clock.hidden = false;
+  }
+  function poll() {
+    if (busy) { return; }
+    busy = true;
+    fetch(url, {cache: "no-store", credentials: "same-origin"})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { busy = false; show(d); })
+      .catch(function () { busy = false; });
+  }
+  // Most audits finish in a second or two; the list appears only after that.
+  setTimeout(function () { poll(); setInterval(poll, 1000); }, 1200);
+})();
+</script>
 </body>
 </html>

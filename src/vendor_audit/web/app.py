@@ -48,10 +48,13 @@ import asyncio
 import base64
 import functools
 import hashlib
+import json
 import logging
 import multiprocessing
 import os
 import re
+import secrets
+import tempfile
 import time
 import zlib
 from concurrent.futures import ProcessPoolExecutor
@@ -59,7 +62,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
@@ -68,6 +71,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .. import audit, audit_checks, audit_txt_report, netguard
+from .. import progress as audit_progress
 from . import example, learn, render_html
 from .validate import ValidationError, validate_domain_input
 
@@ -129,6 +133,14 @@ AUDIT_TIMEOUT_S = int(os.environ.get("VENDOR_AUDIT_TIMEOUT_S", "35"))
 # runs a full audit.
 LIMIT_AUDIT = os.environ.get("VENDOR_AUDIT_LIMIT_AUDIT", "3/10seconds")
 LIMIT_FORM  = os.environ.get("VENDOR_AUDIT_LIMIT_FORM",  "60/minute")
+# 3.5.75: the waiting page asks for its progress once a second.
+LIMIT_STATUS = os.environ.get("VENDOR_AUDIT_LIMIT_STATUS", "300/minute")
+
+# 3.5.75: where workers write their progress notes for the waiting page.
+# Under the systemd unit (PrivateTmp=yes) this is the service's own /tmp,
+# shared by the web process and its workers.
+PROGRESS_DIR = os.environ.get("VENDOR_AUDIT_PROGRESS_DIR") or os.path.join(
+    tempfile.gettempdir(), "vendor-audit-progress")
 
 # When True, the app trusts the X-Forwarded-For / CF-Connecting-IP headers.
 # This must be True in production (cloudflared sends connections from
@@ -381,6 +393,12 @@ limiter = Limiter(key_func=_client_ip)
 async def lifespan(app: FastAPI):
     """Spin up the process pool on startup, shut it down on exit."""
     log.info("starting process pool with %d workers", WORKERS)
+    # 3.5.75: the waiting page's progress notes. Without the directory,
+    # workers skip the notes and the waiting page shows what it does today.
+    try:
+        os.makedirs(PROGRESS_DIR, mode=0o700, exist_ok=True)
+    except OSError as exc:
+        log.warning("no progress directory %s: %s", PROGRESS_DIR, exc)
     # max_tasks_per_child recycles each worker process after this many
     # audits, capping any per-process state buildup. The audit's
     # deadline path can leak threads (sockets stuck on blackholing
@@ -415,7 +433,7 @@ def _worker_init(ripe_slots) -> None:
     audit_checks.set_ripe_slots(ripe_slots)
 
 
-def _worker_audit(domain: str, *, deep: bool = False) -> dict:
+def _worker_audit(domain: str, *, deep: bool = False, progress_id: str | None = None) -> dict:
     """Top-level function for the process pool. Must be picklable.
 
     safe_run_audit handles the per-worker config setters (set_deep,
@@ -426,7 +444,8 @@ def _worker_audit(domain: str, *, deep: bool = False) -> dict:
     """
     netguard.install()          # already done by the pool initializer; cheap and idempotent
     try:
-        return audit.safe_run_audit(domain, deep=deep)
+        path = _progress_path(progress_id) if progress_id else None
+        return audit.safe_run_audit(domain, deep=deep, progress_path=path)
     finally:
         # 3.5.7: nothing this audit opened stays open once it has returned:
         # connections a check's deadline cut off, and idle keep-alive ones
@@ -614,6 +633,17 @@ def _style_hashes() -> str:
 _STYLE_SRC = f"style-src 'self' {_style_hashes()}"
 
 
+def _loading_script_hash() -> str:
+    """3.5.75: the waiting page's one inline <script>, allowed by its hash.
+    Inline, so the page loads nothing more and the result request starts
+    exactly as soon as before."""
+    with open(os.path.join(_TEMPLATE_DIR, "loading.html"), encoding="utf-8") as fh:
+        blocks = re.findall(r"<script>(.*?)</script>", fh.read(), re.S)
+    return " ".join("'sha256-" + base64.b64encode(hashlib.sha256(b.encode("utf-8")).digest()).decode() + "'"
+                    for b in blocks)
+_LOADING_SCRIPT = _loading_script_hash()
+
+
 @functools.lru_cache(maxsize=1)
 def front_page_figures():
     """3.5.53: the headline numbers on the front page, from the code itself:
@@ -689,6 +719,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # covers (developers.cloudflare.com/web-analytics/faq/).
         if is_result_page:
             script_src = f"script-src 'self' {CF_BEACON_HASH}"
+        elif path in ("/audit", "/audit/") and _LOADING_SCRIPT:
+            script_src = f"script-src {_LOADING_SCRIPT} {CF_BEACON_HASH}"   # 3.5.75
         else:
             script_src = f"script-src {CF_BEACON_HASH}"
 
@@ -957,19 +989,26 @@ async def audit_get(
         result_url += "&fresh=1"
     if deep:
         result_url += "&deep=1"
+    # 3.5.75: a random token ties this page's status requests to the audit
+    # the result request starts (or joins). It names no domain.
+    token = secrets.token_urlsafe(12)
+    result_url += f"&p={token}"
     return templates.TemplateResponse(
         request=request,
         name="loading.html",
         context={
             "display_domain": domain.strip(),
             "result_url": result_url,
+            "status_url": f"/progress?p={token}",
         },
+        # Each copy carries its own token, so no cache may keep or share it.
+        headers={"Cache-Control": "no-store"},
     )
 
 
 @app.get("/audit/result", include_in_schema=False)
 @limiter.limit(LIMIT_AUDIT)
-async def audit_result(request: Request, domain: str = "", fresh: int = 0, deep: int = 0):
+async def audit_result(request: Request, domain: str = "", fresh: int = 0, deep: int = 0, p: str = ""):
     """Actual audit-running endpoint. Renders the result page.
 
     Shape: same as the old /audit GET — validate, run audit, render.
@@ -990,11 +1029,38 @@ async def audit_result(request: Request, domain: str = "", fresh: int = 0, deep:
     if not domain or not domain.strip():
         return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
     return await _run_audit_and_render(request, domain,
-                                        fresh=bool(fresh), deep=bool(deep))
+                                        fresh=bool(fresh), deep=bool(deep),
+                                        progress_token=p if _TOKEN_RE.fullmatch(p or "") else None)
+
+
+@app.get("/progress", include_in_schema=False)
+@limiter.limit(LIMIT_STATUS)
+async def audit_status(request: Request, p: str = ""):
+    """3.5.75: the waiting page's progress, as JSON.
+
+    {"state": "waiting"} until the result request has started or joined an
+    audit (or when it was answered from the cache); {"state": "queued"}
+    while the audit waits for a free worker; otherwise the lines to show.
+    Reads one small file. Never cached.
+    """
+    headers = {"Cache-Control": "no-store"}
+    entry = _tokens.get(p) if _TOKEN_RE.fullmatch(p or "") else None
+    if entry is None or time.monotonic() - entry[3] > TOKEN_TTL_S:
+        return JSONResponse({"state": "waiting"}, headers=headers)
+    job_id, deep, domain, since = entry
+    try:
+        with open(_progress_path(job_id), encoding="utf-8") as fh:
+            snap = json.load(fh)
+    except (OSError, ValueError):
+        state = "queued" if time.monotonic() - since > 1 else "waiting"
+        return JSONResponse({"state": state}, headers=headers)
+    return JSONResponse({"state": "running", "elapsed": audit_progress.elapsed_now(snap),
+                         "lines": audit_progress.lines(snap, domain, deep)}, headers=headers)
 
 
 async def _run_audit_and_render(request: Request, domain: str, *,
-                                 fresh: bool = False, deep: bool = False):
+                                 fresh: bool = False, deep: bool = False,
+                                 progress_token: str | None = None):
     """Shared audit→render flow used by both POST and GET /audit.
 
     Returns:
@@ -1094,7 +1160,7 @@ async def _run_audit_and_render(request: Request, domain: str, *,
     )
 
     envelope = await _run_audit_shared(
-        request.app.state.pool, validated.domain, deep=deep)
+        request.app.state.pool, validated.domain, deep=deep, progress_token=progress_token)
 
     if envelope["ok"]:
         body = render_html.render_result(envelope)
@@ -1305,7 +1371,7 @@ async def robots():
     authoritative longer than they are. (Before going public this was
     "Disallow: /", as the handoff specified.)
     """
-    return PlainTextResponse(content=f"User-agent: *\nDisallow: /audit\nSitemap: {learn.SITE}/sitemap.xml\n")
+    return PlainTextResponse(content=f"User-agent: *\nDisallow: /audit\nDisallow: /progress\nSitemap: {learn.SITE}/sitemap.xml\n")
 
 
 # ── security.txt (RFC 9116) ──────────────────────────────────────────────────
@@ -1438,23 +1504,60 @@ async def result_js():
 # <domain>::deep.
 _inflight: dict[str, asyncio.Future] = {}
 
+# 3.5.75: live progress for the waiting page. Each audit run gets a random
+# job id, and its worker writes notes to PROGRESS_DIR/<job id>.json. Each
+# waiting page gets a random token (see the /audit route); the result
+# request maps its token to the job it starts or joins. Tokens expire after
+# TOKEN_TTL_S, and a job's file is deleted when its audit ends.
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{16,32}")
+TOKEN_TTL_S = 180
+_job_of_key: dict[str, str] = {}
+_tokens: dict[str, tuple] = {}          # token -> (job id, deep, domain, monotonic time)
+
+
+def _progress_path(job_id: str) -> str:
+    return os.path.join(PROGRESS_DIR, f"{job_id}.json")
+
+
+def _remember_token(token: str, job_id: str, deep: bool, domain: str) -> None:
+    now = time.monotonic()
+    if len(_tokens) > 1000:
+        for t in [t for t, v in _tokens.items() if now - v[3] > TOKEN_TTL_S]:
+            _tokens.pop(t, None)
+    _tokens[token] = (job_id, deep, domain, now)
+
 
 async def _run_audit_shared(pool: ProcessPoolExecutor, domain: str,
-                            *, deep: bool = False) -> dict:
+                            *, deep: bool = False, progress_token: str | None = None) -> dict:
     """_run_audit_in_pool, shared with any request already auditing `domain`."""
     key = domain + ("::deep" if deep else "")
     task = _inflight.get(key)
+    joined = key
     if task is None and not deep:
-        task = _inflight.get(domain + "::deep")
+        joined = domain + "::deep"
+        task = _inflight.get(joined)
     if task is not None:
         log.info("audit joined a run in progress: domain=%r%s", domain, " deep=1" if deep else "")
+        job_id = _job_of_key.get(joined)
+        if progress_token and job_id:
+            _remember_token(progress_token, job_id, joined.endswith("::deep"), domain)
     else:
-        task = asyncio.ensure_future(_run_audit_in_pool(pool, domain, deep=deep))
+        job_id = secrets.token_hex(12)
+        _job_of_key[key] = job_id
+        if progress_token:
+            _remember_token(progress_token, job_id, deep, domain)
+        task = asyncio.ensure_future(_run_audit_in_pool(pool, domain, deep=deep, progress_id=job_id))
         _inflight[key] = task
 
-        def _done(t, key=key):
+        def _done(t, key=key, job_id=job_id):
             if _inflight.get(key) is t:
                 del _inflight[key]
+            if _job_of_key.get(key) == job_id:
+                del _job_of_key[key]
+            try:
+                os.remove(_progress_path(job_id))
+            except OSError:
+                pass
         task.add_done_callback(_done)
     # shield: a visitor who closes the tab cancels their own request, not
     # the audit other requests are waiting for.
@@ -1462,7 +1565,7 @@ async def _run_audit_shared(pool: ProcessPoolExecutor, domain: str,
 
 
 async def _run_audit_in_pool(pool: ProcessPoolExecutor, domain: str,
-                              *, deep: bool = False) -> dict:
+                              *, deep: bool = False, progress_id: str | None = None) -> dict:
     """Submit the audit to the worker pool with a wall-clock cap.
 
     Returns the safe_run_audit envelope. On wall-clock timeout we
@@ -1477,7 +1580,7 @@ async def _run_audit_in_pool(pool: ProcessPoolExecutor, domain: str,
     loop = asyncio.get_running_loop()
     started_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     started_mono = time.monotonic()
-    submit = functools.partial(_worker_audit, domain, deep=deep)
+    submit = functools.partial(_worker_audit, domain, deep=deep, progress_id=progress_id)
     future = loop.run_in_executor(pool, submit)
     try:
         return await asyncio.wait_for(future, timeout=AUDIT_TIMEOUT_S)

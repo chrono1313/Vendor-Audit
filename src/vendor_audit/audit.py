@@ -62,6 +62,7 @@ import idna
 AUDIT_WALL_DEADLINE_S = 15
 
 from . import audit_checks
+from . import progress as _progress_mod
 from .audit_checks import (
     analyze_csp,
     check_caa,
@@ -107,7 +108,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.74"
+__version__ = "3.5.75"
 
 log = logging.getLogger(__name__)
 
@@ -310,6 +311,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # 3.5.73: note which requests to the site are answered or dropped.
     watched = _site_hosts(web_host)
     audit_checks.watch_site(watched, reset=True)
+    _progress.start("redirect")                 # 3.5.75: for the waiting page
     t = time.monotonic()
     # Hard-timeout check_redirect so it can't eat the audit's whole
     # budget on a blackholing host. check_redirect tries https:// then
@@ -351,6 +353,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
             ),
         }
     check_timings["redirect"] = round(time.monotonic() - t, 3)
+    _progress.done("redirect")
 
     # Annotate the redirect envelope with the www-fallback flag so the
     # renderers can explain WHY web checks targeted www when the user
@@ -477,12 +480,15 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # Each check is wrapped in a timer so we can attribute slow wall-time
     # to specific network calls (RIPEstat, hstspreload.org, security.txt
     # candidates, etc.). The wrapper returns (result, elapsed_s, exc).
-    def _timed(fn, target):
+    def _timed(fn, target, key):
         t0 = time.monotonic()
+        _progress.start(key)
         try:
             return fn(target), time.monotonic() - t0, None
         except Exception as e:
             return None, time.monotonic() - t0, e
+        finally:
+            _progress.done(key)
 
     pool_t0 = time.monotonic()
     partial_envelope_reason = None
@@ -499,8 +505,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # because the next audit creates its own pool. The worker process
     # itself eventually recycles, capping the leak.
     ex = ThreadPoolExecutor(max_workers=len(all_checks))
+    _progress.plan([key for key, _fn, _t in all_checks], "pool")
     try:
-        futures = {ex.submit(_timed, fn, target): key for key, fn, target in all_checks}
+        futures = {ex.submit(_timed, fn, target, key): key for key, fn, target in all_checks}
         try:
             for future in as_completed(futures, timeout=AUDIT_WALL_DEADLINE_S):
                 key = futures[future]
@@ -647,19 +654,23 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         if post_pool_jobs:
             # Use a zero-arg timed wrapper since these callables don't take
             # a target argument (we baked it into the lambda above).
-            def _timed_call(fn):
+            def _timed_call(fn, key):
                 t0 = time.monotonic()
+                _progress.start(key)
                 try:
                     return fn(), time.monotonic() - t0, None
                 except Exception as e:
                     return None, time.monotonic() - t0, e
+                finally:
+                    _progress.done(key)
 
             # Manual pool management instead of `with` — same reason as
             # the main pool above: don't block on stuck threads after
             # the deadline trips.
             pp_ex = ThreadPoolExecutor(max_workers=len(post_pool_jobs))
             try:
-                pp_futs = {pp_ex.submit(_timed_call, fn): key for key, fn in post_pool_jobs}
+                _progress.plan([key for key, _fn in post_pool_jobs], "post")
+                pp_futs = {pp_ex.submit(_timed_call, fn, key): key for key, fn in post_pool_jobs}
                 # Post-pool deadline: half the main pool's budget, with
                 # a 3-second floor since these jobs are individually fast
                 # and we don't need much. Without this, mta_sts_policy on
@@ -813,6 +824,11 @@ class _ResolutionError(Exception):
     """Internal marker — domain doesn't resolve to anything."""
 
 
+# 3.5.75: where run_audit notes its progress; a no-op unless the web
+# waiting page is watching (safe_run_audit's progress_path).
+_progress = _progress_mod.NULL
+
+
 def safe_run_audit(
     domain: str,
     *,
@@ -820,6 +836,7 @@ def safe_run_audit(
     http_timeout: int = 5,
     dns_server: Optional[str] = None,
     ssl_active: bool = False,
+    progress_path: Optional[str] = None,
 ) -> dict:
     """Run an audit and ALWAYS return the {ok, error, ...} envelope.
 
@@ -881,7 +898,18 @@ def safe_run_audit(
             audit_checks.set_dns_server(dns_server)
 
         # 3. Run the audit
-        outcome = run_audit(normalized, ssl_active=ssl_active)
+        # 3.5.75: progress notes for the web waiting page, when it asked.
+        global _progress
+        if progress_path:
+            try:
+                _progress = _progress_mod.Progress(progress_path)
+            except (OSError, RuntimeError):
+                _progress = _progress_mod.NULL
+        try:
+            outcome = run_audit(normalized, ssl_active=ssl_active)
+        finally:
+            _progress.close()
+            _progress = _progress_mod.NULL
 
         # 4. Detect "domain doesn't resolve" — distinct from internal
         # errors because it's a normal user-facing outcome, not a bug.
