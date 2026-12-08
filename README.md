@@ -56,8 +56,9 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 127 checks in one to two seconds, and `--deep` adds 19 more
-and 3–5 seconds. In bulk mode (`--file`) domains are audited 10 at a time, so
+A default run makes 127 checks in one to two seconds. `--deep` adds 19 more
+checks. They run alongside the others, so they add little time unless a mail
+server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
 it runs one domain at a time and adds 1–2 minutes per domain, because SSL
 Labs runs the assessment on its own servers. See
@@ -369,7 +370,8 @@ positive rate on bot-mitigated sites:
   labels)
 
 Default-mode runs typically complete in 1–3 seconds per domain. `--deep` adds
-3–5 seconds depending on MX count and server responsiveness.
+19 more checks. They run alongside the others, so they add little time unless
+a mail server is slow to answer.
 
 ### SSL Labs
 

@@ -933,9 +933,8 @@ async def audit_get(
     return the same cached page.
 
     deep=1 enables --deep-mode checks (DANE, STARTTLS-MX, page parse).
-    The form's optional checkbox sends this; it adds 3-5 seconds and
-    is opt-in to keep the default audit fast. The flag is forwarded
-    through to /audit/result and contributes to the cache key, so
+    The form's checkbox sends this (ticked by default since 3.5.77). The
+    flag is forwarded through to /audit/result and contributes to the cache key, so
     deep and non-deep results don't poison each other's cache.
 
     Rate-limited under LIMIT_FORM (60/min) since this endpoint does no
