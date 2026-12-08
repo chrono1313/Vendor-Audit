@@ -267,13 +267,13 @@ def test_proxies_dashboards_webmail_bind():
         return r
     import dns.rdataclass
     import dns.flags
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: ["192.0.2.53"] if t == "A" else []), \
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw: ["192.0.2.53"] if t == "A" else []), \
          mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
          mock.patch.object(ac.dns.query, "tcp", side_effect=fake_udp), \
          mock.patch.object(ac, "_is_public_ip", return_value=True):
         h = ac.check_ns_health("example.com", ns_list=["ns1.example.com"])
     check(h.get("versions") == {"ns1.example.com": "9.9.4-RedHat-9.9.4-74.el7_6.1"}, f"version.bind read: {h}")
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: ["10.0.0.53"] if t == "A" else []), \
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw: ["10.0.0.53"] if t == "A" else []), \
          mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
          mock.patch.object(ac.dns.query, "tcp", side_effect=fake_udp):
         h = ac.check_ns_health("example.com", ns_list=["ns1.example.com"])

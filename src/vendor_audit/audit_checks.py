@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.73"
+__version__ = "3.5.74"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -785,6 +785,44 @@ def resolve(name, rtype, lifetime=None, canonical=None):
         # sharing this thread-local resolver aren't affected.
         if lifetime is not None:
             resolver.lifetime = saved_lifetime
+
+
+# ── The zone a name is in (3.5.74) ──────────────────────────────────────────
+# NS, SOA, DNSKEY, DS, CDS and NSEC3PARAM exist only at the top of a zone
+# (its apex). A name inside a zone, such as douglasor.myseniorcenter.net in
+# the myseniorcenter.net zone, has none of them, so asking for them at that
+# name returned nothing and the audit rated it as having one nameserver.
+_ZONE_TTL_S = 60
+_zone_lock = threading.Lock()
+_zone_cache: dict = {}
+
+
+def zone_apex(domain):
+    """The zone `domain` is in: `domain` itself when it has NS records, else
+    the nearest enclosing name that does. None when a lookup failed or no
+    name answered, so callers keep `domain`. A name that is a CNAME isn't
+    a zone apex (RFC 1034 §3.6.2: a CNAME can't have other records)."""
+    name = (domain or "").rstrip(".").lower()
+    now = time.monotonic()
+    with _zone_lock:
+        hit = _zone_cache.get(name)
+        if hit and now - hit[1] < _ZONE_TTL_S:
+            return hit[0]
+    labels, apex = name.split("."), None
+    for i in range(len(labels) - 1):
+        cand = ".".join(labels[i:])
+        canon: list = []
+        ns = resolve(cand, "NS", canonical=canon)
+        if resolve_error(ns):
+            break
+        if ns and (not canon or canon[0] == cand):
+            apex = cand
+            break
+    with _zone_lock:
+        if len(_zone_cache) > 1000:
+            _zone_cache.clear()
+        _zone_cache[name] = (apex, now)
+    return apex
 
 
 def resolve_error(records):
@@ -2170,8 +2208,10 @@ def check_ns_soa(domain):
     RFC 1034 §4.1 recommends at least two nameservers for redundancy.
     SOA serial is informational — useful for change tracking.
     """
-    ns_records  = resolve(domain, "NS")
-    soa_records = resolve(domain, "SOA")
+    # 3.5.74: the zone's nameservers when `domain` is a name inside a zone.
+    zone = zone_apex(domain) or domain
+    ns_records  = resolve(zone, "NS")
+    soa_records = resolve(zone, "SOA")
 
     ns_err  = resolve_error(ns_records)
     soa_err = resolve_error(soa_records)
@@ -2204,6 +2244,8 @@ def check_ns_soa(domain):
         "ns_error":      ns_err,
         "soa":           soa,
         "soa_error":     soa_err,
+        "zone":          zone,          # 3.5.74
+        "name":          domain.rstrip(".").lower(),
     }
 
 
@@ -2250,6 +2292,8 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                       both sides of a zone cut should list the same NS
                       records), or {"error"} when it couldn't be read
     """
+    # 3.5.74: probe the zone the name is in; its servers answer for the zone.
+    domain = zone_apex(domain) or domain
     # Get the NS list to probe. Caller can pre-supply (saves a DNS query
     # when check_ns_soa already ran in this audit) or we fetch it ourselves.
     if ns_list is None:
@@ -3110,7 +3154,9 @@ def check_infra_routing(domain):
            "mx": {"hosts": {}, "lookups": [], "error": None, "total": 0, "unchecked": 0},
            "max_lookups": _INFRA_MAX_LOOKUPS}
 
-    ns = resolve(domain, "NS")
+    # 3.5.74: nameservers are the zone's; MX records belong to the name.
+    out["ns"]["zone"] = zone_apex(domain) or domain
+    ns = resolve(out["ns"]["zone"], "NS")
     if resolve_error(ns):
         out["ns"]["error"] = resolve_error(ns)
         ns = []
@@ -3312,12 +3358,17 @@ def check_dnssec(domain):
     result = {
         "tld":    {"signed": False, "tld": None, "error": None},
         "domain": {"dnskey": False, "ad_flag": False, "error": None},
+        "name":   domain.rstrip(".").lower(),     # 3.5.74
     }
 
     parts = domain.split(".")
     tld = parts[-1] if len(parts) >= 2 else domain
     result["tld"]["tld"] = tld
     ns = _dns_server or "8.8.8.8"
+    # 3.5.74: keys, DS, CDS and NSEC3PARAM live at the zone's apex; the AD
+    # flag is read for the name itself.
+    name, zone = domain, zone_apex(domain) or domain
+    result["domain"]["zone"] = zone
 
     def _check_tld():
         resp = udp_query(tld, dns.rdatatype.DNSKEY, ns)
@@ -3330,7 +3381,7 @@ def check_dnssec(domain):
         return {"signed": has_dnskey or bool(resp.flags & dns.flags.AD)}
 
     def _check_domain_dnskey():
-        records = resolve(domain, "DNSKEY")
+        records = resolve(zone, "DNSKEY")
         if records and not resolve_error(records):
             # "flags protocol algorithm key" — keep the algorithm numbers.
             algs = set()
@@ -3362,7 +3413,7 @@ def check_dnssec(domain):
         # 3.5.12: the digest types of the DS records in the parent zone
         # ("key tag, algorithm, digest type, digest"). RFC 8624 §3.3 and
         # RFC 9905: SHA-1 (1) and GOST (3) must not be used for new DS.
-        records = resolve(domain, "DS", lifetime=3.0)
+        records = resolve(zone, "DS", lifetime=3.0)
         if resolve_error(records):
             return
         types = set()
@@ -3375,8 +3426,8 @@ def check_dnssec(domain):
     def _check_cds():
         # 3.5.59: CDS/CDNSKEY (RFC 7344, RFC 8078) ask the parent to set
         # the DS record to match; algorithm 0 asks it to remove DNSSEC.
-        cds = resolve(domain, "CDS", lifetime=3.0)
-        cdnskey = resolve(domain, "CDNSKEY", lifetime=3.0)
+        cds = resolve(zone, "CDS", lifetime=3.0)
+        cdnskey = resolve(zone, "CDNSKEY", lifetime=3.0)
         if resolve_error(cds) or resolve_error(cdnskey):
             return
         if not cds and not cdnskey:
@@ -3392,7 +3443,7 @@ def check_dnssec(domain):
         # 3.5.35 (RFC 9276): a zone signed with NSEC3 publishes NSEC3PARAM
         # at its apex ("hash-algorithm flags iterations salt"); one signed
         # with NSEC doesn't. nsec3 None: NSEC. Absent: not determined.
-        records = resolve(domain, "NSEC3PARAM", lifetime=3.0)
+        records = resolve(zone, "NSEC3PARAM", lifetime=3.0)
         if resolve_error(records):
             return
         if not records:
@@ -7570,7 +7621,7 @@ def _refine_iis_finding(finding: dict, tls_result: dict | None) -> dict:
                 "(Schannel TLS 1.3 is officially supported on Server 2022 "
                 "and later only)"
             )
-        elif tls_ver in ("TLSv1.2", "TLSv1.1", "TLSv1.0"):
+        elif tls_ver in ("TLSv1.2", "TLSv1.1", "TLSv1", "TLSv1.0"):
             finding["underlying_os"] = (
                 "Windows Server 2016 or 2019 (no TLS 1.3 negotiated)"
             )
@@ -9992,7 +10043,8 @@ def _collect_outcomes(results):
     # ── Nameserver count ──────────────────────────────────────────────────────
     ns_soa = results.get("ns_soa", {})
     ns_count = ns_soa.get("ns_count", 0)
-    if not ns_soa.get("ns_error"):
+    # 3.5.74: none found is not rated; "single" means exactly one.
+    if not ns_soa.get("ns_error") and ns_count:
         min_ns = _THRESH.get("min_nameservers", 2)
         _p("Nameserver count", "two_or_more" if ns_count >= min_ns else "single")
 
@@ -10173,7 +10225,8 @@ def _collect_outcomes(results):
                         return "tls_1_3"
                     if ver in ("TLSV1.2",):
                         return "tls_1_2"
-                    if ver in ("TLSV1.1", "TLSV1.0", "SSLV3", "SSLV2"):
+                    # 3.5.74: Python names TLS 1.0 "TLSv1".
+                    if ver in ("TLSV1.1", "TLSV1", "TLSV1.0", "SSLV3", "SSLV2"):
                         return "tls_legacy"
                     # No error AND no TLS version: treat as unprobed
                     # (shouldn't happen in practice — smtplib gives one

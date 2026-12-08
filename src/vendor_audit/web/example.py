@@ -98,7 +98,9 @@ def results(now: datetime | None = None) -> dict:
         "cert_aki": "00B529F22D8E6F31E89B4CAD783EFADCE90CD1D2",      # Let's Encrypt R12 (CCADB)
         "cipher": "TLS_AES_256_GCM_SHA384", "forward_secrecy": True,
     }
-    error_page = {"outcome": "custom_404"}
+    # 3.5.74: the fields the real check returns, so the card shows them.
+    error_page = {"outcome": "custom_404", "status": 404, "detected": None, "version": None, "banner": None,
+                  "probe_url": f"https://{d}/vendor-audit-probe-3f9c2a71b0d44e1e", "error": None}
     today = _day(now)
     r = {
         # ── Email ──
@@ -194,7 +196,8 @@ def results(now: datetime | None = None) -> dict:
         "error_page": error_page,
         "change_password": {"outcome": "missing", "status": 404, "location": None, "control_status": 404, "error": None},
         "gpc": {"outcome": "missing", "status": 404, "gpc": None, "error": None},          # 3.5.67
-        "cors": {"outcome": "no_cors"},
+        "cors": {"outcome": "no_cors", "details": {"acao_same_origin_probe": None, "acao_attacker_probe": None,
+                                                   "acac_same_origin_probe": None, "acac_attacker_probe": None}},
         "clock": {"outcome": "in_sync", "skew_seconds": 0.4, "server_time": now.strftime("%Y-%m-%d %H:%M:%S UTC")},
         "page_signals": {"parsed": True, "sri_outcome": "external_without_sri", "mixed_outcome": "none",
                          # 3.5.68: the counts and URLs behind the SRI rating

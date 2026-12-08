@@ -1391,7 +1391,10 @@ def _ev_tls_rpt(G):
 
 def _ev_dane(G):
     d = G("dane")
-    return (_list("MX hosts with TLSA records", d.get("with_tlsa"))
+    # 3.5.74: how many MX hosts were checked, even when there were none.
+    count = d.get("mx_count")
+    return (_kv(("MX hosts checked", "none (the domain has no MX records)" if count == 0 else count))
+            + _list("MX hosts with TLSA records", d.get("with_tlsa"))
             + _list("MX hosts without TLSA records", d.get("without_tlsa")))
 
 
@@ -1437,10 +1440,18 @@ def _ev_bimi(G):
             + _code("BIMI record published", b.get("record")))
 
 
+def _zone_row(name, zone):
+    """3.5.74: ("Zone checked", ...) when the audited name is inside a zone."""
+    if zone and name and zone != name:
+        return ("Zone checked", f"{zone} ({name} is a name inside this zone)")
+    return ("Zone checked", None)
+
+
 def _ev_dnssec(G):
     d = G("dnssec")
     tld, dom = d.get("tld") or {}, d.get("domain") or {}
-    return _kv(("Parent zone", f'.{tld.get("tld")} is {"signed" if tld.get("signed") else "not signed"}'
+    return _kv(_zone_row(d.get("name"), dom.get("zone")),
+               ("Parent zone", f'.{tld.get("tld")} is {"signed" if tld.get("signed") else "not signed"}'
                 if tld.get("tld") else None),
                ("DNSKEY published", None if dom.get("error") else _yn(dom.get("dnskey"))),
                ("Answers validate (AD flag)", None if dom.get("error") else _yn(dom.get("ad_flag"))),
@@ -1459,7 +1470,10 @@ def _ev_caa(G):
 def _ev_nameservers(G):
     n = G("ns_soa")
     soa = n.get("soa") or {}
-    return (_list("Authoritative nameservers", n.get("nameservers"))
+    # 3.5.74: the zone, and how many were found, always; then the names.
+    return (_kv(_zone_row(n.get("name"), n.get("zone")),
+                ("Nameservers found", n.get("ns_count") if "ns_count" in n else None))
+            + _list("Authoritative nameservers", n.get("nameservers"))
             + _kv(("SOA primary", soa.get("primary")), ("SOA serial", soa.get("serial")),
                   ("Lookup error", n.get("ns_error"))))
 
@@ -1518,8 +1532,10 @@ def _days_from_now(iso):
     from datetime import datetime, timezone
     try:
         when = datetime.fromisoformat(iso.replace("Z", "+00:00"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, AttributeError):
         return None
+    if when.tzinfo is None:                 # 3.5.74: a date without a zone is UTC
+        when = when.replace(tzinfo=timezone.utc)
     return (when - datetime.now(timezone.utc)).days
 
 
@@ -1825,7 +1841,8 @@ def _ev_security_txt(G):
 
 def _ev_error_page(G):
     e = G("error_page")
-    return _kv(("Probe status", e.get("status")), ("Server software recognized", e.get("detected")),
+    return _kv(("Address probed", e.get("probe_url")),        # 3.5.74
+               ("Probe status", e.get("status")), ("Server software recognized", e.get("detected")),
                ("Version shown", e.get("version")), ("Banner", e.get("banner")),
                ("Error", e.get("error")))
 
@@ -1834,7 +1851,9 @@ def _ev_cors(G):
     c = G("cors")
     d = c.get("details") or {}
     return _kv(("Access-Control-Allow-Origin (same-origin request)", d.get("acao_same_origin_probe") or "not sent"),
-               ("Access-Control-Allow-Origin (foreign-origin request)", d.get("acao_attacker_probe")),
+               # 3.5.74: "not sent" too, when that request was made.
+               ("Access-Control-Allow-Origin (foreign-origin request)",
+                d.get("acao_attacker_probe") or ("not sent" if "acao_attacker_probe" in d else None)),
                ("Access-Control-Allow-Credentials", d.get("acac_attacker_probe") or d.get("acac_same_origin_probe")),
                ("Error", c.get("error")))
 
@@ -2523,9 +2542,43 @@ def evidence_for(label, results):
         if base.startswith("EOL "):
             return _ev_eol(base, results)
         builder = _EVIDENCE.get(base)
-        return builder(G) if builder else []
+        items = builder(G) if builder else []
+        # 3.5.74: never an empty "What Vendor Audit found": when the
+        # builder has nothing for this state, show the check's raw result.
+        return items or _raw_evidence(builder, G)
     except Exception:                                   # noqa: BLE001
         return []
+
+
+_G_KEYS = re.compile(r'\bG\("([a-z0-9_]+)"\)')
+
+
+def _raw_evidence(builder, G):
+    """3.5.74: the plain fields of the results a builder reads, as a last
+    resort when it found nothing to show for this state."""
+    import inspect
+    try:
+        keys = list(dict.fromkeys(_G_KEYS.findall(inspect.getsource(builder)))) if builder else []
+    except (OSError, TypeError):
+        keys = []
+    rows = []
+    for key in keys:
+        data = G(key)
+        if not isinstance(data, dict):
+            continue
+        for field, value in data.items():
+            if field.startswith("_") or value in (None, "", [], {}):
+                continue
+            if isinstance(value, bool):
+                value = "yes" if value else "no"
+            elif isinstance(value, (list, tuple)) and all(isinstance(v, (str, int, float)) for v in value):
+                value = ", ".join(str(v) for v in value[:10]) + (" …" if len(value) > 10 else "")
+            elif not isinstance(value, (str, int, float)):
+                continue
+            rows.append((field.replace("_", " ").capitalize(), value))
+    if not rows:
+        return []
+    return [("note", "The check's raw result:")] + _kv(*rows[:20])
 
 
 # ── Records ──────────────────────────────────────────────────────────────────

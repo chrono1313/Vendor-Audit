@@ -786,7 +786,7 @@ def test_infra_routing_one_round():
     addr.update({f"mx{i}.example.net": f"203.0.{110 + i}.1" for i in range(3)})
     addr6 = {"ns0.example.net": "2001:db8:1::1"}
 
-    def fake_resolve(name, rtype, lifetime=None):
+    def fake_resolve(name, rtype, lifetime=None, **_kw):
         name = name.rstrip(".")
         if rtype == "NS":
             return ns
@@ -1207,7 +1207,7 @@ def test_checks_3_5_35():
 
     # NSEC3 (RFC 9276), read from NSEC3PARAM.
     def dnssec_with(nsec3param):
-        def fake(name, rtype, lifetime=None):
+        def fake(name, rtype, lifetime=None, **_kw):
             return {"DNSKEY": ["257 3 13 AAAA"], "NSEC3PARAM": nsec3param}.get(rtype, [])
         import dns.flags
 
@@ -1529,7 +1529,7 @@ def test_ns_health_and_security_txt_speed():
                                                     "ns1.example.net. h.example.com. 7 7200 3600 1209600 3600"))
         return r
 
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: ["192.0.2.1"] if t == "A" else []), \
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw: ["192.0.2.1"] if t == "A" else []), \
          mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
          mock.patch.object(ac.dns.query, "tcp", side_effect=fake_udp), \
          mock.patch.object(ac, "_is_public_ip", return_value=True), \

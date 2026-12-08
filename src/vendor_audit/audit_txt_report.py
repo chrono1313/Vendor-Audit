@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.73"
+__version__ = "3.5.74"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -2538,6 +2538,10 @@ def _render_dns_section(data):
         parts.extend(_subheading_with_explanation("DNSSEC (RFC 4033)", "dnssec"))
         tld_d = dnssec.get("tld", {}) or {}
         dom_d = dnssec.get("domain", {}) or {}
+        # 3.5.74: keys live at the top of the zone the name is in.
+        if dom_d.get("zone") and dnssec.get("name") and dom_d["zone"] != dnssec["name"]:
+            parts.append(_para(f"{dnssec['name']} is a name inside the {dom_d['zone']} zone, so the zone's keys "
+                               "were checked.", 4))
 
         tld_label = (tld_d.get("tld") or "").upper() or "TLD"
         if tld_d.get("error"):
@@ -2656,6 +2660,10 @@ def _render_dns_section(data):
     if ns_soa:
         parts.extend(_subheading_with_explanation(
             "Nameservers (RFC 1034)", "nameservers"))
+        # 3.5.74
+        if ns_soa.get("zone") and ns_soa.get("name") and ns_soa["zone"] != ns_soa["name"]:
+            parts.append(_para(f"{ns_soa['name']} is a name inside the {ns_soa['zone']} zone, so the zone's "
+                               "nameservers were checked.", 4))
         if ns_soa.get("ns_error"):
             parts.append(_status("info",
                 f"NS lookup failed: {ns_soa['ns_error']}", check="Nameserver count"))

@@ -8,6 +8,7 @@ Run:  python3 tests/test_new_checks.py
 """
 import contextlib
 import copy
+import json
 import os
 import re
 import sys
@@ -2690,3 +2691,58 @@ def test_https_redirect_said_once_3_5_73():
     check(line(text, "PASS", "http:// redirects to HTTPS (ends at https://example.com/)"), "main line")
     check(line(text, "PASS", "The first redirect goes to HTTPS on the same host"), "first hop")
     check(line(text, "PASS", "The redirect is permanent (301)"), "permanent")
+
+
+def test_names_inside_a_zone_3_5_74():
+    """3.5.74: a name inside a zone is checked against the zone's nameservers
+    and keys, and no nameservers found is never rated as one."""
+    zone_ns = ["ns1.host.example.", "ns2.host.example."]
+
+    def fake(name, rtype, lifetime=None, canonical=None):
+        if canonical is not None:
+            canonical.append(name)
+        if rtype == "NS":
+            return zone_ns if name == "myseniorcenter.net" else []
+        if rtype == "SOA" and name == "myseniorcenter.net":
+            return ["ns1.host.example. admin.host.example. 7 3600 900 1209600 300"]
+        if rtype == "DNSKEY" and name == "myseniorcenter.net":
+            return ["257 3 13 AAAA"]
+        return []
+    ac._zone_cache.clear()
+    with mock.patch.object(ac, "resolve", side_effect=fake):
+        check(ac.zone_apex("douglasor.myseniorcenter.net") == "myseniorcenter.net", "zone found")
+        check(ac.zone_apex("myseniorcenter.net") == "myseniorcenter.net", "an apex is its own zone")
+        n = ac.check_ns_soa("douglasor.myseniorcenter.net")
+    check((n["zone"], n["ns_count"], n["soa"]["serial"]) == ("myseniorcenter.net", 2, 7), f"ns_soa: {n}")
+    from vendor_audit import audit_records as ar
+    ev = ar.evidence_for("Nameserver count", {"ns_soa": n})
+    flat = json.dumps(ev)
+    check("myseniorcenter.net (douglasor.myseniorcenter.net is a name inside this zone)" in flat
+          and "ns1.host.example" in flat and "Nameservers found" in flat, f"evidence: {flat}")
+    d = sample()
+    d["ns_soa"] = n
+    check(line(detail(d), "PASS", "2 authoritative nameservers"), "rated on the zone")
+    check("is a name inside the myseniorcenter.net zone" in " ".join(detail(d).split()), "report says which zone")
+
+    # DNSSEC keys are read at the zone.
+    ac._zone_cache.clear()
+    with mock.patch.object(ac, "resolve", side_effect=fake), mock.patch.object(ac, "udp_query", return_value=None):
+        ds = ac.check_dnssec("douglasor.myseniorcenter.net")
+    check(ds["domain"]["dnskey"] and ds["domain"]["zone"] == "myseniorcenter.net", f"dnssec: {ds}")
+    check("myseniorcenter.net (douglasor.myseniorcenter.net is a name inside this zone)" in
+          json.dumps(ar.evidence_for("DNSSEC", {"dnssec": ds})), "DNSSEC evidence names the zone")
+
+    # A CNAME isn't a zone apex, even when its target has NS records.
+    def cname(name, rtype, lifetime=None, canonical=None):
+        if canonical is not None:
+            canonical.append("target.cdn.example" if name == "shop.example.com" else name)
+        return zone_ns if rtype == "NS" and name in ("shop.example.com", "example.com") else []
+    ac._zone_cache.clear()
+    with mock.patch.object(ac, "resolve", side_effect=cname):
+        check(ac.zone_apex("shop.example.com") == "example.com", "CNAME skipped")
+
+    # Nothing found: not rated, rather than "only one".
+    d = sample()
+    d["ns_soa"] = {"nameservers": [], "ns_count": 0, "ns_error": None, "soa": None}
+    check(not [f for f in ac.assess_results(d) if f["label"] == "Nameserver count"], "zero isn't rated")
+    ac._zone_cache.clear()
