@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.85",
+  "rubric_version": "3.5.86",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -149,6 +149,8 @@
       "DANE TLSA on MX",
       "STARTTLS-MX",
       "Mail server certificates",
+      "Mail server password login",
+      "Mail client settings",
       "DKIM (common selectors)",
       "DKIM key strength",
       "DKIM testing mode",
@@ -213,6 +215,7 @@
       "HSTS max-age",
       "HSTS includeSubDomains",
       "HSTS preload",
+      "HSTS on www and apex",
       "SSL Labs grade"
     ],
     "HTTP": [
@@ -484,6 +487,10 @@
       "present": [
         "pass",
         "TLS-RPT reporting address published — you get reports when email sent to you can't be encrypted"
+      ],
+      "bad_address": [
+        "low",
+        "Your TLS-RPT record has no valid reporting address — reports can't be sent, so you won't hear when email sent to you can't be encrypted"
       ],
       "missing": [
         "low",
@@ -910,6 +917,20 @@
       "not_ready": [
         "info",
         "Not on the HSTS preload list; your HSTS header needs fixing first"
+      ]
+    },
+    "HSTS on www and apex": {
+      "sent": [
+        "pass",
+        "The other form of your domain (with or without www) sends HSTS too"
+      ],
+      "covered": [
+        "pass",
+        "Your HSTS includeSubDomains covers the www form of your domain"
+      ],
+      "missing": [
+        "medium",
+        "The other form of your domain (with or without www) doesn't send HSTS — visitors who type it can be kept on an unencrypted copy of your site"
       ]
     },
     "SSL Labs grade": {
@@ -1924,6 +1945,26 @@
       "invalid": [
         "medium",
         "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — servers following your MTA-STS policy won't deliver email to it"
+      ]
+    },
+    "Mail server password login": {
+      "none": [
+        "pass",
+        "No mail server offers password login before encryption"
+      ],
+      "before_tls": [
+        "medium",
+        "A mail server offers password login before encryption — an email app set up without encryption sends its password where anyone on the network can read it"
+      ]
+    },
+    "Mail client settings": {
+      "implicit_tls": [
+        "pass",
+        "Your DNS points email apps at connections encrypted from the start (Implicit TLS)"
+      ],
+      "starttls_only": [
+        "low",
+        "Your DNS points email apps only at connections that start unencrypted — an attacker on the network can try to stop the switch to encryption"
       ]
     },
     "Wildcard DNS": {

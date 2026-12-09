@@ -138,6 +138,18 @@ FIXTURES = {
     ("Mail server certificates", "renewal_overdue"): _set(("starttls_mx", "results"), {"mx1.mailhost.example": {
         "error": None, "tls_version": "TLSv1.3", "cert_verified": True, "cert_remaining_pct": 3.0,
         "cert_subject": "mx1.mailhost.example", "cert_issuer": "Example CA R3", "cert_expires": "2026-12-10"}}),
+    # 3.5.86
+    ("TLS-RPT", "bad_address"): _merge("tls_rpt", present=True, record="v=TLSRPTv1; rua=tlsrpt@sample-vendor.example",
+                                       rua="tlsrpt@sample-vendor.example"),
+    ("Mail client settings", "starttls_only"): _merge("mail_srv", services={
+        "_submission._tcp": [{"priority": 0, "weight": 1, "port": 587, "target": "mail.sample-vendor.example"}],
+        "_imap._tcp": [{"priority": 0, "weight": 1, "port": 143, "target": "mail.sample-vendor.example"}]}),
+    ("HSTS on www and apex", "missing"): _set(("www_apex_unified", "www_first_hsts"), ""),
+    ("HSTS on www and apex", "covered"): _all(_set(("www_apex_unified", "www_first_hsts"), ""),
+                                              _merge("hsts", includes_subdomains=True,
+                                                     header="max-age=31536000; includeSubDomains")),
+    ("Mail server password login", "before_tls"): _set(("starttls_mx", "results", "mx1.mailhost.example",
+                                                        "auth_before_tls"), ["LOGIN", "NTLM", "PLAIN"]),
     ("Mail servers on IPv6", "partial"): _set(("infra_routing", "mx", "hosts"), {
         "mx1.mailhost.example": {"v4": ["198.51.100.25"], "v6": ["2001:db8:25::1"]},
         "mx2.mailhost.example": {"v4": ["198.51.100.26"], "v6": []}}),
@@ -432,11 +444,15 @@ FIXTURES = {
         "address": "192.0.2.80" if v == 4 else "2001:db8:80::10", "rpki_status": None,
         "error": "RIPEstat timed out"}}) for v in (4, 6) for c in ("RPKI", "IRR/RIS")},
     # TLS
-    ("TLS connection", "no_tls"): _merge("tls", error="[Errno 111] Connection refused", version=None,
-                                         tls_cert_error=False, host="sample-vendor.example:443"),
-    ("TLS connection", "handshake_refused"): _merge(
-        "tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
-        tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),
+    # 3.5.86: with the www form failing too (the example's www works).
+    ("TLS connection", "no_tls"): _all(
+        _merge("tls", error="[Errno 111] Connection refused", version=None,
+               tls_cert_error=False, host="sample-vendor.example:443"),
+        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="Connection refused")),
+    ("TLS connection", "handshake_refused"): _all(
+        _merge("tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
+               tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),
+        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="TLS error")),
     ("TLS connection", "other_form_works"): _all(
         _merge("tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
                tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),

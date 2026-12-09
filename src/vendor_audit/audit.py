@@ -72,6 +72,7 @@ from .audit_checks import (
     check_cors,
     check_dane,
     check_dkim_common,
+    check_mail_srv,
     check_dmarc,
     check_dnssec,
     check_error_page,
@@ -109,7 +110,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.85"
+__version__ = "3.5.86"
 
 log = logging.getLogger(__name__)
 
@@ -153,8 +154,9 @@ _MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx"}
 # fetches the site, so it waits.
 _EARLY_WEB = frozenset({"private_addrs", "ns_health", "infra_routing", "dangling_cname", "wildcard_dns"})
 # Checks added to the pool after it starts: the redirect target's six email
-# checks and the typed domain's three mail-server checks.
-_MAX_LATER_JOBS = 9
+# checks, its nameserver and routing checks (3.5.86), and the typed domain's
+# three mail-server checks.
+_MAX_LATER_JOBS = 11
 
 
 def _partial_reason(keys, total, deadline, follow_up=False):
@@ -340,6 +342,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         ("tls_rpt", lambda d: check_tls_rpt(d)),
         ("bimi",    lambda d: check_bimi(d)),
         ("dkim",    lambda d: check_dkim_common(d)),
+        ("mail_srv", lambda d: check_mail_srv(d)),      # 3.5.86
     ]
 
     web_checks = [
@@ -557,9 +560,20 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
             ("redirect_target_tls_rpt", lambda d: check_tls_rpt(d)),
             ("redirect_target_dkim",    lambda d: check_dkim_common(d)),
         ]
+    # 3.5.86: a redirect to another registered domain also gets its own
+    # nameservers and their and its mail servers' routes checked.
+    redirect_infra_checks: list = []
+    def _org(name):
+        return audit_checks._org_domain(name) or name
+    if redirect["redirected"] and _org(audit_domain) != _org(domain):
+        redirect_infra_checks = [
+            ("redirect_target_ns_health",     lambda d: check_ns_health(d)),
+            ("redirect_target_infra_routing", lambda d: check_infra_routing(d)),
+        ]
     later_checks = (
         [(key, fn, audit_domain) for key, fn in web_checks if key not in _EARLY_WEB] +
-        [(key, fn, audit_domain) for key, fn in redirect_email_checks]
+        [(key, fn, audit_domain) for key, fn in redirect_email_checks] +
+        [(key, fn, audit_domain) for key, fn in redirect_infra_checks]
     )
 
     # ── Run the rest in parallel ─────────────────────────────────────────
@@ -579,7 +593,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     # they finish, but they don't block subsequent audits in this worker
     # because the next audit creates its own pool. The worker process
     # itself eventually recycles, capping the leak.
-    _progress.plan([key for key, _fn in redirect_email_checks])
+    _progress.plan([key for key, _fn in redirect_email_checks + redirect_infra_checks])
     handled: set = set()
 
     def _take(future):
@@ -738,6 +752,11 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                     "redirect_target_dane",
                     lambda: check_dane(audit_domain, rt_mx_entries),
                 ))
+                # 3.5.86: the redirect target's mail servers, probed like the typed domain's.
+                post_pool_jobs.append((
+                    "redirect_target_starttls_mx",
+                    lambda: check_starttls_mx(rt_mx_entries),
+                ))
 
         if post_pool_jobs:
             # Use a zero-arg timed wrapper since these callables don't take
@@ -775,7 +794,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                                 results[key] = {"parsed": False, "error": str(exc)}
                             elif key == "versioned_libs":
                                 results[key] = {"libraries": [], "any_eol": False, "error": str(exc)}
-                            elif key in ("dane", "redirect_target_dane", "starttls_mx"):
+                            elif key in ("dane", "redirect_target_dane", "starttls_mx", "redirect_target_starttls_mx"):
                                 results[key] = {"error": str(exc)}
                             else:
                                 results[key] = {"fetched": False, "error": str(exc)}

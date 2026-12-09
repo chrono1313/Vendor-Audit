@@ -47,6 +47,8 @@ _TOPIC = {
     "MTA-STS": "mta_sts", "TLS-RPT": "tls_rpt",
     "DANE TLSA on MX": "mail_transport", "STARTTLS-MX": "mail_transport",
     "Mail server certificates": "mail_transport",
+    "Mail server password login": "mail_transport",        # 3.5.86
+    "Mail client settings": "mail_transport",              # 3.5.86
     "DKIM (common selectors)": "dkim", "DKIM key strength": "dkim",
     "BIMI": "bimi",
     "DNSSEC": "dnssec", "DNSSEC TLD signed": "dnssec",
@@ -66,6 +68,7 @@ _TOPIC = {
     "Cert covers www variant": "tls", "Cert chain completeness": "tls",
     "SSL Labs grade": "tls",
     "HSTS": "hsts", "HSTS max-age": "hsts", "HSTS includeSubDomains": "hsts", "HSTS preload": "hsts",
+    "HSTS on www and apex": "hsts",                        # 3.5.86
     "HTTP version": "http_version", "HTTP→HTTPS redirect": "http_redirect",
     "Redirect first-hop hygiene": "http", "www and apex resolve": "http", "www and apex unified": "http",
     "Server header": "server_disclosure", "X-Powered-By absent": "server_disclosure",
@@ -163,6 +166,8 @@ _STANDARD = {
     "MTA-STS": "RFC 8461", "TLS-RPT": "RFC 8460",
     "DANE TLSA on MX": "RFC 7672", "STARTTLS-MX": "RFC 3207; RFC 8996",
     "Mail server certificates": "RFC 8461 §4; RFC 7672",
+    "Mail server password login": "RFC 4954 §4",            # 3.5.86
+    "Mail client settings": "RFC 6186; RFC 8314 §4.5.2",    # 3.5.86
     "DKIM (common selectors)": "RFC 6376", "DKIM key strength": "RFC 8301",
     "BIMI": "draft-brand-indicators-for-message-identification (IETF Internet-Draft)",
     "DNSSEC": "RFC 4033", "DNSSEC TLD signed": "RFC 4033",
@@ -183,6 +188,7 @@ _STANDARD = {
     "Cert chain completeness": "RFC 8446 §4.4.2", "SSL Labs grade": "SSL Labs",
     "HSTS": "RFC 6797", "HSTS max-age": "RFC 6797 §6.1.1",
     "HSTS includeSubDomains": "RFC 6797 §6.1.2", "HSTS preload": "hstspreload.org",
+    "HSTS on www and apex": "RFC 6797 §8.1",               # 3.5.86
     "HTTP version": "RFC 9113, 9114", "HTTP→HTTPS redirect": "RFC 6797 §7.2",
     "Redirect first-hop hygiene": "RFC 6797", "www and apex resolve": "MDN",
     "Connection reliability": "RFC 9293 §3.5.2",   # 3.5.73: what a reset is; no standard sets a limit
@@ -355,6 +361,29 @@ _CHECK_TEXT = {
         "DMARC alignment (RFC 9989 §4.4) decides how closely the domain that passed SPF or DKIM must match the domain in the visible From address. Relaxed, the default, accepts any subdomain of your domain: email signed by mail.yourdomain.com passes for yourdomain.com. Strict (adkim=s, aspf=s) requires the exact domain.",
         "Relaxed alignment suits most domains. Its risk is that anyone who controls DNS for one of your subdomains, such as a vendor you've handed a subdomain to or someone who takes over a forgotten one, can send email from your main domain that passes DMARC (RFC 9989 §11.8). Strict alignment closes that gap. The cost is that services sending email for you often use a subdomain, for bounces (bounce.yourdomain.com) or for DKIM signing (em.yourdomain.com); under strict alignment that half of the check fails for email you send through them, and if neither half passes, DMARC fails and the email can land in spam or be rejected.",
         "Nothing to fix for most domains. Keep control of your subdomains' DNS: don't hand a subdomain's DNS to a vendor unless you need to, and remove records for subdomains you no longer use. If you want strict alignment, first read your DMARC reports to confirm that every service sending your email passes SPF or DKIM for your exact domain, then add adkim=s, aspf=s, or both, to your DMARC record."),
+    # 3.5.86
+    "Mail server password login": (
+        "A mail server lists the ways it accepts a login in its reply to EHLO. With a deep scan, Vendor Audit "
+        "records the ones each MX host offers before STARTTLS has encrypted the connection.",
+        "PLAIN and LOGIN send the password itself. Offered before encryption, an email app set up to connect "
+        "without TLS sends it where anyone on the network can read it. RFC 4954 §4: server sites \"SHOULD NOT "
+        "use any configuration which permits a plaintext password mechanism without such a protection mechanism "
+        "against password snooping\".",
+        "Set the mail server to offer login only after STARTTLS (in Postfix, smtpd_tls_auth_only = yes; in "
+        "Exchange, offer basic authentication only after TLS on the receive connector). Email apps should send "
+        "through the submission ports, 465 or 587, not port 25. If a provider runs your email, this is its "
+        "setting."),
+    "Mail client settings": (
+        "SRV records such as _imaps._tcp and _submissions._tcp tell email apps which servers and ports to use "
+        "for your domain's mail (RFC 6186). Most domains have none: their provider's own setup does this job.",
+        "Ports encrypted from the start (Implicit TLS: 465 for sending, 993 for IMAP, 995 for POP) can't be "
+        "talked into an unencrypted connection. Ports that start unencrypted and switch with STARTTLS (587, 143, "
+        "110) can, if an attacker on the network blocks the switch and the app carries on. RFC 8314 §4.5.2: "
+        "providers \"SHOULD advertise servers that support Implicit TLS in preference to servers that support "
+        "cleartext and/or STARTTLS operation\".",
+        "Publish SRV records for the encrypted ports, for example _submissions._tcp (port 465) and _imaps._tcp "
+        "(port 993), pointing at your mail server. If you keep records for 587 or 143, give the encrypted ones "
+        "the lower priority number."),
     "STARTTLS-MX": (
         "STARTTLS (RFC 3207) upgrades the connection between mail servers to an encrypted (TLS) one. With a deep scan, Vendor Audit connects to each MX host on port 25 and records the TLS version it negotiates.",
         "Without STARTTLS, email sent to you crosses the internet unencrypted, so anyone on the path can read or change it. TLS 1.0 and 1.1 are retired: RFC 8996 says they \"MUST NOT be used\". TLS 1.3 (RFC 8446) is the current version.",
@@ -403,6 +432,16 @@ _CHECK_TEXT = {
         "HSTS is remembered per host name, and a browser only sees it on an HTTPS response from that host. If http://yourdomain.com goes straight to https://www.yourdomain.com, browsers never get HSTS for yourdomain.com, so the next visitor who types it starts over plain HTTP again, unprotected. hstspreload.org also requires the same-host redirect first.",
         "Redirect http://<domain> to https://<domain> first, then on to the final address."),
     # 3.5.8: Low, with what has to be true before submitting.
+    # 3.5.86
+    "HSTS on www and apex": (
+        "A browser applies HSTS to the host name that sent the header (RFC 6797 §8.1), and to its subdomains "
+        "only with includeSubDomains. So yourdomain.com and www.yourdomain.com each need it, on their first "
+        "HTTPS response, even when that response is a redirect to the other.",
+        "A visitor who types the form that doesn't send HSTS, or follows an old link to it, gets no protection "
+        "on that name: their first plain-HTTP request can be intercepted on the network and they can be kept on "
+        "an unencrypted copy of your site.",
+        "Send the same Strict-Transport-Security header from both forms, including on the redirect from one to "
+        "the other. Adding includeSubDomains on the bare domain also covers www, once a visitor has been there."),
     "HSTS preload": (
         "The HSTS preload list is built into Chrome, Firefox, Safari and Edge: a domain on it is HTTPS-only from a browser's very first visit.",
         "Without it, the first visit, and any visit after the HSTS header has expired, can be intercepted before the header is ever seen.",
@@ -643,12 +682,12 @@ _CHECK_TEXT = {
         "A larger answer needs a fallback to TCP or EDNS. RFC 7208 §3.4 warns that where that fails, because of a "
         "firewall or old software, SPF \"may be silently ignored\", so email you send can fail SPF and is more "
         "likely to land in spam or be rejected.",
-        "Remove TXT records you no longer need, such as old domain-verification codes, and shorten the SPF record "
-        "itself, for example by replacing several ip4: entries with an include: from your email provider. "
-        "Addresses of your own can move out of the record too: publish them as A and AAAA records on a name of "
-        "their own and list that name once with a: (RFC 7208 §5.3), for example a:spf-hosts.example.com, "
-        "or put them in an SPF record on that name and list it with include:. Each adds one DNS lookup, which "
-        "counts toward SPF's limit of 10."),
+        "Remove TXT records you no longer need, such as old domain-verification codes. Then move your ip4: and "
+        "ip6: addresses out of your SPF record into a TXT record of their own, and include it, for example: "
+        "v=spf1 include:_spf.yourdomain.com include:spf.protection.outlook.com include:thirdpartyservice.com ~all. "
+        "Here _spf.yourdomain.com is a TXT record that holds your addresses, for example: "
+        "v=spf1 ip4:192.0.2.10 ip4:198.51.100.0/24 ip6:2001:db8::/32 ~all. Each include: counts toward "
+        "SPF's limit of 10 DNS lookups."),
     "DMARC failure reports": (
         "ruf= asks email systems to send a failure report for each message that fails DMARC (RFC 9991).",
         "RFC 9991 §7.1: failure reports \"may include PII and non-public information (NPI) from messages that fail "
@@ -1207,6 +1246,13 @@ _OUTCOME_TEXT = {
         "can't reach it at all.",
         "Enable HTTPS on port 443 with a certificate from a public CA, then redirect HTTP to HTTPS."),
     # 3.5.72
+    # 3.5.86
+    ("TLS-RPT", "bad_address"): (
+        "A TLS-RPT record names where reports go with rua=: a mailto: address or an https: address (RFC 8460 §3).",
+        "A record with no rua=, or an address in another form, gives sending servers nowhere to send their "
+        "reports, so you won't hear when email sent to you can't be encrypted, as if there were no record.",
+        "Set rua= to an address that reads the reports, for example "
+        "v=TLSRPTv1; rua=mailto:tlsrpt@yourdomain.com. Separate two addresses with a comma."),
     ("TLS connection", "other_form_works"): (
         "HTTPS fails on this name, while the other form of your domain (with or without www) serves your site.",
         "Visitors who type this form, or follow a link that uses it, get a browser error instead of your site. "
@@ -1390,7 +1436,11 @@ def _ev_tls_rpt(G):
     t = G("tls_rpt")
     if not t.get("present"):
         return _kv(("TXT record at _smtp._tls", "none published"))
-    return _kv(("Reports go to", t.get("rua"))) + _code("TLS-RPT record published", t.get("record"))
+    from .audit_checks import tls_rpt_addresses
+    rua, bad = tls_rpt_addresses(t)          # 3.5.86
+    return (_kv(("Reports go to", ", ".join(rua) or "no rua= address"),
+                ("Not a mailto: or https: address", ", ".join(bad) or None))
+            + _code("TLS-RPT record published", t.get("record")))
 
 
 def _ev_dane(G):
@@ -1420,6 +1470,40 @@ def _ev_starttls(G):
         out.append(("note", "Mail servers are probed on port 25 only with the Deep option. "
                             "Many networks block outbound port 25, so an empty result is common."))
     return out
+
+
+def _ev_hsts_other_form(G):
+    """3.5.86: the HSTS headers of the audited name and of its other form."""
+    from .audit_checks import hsts_other_form
+    other, header = hsts_other_form(G("__all__"))
+    h = G("hsts")
+    host = (G("tls").get("host") or "").rsplit(":", 1)[0] or "this name"
+    return _kv((f"{host} sends", h.get("header") or "no header"),
+               (f"{other} sends" if other else None, (header or "no header") if other else None))
+
+
+def _ev_mail_srv(G):
+    """3.5.86: the mail client SRV records found."""
+    from .audit_checks import MAIL_SRV_IMPLICIT
+    rows = []
+    for label, recs in (G("mail_srv").get("services") or {}).items():
+        kind = "encrypted from the start" if label in MAIL_SRV_IMPLICIT else "starts unencrypted"
+        rows.append((label, ", ".join(f'{r["target"]}:{r["port"]}' for r in recs) + f" ({kind})"))
+    return [("kv", rows)] if rows else []
+
+
+def _ev_mail_login(G):
+    """3.5.86: the login methods each mail server offered before STARTTLS."""
+    rows = []
+    for host, r in (G("starttls_mx").get("results") or {}).items():
+        mechs = (r or {}).get("auth_before_tls")
+        if mechs is None:
+            continue
+        rows.append((host, ", ".join(mechs) if mechs else "no login offered"))
+    if not rows:
+        return []
+    return [("kv", [(f"{h}, before STARTTLS", v) for h, v in rows]),
+            ("note", "PLAIN and LOGIN send the password itself; methods such as CRAM-MD5, NTLM or XOAUTH2 don't.")]
 
 
 def _ev_dkim(G):
@@ -2437,6 +2521,7 @@ _EVIDENCE = {
     "Cert chain completeness": _ev_chain,
     "HSTS": _ev_hsts, "HSTS max-age": _ev_hsts, "HSTS includeSubDomains": _ev_hsts,
     "HSTS preload": _ev_hsts,
+    "HSTS on www and apex": _ev_hsts_other_form,           # 3.5.86
     "SSL Labs grade": _ev_ssl_labs,
     "HTTP version": _ev_http_version, "HTTP→HTTPS redirect": _ev_http_redirect,
     "Redirect first-hop hygiene": _ev_first_hop,
@@ -2497,6 +2582,8 @@ _EVIDENCE = {
     "Cache-Control on cookie responses": _ev_cache_cookies, "Wildcard DNS": _ev_wildcard,
     "CAA allows current CA": _ev_caa_issuer,
     "DMARC alignment": _ev_dmarc_alignment, "Mail server certificates": _ev_mail_certs,
+    "Mail server password login": _ev_mail_login,            # 3.5.86
+    "Mail client settings": _ev_mail_srv,                      # 3.5.86
     "Certificate key size": _ev_cert_key, "Certificate signature": _ev_cert_key,
     "Certificate CA key": _ev_ca_keys,
     # 3.5.67

@@ -34,7 +34,7 @@ is a saved copy of the report page that works offline, with its filters
 and check details, and makes no network requests when opened.
 
 The **Deep** checkbox, ticked by default, adds DANE, the STARTTLS check on
-mail servers and a read of the home page, for 3–5 extra seconds. SSL Labs grades (`--ssl`) and
+mail servers and a read of the home page. SSL Labs grades (`--ssl`) and
 bulk mode (`--file`) are command-line only: the SSL Labs Terms of Use don't
 permit exposing their API on a public website, and bulk mode is meant for
 generating a CSV of many domains.
@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 127 checks in one to two seconds. `--deep` adds 19 more
+A default run makes 129 checks in one to two seconds. `--deep` adds 20 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -145,7 +145,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 147 checks in six categories: 127 run on every scan, 19 more
+Vendor Audit has 150 checks in six categories: 129 run on every scan, 20 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -160,8 +160,12 @@ mode, keys limited to SHA-1), DMARC (one record, `p=` policy, `pct=`,
 `sp=`, `rua=` reporting address, authorization of reports sent to other
 domains, strict or relaxed alignment), MX records (hygiene, hosts that don't resolve, reverse DNS), null MX
 for domains that receive no mail, MTA-STS (record, policy fetch, policy
-covering every MX host, `max_age`), TLS-RPT, BIMI, DANE TLSA on MX (`--deep`),
-STARTTLS-MX and the mail servers' certificates (`--deep`).
+covering every MX host, `max_age`), TLS-RPT (record and a valid reporting
+address), BIMI, mail client SRV records (RFC 6186, RFC 8314), DANE TLSA on MX
+(`--deep`), STARTTLS-MX, the mail servers' certificates, and password login
+offered before encryption (RFC 4954) (`--deep`). When the site redirects to
+another domain, that domain's email records, mail servers, nameservers and their
+routes are checked too.
 
 **DNS** — DNSSEC chain validation (TLD signing, DNSKEY, AD flag), signing
 algorithm, DS digest and NSEC3 settings (RFC 9276), CAA records, whether they still allow the CA
@@ -191,7 +195,7 @@ support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA and NULL
 ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2, secure
 renegotiation (RFC 5746),
 post-quantum key exchange (ML-KEM, RFC 10024), HSTS (presence, `includeSubDomains`, preload list, `max-age`
-strength), and an optional SSL Labs grade with per-condition findings (`--ssl`).
+strength, and sent by both the bare domain and www), and an optional SSL Labs grade with per-condition findings (`--ssl`).
 
 **HTTP** — HTTP/2 / HTTP/3 (Alt-Svc) support, HTTPS DNS record (RFC 9460) and
 Encrypted Client Hello (RFC 9849),
@@ -370,7 +374,7 @@ positive rate on bot-mitigated sites:
   labels)
 
 Default-mode runs typically complete in 1–3 seconds per domain. `--deep` adds
-19 more checks. They run alongside the others, so they add little time unless
+20 more checks. They run alongside the others, so they add little time unless
 a mail server is slow to answer.
 
 ### SSL Labs

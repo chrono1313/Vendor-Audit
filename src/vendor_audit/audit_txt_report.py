@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.85"
+__version__ = "3.5.86"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -473,6 +473,7 @@ _CRITICALITY_RANK_TABLE = {
     "HSTS includeSubDomains":       31,
     "HSTS max-age":                 32,
     "HSTS preload":                 34,
+    "HSTS on www and apex":         34,   # 3.5.86
     "MTA-STS":                      36,
     "MTA-STS policy MX match":      36,
     "MTA-STS max_age":              37,
@@ -480,6 +481,8 @@ _CRITICALITY_RANK_TABLE = {
     "DANE TLSA on MX":              38,
     "STARTTLS-MX":                  39,
     "Mail server certificates":     39,
+    "Mail server password login":   39,   # 3.5.86
+    "Mail client settings":         39,   # 3.5.86
     "Forward secrecy":              40,
     "CAA records":                  42,   # any CA can issue for the domain
     "CAA allows current CA":        42,   # next renewal will be refused
@@ -2288,9 +2291,17 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     "in transit (RFC 8461)", check=chk + "MTA-STS"))
 
         if tls_rpt:
+            from .audit_checks import tls_rpt_addresses, tls_rpt_outcome  # noqa: F401
             if tls_rpt.get("error"):
                 items.append(_status("info",
                     f"TLS-RPT DNS lookup failed: {tls_rpt['error']}", check=chk + "TLS-RPT"))
+            elif tls_rpt.get("present") and tls_rpt_outcome(tls_rpt) == "bad_address":
+                rua, bad = tls_rpt_addresses(tls_rpt)
+                items.append(_status("warn",
+                    "Your TLS-RPT record has no valid reporting address — reports can't be sent, so you won't hear "
+                    "when email sent to you can't be encrypted (RFC 8460 §3)",
+                    sub_lines=[f"Not a mailto: or https: address: {u}" for u in bad] or ["No rua= address"],
+                    check=chk + "TLS-RPT"))
             elif tls_rpt.get("present"):
                 rua_v = tls_rpt.get("rua") or ""
                 rua_s = f" — {rua_v}" if rua_v else ""
@@ -2300,6 +2311,21 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 items.append(_status("warn",
                     "No TLS-RPT — you won't hear when email sent to you can't be encrypted, or is refused under your "
                     "MTA-STS policy (RFC 8460)", check=chk + "TLS-RPT"))
+
+        # 3.5.86: mail client settings (RFC 6186, RFC 8314), for the audited name only.
+        from .audit_checks import mail_srv_outcome
+        srv_o = mail_srv_outcome(results.get("mail_srv")) if not prefix else None
+        if srv_o:
+            from .audit_checks import MAIL_SRV_IMPLICIT
+            found = [f"{label} → " + ", ".join(f'{x["target"]}:{x["port"]}' for x in recs)
+                     + (" (encrypted from the start)" if label in MAIL_SRV_IMPLICIT else " (starts unencrypted)")
+                     for label, recs in ((results.get("mail_srv") or {}).get("services") or {}).items()]
+            items.append(_status("pass" if srv_o == "implicit_tls" else "warn",
+                "Your DNS points email apps at connections encrypted from the start (Implicit TLS)"
+                if srv_o == "implicit_tls" else
+                "Your DNS points email apps only at connections that start unencrypted — an attacker on the "
+                "network can try to stop the switch to encryption (RFC 8314 §4.5.2)",
+                sub_lines=found, check="Mail client settings"))
 
         if dane and dane.get("mx_count", 0) > 0:
             with_t    = dane.get("with_tlsa", []) or []
@@ -2522,6 +2548,163 @@ def _render_email_section(data):
 
 # ── Detailed sections: DNS ───────────────────────────────────────────────────
 
+def _ns_health_lines(ns_health, ns_i, chk=""):
+    """The nameserver health and address lines for one domain (3.5.86: also
+    the redirect target's, with `chk` "redirect target: ")."""
+    parts = []
+    ns_health = ns_health or {}
+    ns_i = ns_i or {}
+    # ── NS health: lame delegation + open recursive resolver (1.2) ──
+    if ns_health and not ns_health.get("error") and ns_health.get("ns_list"):
+        parts.append("")
+        if ns_health.get("probed", 0) > 0:
+            lame = ns_health.get("lame_ns") or []
+            if lame:
+                if len(lame) == 1:
+                    parts.append(_status("fail",
+                        f"Lame nameserver: {lame[0]} \u2014 listed at your registry but doesn't answer for "
+                        f"your domain, so visitors whose lookups reach it get errors (RFC 1034 \u00a74.2)",
+                        check=chk + "Authoritative delegation"))
+                else:
+                    parts.append(_status("fail",
+                        f"{len(lame)} lame nameservers: {', '.join(lame)} \u2014 "
+                        f"listed at your registry but don't answer for your domain, so visitors whose lookups "
+                        f"reach them get errors (RFC 1034 \u00a74.2)", check=chk + "Authoritative delegation"))
+            else:
+                parts.append(_status("pass",
+                    "Every nameserver answers authoritatively for your domain", check=chk + "Authoritative delegation"))
+
+            opens = ns_health.get("open_resolver_ns") or []
+            if opens:
+                if len(opens) == 1:
+                    parts.append(_status("fail",
+                        f"Open recursive resolver: {opens[0]} \u2014 looks up any domain for anyone, so "
+                        f"attackers can use it to flood others with traffic (RFC 5358, BCP 140)",
+                        check=chk + "NS not open resolver"))
+                else:
+                    parts.append(_status("fail",
+                        f"{len(opens)} open recursive resolvers: {', '.join(opens)} \u2014 "
+                        f"they look up any domain for anyone, so attackers can use them to flood others with "
+                        f"traffic (RFC 5358, BCP 140)", check=chk + "NS not open resolver"))
+            else:
+                parts.append(_status("pass",
+                    "Your nameservers don't look up other domains for anyone who asks (no open recursion)",
+                    check=chk + "NS not open resolver"))
+
+            # 3.5.12: the parent's delegation, and each server's copy.
+            from .audit_checks import delegation_diff
+            diff = delegation_diff(ns_health)
+            if diff:
+                parent, zone, odd = diff
+                pz = (ns_health.get("parent") or {}).get("zone")
+                if parent == zone and not odd:
+                    parts.append(_status("pass",
+                        f"The parent zone ({pz}) delegates to the same nameservers the zone lists",
+                        check=chk + "Nameserver delegation match"))
+                else:
+                    sub = []
+                    if parent - zone:
+                        sub.append(f"Only at the parent ({pz}): {', '.join(sorted(parent - zone))}")
+                    if zone - parent:
+                        sub.append(f"Only in the zone's NS records: {', '.join(sorted(zone - parent))}")
+                    sub += [f"{h} lists: {', '.join(sorted(v))}" for h, v in odd.items()]
+                    parts.append(_status("warn",
+                        f"The parent zone ({pz}) and your zone list different nameservers — some visitors may "
+                        "get answers from a server you no longer use (RFC 1034 §4.2.2)",
+                        sub_lines=sub, check=chk + "Nameserver delegation match"))
+            serials = ns_health.get("serials") or {}
+            if len(serials) >= 2:
+                if len(set(serials.values())) == 1:
+                    parts.append(_status("pass",
+                        f"Every nameserver serves SOA serial {next(iter(serials.values()))}",
+                        check=chk + "Nameserver SOA serials"))
+                else:
+                    parts.append(_status("warn", "Your nameservers serve different SOA serials — at least one "
+                        "may be giving visitors an out-of-date copy of your records (RFC 1996)",
+                        sub_lines=[f"{h}: {v}" for h, v in serials.items()],
+                        check=chk + "Nameserver SOA serials"))
+
+            # 3.5.80: servers whose TCP, EDNS and recursion results are cached.
+            cached_ns = ns_health.get("behaviour_cached") or {}
+            if cached_ns:
+                from .audit_checks import cached_text
+                parts.append(_para(f"TCP, EDNS and recursion results for {', '.join(cached_ns)}: "
+                                   f"{cached_text(min(cached_ns.values()), 'checked')}.", 4))
+            # 3.5.59: TCP (RFC 7766 §5) and EDNS (RFC 6891).
+            from .audit_checks import ns_tcp_outcome, ns_edns_outcome
+            got = ns_tcp_outcome(ns_health)
+            if got:
+                tcp_o, bad = got
+                if tcp_o == "all":
+                    parts.append(_status("pass", "Every nameserver answers over TCP",
+                                         check=chk + "Nameservers over TCP"))
+                else:
+                    parts.append(_status("fail",
+                        ("None of your nameservers answer" if tcp_o == "none" else "Some of your nameservers don't answer")
+                        + " over TCP — DNS answers too large for one UDP packet, such as DNSSEC-signed ones, "
+                        + ("fail" if tcp_o == "none" else "are slow or fail for some visitors") + " (RFC 7766 §5)",
+                        sub_lines=[f"No TCP answer: {h}" for h in bad], check=chk + "Nameservers over TCP"))
+            # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
+            if "ns_cname" in ns_health:
+                if ns_health["ns_cname"]:
+                    parts.append(_status("fail", "A nameserver name is a CNAME — DNS standards forbid it, and some "
+                                         "resolvers can't follow it, so lookups for your domain can fail (RFC 2181 §10.3)",
+                                         sub_lines=[f"{h} → {t}" for h, t in ns_health["ns_cname"].items()],
+                                         check=chk + "NS targets not CNAMEs"))
+                else:
+                    parts.append(_status("pass", "No nameserver name is a CNAME", check=chk + "NS targets not CNAMEs"))
+            got = ns_edns_outcome(ns_health)
+            if got:
+                edns_o, bad = got
+                from .audit_records import _EDNS_WORDS
+                if edns_o == "compliant":
+                    parts.append(_status("pass", "Your nameservers handle EDNS correctly", check=chk + "Nameserver EDNS"))
+                elif edns_o == "version_wrong":
+                    parts.append(_status("warn", "A nameserver doesn't answer an unknown EDNS version with BADVERS "
+                                         "— future DNS software relies on it (RFC 6891 §6.1.3)",
+                                         sub_lines=[f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in bad.items()],
+                                         check=chk + "Nameserver EDNS"))
+                else:
+                    parts.append(_status("fail", "A nameserver doesn't handle EDNS — DNS resolvers may treat it as "
+                                         "down, and DNSSEC and larger answers don't work through it (RFC 6891)",
+                                         sub_lines=[f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in bad.items()],
+                                         check=chk + "Nameserver EDNS"))
+
+            unprobed = ns_health.get("unprobed") or []
+            for ns_host, reason in unprobed:
+                parts.append(_status("info",
+                    f"Could not probe {ns_host}: {reason}"))
+
+    # 3.4: the nameservers' own addresses — IPv6 and network spread.
+    if ns_i.get("hosts") and not ns_i.get("error"):
+        parts.append("")
+        hosts = ns_i["hosts"]
+        with_v6 = [h for h, i in hosts.items() if i.get("v6")]
+        if len(with_v6) >= 2:
+            parts.append(_status("pass", f"{len(with_v6)} of {len(hosts)} nameservers have an IPv6 address",
+                                 check=chk + "Nameservers on IPv6"))
+        else:
+            parts.append(_status("warn",
+                f"{len(with_v6)} of {len(hosts)} nameservers have an IPv6 address — at least two should, so "
+                "resolvers that only have IPv6 aren't left with one or none (RFC 3901)",
+                check=chk + "Nameservers on IPv6"))
+        by_asn = {}
+        for l in ns_i.get("lookups") or []:
+            if l.get("asn") is not None:
+                by_asn.setdefault(l["asn"], set()).add(l["host"])
+        if len(by_asn) >= 2:
+            parts.append(_status("pass", f"Nameservers spread over {len(by_asn)} networks",
+                                 sub_lines=[f"AS{a}: {', '.join(sorted(h))}" for a, h in sorted(by_asn.items())],
+                                 check=chk + "Nameserver networks"))
+        elif by_asn:
+            a = next(iter(by_asn))
+            parts.append(_status("info", f"All nameservers checked are in one network (AS{a})",
+                                 sub_lines=["One network outage or routing problem there can take your domain "
+                                            "offline (RFC 2182 §3.1)"],
+                                 check=chk + "Nameserver networks"))
+    return parts
+
+
 def _render_dns_section(data):
     r = data.results
     dnssec = r.get("dnssec", {}) or {}
@@ -2702,156 +2885,17 @@ def _render_dns_section(data):
             else:
                 parts.append(_status("pass", "SOA timers within RFC 1912 / RFC 2308 guidance", check="SOA timers"))
 
-        # ── NS health: lame delegation + open recursive resolver (1.2) ──
-        ns_health = r.get("ns_health", {}) or {}
-        if ns_health and not ns_health.get("error") and ns_health.get("ns_list"):
-            parts.append("")
-            if ns_health.get("probed", 0) > 0:
-                lame = ns_health.get("lame_ns") or []
-                if lame:
-                    if len(lame) == 1:
-                        parts.append(_status("fail",
-                            f"Lame nameserver: {lame[0]} \u2014 listed at your registry but doesn't answer for "
-                            f"your domain, so visitors whose lookups reach it get errors (RFC 1034 \u00a74.2)",
-                            check="Authoritative delegation"))
-                    else:
-                        parts.append(_status("fail",
-                            f"{len(lame)} lame nameservers: {', '.join(lame)} \u2014 "
-                            f"listed at your registry but don't answer for your domain, so visitors whose lookups "
-                            f"reach them get errors (RFC 1034 \u00a74.2)", check="Authoritative delegation"))
-                else:
-                    parts.append(_status("pass",
-                        "Every nameserver answers authoritatively for your domain", check="Authoritative delegation"))
-
-                opens = ns_health.get("open_resolver_ns") or []
-                if opens:
-                    if len(opens) == 1:
-                        parts.append(_status("fail",
-                            f"Open recursive resolver: {opens[0]} \u2014 looks up any domain for anyone, so "
-                            f"attackers can use it to flood others with traffic (RFC 5358, BCP 140)",
-                            check="NS not open resolver"))
-                    else:
-                        parts.append(_status("fail",
-                            f"{len(opens)} open recursive resolvers: {', '.join(opens)} \u2014 "
-                            f"they look up any domain for anyone, so attackers can use them to flood others with "
-                            f"traffic (RFC 5358, BCP 140)", check="NS not open resolver"))
-                else:
-                    parts.append(_status("pass",
-                        "Your nameservers don't look up other domains for anyone who asks (no open recursion)",
-                        check="NS not open resolver"))
-
-                # 3.5.12: the parent's delegation, and each server's copy.
-                from .audit_checks import delegation_diff
-                diff = delegation_diff(ns_health)
-                if diff:
-                    parent, zone, odd = diff
-                    pz = (ns_health.get("parent") or {}).get("zone")
-                    if parent == zone and not odd:
-                        parts.append(_status("pass",
-                            f"The parent zone ({pz}) delegates to the same nameservers the zone lists",
-                            check="Nameserver delegation match"))
-                    else:
-                        sub = []
-                        if parent - zone:
-                            sub.append(f"Only at the parent ({pz}): {', '.join(sorted(parent - zone))}")
-                        if zone - parent:
-                            sub.append(f"Only in the zone's NS records: {', '.join(sorted(zone - parent))}")
-                        sub += [f"{h} lists: {', '.join(sorted(v))}" for h, v in odd.items()]
-                        parts.append(_status("warn",
-                            f"The parent zone ({pz}) and your zone list different nameservers — some visitors may "
-                            "get answers from a server you no longer use (RFC 1034 §4.2.2)",
-                            sub_lines=sub, check="Nameserver delegation match"))
-                serials = ns_health.get("serials") or {}
-                if len(serials) >= 2:
-                    if len(set(serials.values())) == 1:
-                        parts.append(_status("pass",
-                            f"Every nameserver serves SOA serial {next(iter(serials.values()))}",
-                            check="Nameserver SOA serials"))
-                    else:
-                        parts.append(_status("warn", "Your nameservers serve different SOA serials — at least one "
-                            "may be giving visitors an out-of-date copy of your records (RFC 1996)",
-                            sub_lines=[f"{h}: {v}" for h, v in serials.items()],
-                            check="Nameserver SOA serials"))
-
-                # 3.5.80: servers whose TCP, EDNS and recursion results are cached.
-                cached_ns = ns_health.get("behaviour_cached") or {}
-                if cached_ns:
-                    from .audit_checks import cached_text
-                    parts.append(_para(f"TCP, EDNS and recursion results for {', '.join(cached_ns)}: "
-                                       f"{cached_text(min(cached_ns.values()), 'checked')}.", 4))
-                # 3.5.59: TCP (RFC 7766 §5) and EDNS (RFC 6891).
-                from .audit_checks import ns_tcp_outcome, ns_edns_outcome
-                got = ns_tcp_outcome(ns_health)
-                if got:
-                    tcp_o, bad = got
-                    if tcp_o == "all":
-                        parts.append(_status("pass", "Every nameserver answers over TCP",
-                                             check="Nameservers over TCP"))
-                    else:
-                        parts.append(_status("fail",
-                            ("None of your nameservers answer" if tcp_o == "none" else "Some of your nameservers don't answer")
-                            + " over TCP — DNS answers too large for one UDP packet, such as DNSSEC-signed ones, "
-                            + ("fail" if tcp_o == "none" else "are slow or fail for some visitors") + " (RFC 7766 §5)",
-                            sub_lines=[f"No TCP answer: {h}" for h in bad], check="Nameservers over TCP"))
-                # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
-                if "ns_cname" in ns_health:
-                    if ns_health["ns_cname"]:
-                        parts.append(_status("fail", "A nameserver name is a CNAME — DNS standards forbid it, and some "
-                                             "resolvers can't follow it, so lookups for your domain can fail (RFC 2181 §10.3)",
-                                             sub_lines=[f"{h} → {t}" for h, t in ns_health["ns_cname"].items()],
-                                             check="NS targets not CNAMEs"))
-                    else:
-                        parts.append(_status("pass", "No nameserver name is a CNAME", check="NS targets not CNAMEs"))
-                got = ns_edns_outcome(ns_health)
-                if got:
-                    edns_o, bad = got
-                    from .audit_records import _EDNS_WORDS
-                    if edns_o == "compliant":
-                        parts.append(_status("pass", "Your nameservers handle EDNS correctly", check="Nameserver EDNS"))
-                    elif edns_o == "version_wrong":
-                        parts.append(_status("warn", "A nameserver doesn't answer an unknown EDNS version with BADVERS "
-                                             "— future DNS software relies on it (RFC 6891 §6.1.3)",
-                                             sub_lines=[f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in bad.items()],
-                                             check="Nameserver EDNS"))
-                    else:
-                        parts.append(_status("fail", "A nameserver doesn't handle EDNS — DNS resolvers may treat it as "
-                                             "down, and DNSSEC and larger answers don't work through it (RFC 6891)",
-                                             sub_lines=[f"{h}: {_EDNS_WORDS.get(o, o)}" for h, o in bad.items()],
-                                             check="Nameserver EDNS"))
-
-                unprobed = ns_health.get("unprobed") or []
-                for ns_host, reason in unprobed:
-                    parts.append(_status("info",
-                        f"Could not probe {ns_host}: {reason}"))
-
-        # 3.4: the nameservers' own addresses — IPv6 and network spread.
-        ns_i = ((r.get("infra_routing") or {}).get("ns")) or {}
-        if ns_i.get("hosts") and not ns_i.get("error"):
-            parts.append("")
-            hosts = ns_i["hosts"]
-            with_v6 = [h for h, i in hosts.items() if i.get("v6")]
-            if len(with_v6) >= 2:
-                parts.append(_status("pass", f"{len(with_v6)} of {len(hosts)} nameservers have an IPv6 address",
-                                     check="Nameservers on IPv6"))
-            else:
-                parts.append(_status("warn",
-                    f"{len(with_v6)} of {len(hosts)} nameservers have an IPv6 address — at least two should, so "
-                    "resolvers that only have IPv6 aren't left with one or none (RFC 3901)",
-                    check="Nameservers on IPv6"))
-            by_asn = {}
-            for l in ns_i.get("lookups") or []:
-                if l.get("asn") is not None:
-                    by_asn.setdefault(l["asn"], set()).add(l["host"])
-            if len(by_asn) >= 2:
-                parts.append(_status("pass", f"Nameservers spread over {len(by_asn)} networks",
-                                     sub_lines=[f"AS{a}: {', '.join(sorted(h))}" for a, h in sorted(by_asn.items())],
-                                     check="Nameserver networks"))
-            elif by_asn:
-                a = next(iter(by_asn))
-                parts.append(_status("info", f"All nameservers checked are in one network (AS{a})",
-                                     sub_lines=["One network outage or routing problem there can take your domain "
-                                                "offline (RFC 2182 §3.1)"],
-                                     check="Nameserver networks"))
+        parts.extend(_ns_health_lines(r.get("ns_health"), (r.get("infra_routing") or {}).get("ns")))
+        # 3.5.86: the redirect target's nameservers, when they're its own.
+        rt_ns = r.get("redirect_target_ns_health") or {}
+        rt_lines = _ns_health_lines(rt_ns, (r.get("redirect_target_infra_routing") or {}).get("ns"),
+                                    "redirect target: ")
+        if rt_lines:
+            parts.extend(["", f"### Redirect target: {data.audit_domain}" if _md()
+                          else f"    Redirect target: {data.audit_domain}"])
+            if rt_ns.get("ns_list"):
+                parts.extend(["", _items(rt_ns["ns_list"])])
+            parts.extend(rt_lines)
 
         parts.append("")
         parts.append("")
@@ -2975,6 +3019,59 @@ def _render_dns_section(data):
 
 # ── Detailed sections: Routing (IP / ASN / RPKI) ─────────────────────────────
 
+def _infra_rows(infra, chk=""):
+    """The nameserver and mail server address lines for one domain (3.5.86:
+    also the redirect target's, with `chk` "redirect target: ")."""
+    infra = infra or {}
+    rows = []
+    for kind, label in (("ns", "Nameserver"), ("mx", "Mail server")):
+        block = infra.get(kind) or {}
+        lookups = block.get("lookups") or []
+        if kind == "mx" and block.get("hosts") and not block.get("error"):
+            hosts = block["hosts"]
+            n6 = [h for h, i in hosts.items() if i.get("v6")]
+            # 3.4.5: say when only the first few mail servers were checked.
+            total = max(block.get("total") or 0, len(hosts))
+            checked = "" if total == len(hosts) else " checked"
+            sampled = ([f"Checked the first {len(hosts)} of {total} mail servers, by MX priority"]
+                       if checked else None)
+            noun = "mail server" if len(hosts) == 1 else "mail servers"
+            if len(n6) == len(hosts):
+                head = ("The mail server has an IPv6 address" if len(hosts) == 1
+                        else f"All {len(hosts)} mail servers{checked} have an IPv6 address")
+                rows.append(_status("pass", head, note_lines=sampled, check=chk + "Mail servers on IPv6"))
+            else:
+                rows.append(_status("warn", f"{len(n6)} of {len(hosts)} {noun}{checked} have an IPv6 address — "
+                                    "senders that only have IPv6 can't use the others",
+                                    note_lines=sampled,
+                                    sub_lines=[f"No IPv6: {', '.join(sorted(h for h in hosts if h not in n6))}"],
+                                    check=chk + "Mail servers on IPv6"))
+        for l in lookups:
+            st = l.get("rpki_status")
+            where = f"{l['host']} {l['address']}" + (f" ({l['prefix']}, AS{l['asn']})" if l.get("prefix") else "")
+            if st == "valid":
+                rows.append(_status("pass", f"{label} RPKI valid: {where}", check=f"{chk}{label} RPKI"))
+            elif st == "invalid":
+                rows.append(_status("fail", f"{label} RPKI invalid: {where} — the route contradicts its ROA, so "
+                                    "networks that check RPKI drop it (RFC 6811)",
+                                    sub_lines=[f"Why: {l['rpki_detail']}"] if l.get("rpki_detail") else None,
+                                    check=f"{chk}{label} RPKI"))
+            elif st == "not-found":
+                rows.append(_status("warn", f"{label} RPKI not-found: {where} — no ROA, so "
+                                    + ("someone who hijacks the route can answer DNS for your domain" if kind == "ns"
+                                       else "email sent to you could be diverted by a hijacked route"),
+                                    check=f"{chk}{label} RPKI"))
+            else:
+                rows.append(_status("info", f"{label} RPKI check failed: {l['host']} {l['address']}"
+                                    + (f" ({l['error']})" if l.get("error") else ""), check=f"{chk}{label} RPKI"))
+        # 3.4.5: RIPEstat lookups are capped per scan; say what was left out.
+        if block.get("unchecked"):
+            n = block["unchecked"]
+            rows.append(_status("info", f"{n} more {label.lower()} address{'es' if n != 1 else ''} not looked up"
+                                f" (the scan makes at most {infra.get('max_lookups') or _infra_max_lookups()} routing lookups)"))
+    return rows
+
+
 def _render_routing_section(data):
     ipr = data.results.get("ip_routing")
     if not ipr:
@@ -3091,60 +3188,22 @@ def _render_routing_section(data):
 
     # 3.4: nameserver and mail server addresses — RPKI, and mail on IPv6.
     infra = data.results.get("infra_routing") or {}
-    rows = []
-    for kind, label in (("ns", "Nameserver"), ("mx", "Mail server")):
-        block = infra.get(kind) or {}
-        lookups = block.get("lookups") or []
-        if kind == "mx" and block.get("hosts") and not block.get("error"):
-            hosts = block["hosts"]
-            n6 = [h for h, i in hosts.items() if i.get("v6")]
-            # 3.4.5: say when only the first few mail servers were checked.
-            total = max(block.get("total") or 0, len(hosts))
-            checked = "" if total == len(hosts) else " checked"
-            sampled = ([f"Checked the first {len(hosts)} of {total} mail servers, by MX priority"]
-                       if checked else None)
-            noun = "mail server" if len(hosts) == 1 else "mail servers"
-            if len(n6) == len(hosts):
-                head = ("The mail server has an IPv6 address" if len(hosts) == 1
-                        else f"All {len(hosts)} mail servers{checked} have an IPv6 address")
-                rows.append(_status("pass", head, note_lines=sampled, check="Mail servers on IPv6"))
-            else:
-                rows.append(_status("warn", f"{len(n6)} of {len(hosts)} {noun}{checked} have an IPv6 address — "
-                                    "senders that only have IPv6 can't use the others",
-                                    note_lines=sampled,
-                                    sub_lines=[f"No IPv6: {', '.join(sorted(h for h in hosts if h not in n6))}"],
-                                    check="Mail servers on IPv6"))
-        for l in lookups:
-            st = l.get("rpki_status")
-            where = f"{l['host']} {l['address']}" + (f" ({l['prefix']}, AS{l['asn']})" if l.get("prefix") else "")
-            if st == "valid":
-                rows.append(_status("pass", f"{label} RPKI valid: {where}", check=f"{label} RPKI"))
-            elif st == "invalid":
-                rows.append(_status("fail", f"{label} RPKI invalid: {where} — the route contradicts its ROA, so "
-                                    "networks that check RPKI drop it (RFC 6811)",
-                                    sub_lines=[f"Why: {l['rpki_detail']}"] if l.get("rpki_detail") else None,
-                                    check=f"{label} RPKI"))
-            elif st == "not-found":
-                rows.append(_status("warn", f"{label} RPKI not-found: {where} — no ROA, so "
-                                    + ("someone who hijacks the route can answer DNS for your domain" if kind == "ns"
-                                       else "email sent to you could be diverted by a hijacked route"),
-                                    check=f"{label} RPKI"))
-            else:
-                rows.append(_status("info", f"{label} RPKI check failed: {l['host']} {l['address']}"
-                                    + (f" ({l['error']})" if l.get("error") else ""), check=f"{label} RPKI"))
-        # 3.4.5: RIPEstat lookups are capped per scan; say what was left out.
-        if block.get("unchecked"):
-            n = block["unchecked"]
-            rows.append(_status("info", f"{n} more {label.lower()} address{'es' if n != 1 else ''} not looked up"
-                                f" (the scan makes at most {infra.get('max_lookups') or _infra_max_lookups()} routing lookups)"))
+    rows = _infra_rows(infra)
+    # 3.5.86: the redirect target's nameservers and mail servers.
+    rt_infra = data.results.get("redirect_target_infra_routing") or {}
+    rt_rows = _infra_rows(rt_infra, "redirect target: ")
+    if rt_rows:
+        rows += ["", f"### Redirect target: {data.audit_domain}" if _md()
+                 else f"    Redirect target: {data.audit_domain}", *rt_rows]
     if rows:
         parts.append("")
         parts.append("")
         parts.extend(_subheading_with_explanation("Nameserver and mail server addresses", "infra_routing"))
         # 3.5.78: the oldest cached answer behind these lines.
         from .audit_checks import infra_cached_at, ripe_source_text
-        if any((infra.get(k) or {}).get("lookups") for k in ("ns", "mx")):
-            parts.append(_para("Routing data: " + ripe_source_text(infra_cached_at(infra)) + ".", 4))
+        if any((x.get(k) or {}).get("lookups") for x in (infra, rt_infra) for k in ("ns", "mx")):
+            oldest = min((t for t in (infra_cached_at(infra), infra_cached_at(rt_infra)) if t), default=None)
+            parts.append(_para("Routing data: " + ripe_source_text(oldest) + ".", 4))
         parts.extend(rows)
 
     return "\n".join(parts)
@@ -3766,6 +3825,18 @@ def _render_hsts_section(data):
         parts.append(_status("warn", "Not on the HSTS preload list — a browser's first visit to your site isn't "
                              "protected", check="HSTS preload",
                              note_lines=_HSTS_PRELOAD_STEPS))
+
+    # 3.5.86: the other form of the name (www, or the bare domain).
+    from .audit_checks import hsts_other_form, hsts_other_form_outcome
+    other_o = hsts_other_form_outcome(data.results)
+    if other_o:
+        other, header = hsts_other_form(data.results)
+        parts.append({
+            "sent": _status("pass", f"{other} sends HSTS too", sub_lines=[header], check="HSTS on www and apex"),
+            "covered": _status("pass", f"Your includeSubDomains covers {other}", check="HSTS on www and apex"),
+            "missing": _status("warn", f"{other} doesn't send HSTS — visitors who type it can be kept on an "
+                               "unencrypted copy of your site (RFC 6797 §8.1)", check="HSTS on www and apex"),
+        }[other_o])
 
     # 3.5.80: the preload status kept from an earlier audit.
     if hsts.get("preload_cached_at"):
@@ -4955,23 +5026,21 @@ def _eol_tech_block(techs, eol_title, neutral_title, key="eol_tech"):
 
 def _render_starttls_section(data):
     """The STARTTLS probe's hosts, then (3.5.4) any end-of-life mail
-    server software their greetings named."""
+    server software their greetings named. 3.5.86: then the redirect
+    target's mail servers, when it has its own."""
     body = _render_starttls_hosts(data)
-    if not body:
-        return body
-    # 3.5.25: the certificates those servers presented.
-    from .audit_checks import _mail_cert_outcome, mta_sts_enforcing
-    starttls = data.results.get("starttls_mx") or {}
-    mo = _mail_cert_outcome(starttls, data.results.get("dane") or {}, mta_sts_enforcing(data.results))
-    if mo:
-        bad = [f"{h}: {r.get('cert_verify_reason') or 'did not validate'}"
-               for h, r in (starttls.get("results") or {}).items()
-               if r.get("tls_version") and r.get("cert_verified") is False]
-        line = {"valid": ("pass", "Every mail server presented a valid certificate"),
-                "renewal_overdue": ("warn", "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue, and once it expires, servers following your MTA-STS policy stop delivering to it"),
-                "invalid": ("warn", "A mail server's certificate failed validation — servers following your MTA-STS policy won't deliver email to it (RFC 8461 §5)"),
-                "invalid_unenforced": ("warn", "A mail server's certificate failed validation — most senders still deliver, but email sent to you would be refused if you enforced MTA-STS (RFC 8461 §5)")}[mo]
-        body = "\n".join([body, "", _status(line[0], line[1], sub_lines=bad or None, check="Mail server certificates")])
+    target = _render_starttls_hosts(data, key="redirect_target_starttls_mx",
+                                    title=f"Redirect target: {data.audit_domain}") \
+        if data.audit_domain != data.original_domain else ""
+    if not body and not target:
+        return ""
+    if body:
+        body = "\n".join(x for x in (body, _mail_server_lines(data, "")) if x)
+    if target:
+        target = "\n".join(x for x in (target, _mail_server_lines(data, "redirect_target_")) if x)
+        if not body:
+            body = "\n".join(["", _heading("MX STARTTLS PROBE (--deep) (RFC 3207)")])
+        body = "\n".join([body, target])
     tech_eol = data.results.get("tech_eol") or {}
     extra = _eol_tech_block(
         [t for t in (tech_eol.get("techs") or []) if t.get("source") == "smtp_banner"],
@@ -4979,16 +5048,62 @@ def _render_starttls_section(data):
     return "\n".join([body, *extra]) if extra else body
 
 
-def _render_starttls_hosts(data):
-    starttls = data.results.get("starttls_mx")
+def _mail_server_lines(data, prefix):
+    """3.5.25: the certificates the mail servers presented; 3.5.86: and
+    whether they offered password login before encryption. `prefix` picks
+    the domain ("" or "redirect_target_")."""
+    from .audit_checks import _mail_cert_outcome, mta_sts_enforcing
+    r = data.results
+    chk = "redirect target: " if prefix else ""
+    starttls = r.get(f"{prefix}starttls_mx") or {}
+    lines = []
+    enforcing = mta_sts_enforcing({"mta_sts": r.get(f"{prefix}mta_sts"),
+                                   "mta_sts_policy": r.get(f"{prefix}mta_sts_policy")})
+    mo = _mail_cert_outcome(starttls, r.get(f"{prefix}dane") or {}, enforcing)
+    if mo:
+        bad = [f"{h}: {x.get('cert_verify_reason') or 'did not validate'}"
+               for h, x in (starttls.get("results") or {}).items()
+               if x.get("tls_version") and x.get("cert_verified") is False]
+        line = {"valid": ("pass", "Every mail server presented a valid certificate"),
+                "renewal_overdue": ("warn", "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue, and once it expires, servers following your MTA-STS policy stop delivering to it"),
+                "invalid": ("warn", "A mail server's certificate failed validation — servers following your MTA-STS policy won't deliver email to it (RFC 8461 §5)"),
+                "invalid_unenforced": ("warn", "A mail server's certificate failed validation — most senders still deliver, but email sent to you would be refused if you enforced MTA-STS (RFC 8461 §5)")}[mo]
+        lines += ["", _status(line[0], line[1], sub_lines=bad or None, check=chk + "Mail server certificates")]
+    login = _mail_login_line(starttls, check=chk + "Mail server password login")
+    if login:
+        lines.append(login)
+    return "\n".join(lines)
+
+
+def _mail_login_line(starttls, check="Mail server password login"):
+    """3.5.86: whether a mail server offered password login before STARTTLS."""
+    from .audit_checks import mail_login_hosts, mail_login_outcome
+    outcome = mail_login_outcome(starttls)
+    if outcome == "none":
+        return _status("pass", "No mail server offers password login before encryption", check=check)
+    if outcome == "before_tls":
+        bad, _seen = mail_login_hosts(starttls)
+        return _status("warn", "A mail server offers password login before encryption — an email app set up without "
+                       "encryption sends its password where anyone on the network can read it (RFC 4954 §4)",
+                       sub_lines=[f"{h}: {', '.join(m)} before STARTTLS" for h, m in bad.items()], check=check)
+    return None
+
+
+def _render_starttls_hosts(data, key="starttls_mx", title=None):
+    """The probe's hosts; `key` and `title` (3.5.86) for the redirect
+    target's mail servers, under a subheading instead of the heading."""
+    starttls = data.results.get(key)
     if starttls is None or starttls.get("mx_count", 0) == 0:
         return ""
 
-    parts = ["", _heading("MX STARTTLS PROBE (--deep) (RFC 3207)"), ""]
-    para = ("Probing port 25 → EHLO → STARTTLS on each MX host. Many "
-            "networks block port 25 egress; partial results are normal.")
-    parts.append(_para(para))
-    parts.append("")
+    if title:
+        parts = ["", f"### {title}" if _md() else f"  {title}", ""]
+    else:
+        parts = ["", _heading("MX STARTTLS PROBE (--deep) (RFC 3207)"), ""]
+        para = ("Probing port 25 → EHLO → STARTTLS on each MX host. Many "
+                "networks block port 25 egress; partial results are normal.")
+        parts.append(_para(para))
+        parts.append("")
 
     rows = starttls.get("results") or {}
     if not rows:

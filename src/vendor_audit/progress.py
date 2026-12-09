@@ -118,14 +118,16 @@ NULL = _Null()
 LINES = [
     ("Fetching {domain}'s home page", ("redirect",), "{domain}'s web server"),
     ("Email records: SPF, DMARC, DKIM, MX, MTA-STS",
-     ("spf", "dmarc", "mx", "mta_sts", "tls_rpt", "bimi", "dkim", "mta_sts_policy",
+     ("spf", "dmarc", "mx", "mta_sts", "tls_rpt", "bimi", "dkim", "mail_srv", "mta_sts_policy",
       "redirect_target_spf", "redirect_target_dmarc", "redirect_target_mx", "redirect_target_mta_sts",
       "redirect_target_tls_rpt", "redirect_target_dkim", "redirect_target_mta_sts_policy"),
      "the email records' DNS servers"),
     ("Nameservers, DNSSEC and CAA",
-     ("ns_soa", "ns_health", "dnssec", "caa", "dangling_cname", "wildcard_dns", "private_addrs", "https_rr"),
+     ("ns_soa", "ns_health", "dnssec", "caa", "dangling_cname", "wildcard_dns", "private_addrs", "https_rr",
+      "redirect_target_ns_health"),
      "the domain's nameservers"),
-    ("Network routes (RPKI) and IPv6", ("ip_routing", "infra_routing"), "RIPEstat routing data"),
+    ("Network routes (RPKI) and IPv6", ("ip_routing", "infra_routing", "redirect_target_infra_routing"),
+     "RIPEstat routing data"),
     ("TLS certificate, versions and ciphers", ("tls", "tls_legacy"), "{domain}'s web server"),
     ("HTTP headers and redirects",
      ("http_version", "hsts", "http_redirect", "server_header", "www_apex_unified", "error_page", "cors"),
@@ -133,13 +135,14 @@ LINES = [
     ("security.txt and other well-known files", ("security_txt", "change_password", "gpc"),
      "{domain}'s web server"),
     ("Page scripts and libraries", ("versioned_libs", "page_signals", "script_domains"), "the script hosts"),
-    ("Mail servers: STARTTLS and DANE", ("starttls_mx", "dane", "redirect_target_dane"), "the mail servers"),
+    ("Mail servers: STARTTLS and DANE", ("starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx"),
+     "the mail servers"),
 ]
 SLOW_AFTER_S = 4
 # Checks that may be added after the others are planned: the follow-ups
 # once the home page is in, and (3.5.81) the mail-server checks once MX is.
 _POST = {"mta_sts_policy", "redirect_target_mta_sts_policy", "versioned_libs", "page_signals",
-         "script_domains", "starttls_mx", "dane", "redirect_target_dane"}
+         "script_domains", "starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx"}
 _DEEP_ONLY = {"versioned_libs", "starttls_mx"}
 
 

@@ -126,10 +126,15 @@ def results(now: datetime | None = None) -> dict:
         "tls_rpt": {"present": False},
         "bimi": {"present": False},
         "dane": {"mx_count": 2, "with_tlsa": []},
+        "mail_srv": {"services": {
+            "_submissions._tcp": [{"priority": 0, "weight": 1, "port": 465, "target": "smtp.mailhost.example"}],
+            "_imaps._tcp": [{"priority": 0, "weight": 1, "port": 993, "target": "imap.mailhost.example"}]},
+            "error": None},
         "starttls_mx": {"mx_count": 2, "results": {
             h: {"error": None, "tls_version": "TLSv1.3", "cert_subject": h, "cert_issuer": "Example CA R3",
                 "cert_expires": _day(now + timedelta(days=41)), "cert_lifetime_days": 90,
-                "cert_verified": True, "cert_verify_reason": None, "cert_remaining_pct": 45.6}
+                "cert_verified": True, "cert_verify_reason": None, "cert_remaining_pct": 45.6,
+                "auth_before_tls": []}
             for h in _MX}},
         # ── DNS ──
         "dnssec": {"tld": {"signed": True, "tld": "example"}, "domain": {"dnskey": False, "ad_flag": False}},
@@ -178,7 +183,10 @@ def results(now: datetime | None = None) -> dict:
         "redirect": {"redirected": False, "original": d, "final": d, "first_hop_url": f"https://{d}/",
                      "first_hop_https": True, "first_hop_same_host": True},
         "www_apex_unified": {"outcome": "unified", "apex_host": d, "www_host": f"www.{d}",
-                             "apex_resolves": True, "www_resolves": True},
+                             "apex_resolves": True, "www_resolves": True,
+                             # 3.5.86: www redirects to the apex, with its own HSTS header
+                             "apex_final": d, "www_final": d, "apex_final_https": True, "www_final_https": True,
+                             "apex_first_hsts": "max-age=31536000", "www_first_hsts": "max-age=31536000"},
         "http_version": {"version": "HTTP/2"},
         # 3.5.73
         "connection_reliability": {"requests": 14, "dropped": 0, "hosts": [d, f"www.{d}"], "failed": [],

@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.85"
+__version__ = "3.5.86"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -1864,6 +1864,57 @@ def check_tls_rpt(domain):
                 "record":   r,
             }
     return {"present": False, "rua": None, "record": None}
+
+
+# ── Mail client settings: SRV records (RFC 6186, RFC 8314) ───────────────────
+# Email apps can find a domain's mail servers from SRV records. RFC 8314
+# §4.5.2: providers "SHOULD advertise SRV records" and "SHOULD advertise
+# servers that support Implicit TLS in preference to servers that support
+# cleartext and/or STARTTLS operation". A target of "." says the service
+# isn't offered (RFC 6186 §4).
+MAIL_SRV_IMPLICIT = ("_submissions._tcp", "_imaps._tcp", "_pop3s._tcp")    # encrypted from the start
+MAIL_SRV_STARTTLS = ("_submission._tcp", "_imap._tcp", "_pop3._tcp")       # start unencrypted
+
+
+def check_mail_srv(domain):
+    """3.5.86: the mail client SRV records published for `domain`.
+    {"services": {label: [{"priority", "weight", "port", "target"}]},
+     "error": str | None}; a label with no record, or only a "." target, is
+    left out."""
+    out = {"services": {}, "error": None}
+    for label in MAIL_SRV_IMPLICIT + MAIL_SRV_STARTTLS:
+        recs = resolve(f"{label}.{domain}", "SRV", lifetime=3.0)
+        err = resolve_error(recs)
+        if err:
+            if not out["error"]:
+                out["error"] = f"{label}: {err}"
+            continue
+        found = []
+        for r in recs:
+            parts = r.split()
+            if len(parts) != 4 or parts[3] == ".":
+                continue
+            try:
+                found.append({"priority": int(parts[0]), "weight": int(parts[1]), "port": int(parts[2]),
+                              "target": parts[3].rstrip(".").lower()})
+            except ValueError:
+                continue
+        if found:
+            out["services"][label] = sorted(found, key=lambda x: (x["priority"], -x["weight"]))
+    return out
+
+
+def mail_srv_outcome(srv):
+    """3.5.86: "implicit_tls" when the SRV records offer a service encrypted
+    from the start, "starttls_only" when they only offer ones that start
+    unencrypted, None when there are none (most domains: their provider's
+    own setup tells email apps where to connect)."""
+    services = (srv or {}).get("services") or {}
+    if any(services.get(k) for k in MAIL_SRV_IMPLICIT):
+        return "implicit_tls"
+    if any(services.get(k) for k in MAIL_SRV_STARTTLS):
+        return "starttls_only"
+    return None
 
 
 # ── BIMI (Brand Indicators for Message Identification) ───────────────────────
@@ -4844,9 +4895,11 @@ def _canonical_host(url, *, timeout=2.0):
 def _probe_final_host(url, *, timeout=2.0):
     """Send one HTTPS GET and return the final hostname after redirects.
 
-    Returns (final_host: str | None, error: str | None, https: bool | None),
-    https being whether the last page came over https:// (3.5.85: a redirect
-    can lead back to plain http). Uses streaming so
+    Returns (final_host: str | None, error: str | None, https: bool | None,
+    first_hsts: str | None): https is whether the last page came over
+    https:// (3.5.85: a redirect can lead back to plain http); first_hsts
+    (3.5.86) is the Strict-Transport-Security header of the first response,
+    the one from this host itself, "" when it had none. Uses streaming so
     the body isn't downloaded — we only need the final URL. Tight per-call
     timeout because this runs once per variant and we don't want the
     www/apex unification check to dominate the audit budget.
@@ -4868,9 +4921,11 @@ def _probe_final_host(url, *, timeout=2.0):
             url_final = urlparse(str(resp.url))
             final = url_final.netloc.lower().rstrip(".")
             final = final.split(":")[0]
-            return final, None, url_final.scheme == "https"
+            first = (getattr(resp, "history", None) or [resp])[0]
+            first_hsts = (getattr(first, "headers", None) or {}).get("strict-transport-security") or ""
+            return final, None, url_final.scheme == "https", first_hsts
     except Exception as e:
-        return None, str(e) or e.__class__.__name__, None
+        return None, str(e) or e.__class__.__name__, None, None
 
 
 def check_www_apex_unification(domain):
@@ -4922,6 +4977,8 @@ def check_www_apex_unification(domain):
         "www_final":     None,
         "apex_final_https": None,       # 3.5.85: the last page came over https://
         "www_final_https":  None,
+        "apex_first_hsts":  None,       # 3.5.86: HSTS on the host's own first response
+        "www_first_hsts":   None,
         "apex_error":    None,
         "www_error":     None,
         "missing_side":  None,
@@ -4958,8 +5015,10 @@ def check_www_apex_unification(domain):
     for t in threads:
         t.join(timeout=max(0.0, deadline - time.monotonic()))  # belt-and-braces
 
-    apex_final, apex_err, apex_https = probes.get("apex", (None, None, None))
-    www_final,  www_err,  www_https  = probes.get("www",  (None, None, None))
+    apex_final, apex_err, apex_https, apex_hsts = probes.get("apex", (None, None, None, None))
+    www_final,  www_err,  www_https,  www_hsts  = probes.get("www",  (None, None, None, None))
+    result["apex_first_hsts"] = apex_hsts
+    result["www_first_hsts"] = www_hsts
     result["apex_final"] = apex_final
     result["www_final"]  = www_final
     result["apex_final_https"] = apex_https
@@ -8660,7 +8719,7 @@ def check_starttls_mx(mx_entries):
         out = {"tls_version": None, "cert_subject": None, "cert_issuer": None,
                "cert_expires": None, "cert_lifetime_days": None, "error": None,
                "banner": None, "cert_verified": None, "cert_verify_reason": None,
-               "cert_remaining_pct": None}
+               "cert_remaining_pct": None, "auth_before_tls": None}
 
         # Build TLS context. We turn OFF hostname verification because MX
         # certs frequently don't list every routing hostname (e.g. Outlook
@@ -8692,6 +8751,10 @@ def check_starttls_mx(mx_entries):
                     if code != 220:
                         raise smtplib.SMTPConnectError(code, greeting)
                     smtp.ehlo()
+                    # 3.5.86: the login methods offered before encryption
+                    # (RFC 4954 §4), from the EHLO reply already received.
+                    out["auth_before_tls"] = sorted(set(
+                        (smtp.esmtp_features.get("auth") or "").upper().split()))
                     if not smtp.has_extn("STARTTLS"):
                         return None, "Server does not advertise STARTTLS"
                     smtp.starttls(context=ctx)
@@ -8956,6 +9019,143 @@ def mta_sts_enforcing(results):
     pol = (results or {}).get("mta_sts_policy") or {}
     return bool(rec.get("present")) and bool(pol.get("fetched")) and pol.get("mode") == "enforce" \
         and not pol.get("problems")
+
+
+def _score_ns_health(ns_health, dnssec, _p):
+    """The nameserver health checks for one domain's nameservers (3.5.86:
+    also a redirect target's; `_p` adds the label with its prefix)."""
+    ns_health = ns_health or {}
+    if not ns_health.get("error"):
+        if ns_health.get("probed", 0) > 0:
+            _p("Authoritative delegation",
+               "some_lame" if ns_health.get("lame_ns") else "all_authoritative")
+            _p("NS not open resolver",
+               "some_open" if ns_health.get("open_resolver_ns") else "all_closed")
+        else:
+            _p("Authoritative delegation", "unprobed")
+            _p("NS not open resolver",     "unprobed")
+        # 3.5.12: both sides of the zone cut, and the servers' copies.
+        outcome = _delegation_outcome(ns_health)
+        if outcome:
+            _p("Nameserver delegation match", outcome)
+        serials = set((ns_health.get("serials") or {}).values())
+        if len(ns_health.get("serials") or {}) >= 2:
+            _p("Nameserver SOA serials", "same" if len(serials) == 1 else "differ")
+        # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
+        if ns_health.get("probed", 0) > 0 and "ns_cname" in ns_health:
+            _p("NS targets not CNAMEs", "cname_target" if ns_health["ns_cname"] else "clean")
+        # 3.5.59: TCP, EDNS, and the SOA signature each server serves.
+        got = ns_tcp_outcome(ns_health)
+        if got:
+            _p("Nameservers over TCP", got[0])
+        got = ns_edns_outcome(ns_health)
+        if got:
+            _p("Nameserver EDNS", got[0])
+        got = dnssec_sig_outcome(ns_health, dnssec)
+        if got:
+            _p("DNSSEC signature expiry", got[0])
+
+
+def _score_infra(infra, has_mx_any, _p):
+    """The nameserver and mail server address checks for one domain (3.5.86:
+    also a redirect target's)."""
+    infra = infra or {}
+    ns_i = infra.get("ns") or {}
+    if ns_i.get("hosts") and not ns_i.get("error"):
+        with_v6 = sum(1 for h in ns_i["hosts"].values() if h.get("v6"))
+        _p("Nameservers on IPv6", "two_or_more" if with_v6 >= 2 else "fewer_than_two")
+        asns = {l["asn"] for l in ns_i.get("lookups") or [] if l.get("asn") is not None}
+        if asns:
+            _p("Nameserver networks", "diverse" if len(asns) >= 2 else "single_network")
+        outcome = _rpki_worst(ns_i.get("lookups"))
+        if outcome:
+            _p("Nameserver RPKI", outcome)
+    mx_i = infra.get("mx") or {}
+    if has_mx_any and mx_i.get("hosts") and not mx_i.get("error"):
+        hosts = list(mx_i["hosts"].values())
+        n6 = sum(1 for h in hosts if h.get("v6"))
+        _p("Mail servers on IPv6", "all" if n6 == len(hosts) else ("partial" if n6 else "none"))
+        outcome = _rpki_worst(mx_i.get("lookups"))
+        if outcome:
+            _p("Mail server RPKI", outcome)
+
+
+def _score_starttls(starttls_mx, dane, enforcing, _p):
+    """STARTTLS-MX, Mail server certificates and (3.5.86) Mail server
+    password login for one domain's mail servers; `_p` adds the label with
+    the domain's prefix (3.5.86: also used for a redirect target)."""
+    if starttls_mx and starttls_mx.get("mx_count", 0) > 0:
+        host_results = (starttls_mx.get("results") or {}).values()
+
+        # Network-error classifier: distinguish "we never got a TLS
+        # handshake from this host, so we have no STARTTLS evidence"
+        # from "we got an EHLO and the server explicitly didn't
+        # advertise STARTTLS". The latter is the no_starttls case
+        # (operator's posture is bad); the former is unprobed (we
+        # don't know).
+        def _classify(host_info: dict) -> str:
+            err = host_info.get("error") or ""
+            if not err:
+                ver = (host_info.get("tls_version") or "").upper()
+                if ver in ("TLSV1.3",):
+                    return "tls_1_3"
+                if ver in ("TLSV1.2",):
+                    return "tls_1_2"
+                # 3.5.74: Python names TLS 1.0 "TLSv1".
+                if ver in ("TLSV1.1", "TLSV1", "TLSV1.0", "SSLV3", "SSLV2"):
+                    return "tls_legacy"
+                # No error AND no TLS version: treat as unprobed
+                # (shouldn't happen in practice — smtplib gives one
+                # or the other — but defensive).
+                return "unprobed"
+            # Specific error string that means "server explicitly
+            # rejected STARTTLS at EHLO"
+            if "does not advertise STARTTLS" in err:
+                return "no_starttls"
+            # Everything else (timeout, connection refused, network
+            # blocked port 25, SSL handshake error) → unprobed.
+            # We could try to be more granular here (e.g. an SSL
+            # handshake error after a successful STARTTLS upgrade
+            # might indicate cert problems rather than missing
+            # STARTTLS) but for scoring purposes the actionable
+            # distinction is "did we observe STARTTLS work or not"
+            # and the no_starttls bucket is reserved for the
+            # explicit EHLO refusal.
+            return "unprobed"
+
+        classifications = [_classify(h) for h in host_results]
+        # Worst-CONFIRMED-of aggregation. Severity (worst → best):
+        #   no_starttls > tls_legacy > tls_1_2 > tls_1_3
+        # Unprobed hosts are dropped from the aggregation when any
+        # confirmed result exists. Rationale: a network error on one
+        # host (port 25 blocked egress, timeout) shouldn't pull down
+        # the score for a domain where the other MX hosts produced
+        # clean handshakes. The score reflects what we could measure;
+        # unprobed silently exits when measurement happened elsewhere.
+        # Only when EVERY host was unprobed does the check evaluate
+        # to "unprobed" (0/0) — a 0/0 row that still appears in the
+        # breakdown so the operator sees the check ran but produced
+        # no signal.
+        severity = {
+            "no_starttls": 4,
+            "tls_legacy":  3,
+            "tls_1_2":     1,
+            "tls_1_3":     0,
+        }
+        confirmed = [k for k in classifications if k != "unprobed"]
+        if confirmed:
+            worst = max(confirmed, key=lambda k: severity.get(k, 0))
+        else:
+            worst = "unprobed"
+        _p("STARTTLS-MX", worst)
+        # 3.5.25: the certificates those servers presented.
+        outcome = _mail_cert_outcome(starttls_mx, dane or {}, enforcing)
+        if outcome:
+            _p("Mail server certificates", outcome)
+        # 3.5.86: password login offered before encryption (RFC 4954 §4).
+        outcome = mail_login_outcome(starttls_mx)
+        if outcome:
+            _p("Mail server password login", outcome)
 
 
 def _mail_cert_outcome(starttls_mx, dane, enforcing=True):
@@ -10220,6 +10420,11 @@ def _collect_outcomes(results):
             else:
                 _p("HSTS preloaded", "not_preloaded")
 
+        # 3.5.86: the other form of the name sends HSTS too (RFC 6797 §8.1).
+        outcome = hsts_other_form_outcome(results)
+        if outcome:
+            _p("HSTS on www and apex", outcome)
+
     # ── Server / disclosure ───────────────────────────────────────────────────
     if not srv.get("error") and not no_web_presence:
         kind = classify_server(srv.get("server"), srv.get("cdn"))
@@ -10408,36 +10613,7 @@ def _collect_outcomes(results):
     # lame. Open resolver: RFC 5358 / BCP 140 — any authoritative NS that
     # recursively answers for a third-party zone is abusable for DNS
     # amplification. unprobed (couldn't reach any NS at all) → 0/0.
-    ns_health = results.get("ns_health", {})
-    if not ns_health.get("error"):
-        if ns_health.get("probed", 0) > 0:
-            _p("Authoritative delegation",
-               "some_lame" if ns_health.get("lame_ns") else "all_authoritative")
-            _p("NS not open resolver",
-               "some_open" if ns_health.get("open_resolver_ns") else "all_closed")
-        else:
-            _p("Authoritative delegation", "unprobed")
-            _p("NS not open resolver",     "unprobed")
-        # 3.5.12: both sides of the zone cut, and the servers' copies.
-        outcome = _delegation_outcome(ns_health)
-        if outcome:
-            _p("Nameserver delegation match", outcome)
-        serials = set((ns_health.get("serials") or {}).values())
-        if len(ns_health.get("serials") or {}) >= 2:
-            _p("Nameserver SOA serials", "same" if len(serials) == 1 else "differ")
-        # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
-        if ns_health.get("probed", 0) > 0 and "ns_cname" in ns_health:
-            _p("NS targets not CNAMEs", "cname_target" if ns_health["ns_cname"] else "clean")
-        # 3.5.59: TCP, EDNS, and the SOA signature each server serves.
-        got = ns_tcp_outcome(ns_health)
-        if got:
-            _p("Nameservers over TCP", got[0])
-        got = ns_edns_outcome(ns_health)
-        if got:
-            _p("Nameserver EDNS", got[0])
-        got = dnssec_sig_outcome(ns_health, results.get("dnssec"))
-        if got:
-            _p("DNSSEC signature expiry", got[0])
+    _score_ns_health(results.get("ns_health", {}), results.get("dnssec"), _p)
 
     # ── 3.4: SOA timers, dangling CNAMEs, nameserver and mail addresses ─────
     soa = ns_soa.get("soa")
@@ -10454,25 +10630,15 @@ def _collect_outcomes(results):
     if wild.get("wildcard") is not None:
         _p("Wildcard DNS", "wildcard" if wild["wildcard"] else "none")
 
-    infra = results.get("infra_routing") or {}
-    ns_i = infra.get("ns") or {}
-    if ns_i.get("hosts") and not ns_i.get("error"):
-        with_v6 = sum(1 for h in ns_i["hosts"].values() if h.get("v6"))
-        _p("Nameservers on IPv6", "two_or_more" if with_v6 >= 2 else "fewer_than_two")
-        asns = {l["asn"] for l in ns_i.get("lookups") or [] if l.get("asn") is not None}
-        if asns:
-            _p("Nameserver networks", "diverse" if len(asns) >= 2 else "single_network")
-        outcome = _rpki_worst(ns_i.get("lookups"))
-        if outcome:
-            _p("Nameserver RPKI", outcome)
-    mx_i = infra.get("mx") or {}
-    if has_mx_any and mx_i.get("hosts") and not mx_i.get("error"):
-        hosts = list(mx_i["hosts"].values())
-        n6 = sum(1 for h in hosts if h.get("v6"))
-        _p("Mail servers on IPv6", "all" if n6 == len(hosts) else ("partial" if n6 else "none"))
-        outcome = _rpki_worst(mx_i.get("lookups"))
-        if outcome:
-            _p("Mail server RPKI", outcome)
+    _score_infra(results.get("infra_routing"), has_mx_any, _p)
+    # 3.5.86: the redirect target's nameservers and mail servers, when they're its own.
+    if redirected:
+        _rt = lambda label, outcome: _p(f"{_REDIRECT_PREFIX}{label}", outcome)   # noqa: E731
+        if results.get("redirect_target_ns_health"):
+            _score_ns_health(results["redirect_target_ns_health"], results.get("dnssec"), _rt)
+        rt_mx = results.get("redirect_target_mx") or {}
+        _score_infra(results.get("redirect_target_infra_routing"),
+                     bool(rt_mx.get("entries")) and not rt_mx.get("null_mx"), _rt)
 
     # ── MTA-STS / TLS-RPT / DANE — only score when MX exists ─────────────────
     has_mx = bool(mx.get("entries")) and not mx.get("null_mx")
@@ -10491,11 +10657,20 @@ def _collect_outcomes(results):
                            pts, prefix=_REDIRECT_PREFIX, mx=rt_mx)
             rt_tls_rpt = results.get("redirect_target_tls_rpt", {}) or {}
             if rt_tls_rpt and not rt_tls_rpt.get("error"):
-                _p(f"{_REDIRECT_PREFIX}TLS-RPT", "present" if rt_tls_rpt.get("present") else "missing")
+                _p(f"{_REDIRECT_PREFIX}TLS-RPT", tls_rpt_outcome(rt_tls_rpt))
+            # 3.5.86: the redirect target's mail servers, probed too.
+            rt = {"mta_sts": results.get("redirect_target_mta_sts"),
+                  "mta_sts_policy": results.get("redirect_target_mta_sts_policy")}
+            _score_starttls(results.get("redirect_target_starttls_mx", {}), results.get("redirect_target_dane"),
+                            mta_sts_enforcing(rt), lambda label, outcome: _p(f"{_REDIRECT_PREFIX}{label}", outcome))
+    # 3.5.86: mail client settings (RFC 6186, RFC 8314 §4.5.2).
+    outcome = mail_srv_outcome(results.get("mail_srv"))
+    if outcome:
+        _p("Mail client settings", outcome)
     if has_mx:
         tls_rpt = results.get("tls_rpt", {})
         if not tls_rpt.get("error"):
-            _p("TLS-RPT", "present" if tls_rpt.get("present") else "missing")
+            _p("TLS-RPT", tls_rpt_outcome(tls_rpt))
 
         # ── BIMI ─────────────────────────────────────────────────────────────
         # Scored 0/1..1/1. BIMI publishes a brand logo for authenticated mail,
@@ -10561,75 +10736,7 @@ def _collect_outcomes(results):
         # STARTTLS is fine when port 25 was simply blocked. The check only
         # runs in --deep, so STARTTLS-MX won't appear in the breakdown
         # at all when --deep wasn't requested.
-        starttls_mx = results.get("starttls_mx", {})
-        if starttls_mx and starttls_mx.get("mx_count", 0) > 0:
-            host_results = (starttls_mx.get("results") or {}).values()
-
-            # Network-error classifier: distinguish "we never got a TLS
-            # handshake from this host, so we have no STARTTLS evidence"
-            # from "we got an EHLO and the server explicitly didn't
-            # advertise STARTTLS". The latter is the no_starttls case
-            # (operator's posture is bad); the former is unprobed (we
-            # don't know).
-            def _classify(host_info: dict) -> str:
-                err = host_info.get("error") or ""
-                if not err:
-                    ver = (host_info.get("tls_version") or "").upper()
-                    if ver in ("TLSV1.3",):
-                        return "tls_1_3"
-                    if ver in ("TLSV1.2",):
-                        return "tls_1_2"
-                    # 3.5.74: Python names TLS 1.0 "TLSv1".
-                    if ver in ("TLSV1.1", "TLSV1", "TLSV1.0", "SSLV3", "SSLV2"):
-                        return "tls_legacy"
-                    # No error AND no TLS version: treat as unprobed
-                    # (shouldn't happen in practice — smtplib gives one
-                    # or the other — but defensive).
-                    return "unprobed"
-                # Specific error string that means "server explicitly
-                # rejected STARTTLS at EHLO"
-                if "does not advertise STARTTLS" in err:
-                    return "no_starttls"
-                # Everything else (timeout, connection refused, network
-                # blocked port 25, SSL handshake error) → unprobed.
-                # We could try to be more granular here (e.g. an SSL
-                # handshake error after a successful STARTTLS upgrade
-                # might indicate cert problems rather than missing
-                # STARTTLS) but for scoring purposes the actionable
-                # distinction is "did we observe STARTTLS work or not"
-                # and the no_starttls bucket is reserved for the
-                # explicit EHLO refusal.
-                return "unprobed"
-
-            classifications = [_classify(h) for h in host_results]
-            # Worst-CONFIRMED-of aggregation. Severity (worst → best):
-            #   no_starttls > tls_legacy > tls_1_2 > tls_1_3
-            # Unprobed hosts are dropped from the aggregation when any
-            # confirmed result exists. Rationale: a network error on one
-            # host (port 25 blocked egress, timeout) shouldn't pull down
-            # the score for a domain where the other MX hosts produced
-            # clean handshakes. The score reflects what we could measure;
-            # unprobed silently exits when measurement happened elsewhere.
-            # Only when EVERY host was unprobed does the check evaluate
-            # to "unprobed" (0/0) — a 0/0 row that still appears in the
-            # breakdown so the operator sees the check ran but produced
-            # no signal.
-            severity = {
-                "no_starttls": 4,
-                "tls_legacy":  3,
-                "tls_1_2":     1,
-                "tls_1_3":     0,
-            }
-            confirmed = [k for k in classifications if k != "unprobed"]
-            if confirmed:
-                worst = max(confirmed, key=lambda k: severity.get(k, 0))
-            else:
-                worst = "unprobed"
-            _p("STARTTLS-MX", worst)
-            # 3.5.25: the certificates those servers presented.
-            outcome = _mail_cert_outcome(starttls_mx, results.get("dane") or {}, mta_sts_enforcing(results))
-            if outcome:
-                _p("Mail server certificates", outcome)
+        _score_starttls(results.get("starttls_mx", {}), results.get("dane"), mta_sts_enforcing(results), _p)
 
         dkim = results.get("dkim", {})
         if dkim and dkim.get("checked"):
@@ -11044,7 +11151,7 @@ _DNS_BASED_WEB_CHECKS = {"HTTPS DNS record", "www and apex resolve"}
 
 # Checks that run only with --deep / Deep checks, and only with --ssl (CLI).
 # Everything else in rubric.json runs on every scan where it applies.
-DEEP_ONLY_CHECKS = {"DANE TLSA on MX", "STARTTLS-MX", "Subresource Integrity",
+DEEP_ONLY_CHECKS = {"DANE TLSA on MX", "STARTTLS-MX", "Mail server password login", "Subresource Integrity",
                     # 3.5.67
                     "Link names", "Button names", "Frame titles", "Page heading", "Password form method",
                     "Mixed content (in-page)", "Page language declared",
@@ -11094,6 +11201,91 @@ def other_form_works(results):
                 https = final.lower().startswith("https://")
             return w.get(f"{other}_host") if final and https else None
     return None
+
+
+def tls_rpt_addresses(tls_rpt):
+    """3.5.86: the record's rua= addresses, and the ones that aren't a
+    mailto: or https: URI (RFC 8460 §3)."""
+    rua = (tls_rpt or {}).get("rua") or []
+    if isinstance(rua, str):
+        rua = rua.split(",")
+    rua = [u.strip() for u in rua if u and u.strip()]
+    bad = [u for u in rua
+           if not re.fullmatch(r"(?i)mailto:[^@\s]+@[^@\s]+\.[^@\s]+|https://[^\s/]+\.[^\s]+", u)]
+    return rua, bad
+
+
+def tls_rpt_outcome(tls_rpt):
+    """3.5.86: "present", "bad_address" (no rua=, or one that isn't a
+    mailto: or https: address, so reports can't all be sent), "missing"."""
+    if not (tls_rpt or {}).get("present"):
+        return "missing"
+    rua, bad = tls_rpt_addresses(tls_rpt)
+    return "bad_address" if bad or not rua else "present"
+
+
+# 3.5.86: SASL mechanisms that send the password itself (RFC 4616 PLAIN,
+# and LOGIN), so readable by anyone on the network without TLS.
+_PLAINTEXT_AUTH = frozenset({"PLAIN", "LOGIN"})
+
+
+def mail_login_hosts(starttls_mx):
+    """3.5.86: {host: [mechanisms]} for mail servers that offered PLAIN or
+    LOGIN before STARTTLS, and how many servers' EHLO replies were seen."""
+    bad, seen = {}, 0
+    for host, res in ((starttls_mx or {}).get("results") or {}).items():
+        mechs = (res or {}).get("auth_before_tls")
+        if mechs is None:               # not reached, or kept before 3.5.86
+            continue
+        seen += 1
+        plain = sorted(set(mechs) & _PLAINTEXT_AUTH)
+        if plain:
+            bad[host] = plain
+    return bad, seen
+
+
+def mail_login_outcome(starttls_mx):
+    """3.5.86: "before_tls" when a mail server offered password login
+    (PLAIN or LOGIN) before encryption, "none" when every server whose EHLO
+    reply was seen didn't, None when none was seen."""
+    bad, seen = mail_login_hosts(starttls_mx)
+    if not seen:
+        return None
+    return "before_tls" if bad else "none"
+
+
+def hsts_other_form(results):
+    """3.5.86: (other host, its first response's HSTS header or "") for the
+    other form of the audited name (www, or the bare domain), when it
+    answers over HTTPS; else (None, None)."""
+    w = results.get("www_apex_unified") or {}
+    other = other_form_works(results)
+    if not other:
+        return None, None
+    side = "www" if other == w.get("www_host") else "apex"
+    header = w.get(f"{side}_first_hsts")
+    return (other, header) if header is not None else (None, None)
+
+
+def hsts_other_form_outcome(results):
+    """3.5.86: "sent" when the other form of the audited name (www, or the
+    bare domain) sends HSTS on its own first HTTPS response, "covered" when
+    it is the www form and the audited name's HSTS has includeSubDomains,
+    "missing" otherwise. None when the audited name sends no HSTS (that is
+    the HSTS finding) or the other form doesn't answer over HTTPS."""
+    hsts = results.get("hsts") or {}
+    if not hsts.get("present") or not hsts.get("max_age"):
+        return None
+    other, header = hsts_other_form(results)
+    if other is None:
+        return None
+    m = re.search(r'(?i)max-age\s*=\s*"?(\d+)', header or "")
+    if m and int(m.group(1)) > 0:
+        return "sent"
+    w = results.get("www_apex_unified") or {}
+    if other == w.get("www_host") and hsts.get("includes_subdomains"):
+        return "covered"
+    return "missing"
 
 
 def tls_failure_outcome(results):

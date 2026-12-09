@@ -347,7 +347,9 @@ def _link_names(text):
 # Record syntax in running text, shown as code. Matched on the escaped text;
 # none of these patterns contain characters that escaping changes.
 _CODE_RE = re.compile(
-    r"(v=spf1(?: -all)?|v=DMARC1(?:; p=reject)?|v=STSv1|v=TLSRPTv1|v=BIMI1|(?<![\w-])[-~?+]all\b"
+    # 3.5.86: a whole SPF record in an example is one piece of code.
+    r"(v=spf1(?: [-~?+]?(?:(?:include|ip4|ip6|a|mx|ptr|exists):[\w.:/-]+|(?:redirect|exp)=[\w.-]+|a|mx|ptr))*"
+    r" [-~?+]all\b|v=spf1|v=DMARC1(?:; p=reject)?|v=STSv1|v=TLSRPTv1|v=BIMI1|(?<![\w-])[-~?+]all\b"
     r"|\b(?:include|ip4|ip6|a|mx|ptr|exists):|\bredirect=|\b(?:p|sp|pct|rua|ruf|adkim|aspf)=(?:none|quarantine|reject|\d+)?"
     r"|\bmode=(?:none|testing|enforce)|\bmax-age=\d*|\b0 \.(?=\s|\)|$)"
     r"|_dmarc\.&lt;domain&gt;|&lt;selector&gt;\._domainkey\.&lt;domain&gt;|_mta-sts\.&lt;domain&gt;"
