@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.84"
+__version__ = "3.5.85"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -4844,7 +4844,9 @@ def _canonical_host(url, *, timeout=2.0):
 def _probe_final_host(url, *, timeout=2.0):
     """Send one HTTPS GET and return the final hostname after redirects.
 
-    Returns (final_host: str | None, error: str | None). Uses streaming so
+    Returns (final_host: str | None, error: str | None, https: bool | None),
+    https being whether the last page came over https:// (3.5.85: a redirect
+    can lead back to plain http). Uses streaming so
     the body isn't downloaded — we only need the final URL. Tight per-call
     timeout because this runs once per variant and we don't want the
     www/apex unification check to dominate the audit budget.
@@ -4863,11 +4865,12 @@ def _probe_final_host(url, *, timeout=2.0):
             follow_redirects=True,
             timeout=httpx.Timeout(timeout, connect=_http_connect_timeout),
         ) as resp:
-            final = urlparse(str(resp.url)).netloc.lower().rstrip(".")
+            url_final = urlparse(str(resp.url))
+            final = url_final.netloc.lower().rstrip(".")
             final = final.split(":")[0]
-            return final, None
+            return final, None, url_final.scheme == "https"
     except Exception as e:
-        return None, str(e) or e.__class__.__name__
+        return None, str(e) or e.__class__.__name__, None
 
 
 def check_www_apex_unification(domain):
@@ -4917,6 +4920,8 @@ def check_www_apex_unification(domain):
         "www_resolves":  None,
         "apex_final":    None,
         "www_final":     None,
+        "apex_final_https": None,       # 3.5.85: the last page came over https://
+        "www_final_https":  None,
         "apex_error":    None,
         "www_error":     None,
         "missing_side":  None,
@@ -4953,10 +4958,12 @@ def check_www_apex_unification(domain):
     for t in threads:
         t.join(timeout=max(0.0, deadline - time.monotonic()))  # belt-and-braces
 
-    apex_final, apex_err = probes.get("apex", (None, None))
-    www_final,  www_err  = probes.get("www",  (None, None))
+    apex_final, apex_err, apex_https = probes.get("apex", (None, None, None))
+    www_final,  www_err,  www_https  = probes.get("www",  (None, None, None))
     result["apex_final"] = apex_final
     result["www_final"]  = www_final
+    result["apex_final_https"] = apex_https
+    result["www_final_https"]  = www_https
     result["apex_error"] = apex_err
     result["www_error"]  = www_err
 
@@ -11073,13 +11080,19 @@ _TLS_REFUSED = re.compile(r"ALERT_|HANDSHAKE_FAILURE|UNRECOGNIZED_NAME", re.I)
 
 def other_form_works(results):
     """3.5.72: the other form of the audited name (www, or the bare domain),
-    when it ended at an https:// page in the www/apex check, else None."""
+    when it ended at an https:// page in the www/apex check, else None.
+    3.5.85: the check records the final host name, not a URL, and whether
+    that page came over https:// in <side>_final_https; before, this looked
+    for "https://" at the start of the host name and never matched."""
     w = results.get("www_apex_unified") or {}
     host = (results.get("tls") or {}).get("host", "").rsplit(":", 1)[0].lower() or None
     for side, other in (("apex", "www"), ("www", "apex")):
         if host and (w.get(f"{side}_host") or "").lower() == host:
             final = w.get(f"{other}_final") or ""
-            return w.get(f"{other}_host") if final.lower().startswith("https://") else None
+            https = w.get(f"{other}_final_https")
+            if https is None:           # a result saved before 3.5.85
+                https = final.lower().startswith("https://")
+            return w.get(f"{other}_host") if final and https else None
     return None
 
 

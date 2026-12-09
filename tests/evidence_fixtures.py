@@ -440,7 +440,7 @@ FIXTURES = {
     ("TLS connection", "other_form_works"): _all(
         _merge("tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
                tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),
-        _merge("www_apex_unified", www_final="https://www.sample-vendor.example/", apex_final=None,
+        _merge("www_apex_unified", www_final="www.sample-vendor.example", www_final_https=True, apex_final=None,
                apex_error="TLS error")),
     ("TLS 1.3", "tls_1_2"): _merge("tls", version="TLSv1.2"),
     ("TLS 1.3", "older"): _merge("tls", version="TLSv1.1"),
@@ -572,10 +572,10 @@ FIXTURES = {
     ("www and apex resolve", "half_missing_www"): _merge("www_apex_unified", outcome="half_missing",
                                                          missing_side="www", www_resolves=False),
     ("www and apex unified", "canonical"): _merge("www_apex_unified", outcome="canonical",
-                                                  apex_final="https://sample-vendor.example/",
-                                                  www_final="https://www.sample-vendor.example/",
+                                                  apex_final="sample-vendor.example",
+                                                  www_final="www.sample-vendor.example",
                                                   canonical="https://sample-vendor.example/"),
     ("www and apex unified", "split"): _merge("www_apex_unified", outcome="split",
-                                              apex_final="https://sample-vendor.example/",
-                                              www_final="https://www.sample-vendor.example/"),
+                                              apex_final="sample-vendor.example",
+                                              www_final="www.sample-vendor.example"),
 }

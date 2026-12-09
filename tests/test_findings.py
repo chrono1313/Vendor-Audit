@@ -380,8 +380,8 @@ def test_www_apex():
     """The two forms are unified only when both end on the same host."""
     from unittest import mock
     def run(apex, www):
-        finals = {"https://example.com": (apex, None if apex else "timeout"),
-                  "https://www.example.com": (www, None if www else "timeout")}
+        finals = {"https://example.com": (apex, None if apex else "timeout", bool(apex) or None),
+                  "https://www.example.com": (www, None if www else "timeout", bool(www) or None)}
         with mock.patch.object(ac, "_has_a_or_aaaa", return_value=True), \
              mock.patch.object(ac, "_probe_final_host", side_effect=lambda u, **k: finals[u]):
             return ac.check_www_apex_unification("example.com")["outcome"]

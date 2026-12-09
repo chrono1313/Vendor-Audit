@@ -2406,11 +2406,11 @@ def test_evidence_detail_3_5_68():
     r["tls"] = {"error": "[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error (_ssl.c:1081)",
                 "tls_cert_error": False, "host": "eugene-or.gov:443", "address": "192.0.2.10"}
     r["www_apex_unified"] = {"apex_host": "eugene-or.gov", "www_host": "www.eugene-or.gov",
-                             "www_final": "https://www.eugene-or.gov/", "apex_error": "TLS error"}
+                             "www_final": "www.eugene-or.gov", "www_final_https": True, "apex_error": "TLS error"}
     e = ev("TLS connection", r)
     check(e.get("Host tried") == "eugene-or.gov:443 (192.0.2.10)", f"host tried: {e}")
     check("no certificate set up for this name" in e.get("What it means", ""), "error explained")
-    check(e.get("www.eugene-or.gov") == "works (ends at https://www.eugene-or.gov/)", "other form shown")
+    check(e.get("www.eugene-or.gov") == "works (ends at www.eugene-or.gov)", "other form shown")
     check(ev("TLS connection").get("Connected to") == "sample-vendor.example:443 (192.0.2.80)", "connected to")
     # HSTS: the list entry that covers the domain.
     r["hsts"] = {"present": True, "max_age": 31536000, "preloaded": True, "preload_status": "preloaded",
@@ -2531,7 +2531,8 @@ def test_tls_failure_causes_3_5_72():
     d = sample()
     d["tls"] = {"error": alert, "tls_cert_error": False, "host": "example.com:443", "address": "192.0.2.10"}
     d["www_apex_unified"] = {"apex_host": "example.com", "www_host": "www.example.com",
-                             "www_final": "https://www.example.com/", "apex_final": None, "apex_error": "TLS error"}
+                             "www_final": "www.example.com", "www_final_https": True,
+                             "apex_final": None, "apex_error": "TLS error"}
     d["http_redirect"] = {"status": "unreachable"}
     got = lambda r: next((x["severity"], x["outcome"], x["text"]) for x in ac.assess_results(r)
                          if x["label"] == "TLS connection")
@@ -2801,3 +2802,46 @@ def test_starttls_probe_reaches_tls_3_5_79():
     with mock.patch.object(ac, "_bounded_smtp", side_effect=boom):
         err = ac.check_starttls_mx([{"priority": 10, "host": "mx.example"}])["results"]["mx.example"]["error"]
     check(err.startswith("probe failed: ValueError"), f"real error shown: {err}")
+
+
+def test_other_form_works_from_a_real_probe_3_5_85():
+    """3.5.85: the www/apex check records the final host name, not a URL, so
+    the 3.5.72 rating never saw the other form working (co.douglas.or.us:
+    HTTPS reset on the bare name, www redirecting over HTTPS to another
+    domain, rated Critical instead of High). Runs the real check."""
+    from unittest import mock
+    from test_findings import sample
+
+    class Resp:
+        def __init__(self, url):
+            self.url = url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def stream(url, **kw):
+        if url == "https://co.douglas.example":
+            raise ConnectionResetError(104, "Connection reset by peer")
+        return Resp({"https://www.co.douglas.example": "https://www.douglascounty.example/",
+                     "https://plain.example": "http://www.plain.example/"}.get(url, url + "/"))
+
+    with mock.patch.object(ac, "_has_a_or_aaaa", return_value=True), \
+            mock.patch.object(ac, "_http_stream", side_effect=stream):
+        w = ac.check_www_apex_unification("co.douglas.example")
+    check(w["www_final"] == "www.douglascounty.example" and w["www_final_https"] is True, f"probe: {w}")
+    check(w["apex_final"] is None and w["apex_final_https"] is None and w["apex_error"], f"apex failed: {w}")
+    d = sample()
+    d["tls"] = {"error": "[Errno 104] Connection reset by peer", "tls_cert_error": False,
+                "host": "co.douglas.example:443", "address": "192.0.2.10", "retried": True}
+    d["www_apex_unified"] = w
+    d["http_redirect"] = {"status": "http_available"}
+    tls = next(x for x in ac.assess_results(d) if x["label"] == "TLS connection")
+    check((tls["severity"], tls["outcome"]) == ("high", "other_form_works"), f"rated: {tls}")
+    # The other form ending on plain http:// doesn't count as working.
+    w2 = dict(w, www_final="www.plain.example", www_final_https=False)
+    d["www_apex_unified"] = w2
+    tls = next(x for x in ac.assess_results(d) if x["label"] == "TLS connection")
+    check(tls["outcome"] == "no_tls", f"other form on plain http: {tls}")

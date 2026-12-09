@@ -644,7 +644,11 @@ _CHECK_TEXT = {
         "firewall or old software, SPF \"may be silently ignored\", so email you send can fail SPF and is more "
         "likely to land in spam or be rejected.",
         "Remove TXT records you no longer need, such as old domain-verification codes, and shorten the SPF record "
-        "itself, for example by replacing several ip4: entries with an include: from your email provider."),
+        "itself, for example by replacing several ip4: entries with an include: from your email provider. "
+        "Addresses of your own can move out of the record too: publish them as A and AAAA records on a name of "
+        "their own and list that name once with a: (RFC 7208 §5.3), for example a:spf-hosts.example.com, "
+        "or put them in an SPF record on that name and list it with include:. Each adds one DNS lookup, which "
+        "counts toward SPF's limit of 10."),
     "DMARC failure reports": (
         "ruf= asks email systems to send a failure report for each message that fails DMARC (RFC 9991).",
         "RFC 9991 §7.1: failure reports \"may include PII and non-public information (NPI) from messages that fail "
