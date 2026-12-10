@@ -52,6 +52,11 @@ NOT_RATED = {
     "Null MX on no-mail domain": "only rated for a domain that receives no mail",
     "SSL Labs grade": "only rated when the SSL Labs option is chosen",
     "Encrypted Client Hello": "only rated when an HTTPS DNS record is published; this vendor has none",
+    # 3.5.90
+    "CSP form-action": "only rated when a Content-Security-Policy is published; this vendor has none",
+    "CSP delivery": "only rated when a Content-Security-Policy is published; this vendor has none",
+    "DNSSEC zone listing": "only rated when the domain is DNSSEC signed",
+    "Mail server software": "only listed when a mail server greets as Exchange Server on the domain's own servers",
 }
 
 _MX = {"mx1.mailhost.example": ("198.51.100.25", "2001:db8:25::1"),
@@ -97,6 +102,11 @@ def results(now: datetime | None = None) -> dict:
         "cert_issuer": "R12", "cert_sans": [d, f"www.{d}"],
         "cert_aki": "00B529F22D8E6F31E89B4CAD783EFADCE90CD1D2",      # Let's Encrypt R12 (CCADB)
         "cipher": "TLS_AES_256_GCM_SHA384", "forward_secrecy": True,
+        # 3.5.90: the names, and the root for the Chrome Root Store check (ISRG Root X1).
+        "cert_san_names": [d, f"www.{d}"],
+        "chain_root_sha256": "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6",
+        "chain_root_name": "ISRG Root X1", "chain_key_ids": [],
+        "cert_earliest_sct": issued.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     # 3.5.74: the fields the real check returns, so the card shows them.
     error_page = {"outcome": "custom_404", "status": 404, "detected": None, "version": None, "banner": None,
@@ -134,8 +144,15 @@ def results(now: datetime | None = None) -> dict:
             h: {"error": None, "tls_version": "TLSv1.3", "cert_subject": h, "cert_issuer": "Example CA R3",
                 "cert_expires": _day(now + timedelta(days=41)), "cert_lifetime_days": 90,
                 "cert_verified": True, "cert_verify_reason": None, "cert_remaining_pct": 45.6,
-                "auth_before_tls": []}
+                "auth_before_tls": [],
+                # 3.5.90
+                "banner": f"220 {h} ESMTP Postfix", "cert_key_type": "RSA", "cert_key_bits": 2048,
+                "cert_sig_alg": "sha256WithRSAEncryption"}
             for h in _MX}},
+        "mx_weak_tls": {"results": {h: {"legacy": "refused", "legacy_version": None, "obsolete": "refused",
+                                        "obsolete_suite": None} for h in _MX}},          # 3.5.90
+        "unregistered_domains": {"checked": ["mailhost.example", "dnshost.example"], "missing": {},
+                                 "unknown": []},                                         # 3.5.90
         # ── DNS ──
         "dnssec": {"tld": {"signed": True, "tld": "example"}, "domain": {"dnskey": False, "ad_flag": False}},
         "caa": {"present": True, "records": ['0 issue "letsencrypt.org"'], "issue": ["letsencrypt.org"],
@@ -172,7 +189,8 @@ def results(now: datetime | None = None) -> dict:
         "tls_legacy": {"tls1_0": "refused", "tls1_1": "refused", "static_rsa": "refused", "null_cipher": "refused",
                        "rc4": "refused", "des3": "refused", "cbc": "accepted",
                        "cbc_suite": "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "pq": "not_offered",
-                       "classic": "chosen", "classic_group": "X25519", "reneg": "secure"},
+                       "classic": "chosen", "classic_group": "X25519", "reneg": "secure",
+                       "dhe": "refused"},                                                # 3.5.90
         "cert_variant": {"outcome": "covers"},
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
                  "preload_directive": False, "preloaded": False},
@@ -231,6 +249,7 @@ def results(now: datetime | None = None) -> dict:
                                   "links_total": 34, "empty_links": 1, "buttons_total": 5, "empty_buttons": 0,
                                   "iframes_shown": 1, "iframes_untitled": 1, "h1_count": 1,
                                   "password_forms": [{"method": "post", "action": "/login", "post_button": False}],
+                                  "password_fields": 1, "paste_blocked": [],           # 3.5.90
                                   # 3.5.68
                                   "examples": {"images_no_alt": ["/img/team-photo.jpg", "/img/office.jpg"],
                                                "inputs_unlabeled": [], "links_unnamed": ["https://twitter.com/samplevendor"],
@@ -238,6 +257,7 @@ def results(now: datetime | None = None) -> dict:
                                                "iframes_untitled": ["https://www.youtube.com/embed/abc123"]}}},
         "script_domains": {"checked": ["googletagmanager.com", "jsdelivr.net"], "untrusted": [],
                            "missing": [], "unknown": []},
+        "source_maps": {"checked": [f"https://{d}/assets/app.min.js"], "maps": [], "errors": []},   # 3.5.90
         # End-of-life: judged live against the bundled end-of-life data.
         "os_eol": ac.check_os_eol("Apache", tls, today=today),
         "tech_eol": ac.check_tech_eol(sh, error_page, today=today),

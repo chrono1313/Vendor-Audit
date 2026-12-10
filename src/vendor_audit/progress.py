@@ -124,7 +124,7 @@ LINES = [
      "the email records' DNS servers"),
     ("Nameservers, DNSSEC and CAA",
      ("ns_soa", "ns_health", "dnssec", "caa", "dangling_cname", "wildcard_dns", "private_addrs", "https_rr",
-      "redirect_target_ns_health"),
+      "redirect_target_ns_health", "unregistered_domains"),
      "the domain's nameservers"),
     ("Network routes (RPKI) and IPv6", ("ip_routing", "infra_routing", "redirect_target_infra_routing"),
      "RIPEstat routing data"),
@@ -135,15 +135,17 @@ LINES = [
      "{domain}'s web server"),
     ("security.txt and other well-known files", ("security_txt", "change_password", "gpc"),
      "{domain}'s web server"),
-    ("Page scripts and libraries", ("versioned_libs", "page_signals", "script_domains"), "the script hosts"),
-    ("Mail servers: STARTTLS and DANE", ("starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx"),
+    ("Page scripts and libraries", ("versioned_libs", "page_signals", "script_domains", "source_maps"), "the script hosts"),
+    ("Mail servers: STARTTLS and DANE", ("starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx",
+                                         "mx_weak_tls"),
      "the mail servers"),
 ]
 SLOW_AFTER_S = 4
 # Checks that may be added after the others are planned: the follow-ups
 # once the home page is in, and (3.5.81) the mail-server checks once MX is.
 _POST = {"mta_sts_policy", "redirect_target_mta_sts_policy", "versioned_libs", "page_signals",
-         "script_domains", "starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx"}
+         "script_domains", "starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx",
+         "unregistered_domains", "source_maps", "mx_weak_tls"}         # 3.5.90
 # Lines shown only for a deep scan, by their first check. 3.5.87: not the
 # page scripts line, whose library versions run on every scan.
 _DEEP_ONLY = {"starttls_mx"}

@@ -102,6 +102,9 @@ from .audit_checks import (
     check_server_header,
     check_spf,
     check_starttls_mx,
+    check_mx_weak_tls,
+    check_unregistered_domains,
+    check_source_maps,
     check_tls,
     check_tls_legacy,
     check_tls_rpt,
@@ -111,7 +114,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.89"
+__version__ = "3.5.90"
 
 log = logging.getLogger(__name__)
 
@@ -144,10 +147,12 @@ _JOB_NAMES = {
     "bimi": "BIMI", "dangling_cname": "dangling CNAME", "https_rr": "HTTPS DNS record", "wildcard_dns": "wildcard DNS",
     "mta_sts_policy": "MTA-STS policy", "dane": "DANE", "starttls_mx": "STARTTLS on MX",
     "page_signals": "page analysis", "script_domains": "script source domains",
+    "unregistered_domains": "unregistered domains", "source_maps": "source maps",       # 3.5.90
+    "mx_weak_tls": "mail server legacy TLS",
     "versioned_libs": "library versions", "ssllabs": "SSL Labs",
 }
 _UPSTREAM_JOBS = {"ip_routing", "infra_routing", "ssllabs"}
-_MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx"}
+_MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx", "mx_weak_tls"}
 # 3.5.81: checks that start with the home page fetch. They only ask about
 # the domain that was typed, whatever it redirects to, and none of them
 # contacts its website (all are DNS or RIPEstat lookups), so the fetch is
@@ -157,8 +162,8 @@ _MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx"}
 _EARLY_WEB = frozenset({"private_addrs", "ns_health", "infra_routing", "dangling_cname", "wildcard_dns"})
 # Checks added to the pool after it starts: the redirect target's six email
 # checks, its nameserver and routing checks (3.5.86), and the typed domain's
-# three mail-server checks.
-_MAX_LATER_JOBS = 11
+# four mail-server checks (3.5.90: legacy TLS).
+_MAX_LATER_JOBS = 12
 
 
 def _partial_reason(keys, total, deadline, follow_up=False):
@@ -452,7 +457,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
             jobs = [("mta_sts_policy", lambda _d: check_mta_sts_policy(domain))]
             if deep:
                 jobs += [("dane",        lambda _d: check_dane(domain, entries)),
-                         ("starttls_mx", lambda _d: check_starttls_mx(entries))]
+                         ("starttls_mx", lambda _d: check_starttls_mx(entries)),
+                         # 3.5.90: TLS 1.0/1.1, RC4 and 3DES over STARTTLS.
+                         ("mx_weak_tls", lambda _d: check_mx_weak_tls(entries))]
             _progress.plan([key for key, _fn in jobs])
             for key, fn in jobs:
                 _submit(key, fn, domain)
@@ -724,6 +731,10 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         post_pool_jobs: list = []
 
         # Default-mode jobs
+        # 3.5.90: whether the domains the SPF record, MX hosts, nameservers
+        # and report addresses name exist. Needs those results, so it runs
+        # here.
+        post_pool_jobs.append(("unregistered_domains", lambda: check_unregistered_domains(results, domain)))
         if body_html:
             post_pool_jobs.append((
                 "versioned_libs",
@@ -750,6 +761,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                 ))
                 # 3.5.35: whether the sites it loads scripts from still exist.
                 post_pool_jobs.append(("script_domains", lambda: check_script_domains(body_html, audit_domain)))
+                # 3.5.90: whether its own scripts point to source maps.
+                post_pool_jobs.append(("source_maps", lambda: check_source_maps(
+                    body_html, f"https://{page_url}/" if not page_url.startswith("http") else page_url)))
             if rt_mx_entries:
                 post_pool_jobs.append((
                     "redirect_target_dane",

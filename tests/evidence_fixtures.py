@@ -42,6 +42,15 @@ def _csp(header, **fields):
     return f
 
 
+def _merge_mx(host, **fields):
+    """3.5.90: fields of one mail server's STARTTLS result."""
+    def f(r):
+        res = r["starttls_mx"]["results"]
+        res[host] = {**res.get(host, {}), **fields}
+        return r
+    return f
+
+
 def _all(*fns):
     def f(r):
         for fn in fns:
@@ -531,7 +540,6 @@ FIXTURES = {
     ("Redirect first-hop hygiene", "off_host_first"): _merge(
         "http_redirect", first_hop_url="https://www.sample-vendor.example/",
         redirect_hops=["301: http://sample-vendor.example → https://www.sample-vendor.example/"]),
-    ("HSTS", "missing"): _set(("hsts",), {"present": False, "header": None}),
     ("HSTS", "ok_preloaded"): _merge("hsts", max_age=63072000, includes_subdomains=True, preload_directive=True,
                                      preloaded=True, header="max-age=63072000; includeSubDomains; preload"),
     ("HSTS max-age", "short"): _merge("hsts", max_age=86400, header="max-age=86400"),
@@ -607,6 +615,64 @@ FIXTURES = {
                                                    canonical=["https://other.example/.well-known/security.txt"]),
     ("security.txt location", "legacy_path"): _merge("security_txt", found_at="https://sample-vendor.example/security.txt",
                                                      final_url="https://sample-vendor.example/security.txt"),
+    # ── 3.5.90 ──────────────────────────────────────────────────────────────
+    ("Authoritative delegation", "unregistered"): _merge(
+        "unregistered_domains", checked=["mailhost.example", "dnshost.example", "lapsed-dns.example"],
+        missing={"ns": ["ns4.lapsed-dns.example"]}, unknown=[]),
+    ("Authoritative delegation", "claimable"): _all(
+        _merge("ns_health", lame_ns=["ns1.digitalocean.com"],
+               ns_list=["ns1.dnshost.example", "ns2.dnshost.example", "ns1.digitalocean.com"])),
+    ("MX hosts resolve", "unregistered"): _merge(
+        "unregistered_domains", checked=["mailhost.example", "dnshost.example", "lapsed-mail.example"],
+        missing={"mx": ["mx3.lapsed-mail.example"]}, unknown=[]),
+    ("Unregistered domains in records", "spf"): _merge(
+        "unregistered_domains", checked=["mailhost.example", "newsletter.example", "old-sender.example"],
+        missing={"spf": ["_spf.old-sender.example"]}, unknown=[]),
+    ("Unregistered domains in records", "reports"): _merge(
+        "unregistered_domains", checked=["mailhost.example", "old-reports.example"],
+        missing={"reports": ["old-reports.example"]}, unknown=[]),
+    ("CAA wildcard rule", "set"): _merge("caa", issuewild=["letsencrypt.org"]),
+    ("CSP form-action", "set"): _csp("script-src 'self'; form-action 'self'", form_action_outcome="set",
+                                     script_src_outcome="strict", base_uri_outcome="missing",
+                                     object_src_outcome="missing"),
+    ("CSP form-action", "missing"): _csp("script-src 'self'", form_action_outcome="missing",
+                                         script_src_outcome="strict", base_uri_outcome="missing",
+                                         object_src_outcome="missing"),
+    ("CSP delivery", "meta_only"): _all(_merge("server_header", csp=None),
+                                        _merge("page_signals", meta_csp="script-src 'self'")),
+    ("Certificate trusted by Chrome", "distrusted"): _merge(
+        "tls", chain_root_sha256="e793c9b02fd8aa13e21c31228accb08119643b749c898964b1746d46c3d4cbd2",
+        chain_root_name="USERTrust RSA Certification Authority", chain_key_ids=[],
+        cert_earliest_sct="2026-10-20T08:00:00Z"),
+    ("Certificate trusted by Chrome", "not_in_chrome"): _merge(
+        "tls", chain_root_sha256="0" * 64, chain_root_name="Entrust Root Certification Authority - G2",
+        chain_key_ids=[]),
+    ("Wildcard certificate", "wildcard"): _merge("tls", cert_san_names=["*.sample-vendor.example",
+                                                                         "sample-vendor.example"]),
+    **{("DHE key exchange", o): _merge("tls_legacy", dhe="accepted", dhe_bits=bits,
+                                       dhe_suite="TLS_DHE_RSA_WITH_AES_128_GCM_SHA256")
+       for o, bits in (("strong", 2048), ("weak", 1536), ("very_weak", 1024))},
+    ("HSTS", "missing"): _all(_set(("hsts",), {"present": False, "header": None}),
+                              _set(("page_signals", "a11y", "password_forms"), []),
+                              _set(("page_signals", "a11y", "password_fields"), 0)),
+    ("HSTS", "missing_login"): _set(("hsts",), {"present": False, "header": None}),
+    ("Mail server certificate key", "weak_key"): _merge_mx("mx1.mailhost.example", cert_key_bits=1024),
+    ("Mail server certificate key", "weak_signature"): _merge_mx("mx2.mailhost.example",
+                                                                 cert_sig_alg="sha1WithRSAEncryption"),
+    ("Mail server legacy TLS", "accepted"): _set(("mx_weak_tls", "results", "mx2.mailhost.example"),
+                                                 {"legacy": "accepted", "legacy_version": "TLSv1",
+                                                  "obsolete": "accepted",
+                                                  "obsolete_suite": "TLS_RSA_WITH_3DES_EDE_CBC_SHA"}),
+    ("Mail server software", "exchange_onprem"): _merge_mx(
+        "mx1.mailhost.example", banner="220 mx1.mailhost.example Microsoft ESMTP MAIL Service ready at "
+                                       "Wed, 9 Dec 2026 10:00:00 -0800"),
+    ("Mail server version shown", "shown"): _merge_mx(
+        "mx2.mailhost.example", banner="220 mx2.mailhost.example ESMTP Exim 4.98 Wed, 09 Dec 2026 18:00:00 +0000"),
+    ("Password paste allowed", "blocked"): _set(("page_signals", "a11y", "paste_blocked"),
+                                                ['<input type="password" name="password">']),
+    ("Source maps", "referenced"): _merge("source_maps", maps=[{
+        "script": "https://sample-vendor.example/assets/app.min.js",
+        "map": "app.min.js.map"}]),
     ("www and apex resolve", "half_missing_www"): _merge("www_apex_unified", outcome="half_missing",
                                                          missing_side="www", www_resolves=False),
     ("www and apex unified", "canonical"): _merge("www_apex_unified", outcome="canonical",

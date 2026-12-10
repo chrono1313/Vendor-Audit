@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.89"
+__version__ = "3.5.90"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -4110,6 +4110,137 @@ def ca_key_outcome(tls):
     return "p256" if any(k.get("curve") == "P-256" for k in keys) else "ok"
 
 
+# ── Chrome Root Store (3.5.90) ───────────────────────────────────────────────
+# chrome_roots.json is built from the Chrome Root Store by
+# tools/update_chrome_roots.py: every root Chrome trusts, by SHA-256
+# fingerprint, with its Subject Key Identifier and, for a root Chrome is
+# phasing out or has distrusted, the date after which a certificate's
+# earliest SCT must not fall. A CA Chrome distrusts completely is removed.
+_CHROME_ROOTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chrome_roots.json")
+with open(_CHROME_ROOTS_PATH, encoding="utf-8") as _f:
+    CHROME_ROOTS = json.load(_f)
+_CHROME_BY_SKI = {v["ski"]: k for k, v in CHROME_ROOTS["roots"].items() if v.get("ski")}
+
+_OID_SKI = "2.5.29.14"
+_OID_SCT_LIST = "1.3.6.1.4.1.11129.2.4.2"
+
+
+def _cert_extension(der, oid):
+    """The content of a DER certificate's extension `oid` (inside its
+    extnValue OCTET STRING), or None."""
+    _t, cs, ce = _der(der, 0)
+    tbs = _der_children(der, cs, ce)[0]
+    for tag, fs, fe in _der_children(der, tbs[1], tbs[2]):
+        if tag != 0xA3:                                 # [3] extensions
+            continue
+        exts = _der_children(der, fs, fe)[0]
+        for _et, xs, xe in _der_children(der, exts[1], exts[2]):
+            parts = _der_children(der, xs, xe)
+            if parts and parts[0][0] == 0x06 and _oid(der, parts[0][1], parts[0][2]) == oid:
+                _vt, vs, ve = parts[-1]
+                return der[vs:ve]
+    return None
+
+
+def _cert_ski(der):
+    """3.5.90: the Subject Key Identifier as upper-case hex, or None."""
+    v = _cert_extension(der, _OID_SKI)
+    if not v:
+        return None
+    _t, s, e = _der(v, 0)
+    return v[s:e].hex().upper()
+
+
+def _cert_earliest_sct(der):
+    """3.5.90: the earliest embedded Signed Certificate Timestamp
+    (RFC 6962 §3.3) as "YYYY-MM-DDTHH:MM:SSZ", or None when the
+    certificate embeds none."""
+    v = _cert_extension(der, _OID_SCT_LIST)
+    if not v:
+        return None
+    _t, s, e = _der(v, 0)                               # OCTET STRING
+    data = v[s:e]
+    i, end, stamps = 2, 2 + int.from_bytes(data[:2], "big"), []
+    while i + 2 <= min(end, len(data)):
+        n = int.from_bytes(data[i:i + 2], "big")
+        sct = data[i + 2:i + 2 + n]
+        if len(sct) >= 41:                              # version, log id (32), timestamp (8)
+            stamps.append(int.from_bytes(sct[33:41], "big"))
+        i += 2 + n
+    if not stamps:
+        return None
+    return datetime.fromtimestamp(min(stamps) / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _chrome_root_info(ders, sent):
+    """3.5.90: what check_tls records for the Chrome Root Store check: the
+    root of the verified chain (SHA-256 and name), every key identifier
+    in either chain (a CA certificate that a Chrome root issued, or a
+    cross-signed copy of one, gives Chrome another path), and the leaf's
+    earliest SCT."""
+    import hashlib
+    out = {}
+    if len(ders) < 2:
+        return out
+    out["chain_root_sha256"] = hashlib.sha256(ders[-1]).hexdigest()
+    out["chain_root_name"] = _cert_subject_name(ders[-1])
+    ids = set()
+    for d in list(ders) + list(sent or []):
+        for fn in (_cert_ski, _cert_aki):
+            try:
+                k = fn(d)
+            except Exception:           # noqa: BLE001 — an odd certificate is skipped
+                k = None
+            if k:
+                ids.add(k)
+    out["chain_key_ids"] = sorted(ids)
+    try:
+        out["cert_earliest_sct"] = _cert_earliest_sct(ders[0])
+    except Exception:                   # noqa: BLE001
+        out["cert_earliest_sct"] = None
+    return out
+
+
+def chrome_trust(tls):
+    """3.5.90: (outcome, root name, cut-off date) for the Chrome Root Store
+    check. "trusted" when the chain ends at a Chrome root, or one of its CA
+    certificates was issued by one, that trusts this certificate;
+    "distrusted" when every such root stopped trusting certificates whose
+    earliest SCT is after a date this one's is past; "not_in_chrome" when
+    no Chrome root is in reach. None when the chain wasn't read, or a
+    dated root applies and the certificate embeds no SCT."""
+    root = tls.get("chain_root_sha256")
+    if not root:
+        return None, None, None
+    roots = CHROME_ROOTS["roots"]
+    cands = ([root] if root in roots else []) + [_CHROME_BY_SKI[k] for k in tls.get("chain_key_ids") or []
+                                                  if k in _CHROME_BY_SKI]
+    cands = list(dict.fromkeys(cands))
+    if not cands:
+        return "not_in_chrome", tls.get("chain_root_name"), None
+    sct = tls.get("cert_earliest_sct")
+    undetermined = False
+    for c in cands:
+        cut = roots[c].get("sct_not_after")
+        if not cut or (sct and sct <= cut):
+            return "trusted", roots[c]["name"], None
+        if not sct:
+            undetermined = True
+    if undetermined:
+        return None, None, None
+    last = max(cands, key=lambda c: roots[c]["sct_not_after"])
+    return "distrusted", roots[last]["name"], roots[last]["sct_not_after"]
+
+
+def wildcard_cert_outcome(tls):
+    """3.5.90: "wildcard" when the certificate names a *. wildcard,
+    "names" when it lists its hosts, None when the names weren't read."""
+    names = tls.get("cert_san_names") or []
+    if not names:
+        return None
+    return "wildcard" if any(str(n).startswith("*.") for n in names) else "names"
+
+
 def _cert_aki(der):
     """3.5.25: the Authority Key Identifier (RFC 5280 §4.2.1.1) of a DER
     certificate, as upper-case hex: the Subject Key Identifier of the CA
@@ -4295,6 +4426,7 @@ def check_tls_legacy(domain, port=443):
         "pq":   (tls_hello.pq_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),
         "classic": (tls_hello.classic_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),   # 3.5.65
         "reneg": (tls_hello.reneg_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),       # 3.5.67
+        "dhe":   (tls_hello.dhe_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),         # 3.5.90
     }
     with ThreadPoolExecutor(max_workers=len(contexts) + len(raw)) as ex:
         futs = {k: ex.submit(_tls_probe, domain, port, ctx) for k, ctx in contexts.items()}
@@ -4310,7 +4442,26 @@ def check_tls_legacy(domain, port=443):
             out[f"{k}_suite"] = r["suite"]
         if r.get("group"):
             out[f"{k}_group"] = r["group"]
+        if r.get("bits"):
+            out[f"{k}_bits"] = r["bits"]          # 3.5.90: the DHE group's size
     return out
+
+
+def dhe_outcome(legacy):
+    """3.5.90: "none" when the server refuses DHE key exchange, "strong"
+    with a group of 2048 bits or more, "weak" under 2048 (RFC 9325 §4.5),
+    "very_weak" at 1024 or less (Logjam); None when not determined."""
+    r = (legacy or {}).get("dhe")
+    if r == "refused":
+        return "none"
+    if r != "accepted":
+        return None
+    bits = legacy.get("dhe_bits")
+    if not bits:
+        return None
+    if bits <= 1024:
+        return "very_weak"
+    return "weak" if bits < 2048 else "strong"
 
 
 # 3.5.63: connection failures worth one more try. Measured from the server
@@ -4468,6 +4619,13 @@ def _check_tls_once(domain, port=443):
                 ders = _chain_ders(ssock, verified=True) or _chain_ders(ssock, verified=False)
                 if len(ders) > 1:
                     result["ca_keys"] = _ca_keys(ders)
+                # 3.5.90: the root, for the Chrome Root Store check; only
+                # from the chain OpenSSL verified, which ends at a root.
+                try:
+                    result.update(_chrome_root_info(_chain_ders(ssock, verified=True),
+                                                     _chain_ders(ssock, verified=False)))
+                except Exception:       # noqa: BLE001 — not read is "not determined"
+                    pass
 
                 # ── Chain completeness inspection ────────────────────────
                 # get_verified_chain / get_unverified_chain were added in
@@ -6379,6 +6537,12 @@ def analyze_csp(csp_header, csp_report_only=False):
             result["base_uri_outcome"] = "missing"
         else:
             result["base_uri_outcome"] = "set"
+
+    # ── form-action (3.5.90) ──────────────────────────────────────────────────
+    # form-action doesn't fall back to default-src (CSP Level 3), so
+    # without it an injected <form> can send what's typed anywhere.
+    fa = directives.get("form-action")
+    result["form_action_outcome"] = "set" if fa is not None and "*" not in [v.lower() for v in fa] else "missing"
 
     # ── frame-ancestors ───────────────────────────────────────────────────────
     # Modern clickjacking defence; supersedes X-Frame-Options.
@@ -8330,6 +8494,10 @@ class _DeepHTMLParser(HTMLParser):
         self._button_desc   = ""
         self._form_idx      = None   # index into forms while inside <form>
         self._noscript_depth = 0
+        # 3.5.90: password fields anywhere on the page, and those that
+        # block pasting (onpaste="return false" and the like).
+        self.password_fields = 0
+        self.paste_blocked  = []
 
     def handle_starttag(self, tag, attrs):
         a = dict((k.lower(), (v or "").strip()) for k, v in attrs)
@@ -8401,6 +8569,9 @@ class _DeepHTMLParser(HTMLParser):
                 f = self._form_for(a)
                 if f is not None:
                     f["password"] = True
+                self.password_fields += 1
+                if _PASTE_BLOCK_RE.search(a.get("onpaste", "")) and len(self.paste_blocked) < _EXAMPLES:
+                    self.paste_blocked.append(_describe("input", a))
             if tag == "input" and kind in ("submit", "image") and a.get("formmethod", "").lower() == "post":
                 self._form_post_button(a)
             if tag == "input" and kind in ("hidden", "submit", "button", "reset", "image"):
@@ -8521,6 +8692,39 @@ def _iframe_hidden(a):
     return (a.get("aria-hidden", "").lower() == "true" or "hidden" in a
             or "display:none" in style or "visibility:hidden" in style
             or a.get("width") in ("0", "1") or a.get("height") in ("0", "1"))
+
+
+# 3.5.90: an onpaste handler that cancels the paste. NIST SP 800-63B
+# §3.1.1.2 asks verifiers to allow pasting and password managers.
+_PASTE_BLOCK_RE = re.compile(r"(?i)return\s+false|preventDefault|\bfalse\b")
+
+
+def paste_outcome(a11y):
+    """3.5.90: "blocked" when a password field cancels pasting, "allowed"
+    when the page has password fields and none does, None without any."""
+    a11y = a11y or {}
+    if not a11y.get("password_fields"):
+        return None
+    return "blocked" if a11y.get("paste_blocked") else "allowed"
+
+
+def csp_delivery_outcome(results):
+    """3.5.90: "meta_only" when the page's CSP is only in a <meta> tag,
+    where browsers ignore frame-ancestors, report-uri and sandbox (CSP
+    Level 3), "header" when the header sends one; None otherwise."""
+    page = (results or {}).get("page_signals") or {}
+    header = ((results or {}).get("server_header") or {}).get("csp")
+    if header:
+        return "header"
+    if page.get("parsed") and page.get("meta_csp"):
+        return "meta_only"
+    return None
+
+
+def page_has_password(results):
+    """3.5.90: True when the deep page analysis found a password field."""
+    a11y = ((results or {}).get("page_signals") or {}).get("a11y") or {}
+    return bool(a11y.get("password_fields") or a11y.get("password_forms"))
 
 
 def password_form_outcome(a11y):
@@ -8674,6 +8878,9 @@ def check_page_security_signals(html, page_url, audit_domain):
         "h1_count":            parser.h1_count,
         "password_forms":      [{k: f[k] for k in ("method", "action", "post_button")}
                                 for f in parser.forms if f["password"]][:10],
+        # 3.5.90
+        "password_fields":     parser.password_fields,
+        "paste_blocked":       parser.paste_blocked,
         "examples":            parser.examples,     # 3.5.68
         # 3.5.60
         "privacy_link":        parser.privacy_link,
@@ -8824,6 +9031,11 @@ def check_starttls_mx(mx_entries):
                     ssl_sock = smtp.sock
                     ver = ssl_sock.version() if hasattr(ssl_sock, "version") else None
                     cert = ssl_sock.getpeercert() if hasattr(ssl_sock, "getpeercert") else None
+                    # 3.5.90: the certificate's key and signature, as for the website's.
+                    try:
+                        out.update(_cert_key_info(ssl_sock.getpeercert(binary_form=True)))
+                    except Exception:   # noqa: BLE001 — an odd certificate is skipped
+                        pass
                     if not verify and hasattr(ssl_sock, "getpeercert"):
                         # 3.5.25: unverified, getpeercert() is empty; read the
                         # dates and names from the certificate itself.
@@ -8925,6 +9137,145 @@ def check_starttls_mx(mx_entries):
         results[host] = out
 
     return {"mx_count": len(hosts), "results": results}
+
+
+# ── Mail server legacy TLS (3.5.90, --deep) ──────────────────────────────────
+# The website's legacy-TLS probes, over STARTTLS on each MX host: TLS 1.0 or
+# 1.1 (RFC 8996), and RC4 or 3DES (RFC 7465, RFC 9325 §4.1). Two connections
+# per host, one after the other, so a server that limits connections from
+# one address isn't asked for more at once than the STARTTLS check asks.
+
+_MX_WEAK_STEP_TIMEOUT = 2.8
+_MX_WEAK_BUDGET = 6.0
+_MX_WEAK_HOSTS = 3
+
+
+def _smtp_legacy_version_probe(host, timeout=_MX_WEAK_STEP_TIMEOUT):
+    """"accepted" when the mail server completes a STARTTLS handshake at
+    TLS 1.0 or 1.1, "refused", "unreachable", or "unprobed" when this
+    system's OpenSSL can't offer them."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        ctx = _probe_context(ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_1, "DEFAULT:@SECLEVEL=0")
+    if ctx is None:
+        return "unprobed", None
+    try:
+        with _bounded_smtp(timeout) as smtp:
+            code, _greeting = smtp.connect(host, _SMTP_PORT)
+            smtp._host = host
+            if code != 220:
+                return "unreachable", None
+            smtp.ehlo()
+            if not smtp.has_extn("STARTTLS"):
+                return "unreachable", None
+            code, _msg = smtp.docmd("STARTTLS")
+            if code != 220:
+                return "unreachable", None
+            try:
+                with ctx.wrap_socket(smtp.sock, server_hostname=host) as tls:
+                    return "accepted", tls.version()
+            except ssl.SSLError as e:
+                if "NO_PROTOCOLS_AVAILABLE" in str(e).upper():
+                    return "unprobed", None
+                return "refused", None
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, EOFError):
+                return "refused", None
+    except (OSError, smtplib.SMTPException):
+        return "unreachable", None
+
+
+def check_mx_weak_tls(mx_entries):
+    """3.5.90 (deep): for the first few MX hosts, whether STARTTLS accepts
+    TLS 1.0/1.1 ("legacy", with "legacy_version") and RC4 or 3DES
+    ("obsolete", with "obsolete_suite"), each "accepted", "refused",
+    "unreachable" or "unprobed"."""
+    hosts = [e["host"] for e in (mx_entries or []) if e.get("host")][:_MX_WEAK_HOSTS]
+
+    def _probe(host):
+        legacy, version = _smtp_legacy_version_probe(host)
+        raw = tls_hello.cipher_probe(host, tls_hello.RC4_SUITES + tls_hello.DES3_SUITES, port=_SMTP_PORT,
+                                     timeout=_MX_WEAK_STEP_TIMEOUT,
+                                     prelude=tls_hello.smtp_starttls_prelude(host))
+        return host, {"legacy": legacy, "legacy_version": version,
+                      "obsolete": raw.get("result"), "obsolete_suite": raw.get("suite")}
+
+    got = _run_bounded({h: (_probe, (h,)) for h in hosts}, _MX_WEAK_BUDGET, 3) if hosts else {}
+    results = {}
+    for h in hosts:
+        res = got.get(h)
+        results[h] = res[1] if isinstance(res, tuple) else {"legacy": "unreachable", "obsolete": "unreachable"}
+    return {"results": results}
+
+
+def mail_weak_tls_outcome(weak):
+    """3.5.90: "accepted" when an MX host accepts TLS 1.0/1.1 or RC4/3DES
+    over STARTTLS, "refused" when every host that answered refused both,
+    None when no host could be tested."""
+    res = ((weak or {}).get("results") or {}).values()
+    if any(r.get("legacy") == "accepted" or r.get("obsolete") == "accepted" for r in res):
+        return "accepted"
+    if any(r.get("legacy") == "refused" and r.get("obsolete") == "refused" for r in res):
+        return "refused"
+    return None
+
+
+def mail_cert_key_outcome(starttls_mx):
+    """3.5.90: the mail servers' certificate keys and signatures: "weak_key"
+    (RSA under 2048 bits, EC under 256), "weak_signature" (SHA-1 or MD5),
+    "strong", or None when no key was read."""
+    res = [r for r in ((starttls_mx or {}).get("results") or {}).values() if (r or {}).get("cert_key_type")]
+    if not res:
+        return None
+    if any(_cert_key_outcome(r) == "weak_key" for r in res):
+        return "weak_key"
+    if any(_cert_sig_outcome(r) == "weak_signature" for r in res):
+        return "weak_signature"
+    return "strong"
+
+
+# 3.5.90: mail server software in the SMTP greeting. Exchange Server and
+# Exchange Online both greet with "Microsoft ESMTP MAIL Service"; Exchange
+# Online's hosts are under protection.outlook.com (and outlook.com).
+_EXCHANGE_GREETING = re.compile(r"Microsoft ESMTP MAIL Service", re.I)
+_EXCHANGE_ONLINE_HOSTS = (".outlook.com", ".outlook.cn", ".office365.us")
+# Products that put their version in the greeting by default or by common
+# configuration, with the version after the name.
+_MAIL_VERSION_RE = re.compile(
+    r"\b(Exim|Sendmail|Postfix|MDaemon|hMailServer|Kerio Connect|IceWarp|CommuniGate Pro|Zimbra|"
+    r"OpenSMTPD|Haraka|Courier|qmail|Microsoft ESMTP MAIL Service, Version:)\s*v?(\d+\.\d+(?:[.\d]*\d)?)",
+    re.I)
+
+
+def mail_greeting_info(starttls_mx):
+    """3.5.90: {"exchange": [on-premises Exchange hosts], "versions":
+    [(host, product, version)]} from the greetings the deep STARTTLS
+    probe received."""
+    exchange, versions = [], []
+    for host, r in sorted(((starttls_mx or {}).get("results") or {}).items()):
+        banner = (r or {}).get("banner") or ""
+        if _EXCHANGE_GREETING.search(banner) and not host.lower().rstrip(".").endswith(_EXCHANGE_ONLINE_HOSTS):
+            exchange.append(host)
+        m = _MAIL_VERSION_RE.search(banner)
+        if m:
+            product = m.group(1).split(",")[0]
+            versions.append((host, product, m.group(2)))
+    return {"exchange": exchange, "versions": versions}
+
+
+def mail_software_outcome(starttls_mx):
+    """3.5.90: "exchange_onprem" when an MX host greets as Exchange Server
+    on the domain's own servers; None otherwise (not rated)."""
+    return "exchange_onprem" if mail_greeting_info(starttls_mx)["exchange"] else None
+
+
+def mail_version_outcome(starttls_mx):
+    """3.5.90: "shown" when a greeting names its software's version,
+    "hidden" when greetings were read and none does, None when none was."""
+    res = ((starttls_mx or {}).get("results") or {}).values()
+    if not any((r or {}).get("banner") for r in res):
+        return None
+    return "shown" if mail_greeting_info(starttls_mx)["versions"] else "hidden"
 
 
 # ── Findings ──────────────────────────────────────────────────────────────────
@@ -9084,18 +9435,33 @@ def mta_sts_enforcing(results):
         and not pol.get("problems")
 
 
-def _score_ns_health(ns_health, dnssec, _p):
+def ns_delegation_outcome(ns_health, unreg=None):
+    """3.5.90: the "Authoritative delegation" outcome: "unregistered" when
+    a nameserver's domain doesn't exist, "claimable" when a lame nameserver
+    is at a provider where anyone can create the zone, else "some_lame" or
+    "all_authoritative" as before."""
+    if ((unreg or {}).get("missing") or {}).get("ns"):
+        return "unregistered"
+    lame = ns_health.get("lame_ns") or []
+    if any(claimable_provider(h) for h in lame):
+        return "claimable"
+    return "some_lame" if lame else "all_authoritative"
+
+
+def _score_ns_health(ns_health, dnssec, _p, unreg=None):
     """The nameserver health checks for one domain's nameservers (3.5.86:
     also a redirect target's; `_p` adds the label with its prefix)."""
     ns_health = ns_health or {}
     if not ns_health.get("error"):
         if ns_health.get("probed", 0) > 0:
-            _p("Authoritative delegation",
-               "some_lame" if ns_health.get("lame_ns") else "all_authoritative")
+            _p("Authoritative delegation", ns_delegation_outcome(ns_health, unreg))
             _p("NS not open resolver",
                "some_open" if ns_health.get("open_resolver_ns") else "all_closed")
         else:
-            _p("Authoritative delegation", "unprobed")
+            # 3.5.90: a nameserver under a domain that doesn't exist can't
+            # be reached at all, and is still the worst finding here.
+            _p("Authoritative delegation",
+               "unregistered" if ((unreg or {}).get("missing") or {}).get("ns") else "unprobed")
             _p("NS not open resolver",     "unprobed")
         # 3.5.12: both sides of the zone cut, and the servers' copies.
         outcome = _delegation_outcome(ns_health)
@@ -9219,6 +9585,13 @@ def _score_starttls(starttls_mx, dane, enforcing, _p):
         outcome = mail_login_outcome(starttls_mx)
         if outcome:
             _p("Mail server password login", outcome)
+        # 3.5.90: the certificates' keys, and the software the greetings name.
+        for label, fn in (("Mail server certificate key", mail_cert_key_outcome),
+                          ("Mail server software", mail_software_outcome),
+                          ("Mail server version shown", mail_version_outcome)):
+            outcome = fn(starttls_mx)
+            if outcome:
+                _p(label, outcome)
 
 
 def _mail_cert_outcome(starttls_mx, dane, enforcing=True):
@@ -9629,6 +10002,137 @@ def _domain_exists(name, lifetime=2.0):
         resolver.lifetime = saved
 
 
+# ── Unregistered domains in DNS records (3.5.90) ─────────────────────────────
+# A record that names a host or address under a domain that doesn't exist
+# (never registered, expired or suspended) hands that role to whoever
+# registers it: an SPF include or a: / mx: / exists: target lets them send
+# email that passes SPF as you; an MX host, receive your email; a
+# nameserver, answer for your whole domain; a DMARC, TLS-RPT or CAA iodef
+# address, read your reports. One NS lookup per registered domain says
+# whether it exists (NXDOMAIN: it doesn't).
+
+_SPF_TARGET_RE = re.compile(r"(?i)(?:^|\s)[+?~-]?(?:include|a|mx|exists|ptr)[:]([^\s/]+)|(?:^|\s)redirect=([^\s]+)")
+UNREGISTERED_MAX = 30
+
+
+def spf_named_domains(record):
+    """3.5.90: the domain names an SPF record names in include:, a:, mx:,
+    exists:, ptr: and redirect=, without macros (RFC 7208 §7)."""
+    out = []
+    for m in _SPF_TARGET_RE.finditer(record or ""):
+        name = (m.group(1) or m.group(2) or "").strip().lower().rstrip(".")
+        if name and "%" not in name and "." in name:
+            out.append(name)
+    return list(dict.fromkeys(out))
+
+
+def _mailto_or_https_host(uri):
+    u = str(uri or "").strip()
+    if u.lower().startswith("mailto:"):
+        addr = u[7:].split("!", 1)[0]
+        return addr.rsplit("@", 1)[-1].strip().lower().rstrip(".") if "@" in addr else None
+    if u.lower().startswith(("https://", "http://")):
+        return (urlparse(u).hostname or "").lower().rstrip(".") or None
+    return None
+
+
+def unregistered_candidates(results, domain):
+    """3.5.90: {role: [(name the record names, its registered domain)]}
+    for the records of `domain` that name another registered domain:
+    "spf", "mx", "ns", "reports"."""
+    own = _org_domain(domain) or domain
+    roles = {"spf": [], "mx": [], "ns": [], "reports": []}
+
+    def add(role, name):
+        name = (name or "").strip().lower().rstrip(".")
+        if not name or "." not in name:
+            return
+        try:
+            ipaddress.ip_address(name)
+            return
+        except ValueError:
+            pass
+        org = _org_domain(name)
+        if org and org != own and (name, org) not in roles[role]:
+            roles[role].append((name, org))
+
+    for n in spf_named_domains((results.get("spf") or {}).get("record")):
+        add("spf", n)
+    for e in (results.get("mx") or {}).get("entries") or []:
+        add("mx", e.get("host"))
+    for n in (results.get("ns_health") or {}).get("ns_list") or []:
+        add("ns", n)
+    dm = results.get("dmarc") or {}
+    if not dm.get("inherited_from"):
+        for u in list(dm.get("rua") or []) + list(dm.get("ruf") or []):
+            add("reports", _mailto_or_https_host(u))
+    rua, _bad = tls_rpt_addresses(results.get("tls_rpt"))
+    for u in rua:
+        add("reports", _mailto_or_https_host(u))
+    for u in (results.get("caa") or {}).get("iodef") or []:
+        add("reports", _mailto_or_https_host(u))
+    return roles
+
+
+def check_unregistered_domains(results, domain):
+    """3.5.90: which of the registered domains the records name don't exist.
+    {"checked": [orgs], "missing": {role: [names]}, "unknown": [orgs]}."""
+    roles = unregistered_candidates(results, domain)
+    orgs = list(dict.fromkeys(org for pairs in roles.values() for _n, org in pairs))[:UNREGISTERED_MAX]
+    exists = {}
+    if orgs:
+        with ThreadPoolExecutor(max_workers=min(8, len(orgs))) as ex:
+            exists = dict(zip(orgs, ex.map(_domain_exists, orgs)))
+    missing = {role: [n for n, org in pairs if exists.get(org) is False] for role, pairs in roles.items()}
+    return {"checked": orgs, "missing": {k: v for k, v in missing.items() if v},
+            "unknown": [o for o in orgs if exists.get(o) is None]}
+
+
+def unregistered_outcome(unreg):
+    """3.5.90: the "Unregistered domains in records" check: "spf" when SPF
+    names a domain that doesn't exist, "reports" when a report address
+    does, "none" when every named domain exists; None when nothing was
+    checked or nothing could be looked up. MX hosts and nameservers are
+    rated by their own checks."""
+    if not unreg or not unreg.get("checked"):
+        return None
+    m = unreg.get("missing") or {}
+    if m.get("spf"):
+        return "spf"
+    if m.get("reports"):
+        return "reports"
+    if len(unreg.get("unknown") or []) == len(unreg["checked"]):
+        return None
+    return "none"
+
+
+# 3.5.90: DNS providers where anyone can create a zone for a domain whose
+# delegation still points at the provider's nameservers after its owner
+# deleted it (a lame delegation): they then answer for the whole domain.
+# From "Can I take over DNS?" (github.com/indianajson/can-i-take-over-dns,
+# 2026-12): the providers marked Vulnerable, and Azure DNS (Edge Case there;
+# abandoned Azure delegations were taken over in bulk in April 2026, Cyble).
+CLAIMABLE_NS = (
+    ("DigitalOcean", re.compile(r"^ns[123]\.digitalocean\.com$")),
+    ("DNS Made Easy", re.compile(r"^ns[\w-]*\.dnsmadeeasy\.com$")),
+    ("Domain.com", re.compile(r"^ns[12]\.domain\.com$")),
+    ("Hurricane Electric", re.compile(r"^ns[1-5]\.he\.net$")),
+    ("Linode", re.compile(r"^ns[1-5]\.linode\.com$")),
+    ("Name.com", re.compile(r"^ns[1-4][\w-]*\.name\.com$")),
+    ("TierraNet", re.compile(r"^ns[12]\.domaindiscover\.com$")),
+    ("Reg.ru", re.compile(r"^ns[12]\.reg\.ru$")),
+    ("Yahoo Small Business", re.compile(r"^yns[12]\.yahoo\.com$")),
+    ("Azure DNS", re.compile(r"^ns[1-4]-\d+\.azure-dns\.(?:com|net|org|info)$")),
+)
+
+
+def claimable_provider(ns_host):
+    """3.5.90: the provider name when `ns_host` belongs to a DNS provider in
+    CLAIMABLE_NS, else None."""
+    h = (ns_host or "").lower().rstrip(".")
+    return next((name for name, rx in CLAIMABLE_NS if rx.match(h)), None)
+
+
 def script_source_domains(html, audit_domain):
     """The registrable domains of other sites the page loads scripts from."""
     parser = _DeepHTMLParser()
@@ -9677,6 +10181,119 @@ def script_domains_outcome(sd):
     if sd["checked"] and len(sd.get("unknown") or []) == len(sd["checked"]):
         return None                     # nothing could be looked up
     return "ok"
+
+
+# ── Source maps (3.5.90, --deep) ──────────────────────────────────────────────
+# A script that ends with "//# sourceMappingURL=…" (or is served with a
+# SourceMap header) tells anyone where its source map is, and the map
+# usually holds the original, unminified source with its comments. Only the
+# scripts are fetched, as a browser does; the maps are not.
+
+SOURCE_MAP_SCRIPTS_MAX = 5
+SOURCE_MAP_READ_BYTES = 3_000_000
+SOURCE_MAP_BUDGET = 6.0
+_SOURCE_MAP_RE = re.compile(r"//[#@]\s*sourceMappingURL=(\S+)")
+
+
+def first_party_scripts(html, page_url):
+    """3.5.90: the https:// scripts the page loads from its own registered
+    domain, as absolute URLs, at most SOURCE_MAP_SCRIPTS_MAX."""
+    parser = _DeepHTMLParser()
+    try:
+        parser.feed(html or "")
+    except Exception:                   # noqa: BLE001 — lenient, as for page_signals
+        pass
+    host = (urlparse(page_url).hostname or "").lower()
+    org = _org_domain(host) or host
+    out = []
+    for sc in parser.scripts:
+        if not sc["src"]:
+            continue
+        url = urllib.parse.urljoin(page_url, sc["src"])
+        h = (urlparse(url).hostname or "").lower()
+        if urlparse(url).scheme == "https" and h and (_org_domain(h) or h) == org and url not in out:
+            out.append(url)
+    return out[:SOURCE_MAP_SCRIPTS_MAX]
+
+
+def _script_source_map(url):
+    """(source map reference or None, error or None) for one script."""
+    try:
+        with _get_client().stream("GET", url, follow_redirects=True,
+                                  timeout=httpx.Timeout(3.0, connect=_http_connect_timeout)) as resp:
+            ref = resp.headers.get("SourceMap") or resp.headers.get("X-SourceMap")
+            if resp.status_code != 200:
+                return None, f"HTTP {resp.status_code}"
+            body = b""
+            for chunk in resp.iter_bytes():
+                body += chunk
+                if len(body) >= SOURCE_MAP_READ_BYTES:
+                    break
+    except Exception as e:              # noqa: BLE001 — a script not read is "not determined"
+        return None, str(e)[:120]
+    if ref:
+        return ref.strip(), None
+    tail = body[-4096:].decode("utf-8", "replace")
+    m = list(_SOURCE_MAP_RE.finditer(tail))
+    return (m[-1].group(1) if m else None), None
+
+
+def check_source_maps(html, page_url):
+    """3.5.90 (deep): which of the page's own scripts point to a source map,
+    in an inline script or a fetched one. {"checked": [urls read], "maps":
+    [{"script", "map"}], "errors": [urls not read]}."""
+    maps = []
+    for m in _SOURCE_MAP_RE.finditer(html or ""):
+        ref = m.group(1)
+        maps.append({"script": "(inline script)", "map": "embedded (data: URL)" if ref.startswith("data:") else ref})
+        break
+    urls = first_party_scripts(html, page_url)
+    got = _run_bounded({u: (_script_source_map, (u,)) for u in urls}, SOURCE_MAP_BUDGET, 5) if urls else {}
+    checked, errors = [], []
+    for u in urls:
+        res = got.get(u)
+        if not isinstance(res, tuple) or res[1]:
+            errors.append(u)
+            continue
+        checked.append(u)
+        if res[0]:
+            maps.append({"script": u, "map": "embedded (data: URL)" if res[0].startswith("data:") else res[0]})
+    return {"checked": checked, "maps": maps, "errors": errors}
+
+
+def source_map_outcome(sm):
+    """3.5.90: "referenced" when a script points to a source map, "none"
+    when scripts were read and none does, None when nothing was read."""
+    if not sm or "maps" not in sm:
+        return None
+    if sm["maps"]:
+        return "referenced"
+    return "none" if sm.get("checked") else None
+
+
+def nsec_outcome(dnssec):
+    """3.5.90: "nsec" when the signed zone uses NSEC, which lets anyone
+    list every name in it by walking the chain (RFC 4470 §1), "nsec3"
+    with NSEC3; None when not signed or not looked up."""
+    dom = (dnssec or {}).get("domain") or {}
+    if not dom.get("dnskey") or dom.get("error") or "nsec3" not in dom:
+        return None
+    return "nsec" if dom["nsec3"] is None else "nsec3"
+
+
+def caa_issuewild_outcome(caa, tls):
+    """3.5.90: "missing" when CAA records name CAs that may issue but say
+    nothing about wildcard certificates (issuewild), so the same CAs may
+    issue those too (RFC 8659 §4.3), and the site's certificate isn't a
+    wildcard; "set" when an issuewild record exists; None otherwise."""
+    caa = caa or {}
+    if caa.get("error") or not caa.get("present") or not caa.get("issue"):
+        return None
+    if caa.get("issuewild"):
+        return "set"
+    if wildcard_cert_outcome(tls or {}) == "wildcard":
+        return None                     # wildcards in use: issue already governs them
+    return "missing"
 
 
 def nsec3_outcome(dnssec):
@@ -9981,7 +10598,7 @@ def mx_ip_outcome(mx):
     return "ip_literal_only" if hosts and all(h in ips for h in hosts) else "ip_literal"
 
 
-def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
+def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
     """Score SPF, DMARC, and MX for one domain, appending to `pts` list.
     `prefix` is prepended to label names to distinguish source vs redirect target."""
     def _p(label, outcome):
@@ -10024,8 +10641,12 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             # evaluation fail or are deprecated. Worst first.
             if spf.get("record_count") is not None:
                 _p("SPF single record", "multiple" if spf["record_count"] > 1 else "single")
+            # 3.5.90: an include whose domain doesn't exist is rated by
+            # "Unregistered domains in records", not here as well.
+            unreg_spf = set(((unreg or {}).get("missing") or {}).get("spf") or [])
             if "void_lookups" in spf:
-                if spf.get("missing_includes"):
+                if spf.get("missing_includes") and not set(
+                        str(i).lower().rstrip(".") for i in spf["missing_includes"]) <= unreg_spf:
                     _p("SPF mechanisms", "missing_include")
                 elif spf["void_lookups"] > 2:
                     _p("SPF mechanisms", "too_many_void")
@@ -10139,7 +10760,10 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
         # should have reverse DNS that maps back to them.
         hosts = mx.get("mx_hosts") or {}
         known = [h for h in hosts.values() if h.get("resolves") is not None]
-        if known:
+        # 3.5.90: an MX host under a domain that doesn't exist.
+        if ((unreg or {}).get("missing") or {}).get("mx"):
+            _p("MX hosts resolve", "unregistered")
+        elif known:
             _p("MX hosts resolve", mx_resolve_outcome(mx))
         # 3.5.10: two checks. An address with no PTR record is fixed by
         # adding one; a PTR name that doesn't resolve back to the address is
@@ -10221,7 +10845,10 @@ def _collect_outcomes(results):
     _has_mx = bool(mx.get("entries")) and not mx.get("error")
 
     # ── Email — source domain (always) ───────────────────────────────────────
-    _score_email(spf, dmarc, mx, pts, dkim=results.get("dkim"))
+    _score_email(spf, dmarc, mx, pts, dkim=results.get("dkim"), unreg=results.get("unregistered_domains"))
+    outcome = unregistered_outcome(results.get("unregistered_domains"))     # 3.5.90
+    if outcome:
+        pts.append(("Unregistered domains in records", outcome))
 
     # ── Email — redirect target (when redirected) ────────────────────────────
     redirected = results.get("redirect", {}).get("redirected", False)
@@ -10324,6 +10951,10 @@ def _collect_outcomes(results):
         outcome = _ds_digest_outcome(dom_d) if dom_d.get("dnskey") else None
         if outcome:
             _p("DNSSEC DS digest", outcome)
+        # 3.5.90: whether the zone's names can be listed by walking NSEC.
+        outcome = nsec_outcome(dnssec)
+        if outcome:
+            _p("DNSSEC zone listing", outcome)
         # 3.5.35: NSEC3 settings (RFC 9276).
         outcome = nsec3_outcome(dnssec)
         if outcome:
@@ -10376,6 +11007,16 @@ def _collect_outcomes(results):
         outcome = ca_key_outcome(tls)          # 3.5.65
         if outcome:
             _p("Certificate CA key", outcome)
+        # 3.5.90: the Chrome Root Store, wildcard names, DHE groups.
+        outcome = chrome_trust(tls)[0]
+        if outcome:
+            _p("Certificate trusted by Chrome", outcome)
+        outcome = wildcard_cert_outcome(tls)
+        if outcome:
+            _p("Wildcard certificate", outcome)
+        outcome = dhe_outcome(results.get("tls_legacy"))
+        if outcome:
+            _p("DHE key exchange", outcome)
 
         lifetime = tls.get("cert_lifetime_days")
         if lifetime is not None:
@@ -10479,7 +11120,10 @@ def _collect_outcomes(results):
 
     # ── HSTS ──────────────────────────────────────────────────────────────────
     if not hsts.get("error") and not no_web_presence:
-        _p("HSTS present", "present" if hsts.get("present") else "missing")
+        # 3.5.90: worse when the page asks for a password, which is what
+        # SSL stripping is after.
+        _p("HSTS present", "present" if hsts.get("present") else
+           ("missing_login" if page_has_password(results) else "missing"))
         _p("HSTS includeSubDomains",
            "set" if hsts.get("includes_subdomains") else "unset")
         if not hsts.get("preload_error"):
@@ -10671,6 +11315,9 @@ def _collect_outcomes(results):
     outcome = caa_binding_outcome(caa)        # 3.5.67
     if outcome:
         _p("CAA account binding", outcome)
+    outcome = caa_issuewild_outcome(caa, tls)  # 3.5.90
+    if outcome:
+        _p("CAA wildcard rule", outcome)
     # 3.5.25: do those records still allow the CA that issued the current certificate?
     outcome = _caa_issuer_outcome(caa, tls) if not no_web_presence else None
     if outcome:
@@ -10692,7 +11339,8 @@ def _collect_outcomes(results):
     # lame. Open resolver: RFC 5358 / BCP 140 — any authoritative NS that
     # recursively answers for a third-party zone is abusable for DNS
     # amplification. unprobed (couldn't reach any NS at all) → 0/0.
-    _score_ns_health(results.get("ns_health", {}), results.get("dnssec"), _p)
+    _score_ns_health(results.get("ns_health", {}), results.get("dnssec"), _p,
+                     results.get("unregistered_domains"))
 
     # ── 3.4: SOA timers, dangling CNAMEs, nameserver and mail addresses ─────
     soa = ns_soa.get("soa")
@@ -10816,6 +11464,9 @@ def _collect_outcomes(results):
         # runs in --deep, so STARTTLS-MX won't appear in the breakdown
         # at all when --deep wasn't requested.
         _score_starttls(results.get("starttls_mx", {}), results.get("dane"), mta_sts_enforcing(results), _p)
+        outcome = mail_weak_tls_outcome(results.get("mx_weak_tls"))        # 3.5.90
+        if outcome:
+            _p("Mail server legacy TLS", outcome)
 
         dkim = results.get("dkim", {})
         if dkim and dkim.get("checked"):
@@ -10886,6 +11537,12 @@ def _collect_outcomes(results):
         if csp_a.get("present"):
             _p("CSP object-src", csp_a.get("object_src_outcome", "missing"))
             _p("CSP base-uri",   csp_a.get("base_uri_outcome", "missing"))
+            if "form_action_outcome" in csp_a:
+                _p("CSP form-action", csp_a["form_action_outcome"])      # 3.5.90
+    # 3.5.90: a CSP sent only in a <meta> tag (deep page analysis).
+    outcome = csp_delivery_outcome(results)
+    if outcome and not no_web_presence:
+        _p("CSP delivery", outcome)
 
     # ── Cross-Origin headers (COOP/CORP) ──────────────────────────────────────
     if not srv.get("error") and not no_web_presence:
@@ -11024,6 +11681,14 @@ def _collect_outcomes(results):
         outcome = password_form_outcome(a11y)
         if outcome:
             _p("Password form method", outcome)
+    # 3.5.90 (deep): password fields that block pasting, and source maps.
+    if not no_web_presence:
+        outcome = paste_outcome(((results.get("page_signals") or {}).get("a11y")))
+        if outcome:
+            _p("Password paste allowed", outcome)
+        outcome = source_map_outcome(results.get("source_maps"))
+        if outcome:
+            _p("Source maps", outcome)
     # 3.5.35 (deep): the domains the page loads scripts from.
     sd_outcome = script_domains_outcome(results.get("script_domains"))
     if sd_outcome and not no_web_presence:
@@ -11135,7 +11800,8 @@ def _merge_outcomes(raw):
     if "HSTS present" in by:
         drop |= {"HSTS present", "HSTS includeSubDomains", "HSTS max-age strength", "HSTS preloaded"}
         if by["HSTS present"] != "present":
-            extra.append(("HSTS", "missing", "HSTS present"))
+            extra.append(("HSTS", "missing_login" if by["HSTS present"] == "missing_login" else "missing",
+                          "HSTS present"))
         else:
             short = by.get("HSTS max-age strength") in ("less_than_six", "missing")
             nosub = by.get("HSTS includeSubDomains") == "unset"
@@ -11241,7 +11907,10 @@ DEEP_ONLY_CHECKS = {"DANE TLSA on MX", "STARTTLS-MX", "Mail server password logi
                     # 3.5.35
                     "Forms submit over HTTPS", "Page zoom allowed", "Page title", "Script source domains",
                     # 3.5.60
-                    "Privacy policy link"}
+                    "Privacy policy link",
+                    # 3.5.90
+                    "Mail server legacy TLS", "Mail server certificate key", "Mail server software",
+                    "Mail server version shown", "Password paste allowed", "Source maps"}
 SSL_ONLY_CHECKS = {"SSL Labs grade"}
 
 

@@ -176,8 +176,41 @@ def parse_server_hello(body):
     return {"version": version, "cipher": cipher, "hrr": random == HRR_RANDOM, "extensions": exts}
 
 
-def _exchange(host, port, hello, timeout):
-    """("reply", kind, …) | ("refused",) | ("unreachable",) for one probe."""
+def read_messages(sock, deadline, stop=(12, 14), max_bytes=_MAX_MESSAGE):
+    """3.5.90: the server's handshake messages, [(type, body)], up to and
+    including the first whose type is in `stop` (ServerKeyExchange 12,
+    ServerHelloDone 14), or ("alert", description) on an alert. Raises as
+    read_reply does."""
+    hs, msgs, total = b"", [], 0
+    while True:
+        ctype, version, length = struct.unpack("!BHH", _recv(sock, 5, deadline))
+        if version >> 8 != 3 or length > 18432:
+            raise ValueError("not a TLS record")
+        payload = _recv(sock, length, deadline)
+        total += length
+        if total > max_bytes:
+            raise ValueError("handshake too long")
+        if ctype == 21:
+            if len(payload) < 2:
+                raise ValueError("short alert")
+            return ("alert", payload[1])
+        if ctype != 22:
+            raise ValueError(f"unexpected record type {ctype}")
+        hs += payload
+        while len(hs) >= 4:
+            n = int.from_bytes(hs[1:4], "big")
+            if len(hs) < 4 + n:
+                break
+            msgs.append((hs[0], hs[4:4 + n]))
+            hs = hs[4 + n:]
+            if msgs[-1][0] in stop:
+                return msgs
+
+
+def _exchange(host, port, hello, timeout, prelude=None, reader=None):
+    """("reply", kind, …) | ("refused",) | ("unreachable",) for one probe.
+    3.5.90: `prelude(sock, deadline)` runs on the connection first (the
+    SMTP dialogue up to STARTTLS), and `reader` replaces read_reply."""
     deadline = time.monotonic() + timeout
     try:
         sock = socket.create_connection((host, port), timeout=timeout)
@@ -185,7 +218,11 @@ def _exchange(host, port, hello, timeout):
         return ("unreachable",)
     try:
         sock.settimeout(max(0.05, deadline - time.monotonic()))
+        if prelude is not None and not prelude(sock, deadline):
+            return ("unreachable",)
         sock.sendall(hello)
+        if reader is not None:
+            return ("reply", "messages", reader(sock, deadline))
         return ("reply",) + read_reply(sock, deadline)
     except (EOFError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
         return ("refused",)              # closed on the ClientHello
@@ -201,12 +238,12 @@ def _exchange(host, port, hello, timeout):
 _VERSION_NAMES = {0x0300: "SSLv3", 0x0301: "TLSv1.0", 0x0302: "TLSv1.1", 0x0303: "TLSv1.2", 0x0304: "TLSv1.3"}
 
 
-def cipher_probe(host, suites, port=443, timeout=1.5):
+def cipher_probe(host, suites, port=443, timeout=1.5, prelude=None):
     """Does the server accept any of `suites`? One connection.
 
     {"result": "accepted" | "refused" | "unreachable", "suite": name or None,
      "version": "TLSv1.2" or None}"""
-    got = _exchange(host, port, client_hello(host, suites), timeout)
+    got = _exchange(host, port, client_hello(host, suites), timeout, prelude=prelude)
     out = {"result": "unreachable", "suite": None, "version": None}
     if got[0] in ("refused", "unreachable"):
         out["result"] = got[0]
@@ -302,3 +339,79 @@ def reneg_probe(host, port=443, timeout=1.5):
         if sh["version"] == TLS12 and not sh["hrr"] and sh["cipher"] in TLS12_AEAD_SUITES:
             out["result"] = "secure" if 0xFF01 in sh["extensions"] else "insecure"
     return out
+
+
+# 3.5.90: TLS 1.2 cipher suites with finite-field Diffie-Hellman (DHE) key
+# exchange, for reading the size of the group the server sends in its
+# ServerKeyExchange (RFC 5246 §7.4.3). Logjam (2015) showed 512-bit groups
+# broken and 1024-bit ones within reach; RFC 9325 §4.5 requires 2048 bits.
+DHE_SUITES = [0x009E, 0x009F, 0xCCAA, 0x0067, 0x006B, 0x0033, 0x0039]
+SUITE_NAMES.update({0x009E: "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256", 0x009F: "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+                    0xCCAA: "TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256"})
+
+
+def dhe_probe(host, port=443, timeout=1.5):
+    """Does the server accept DHE key exchange in TLS 1.2, and with how
+    large a group? One connection, read up to the ServerKeyExchange; no
+    keys are exchanged.
+
+    {"result": "accepted" | "refused" | "unreachable", "bits": int or None,
+     "suite": name or None}"""
+    got = _exchange(host, port, client_hello(host, DHE_SUITES), timeout, reader=read_messages)
+    out = {"result": "unreachable", "bits": None, "suite": None}
+    if got[0] in ("refused", "unreachable"):
+        out["result"] = got[0]
+        return out
+    msgs = got[2]
+    if msgs[0] == "alert":
+        out["result"] = "refused"
+        return out
+    try:
+        sh = parse_server_hello(next(b for t, b in msgs if t == 2))
+    except (StopIteration, IndexError, ValueError):
+        return out
+    if sh["cipher"] not in DHE_SUITES or sh["hrr"]:
+        return out
+    out.update(result="accepted", suite=SUITE_NAMES.get(sh["cipher"]))
+    ske = next((b for t, b in msgs if t == 12), None)
+    if ske and len(ske) >= 2:
+        n = int.from_bytes(ske[:2], "big")
+        p = ske[2:2 + n]
+        if len(p) == n and n:
+            out["bits"] = int.from_bytes(p, "big").bit_length()
+    return out
+
+
+def smtp_starttls_prelude(host):
+    """3.5.90: a prelude for _exchange that speaks SMTP up to STARTTLS
+    (RFC 3207): read the greeting, EHLO, STARTTLS, read its 220. True when
+    the server is ready for the TLS handshake."""
+    def _reply(sock, deadline):
+        buf = b""
+        while True:
+            sock.settimeout(max(0.05, deadline - time.monotonic()))
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise EOFError
+            buf += chunk
+            if len(buf) > 65536:
+                raise ValueError("SMTP reply too long")
+            lines = buf.split(b"\r\n")
+            done = [ln for ln in lines[:-1] if len(ln) >= 4 and ln[3:4] == b" "]
+            if done:
+                return done[-1][:3]
+
+    def prelude(sock, deadline):
+        # A failure here is the SMTP dialogue's, not the TLS probe's:
+        # "not determined", never "refused".
+        try:
+            if _reply(sock, deadline) != b"220":
+                return False
+            sock.sendall(b"EHLO " + socket.getfqdn().encode("ascii", "replace") + b"\r\n")
+            if _reply(sock, deadline) != b"250":
+                return False
+            sock.sendall(b"STARTTLS\r\n")
+            return _reply(sock, deadline) == b"220"
+        except (OSError, EOFError, ValueError):
+            return False
+    return prelude

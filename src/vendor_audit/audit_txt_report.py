@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.89"
+__version__ = "3.5.90"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -564,6 +564,21 @@ _CRITICALITY_RANK_TABLE = {
     "IPv4 IRR/RIS":                 82,
     "IPv6 IRR/RIS":                 83,
     "ROA maxLength":                83,   # 3.5.87
+    # 3.5.90
+    "Unregistered domains in records": 12,
+    "Certificate trusted by Chrome": 15,
+    "Wildcard certificate":         112,
+    "DHE key exchange":             41,
+    "Mail server legacy TLS":       39,
+    "Mail server certificate key":  39,
+    "Mail server software":         39,
+    "Mail server version shown":    72,
+    "CSP form-action":              61,
+    "CSP delivery":                 61,
+    "Password paste allowed":      100,
+    "Source maps":                 72,
+    "DNSSEC zone listing":         112,
+    "CAA wildcard rule":            112,
     "IPv6":                         84,
     "Nameservers on IPv6":          85,
     "Mail servers on IPv6":         85,
@@ -1336,6 +1351,17 @@ def _status_word(severity, check):
     if not check:
         return "note"
     return found or "note"
+
+
+def _rubric_status(label, outcome, sub_lines=None, note_lines=None, chk=""):
+    """3.5.90: a status line in the rubric's own words for one check's
+    outcome, or None when the rubric doesn't rate it."""
+    from .audit_checks import _FINDINGS
+    entry = (_FINDINGS.get(label) or {}).get(outcome)
+    if not entry:
+        return None
+    reading = {"pass": "pass", "info": "info"}.get(entry[0], "warn")
+    return _status(reading, entry[1], sub_lines=sub_lines, note_lines=note_lines, check=chk + label)
 
 
 def _status(severity, body, sub_lines=None, note_lines=None, check=None):
@@ -2176,6 +2202,12 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
 
             # 3.4: every MX host has an address, with reverse DNS that maps back.
             hosts = mx.get("mx_hosts") or {}
+            # 3.5.90: MX hosts under a domain that doesn't exist (typed domain only).
+            unreg_mx = ((((results or {}).get("unregistered_domains") or {}).get("missing") or {}).get("mx")
+                        if not prefix else None)
+            if unreg_mx:
+                out.append("")
+                out.append(_rubric_status("MX hosts resolve", "unregistered", sub_lines=unreg_mx, chk=chk))
             if hosts:
                 out.append("")
                 missing = [h for h, i in hosts.items() if i.get("resolves") is False]
@@ -2565,12 +2597,24 @@ def _render_email_section(data):
 
 # ── Detailed sections: DNS ───────────────────────────────────────────────────
 
-def _ns_health_lines(ns_health, ns_i, chk=""):
+def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
     """The nameserver health and address lines for one domain (3.5.86: also
     the redirect target's, with `chk` "redirect target: ")."""
     parts = []
     ns_health = ns_health or {}
     ns_i = ns_i or {}
+    # 3.5.90: nameservers anyone can take over.
+    from .audit_checks import ns_delegation_outcome, claimable_provider
+    if not ns_health.get("error") and ns_health.get("ns_list"):
+        nso = ns_delegation_outcome(ns_health, unreg)
+        if nso == "unregistered":
+            parts += ["", _rubric_status("Authoritative delegation", "unregistered",
+                                         sub_lines=((unreg or {}).get("missing") or {}).get("ns"), chk=chk)]
+        elif nso == "claimable":
+            parts += ["", _rubric_status("Authoritative delegation", "claimable",
+                                         sub_lines=[f"{h} ({claimable_provider(h)})"
+                                                    for h in ns_health.get("lame_ns") or [] if claimable_provider(h)],
+                                         chk=chk)]
     # ── NS health: lame delegation + open recursive resolver (1.2) ──
     if ns_health and not ns_health.get("error") and ns_health.get("ns_list"):
         parts.append("")
@@ -2809,6 +2853,10 @@ def _render_dns_section(data):
             how = ("NSEC" if n3 is None else
                    f"NSEC3, {n3['iterations']} extra iteration{'s' if n3['iterations'] != 1 else ''}, "
                    + (f"salt {n3['salt']}" if n3.get("salt") else "no salt"))
+            from .audit_checks import nsec_outcome           # 3.5.90
+            nl = _rubric_status("DNSSEC zone listing", nsec_outcome(dnssec))
+            if nl:
+                parts.append(nl)
             if n3_o == "ok":
                 parts.append(_status("pass", f"Denial of existence: {how}", check="NSEC3 parameters"))
             else:
@@ -2902,7 +2950,8 @@ def _render_dns_section(data):
             else:
                 parts.append(_status("pass", "SOA timers within RFC 1912 / RFC 2308 guidance", check="SOA timers"))
 
-        parts.extend(_ns_health_lines(r.get("ns_health"), (r.get("infra_routing") or {}).get("ns")))
+        parts.extend(_ns_health_lines(r.get("ns_health"), (r.get("infra_routing") or {}).get("ns"),
+                                      unreg=r.get("unregistered_domains")))
         # 3.5.86: the redirect target's nameservers, when they're its own.
         rt_ns = r.get("redirect_target_ns_health") or {}
         rt_lines = _ns_health_lines(rt_ns, (r.get("redirect_target_infra_routing") or {}).get("ns"),
@@ -2964,6 +3013,13 @@ def _render_dns_section(data):
             elif bo == "not_bound":
                 parts.append(_status("info", "CAA records don't name your ACME account (accounturi, RFC 8657) — optional; "
                                      "only for certificates you get yourself through ACME", check="CAA account binding"))
+            # 3.5.90: wildcard certificates (issuewild).
+            from .audit_checks import caa_issuewild_outcome
+            wl = _rubric_status("CAA wildcard rule", caa_issuewild_outcome(caa, r.get("tls") or {}),
+                                sub_lines=["If you don't use wildcard certificates: 0 issuewild \";\""]
+                                if caa_issuewild_outcome(caa, r.get("tls") or {}) == "missing" else None)
+            if wl:
+                parts.append(wl)
             if caa.get("iodef"):
                 parts.append(_status("pass",
                     "Security reporting contact (iodef=) set"))
@@ -2995,6 +3051,18 @@ def _render_dns_section(data):
                 parts.append(_status("pass", f"{chain} — target exists", check="Dangling CNAME"))
         if not any(i.get("chain") for i in named.values()):
             parts.append(_status("pass", "No CNAMEs on the domain or its www form", check="Dangling CNAME"))
+
+    # 3.5.90: domains the SPF record and report addresses name that don't exist.
+    from .audit_checks import unregistered_outcome
+    unreg = r.get("unregistered_domains") or {}
+    uo = unregistered_outcome(unreg)
+    if uo:
+        m = unreg.get("missing") or {}
+        parts += ["", "", _subheading("Domains your records name"), "",
+                  _rubric_status("Unregistered domains in records", uo,
+                                 sub_lines=[f"SPF: {n}" for n in m.get("spf") or []]
+                                 + [f"Report address: {n}" for n in m.get("reports") or []]
+                                 or [f"{len(unreg.get('checked') or [])} domains checked"])]
 
     # 3.5.25: wildcard records (RFC 4592).
     wild = r.get("wildcard_dns") or {}
@@ -3474,6 +3542,26 @@ def _render_tls_section(data):
         elif cao == "ok":
             parts.append(_status("pass", "No P-256 key among the certificate authorities in your chain",
                                  check="Certificate CA key"))
+        # 3.5.90: the Chrome Root Store, a wildcard name, DHE groups.
+        from .audit_checks import chrome_trust, wildcard_cert_outcome, dhe_outcome
+        cto, croot, ccut = chrome_trust(tls)
+        line = _rubric_status("Certificate trusted by Chrome", cto, sub_lines=[s for s in (
+            f"Chain ends at {tls.get('chain_root_name')}" if tls.get("chain_root_name") else None,
+            f"Chrome trusts {croot} for certificates issued up to {ccut}; this one's earliest SCT is "
+            f"{tls.get('cert_earliest_sct')}" if cto == "distrusted" else None) if s])
+        if line:
+            parts.append(line)
+        line = _rubric_status("Wildcard certificate", wildcard_cert_outcome(tls),
+                              sub_lines=[n for n in tls.get("cert_san_names") or [] if str(n).startswith("*.")][:5]
+                              or None)
+        if line:
+            parts.append(line)
+        do = dhe_outcome(legacy) if legacy else None
+        line = _rubric_status("DHE key exchange", do, sub_lines=[
+            f'{legacy.get("dhe_suite") or "DHE"}, {legacy["dhe_bits"]}-bit group'] if legacy and legacy.get("dhe_bits")
+            else None)
+        if line:
+            parts.append(line)
 
         names_match = tls.get("cert_names_match")
         san_names   = tls.get("cert_san_names", []) or []
@@ -3827,9 +3915,13 @@ def _render_hsts_section(data):
         parts.append(_status("info",
             f"Could not fetch HTTPS response: {hsts['error']}", check="HSTS"))
     elif not hsts.get("present"):
+        # 3.5.90: worse on a page that asks for a password.
+        from .audit_checks import page_has_password
+        login = ["Your page has a password field — this is what an attacker on the network is after"] \
+            if page_has_password(data.results) else None
         parts.append(_status("fail", "Strict-Transport-Security header not set — a visitor's first plain-HTTP request "
                              "can be intercepted, and they can be kept on an unencrypted copy of your site (RFC 6797)",
-                             check="HSTS"))
+                             sub_lines=login, check="HSTS"))
     else:
         parts.append(_status("pass", "Strict-Transport-Security header present", check="HSTS"))
 
@@ -4261,6 +4353,12 @@ def _render_browser_security_headers_section(data):
             parts.append(_status("warn",
                 "CSP base-uri missing — an injected <base> tag can make your page load its scripts from an attacker's "
                 "server", check="CSP base-uri"))
+        line = _rubric_status("CSP form-action", csp_a.get("form_action_outcome"))      # 3.5.90
+        if line:
+            parts.append(line)
+        from .audit_checks import csp_delivery_outcome
+        if csp_delivery_outcome(data.results) == "header":
+            parts.append(_rubric_status("CSP delivery", "header"))
 
         fao     = csp_a.get("frame_ancestors_outcome")
         xfo_now = srv.get("x_frame_options")
@@ -4880,6 +4978,18 @@ def _render_page_analysis_section(data):
                              check="Password form method"))
     elif pfo == "post":
         parts.append(_status("pass", "Password forms submit with POST", check="Password form method"))
+    # 3.5.90: pasting into password fields, source maps, a meta-only CSP.
+    from .audit_checks import paste_outcome, source_map_outcome, csp_delivery_outcome
+    a11y = page.get("a11y") or {}
+    sm = r.get("source_maps") or {}
+    for label, outcome, sub in (
+            ("Password paste allowed", paste_outcome(a11y), a11y.get("paste_blocked") or None),
+            ("Source maps", source_map_outcome(sm),
+             [f'{m["script"]} → {m["map"]}' for m in sm.get("maps") or []][:5] or None),
+            ("CSP delivery", csp_delivery_outcome(r) if csp_delivery_outcome(r) == "meta_only" else None, None)):
+        line = _rubric_status(label, outcome, sub_lines=sub)
+        if line:
+            parts.append(line)
     # 3.5.60: a privacy policy link (CalOPPA).
     a_pp = page.get("a11y") or {}
     if "privacy_link" in a_pp:
@@ -5134,6 +5244,28 @@ def _mail_server_lines(data, prefix):
     login = _mail_login_line(starttls, check=chk + "Mail server password login")
     if login:
         lines.append(login)
+    # 3.5.90: certificate keys, the software the greetings name, and (typed
+    # domain only) TLS 1.0/1.1, RC4 and 3DES over STARTTLS.
+    from .audit_checks import (mail_cert_key_outcome, mail_software_outcome, mail_version_outcome,
+                               mail_greeting_info, mail_weak_tls_outcome)
+    info = mail_greeting_info(starttls)
+    weak_keys = [f"{h}: {x.get('cert_key_type')} {x.get('cert_key_bits')}-bit, {x.get('cert_sig_alg')}"
+                 for h, x in (starttls.get("results") or {}).items() if (x or {}).get("cert_key_type")]
+    for label, outcome, sub in (
+            ("Mail server certificate key", mail_cert_key_outcome(starttls),
+             weak_keys if mail_cert_key_outcome(starttls) not in (None, "strong") else None),
+            ("Mail server legacy TLS", None if prefix else mail_weak_tls_outcome(r.get("mx_weak_tls")),
+             [f"{h}: " + ", ".join(w for w, ok in (
+                 (f"TLS 1.0/1.1 ({x.get('legacy_version') or 'accepted'})", x.get("legacy") == "accepted"),
+                 (x.get("obsolete_suite") or "RC4 or 3DES", x.get("obsolete") == "accepted")) if ok)
+              for h, x in ((r.get("mx_weak_tls") or {}).get("results") or {}).items()
+              if x.get("legacy") == "accepted" or x.get("obsolete") == "accepted"] or None),
+            ("Mail server software", mail_software_outcome(starttls), info["exchange"] or None),
+            ("Mail server version shown", mail_version_outcome(starttls),
+             [f"{h}: {p} {v}" for h, p, v in info["versions"]] or None)):
+        line = _rubric_status(label, outcome, sub_lines=sub, chk=chk)
+        if line:
+            lines.append(line)
     return "\n".join(lines)
 
 

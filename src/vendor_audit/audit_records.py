@@ -64,6 +64,13 @@ _TOPIC = {
     "IPv6": "ipv6",
     "IPv4 RPKI": "rpki", "IPv6 RPKI": "rpki",
     "ROA maxLength": "rpki",                                # 3.5.87
+    # 3.5.90
+    "Unregistered domains in records": "dangling_dns", "Certificate trusted by Chrome": "tls",
+    "Wildcard certificate": "tls", "DHE key exchange": "tls", "Mail server legacy TLS": "mail_transport",
+    "Mail server certificate key": "mail_transport", "Mail server software": "mail_transport",
+    "Mail server version shown": "mail_transport", "CSP form-action": "csp", "CSP delivery": "csp",
+    "Password paste allowed": "page_analysis", "Source maps": "page_analysis",
+    "DNSSEC zone listing": "dnssec", "CAA wildcard rule": "caa",
     "IPv4 IRR/RIS": "routing", "IPv6 IRR/RIS": "routing",
     "TLS connection": "tls", "TLS 1.3": "tls", "Certificate lifetime": "tls",
     "Certificate renewal": "tls", "Certificate name match": "tls",
@@ -186,6 +193,16 @@ _STANDARD = {
     "IPv6": "RFC 8200",
     "IPv4 RPKI": "RFC 6480", "IPv6 RPKI": "RFC 6480",
     "ROA maxLength": "RFC 9319 (BCP 185)",                  # 3.5.87
+    # 3.5.90
+    "Unregistered domains in records": "RFC 7208 §5; RFC 9989 §4.7; RFC 8460 §3",
+    "Certificate trusted by Chrome": "Chrome Root Program Policy",
+    "Wildcard certificate": "NSA, Avoid Dangers of Wildcard TLS Certificates (2021)",
+    "DHE key exchange": "RFC 9325 §4.5; RFC 7919",
+    "Mail server legacy TLS": "RFC 8996; RFC 7465", "Mail server certificate key": "RFC 9325 §4.5",
+    "Mail server software": "Microsoft Lifecycle Policy", "Mail server version shown": "OWASP WSTG-INFO-02",
+    "CSP form-action": "CSP Level 3", "CSP delivery": "CSP Level 3",
+    "Password paste allowed": "NIST SP 800-63B §3.1.1.2", "Source maps": "OWASP WSTG-INFO-05",
+    "DNSSEC zone listing": "RFC 5155; RFC 9276", "CAA wildcard rule": "RFC 8659 §4.3",
     "IPv4 IRR/RIS": "RFC 7454", "IPv6 IRR/RIS": "RFC 7454",
     "TLS connection": "RFC 8446", "TLS 1.3": "RFC 8446",
     "Certificate lifetime": "CA/B Forum BR", "Certificate renewal": "CA/B Forum BR",
@@ -761,6 +778,122 @@ _CHECK_TEXT = {
         "the announced prefix length, or to issue one ROA per prefix announced. A DDoS protection service that "
         "announces more-specific prefixes during an attack is the usual exception; RFC 9319 describes how to "
         "cover it."),
+    # 3.5.90
+    "Unregistered domains in records": (
+        "The domains your SPF record names (include:, a:, mx:, exists:, redirect=) and the domains of the report "
+        "addresses in your DMARC, TLS-RPT and CAA records. This looks up whether each one exists. Your MX hosts "
+        "and nameservers are checked the same way, under their own checks.",
+        "A domain that doesn't exist was never registered, or has expired, and anyone can register it. Whoever "
+        "registers a domain your SPF record names can list their own servers in it, and their email then passes "
+        "SPF, and DMARC, as yours. Whoever registers a report address's domain receives your reports, which list "
+        "the servers that send email in your name.",
+        "Remove the name from the record, or correct a mistyped one. If it belongs to a service you still use, "
+        "ask the service for its current name."),
+    "Certificate trusted by Chrome": (
+        "Chrome trusts a certificate only when its chain ends at a root in the Chrome Root Store, and for some "
+        "roots only when the certificate was issued before a set date (by its earliest Certificate "
+        "Transparency timestamp). Chrome distrusts a CA this way, or removes its roots, after it fails to meet "
+        "the Chrome Root Program Policy, and phases old roots out the same way. This checks your certificate's "
+        "chain against a copy of the Chrome Root Store that ships with Vendor Audit.",
+        "Chrome, Edge and other Chromium browsers show a full-page warning instead of your site. Other "
+        "browsers may still trust it, so it can look fine when you test in one of them.",
+        "Get a new certificate from a CA that Chrome trusts. If a CDN or hosting provider issues your "
+        "certificate, ask it to reissue from a current root."),
+    "Wildcard certificate": (
+        "A wildcard certificate (*.example.com) is valid for every name one level under your domain.",
+        "Every server that holds the certificate's private key can pose as any of those names, so one "
+        "compromised server, such as a test or marketing site, can impersonate your login or mail pages. The "
+        "NSA advises against wildcards for this reason. They're common and often the practical choice, which "
+        "is why this is Info.",
+        "Where you can, use certificates that list each host name, issued automatically (ACME), and keep "
+        "wildcard keys on as few servers as possible."),
+    "DHE key exchange": (
+        "Finite-field Diffie-Hellman (DHE) is an older TLS 1.2 key exchange. Its strength depends on the size of "
+        "the group the server sends. This asks the server, in one connection, for a DHE cipher suite and reads "
+        "the group's size; no keys are exchanged.",
+        "RFC 9325 §4.5: \"DH key lengths of at least 2048 bits are REQUIRED.\" Groups of 1024 bits or less can be "
+        "broken by an attacker with nation-state computing power, which then decrypts recorded connections "
+        "that used them (Logjam, 2015). Clients that offer DHE are mostly old software.",
+        "Offer only ECDHE key exchange, as Mozilla's intermediate configuration does, or set a 2048-bit or "
+        "larger group from RFC 7919 (ffdhe2048)."),
+    "Mail server legacy TLS": (
+        "Whether your mail servers accept TLS 1.0 or 1.1, or the RC4 and 3DES ciphers, over STARTTLS. With a "
+        "deep scan, Vendor Audit asks each of up to three MX hosts in two connections.",
+        "TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996), and RC4 is forbidden (RFC 7465). Current mail "
+        "servers don't need them, so the senders that still use them protect email sent to you poorly. Senders "
+        "fall back to no encryption when TLS fails, so this is Low.",
+        "Set the mail server's minimum TLS version to 1.2 and remove RC4 and 3DES from its cipher list. If a "
+        "provider runs your email, this is its responsibility."),
+    "Mail server certificate key": (
+        "The key size and signature of the certificate each MX host presents over STARTTLS, judged as for "
+        "your website's certificate.",
+        "A sending server that checks the certificate, under MTA-STS or DANE, relies on it to know it reached "
+        "your mail server. A short RSA key can be factored and a SHA-1 or MD5 signature forged, so an attacker "
+        "can pose as your mail server and read email sent to you.",
+        "Install a certificate with an ECDSA P-384 key or an RSA key of 3072 bits or more, signed with SHA-256 "
+        "or stronger. If a provider runs your email, this is its responsibility."),
+    "Mail server software": (
+        "The mail server software your MX hosts name in their SMTP greeting. Exchange Server and Exchange "
+        "Online both greet with \"Microsoft ESMTP MAIL Service\"; one outside Microsoft's own Exchange Online "
+        "hosts is Exchange Server run on your own servers.",
+        "Exchange Server 2016 and 2019 reached end of support on October 14, 2025, and their paid extended "
+        "updates ended November 1, 2026, so new vulnerabilities in them stay open. Exchange servers are a "
+        "frequent target. The greeting doesn't say which version runs, so this is Info.",
+        "Check the version on the server. If it's 2016 or 2019, upgrade to Exchange Server Subscription "
+        "Edition or move to Exchange Online."),
+    "Mail server version shown": (
+        "Whether your MX hosts name their software's version in the SMTP greeting, as some (Exim, Sendmail) do "
+        "by default.",
+        "The version tells attackers which known vulnerabilities to try, without any probing.",
+        "Set the greeting to leave the version out: in Exim, smtp_banner = $smtp_active_hostname ESMTP; in "
+        "Sendmail, the SmtpGreetingMessage option. If a provider runs your email, this is its "
+        "responsibility."),
+    "CSP form-action": (
+        "form-action limits where forms on your pages may send what's typed into them. It doesn't fall back to "
+        "default-src.",
+        "Without it, an attacker who can inject HTML into a page can add a form, or change an existing form's "
+        "address, so that what visitors type, passwords included, goes to the attacker's server, even under a "
+        "strict script-src.",
+        "Add form-action 'self' to the policy, plus any other site your forms send to."),
+    "CSP delivery": (
+        "A Content Security Policy can be sent as a header, or in a <meta http-equiv> tag in the page.",
+        "Browsers ignore frame-ancestors, report-uri and sandbox in a <meta> tag, and the policy covers only what "
+        "comes after the tag, so a meta-only CSP doesn't stop other sites framing yours (clickjacking).",
+        "Send the policy in the Content-Security-Policy header. Most web servers and CDNs can add a header "
+        "without changing the page."),
+    "Password paste allowed": (
+        "Whether the password fields on your page let visitors paste into them. With a deep scan, Vendor Audit "
+        "looks for an onpaste handler that cancels the paste.",
+        "NIST SP 800-63B §3.1.1.2 asks sites to allow pasting and password managers. Blocking paste stops "
+        "people who copy a long, unique password from a password manager, and pushes them toward short, reused "
+        "ones; it doesn't stop an attacker.",
+        "Remove the onpaste handler (and any script that cancels paste events) from password fields."),
+    "Source maps": (
+        "A source map links a minified script back to its original source. A script that ends with "
+        "//# sourceMappingURL=, or comes with a SourceMap header, tells anyone where its map is. With a deep "
+        "scan, Vendor Audit reads up to five of the page's own scripts, as a browser does; it doesn't fetch the "
+        "maps.",
+        "The map usually holds the original source with its comments, which can show internal addresses, "
+        "endpoints that aren't linked anywhere, and how your code checks input. It's often harmless, which is "
+        "why this is Info.",
+        "Don't publish source maps for production builds, or serve them only to your own network or your error "
+        "tracking service."),
+    "DNSSEC zone listing": (
+        "A DNSSEC-signed zone proves that a name doesn't exist with NSEC or NSEC3 records. NSEC names the next "
+        "name in the zone; NSEC3 names a hash of it.",
+        "Anyone can follow NSEC records from name to name and list every name in your zone, including hosts you "
+        "don't link to. RFC 9276 still prefers NSEC unless hiding names matters, and NSEC3 hashes can often be "
+        "guessed, so this is Info.",
+        "If listing your names matters to you, switch the zone to NSEC3 with 0 iterations and no salt "
+        "(RFC 9276); most DNS providers have a setting for it."),
+    "CAA wildcard rule": (
+        "A CAA issuewild record sets which CAs may issue wildcard certificates (*.example.com) for your domain. "
+        "Without one, your issue records apply to wildcards too (RFC 8659 §4.3).",
+        "The CAs you allow can then issue a wildcard certificate for your domain, which is valid for every name "
+        "under it. If you don't use wildcards, ruling them out narrows what someone who briefly controls your "
+        "DNS or website could get issued.",
+        "If you don't use wildcard certificates, add 0 issuewild \";\". If you do, add an issuewild record "
+        "for the CA that issues them."),
     "HTTP→HTTPS on www and apex": (
         "Whether the other form of your domain, with or without www, also sends visitors who use plain http:// "
         "to HTTPS.",
@@ -1084,6 +1217,35 @@ _P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 
              "cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit "
              "isn't known.")
 _OUTCOME_TEXT = {
+    # 3.5.90
+    ("Authoritative delegation", "unregistered"): (
+        "A nameserver listed for your domain has a name under a domain that doesn't exist.",
+        "Anyone can register that domain and run a nameserver with that name. Resolvers that ask it get "
+        "whatever answers they set, so they can send your visitors and your email to their own servers, and get "
+        "certificates issued for your domain. This is how many expired-nameserver hijacks happen.",
+        "Remove the nameserver from your domain's NS records at your registrar, or correct its name. If it "
+        "belongs to a DNS provider you still use, ask for its current name."),
+    ("Authoritative delegation", "claimable"): (
+        "A nameserver listed for your domain doesn't answer for it (a lame delegation), and it belongs to a DNS "
+        "provider where anyone can create a zone for any domain.",
+        "Someone can open an account at that provider and create your domain's zone, and the nameserver then "
+        "answers for your domain with their records: your website, your email, and certificates issued in your "
+        "name. Attacks like this (\"Sitting Ducks\") have taken over many thousands of domains since 2019.",
+        "Remove the provider's nameservers from your domain's NS records at your registrar, or create the zone "
+        "at the provider again if you still use it."),
+    ("MX hosts resolve", "unregistered"): (
+        "An MX record names a mail server under a domain that doesn't exist.",
+        "Anyone can register that domain and run a mail server with that name. Sending servers then deliver "
+        "email to you there, so they can read it, including password-reset email for your accounts.",
+        "Remove the MX record, or correct the host name. If it belongs to a mail provider you still use, ask "
+        "for its current MX host names."),
+    ("HSTS", "missing_login"): (
+        "This page has a password field, and your site doesn't send HSTS.",
+        "A visitor's first request often goes over plain HTTP, from a typed address or an old link. An attacker "
+        "on the same network (public Wi-Fi, for example) can answer it, keep the visitor on an unencrypted copy "
+        "of your site, and read the password they type (SSL stripping). HSTS makes browsers use HTTPS from the "
+        "start.",
+        "Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses."),
     # 3.5.67
     ("DKIM (common selectors)", "provider_missing"): (
         "Your MX records show a mail provider that always uses the same DKIM selectors (Microsoft 365: "
@@ -1648,11 +1810,17 @@ def _ns_by_host(kind):
             if ns in unprobed:
                 rows.append(f"{ns}: could not be probed")
             elif kind == "auth":
-                rows.append(f"{ns}: {'not authoritative (lame)' if ns in lame else 'answers authoritatively'}")
+                from .audit_checks import claimable_provider
+                prov = claimable_provider(ns) if ns in lame else None
+                rows.append(f"{ns}: {'not authoritative (lame)' if ns in lame else 'answers authoritatively'}"
+                            + (f" — at {prov}, where anyone can create the zone" if prov else ""))
             else:
                 rows.append(f"{ns}: {'answers recursive queries from anyone' if ns in opened else 'refuses recursive queries'}"
                             + _cached_suffix(h, ns))
-        return (_list("By nameserver", rows) + _kv(("Lookup error", h.get("error")))) or _ev_ns_health(G)
+        # 3.5.90: nameservers under a domain that doesn't exist.
+        missing = ((G("unregistered_domains").get("missing") or {}).get("ns") or []) if kind == "auth" else []
+        return (_list("By nameserver", rows) + _list("Under a domain that doesn't exist", missing)
+                + _kv(("Lookup error", h.get("error")))) or _ev_ns_health(G)
     return build
 
 
@@ -1830,7 +1998,9 @@ def _ev_chain(G):
 def _ev_hsts(G):
     h = G("hsts")
     if not h.get("present"):
+        a11y = G("page_signals").get("a11y") or {}
         return _kv(("Strict-Transport-Security header", "not sent"),
+                   ("Password fields on the page", a11y.get("password_fields") or None),   # 3.5.90
                    ("Preload list", _preload_status(h) if h.get("preloaded") else None),
                    ("Covered by the list entry for", _preload_entry(h)))
     age = h.get("max_age")
@@ -1981,6 +2151,7 @@ def _ev_csp(G):
     out = _kv(("script-src", (a.get("script_src_outcome") or "").replace("_", " ")),
               ("object-src", (a.get("object_src_outcome") or "").replace("_", " ")),
               ("base-uri", (a.get("base_uri_outcome") or "").replace("_", " ")),
+              ("form-action", (a.get("form_action_outcome") or "").replace("_", " ")),     # 3.5.90
               ("Mode", "report-only" if not s.get("csp") else "enforced"))
     out += _list("Policy notes", [f[1] if isinstance(f, (list, tuple)) and len(f) > 1 else f
                                   for f in (a.get("findings") or [])])
@@ -2270,7 +2441,10 @@ def _ev_mx_hosts(G):
             state = {True: "maps back", False: "does not map back" if p.get("name") else "no PTR record",
                      None: "lookup failed"}[p.get("confirmed")]
             ptrs.append(f'{p["address"]} → {p.get("name") or "—"} ({state})')
-    return _list("MX hosts and their addresses", rows) + _list("Reverse DNS", ptrs)
+    # 3.5.90: MX hosts under a domain that doesn't exist.
+    missing = (G("unregistered_domains").get("missing") or {}).get("mx") or []
+    return (_list("MX hosts and their addresses", rows) + _list("Under a domain that doesn't exist", missing)
+            + _list("Reverse DNS", ptrs))
 
 
 def _ev_null_mx(G):
@@ -2359,7 +2533,9 @@ def _ev_tls_legacy(G):
                ("Post-quantum key exchange", (f'{pq.get(l.get("pq"))} ({l["pq_group"]})' if l.get("pq_group")
                                               else pq.get(l.get("pq")))),
                ("Classic group picked (P-384, X25519, P-256 offered)",
-                l.get("classic_group") or {"refused": "none", "unreachable": "no answer"}.get(l.get("classic"))))
+                l.get("classic_group") or {"refused": "none", "unreachable": "no answer"}.get(l.get("classic"))),
+               ("DHE key exchange", (f'{chose("dhe")}, {l["dhe_bits"]}-bit group' if l.get("dhe_bits")
+                                     else chose("dhe"))))                                       # 3.5.90
 
 
 _LEGACY_ROWS = {          # 3.5.68: the rows each TLS probe check leads with
@@ -2368,6 +2544,7 @@ _LEGACY_ROWS = {          # 3.5.68: the rows each TLS probe check leads with
     "Obsolete ciphers": ("RC4 ciphers", "3DES ciphers"),
     "TLS 1.2 CBC ciphers": ("CBC ciphers in TLS 1.2",),
     "Post-quantum key exchange": ("Post-quantum key exchange", "Classic group picked (P-384, X25519, P-256 offered)"),
+    "DHE key exchange": ("DHE key exchange",),                                                 # 3.5.90
 }
 
 
@@ -2391,6 +2568,103 @@ def _ev_ca_keys(G):
     """3.5.65: each CA certificate in the chain and its key."""
     return _list("CA certificates in the chain", [f'{k.get("name")}: {k.get("key")}'
                                                   for k in G("tls").get("ca_keys") or []])
+
+
+# ── 3.5.90 ───────────────────────────────────────────────────────────────────
+
+def _ev_unregistered(G):
+    u = G("unregistered_domains")
+    m = u.get("missing") or {}
+    return (_list("SPF names that don't exist", m.get("spf"))
+            + _list("Report addresses at domains that don't exist", m.get("reports"))
+            + _list("Domains checked", u.get("checked"))
+            + _list("Lookup failed", u.get("unknown")))
+
+
+def _ev_chrome_trust(G):
+    from .audit_checks import chrome_trust
+    t = G("tls")
+    outcome, root, cutoff = chrome_trust(t)
+    return _kv(("Chain ends at", t.get("chain_root_name")),
+               ("Chrome root used", root if outcome == "trusted" else None),
+               ("Chrome trusts that root for certificates issued up to", cutoff),
+               ("Certificate's earliest SCT", t.get("cert_earliest_sct")),
+               ("In the Chrome Root Store", "no" if outcome == "not_in_chrome" else None))
+
+
+def _ev_wildcard_cert(G):
+    names = G("tls").get("cert_san_names") or []
+    return _list("Names on the certificate", names[:20] + (["…"] if len(names) > 20 else []))
+
+
+def _ev_mx_weak(G):
+    word = {"accepted": "accepted", "refused": "refused", "unreachable": "no answer",
+            "unprobed": "not tested (this OpenSSL cannot offer it)"}
+    rows = []
+    for host, r in (G("mx_weak_tls").get("results") or {}).items():
+        legacy = word.get(r.get("legacy"), r.get("legacy"))
+        if r.get("legacy_version"):
+            legacy = f'{legacy} ({r["legacy_version"]})'
+        old = word.get(r.get("obsolete"), r.get("obsolete"))
+        if r.get("obsolete_suite"):
+            old = f'{old} ({r["obsolete_suite"]})'
+        rows += [(f"{host}, TLS 1.0 or 1.1", legacy), (f"{host}, RC4 or 3DES", old)]
+    return [("kv", rows)] if rows else []
+
+
+def _ev_mail_cert_key(G):
+    rows = []
+    for host, r in (G("starttls_mx").get("results") or {}).items():
+        if not (r or {}).get("cert_key_type"):
+            continue
+        key = f'{r["cert_key_type"]} {r["cert_key_bits"]}-bit' if r.get("cert_key_bits") else r["cert_key_type"]
+        if r.get("cert_key_curve"):
+            key = f'{key} ({r["cert_key_curve"]})'
+        rows.append((host, f'{key}, signed {r.get("cert_sig_alg") or "?"}'))
+    return [("kv", rows)] if rows else []
+
+
+def _ev_mail_greeting(G):
+    from .audit_checks import mail_greeting_info
+    st = G("starttls_mx")
+    info = mail_greeting_info(st)
+    rows = [(h, (r or {}).get("banner")) for h, r in (st.get("results") or {}).items() if (r or {}).get("banner")]
+    return ([("kv", [(f"{h} greeting", b) for h, b in rows])] if rows else []) + _list(
+        "Exchange Server on your own servers", info["exchange"]) + _list(
+        "Versions named", [f"{h}: {p} {v}" for h, p, v in info["versions"]])
+
+
+def _ev_csp_meta(G):
+    s, page = G("server_header"), G("page_signals")
+    return _kv(("Content-Security-Policy header", s.get("csp") or "not sent"),
+               ("<meta> CSP", page.get("meta_csp")))
+
+
+def _ev_paste(G):
+    a = G("page_signals").get("a11y") or {}
+    return _kv(("Password fields", a.get("password_fields"))) + _list("Fields that block pasting",
+                                                                      a.get("paste_blocked"))
+
+
+def _ev_source_maps(G):
+    sm = G("source_maps")
+    return (_list("Scripts that point to a source map", [f'{m["script"]} → {m["map"]}' for m in sm.get("maps") or []])
+            + _list("Scripts read", sm.get("checked")) + _list("Scripts not read", sm.get("errors")))
+
+
+def _ev_nsec(G):
+    dom = G("dnssec").get("domain") or {}
+    n = dom.get("nsec3")
+    if "nsec3" not in dom:
+        return []
+    return _kv(("Denial of existence", "NSEC" if n is None else
+                f'NSEC3, {n.get("iterations", 0)} iterations' + (", salted" if n.get("salt") else ", no salt")))
+
+
+def _ev_caa_wild(G):
+    c = G("caa")
+    return _kv(("issue", ", ".join(c.get("issue") or []) or None),
+               ("issuewild", ", ".join(c.get("issuewild") or []) or "none"))
 
 
 def _ev_deprecated_headers(G):
@@ -2618,6 +2892,13 @@ _EVIDENCE = {
     "HTTP version": _ev_http_version, "HTTP→HTTPS redirect": _ev_http_redirect,
     "HTTP→HTTPS on www and apex": _ev_http_redirect_other,  # 3.5.87
     "ROA maxLength": _ev_roa,                               # 3.5.87
+    # 3.5.90
+    "Unregistered domains in records": _ev_unregistered, "Certificate trusted by Chrome": _ev_chrome_trust,
+    "Wildcard certificate": _ev_wildcard_cert, "DHE key exchange": _legacy_rows("DHE key exchange"),
+    "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
+    "Mail server software": _ev_mail_greeting, "Mail server version shown": _ev_mail_greeting,
+    "CSP form-action": _ev_csp, "CSP delivery": _ev_csp_meta, "Password paste allowed": _ev_paste,
+    "Source maps": _ev_source_maps, "DNSSEC zone listing": _ev_nsec, "CAA wildcard rule": _ev_caa_wild,
     "Redirect first-hop hygiene": _ev_first_hop,
     "www and apex resolve": _ev_www_apex, "www and apex unified": _ev_www_apex,
     "Server header": _ev_server,

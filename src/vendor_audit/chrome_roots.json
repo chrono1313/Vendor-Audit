@@ -1,0 +1,432 @@
+{
+ "_comment": "Every root in the Chrome Root Store, keyed by its SHA-256 fingerprint, with its Subject Key Identifier (ski) and, when Chrome trusts it only for certificates whose earliest SCT is on or before a date, that date (sct_not_after). Regenerate with tools/update_chrome_roots.py; do not edit by hand.",
+ "_source": "https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/root_store.textproto",
+ "_root_store_version": 45,
+ "_generated_on": "2026-12-09",
+ "roots": {
+  "3c5f81fea5fab82c64bfa2eaecafcde8e077fc8620a7cae537163df36edbf378": {
+   "name": "3c5f81fea5fab82c64bfa2eaecafcde8e077fc8620a7cae537163df36edbf378",
+   "ski": "CB0FC6DF4243CC3DCBB54823A11A7AA62ABB3468",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "77b82cd8644c4305f7acc5cb156b45675004033d51c60c6202a8e0c33467d3a0": {
+   "name": "77b82cd8644c4305f7acc5cb156b45675004033d51c60c6202a8e0c33467d3a0",
+   "ski": "E0AA3F258D9F445CC13AE82EAE774C843E670CF4"
+  },
+  "81a9088ea59fb364c548a6f85559099b6f0405efbf18e5324ec9f457ba00112f": {
+   "name": "81a9088ea59fb364c548a6f85559099b6f0405efbf18e5324ec9f457ba00112f",
+   "ski": "744999D1FFB47A684575C37EB4DCCCCE3933DA08"
+  },
+  "9a6ec012e1a7da9dbe34194d478ad7c0db1822fb071df12981496ed104384113": {
+   "name": "9a6ec012e1a7da9dbe34194d478ad7c0db1822fb071df12981496ed104384113",
+   "ski": "D287B4E3DF37279355F656EA81E536CC8C1E3FBD"
+  },
+  "ebc5570c29018c4d67b1aa127baf12f703b4611ebc17b7dab5573894179b93fa": {
+   "name": "AC RAIZ FNMT-RCM",
+   "ski": "F77DC5FDC4E89A1B7764A7F51DA0CCBF87609A6D"
+  },
+  "554153b13d2cf9ddb753bfbe1a4e0ae08d0aa4187058fe60a2b862b2e4b87bcb": {
+   "name": "AC RAIZ FNMT-RCM SERVIDORES SEGUROS",
+   "ski": "01B92FEFBF118660F24FD0416EAB731FE7D26E49"
+  },
+  "fb8fec759169b9106b1e511644c618c51304373f6c0643088d8beffd1b997599": {
+   "name": "ANF Secure Server Root CA",
+   "ski": "9C5FD06C63A35F93CA939808AD8C87A52C5CC137",
+   "sct_not_after": "2027-01-14T23:59:59Z"
+  },
+  "55926084ec963a64b96e2abe01ce0ba86a64fbfebcc7aab5afc155b37fd76066": {
+   "name": "Actalis Authentication Root CA",
+   "ski": "52D8883AC89F7866ED89F37B387094C9020236D0"
+  },
+  "8ecde6884f3d87b1125ba31ac3fcb13d7016de7f57cc904fe1cb97c6ae98196e": {
+   "name": "Amazon Root CA 1",
+   "ski": "8418CC8534ECBC0C94942E08599CC7B2104E0A08"
+  },
+  "1ba5b2aa8c65401a82960118f80bec4f62304d83cec4713a19c39c011ea46db4": {
+   "name": "Amazon Root CA 2",
+   "ski": "B00CF04C30F405580248FD33E552AF4B84E36652",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "18ce6cfe7bf14e60b2e347b8dfe868cb31d02ebb3ada271569f50343b46db3a4": {
+   "name": "Amazon Root CA 3",
+   "ski": "ABB6DBD7069E37AC3086079170C79CC419B178C0",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "e35d28419ed02025cfa69038cd623962458da5c695fbdea3c22b0bfb25897092": {
+   "name": "Amazon Root CA 4",
+   "ski": "D3ECC73A656ECCE1DA769A56FB9CF3866D57E581"
+  },
+  "57de0583efd2b26e0361da99da9df4648def7ee8441c3b728afa9bcde0f9b26a": {
+   "name": "Autoridad de Certificacion Firmaprofesional CIF A62634068",
+   "ski": "65CDEBAB351E003E7ED574C01CB473470E1A642F",
+   "sct_not_after": "2026-08-06T07:01:04Z"
+  },
+  "e23d4a036d7b70e9f595b1422079d2b91edfbb1fb651a0633eaa8a9dc5f80703": {
+   "name": "CA Disig Root R2",
+   "ski": "B599F8AFB094F5E320D60AADCE4E56A42E6E42ED"
+  },
+  "5cc3d78e4e1d5e45547a04e6873e64f90cf9536d1ccc2ef800f355c4c5fd70fd": {
+   "name": "CFCA EV ROOT",
+   "ski": "E3FE2DFD28D00BB5BAB6A2C4BF06AA058C93FB2F"
+  },
+  "1793927a0614549789adce2f8f34f7f0b66d0f3ae3a3b84d21ec15dbba4fadc7": {
+   "name": "COMODO ECC Certification Authority",
+   "ski": "7571A7194819BC9D9DEA4147DF94C4487799D379",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "52f0e1c4e58ec629291b60317f074671b85d7ea80d5b07273463534b32b40234": {
+   "name": "COMODO RSA Certification Authority",
+   "ski": "BBAF7E023DFAA6F13C848EADEE3898ECD93232D4",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "6b328085625318aa50d173c98d8bda09d57e27413d114cf787a0f5d06c030cf6": {
+   "name": "Certum EC-384 CA",
+   "ski": "8D06667424763AF389F7BCD6BD477D2FBC105F4B"
+  },
+  "5c58468d55f58e497e743982d2b50010b6d165374acf83a7d4a32db768c4408e": {
+   "name": "Certum Trusted Network CA",
+   "ski": "0876CDCB07FF24F6C5CDEDBB90BCE284374675F7",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "fe7696573855773e37a95e7ad4d9cc96c30157c15d31765ba9b15704e1ae78fd": {
+   "name": "Certum Trusted Root CA",
+   "ski": "8CFB1C75BC02D39F4E2E48D9F96054AAC4B34FFA"
+  },
+  "e59aaa816009c22bff5b25bad37df306f049797c1f81d85ab089e657bd8f0044": {
+   "name": "D-TRUST BR Root CA 1 2020",
+   "ski": "739110ABFF55B35A7C0925D5B2BA08A06BAB1F6D",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "0552e6f83fdf65e8fa9670e666df28a4e21340b510cbe52566f97c4fb94b2bd1": {
+   "name": "D-TRUST BR Root CA 2 2023",
+   "ski": "6790F0D6DEB518D546297E5CABF89E08BC649510",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "08170d1aa36453901a2f959245e347db0c8d37abaabc56b81aa100dc958970db": {
+   "name": "D-TRUST EV Root CA 1 2020",
+   "ski": "7F100116373AA428E450F8A4F7EC6B32B6FEE98B",
+   "sct_not_after": "2027-08-30T23:59:59Z"
+  },
+  "8e8221b2e7d4007836a1672f0dcc299c33bc07d316f132fa1a206d587150f1ce": {
+   "name": "D-TRUST EV Root CA 2 2023",
+   "ski": "AAFC91101B87915F16B9BF4F4B915E001CB13280",
+   "sct_not_after": "2027-08-30T23:59:59Z"
+  },
+  "49e7a442acf0ea6287050054b52564b650e4f49e42e348d6aa38e039e957b1c1": {
+   "name": "D-TRUST Root Class 3 CA 2 2009",
+   "ski": "FDDA14C49F30DE21BD1E4239FCAB632349E0F184",
+   "sct_not_after": "2026-05-28T23:59:59Z"
+  },
+  "eec5496b988ce98625b934092eec2908bed0b0f316c2d4730c84eaf1f3d34881": {
+   "name": "D-TRUST Root Class 3 CA 2 EV 2009",
+   "ski": "D3948A4C62132A192ECCAF728A7D36D79A1CDC67",
+   "sct_not_after": "2026-05-28T23:59:59Z"
+  },
+  "7d05ebb682339f8c9451ee094eebfefa7953a114edb2f44949452fab7d2fc185": {
+   "name": "DigiCert Assured ID Root G2",
+   "ski": "CEC34AB99955F2B8DB60BFA97EBD56B59736A7D6",
+   "sct_not_after": "2026-09-14T23:59:59Z"
+  },
+  "7e37cb8b4c47090cab36551ba6f45db840680fba166a952db100717f43053fc2": {
+   "name": "DigiCert Assured ID Root G3",
+   "ski": "CBD0BDA9E1980551A14D37A28379CE8D1D2AE484",
+   "sct_not_after": "2026-09-14T23:59:59Z"
+  },
+  "cb3ccbb76031e5e0138f8dd39a23f9de47ffc35e43c1144cea27d46a5ab1cb5f": {
+   "name": "DigiCert Global Root G2",
+   "ski": "4E2254201895E6E36EE60FFAFAB912ED06178F39",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "31ad6648f8104138c738f39ea4320133393e3a18cc02296ef97c2ac9ef6731d0": {
+   "name": "DigiCert Global Root G3",
+   "ski": "B3DB48A4F9A1C5D8AE3641CC1163696229BC4BC6",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "018e13f0772532cf809bd1b17281867283fc48c6e13be9c69812854a490c1b05": {
+   "name": "DigiCert TLS ECC P384 Root G5",
+   "ski": "C151455059AB3EE72C5AFA2022120780887C116A"
+  },
+  "371a00dc0533b3721a7eeb40e8419e70799d2b0a0f2c1d80693165f7cec4ad75": {
+   "name": "DigiCert TLS RSA4096 Root G5",
+   "ski": "51331CED3640AF17D325CD6968F2AF4E233EB341"
+  },
+  "552f7bdcf1a7af9e6ce672017f4f12abf77240c78e761ac203d1d9d20ac89988": {
+   "name": "DigiCert Trusted Root G4",
+   "ski": "ECD7E382D2715D644CDF2E673FE7BA98AE1C0F4F",
+   "sct_not_after": "2026-09-14T23:59:59Z"
+  },
+  "bfff8fd04433487d6a8aa60c1a29767a9fc2bbb05e420f713a13b992891d3893": {
+   "name": "GDCA TrustAUTH R5 ROOT",
+   "ski": "E2C9409F4DCEE89AA17CCF0E3F65C529886A1951"
+  },
+  "d947432abde7b7fa90fc2e6b59101b1280e0e1c7e4e40fa3c6887fff57a7f4cf": {
+   "name": "GTS Root R1",
+   "ski": "E4AF2B26711A2B4827852F52662CEFF08913713E"
+  },
+  "349dfa4058c5e263123b398ae795573c4e1313c83fe68f93556cd5e8031b3c7d": {
+   "name": "GTS Root R4",
+   "ski": "804CD6EB74FF4936A3D5D8FCB53EC56AF0941D8C"
+  },
+  "179fbc148a3dd00fd24ea13458cc43bfa7f59c8182d783a513f6ebec100c8924": {
+   "name": "GlobalSign",
+   "ski": "3DE629489BEA07CA21444A26DE6EDED283D09F59",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "2cabeafe37d06ca22aba7391c0033d25982952c453647349763a3ab5ad6ccf69": {
+   "name": "GlobalSign",
+   "ski": "AE6C05A39313E2A2E7E2D71CD6C7F07FC86753A0",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "b085d70b964f191a73e4af0d54ae7a0e07aafdaf9b71dd0862138ab7325a24a2": {
+   "name": "GlobalSign",
+   "ski": "54B07BAD45B8E2407FFB0A6EFBBE33C93CA384D5",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "cbb522d7b7f127ad6a0113865bdf1cd4102e7d0759af635a7cf4720dc963c53b": {
+   "name": "GlobalSign",
+   "ski": "8FF04B7FA82E4524AE4D50FA639A8BDEE2DD1BBC",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "cbb9c44d84b8043e1050ea31a69f514955d7bfd2e2c6b49301019ad61d9f5058": {
+   "name": "GlobalSign Root E46",
+   "ski": "310A908FB6C69DD2444B80B5A2E61FB1124F1B95"
+  },
+  "4fa3126d8d3a11d1c4855a4f807cbad6cf919d3a5a88b03bea2c6372d93c40c9": {
+   "name": "GlobalSign Root R46",
+   "ski": "035CAB738187A8CCB0A6D594E2369649FF05992C"
+  },
+  "45140b3247eb9cc8c5b4f0d7b53091f73292089e6e5a63e2749dd3aca9198eda": {
+   "name": "Go Daddy Root Certificate Authority - G2",
+   "ski": "3A9A8507106728B6EFF6BD05416E20C194DA0FDE"
+  },
+  "3f99cc474acfce4dfed58794665e478d1547739f2e780f1bb4ca9b133097d401": {
+   "name": "HARICA TLS ECC Root CA 2021",
+   "ski": "C91B538112FE04D516D1AABC9A6FB7A095196ECA"
+  },
+  "d95d0e8eda79525bf9beb11b14d2100d3294985f0c62d9fabd9cd999eccb7b1d": {
+   "name": "HARICA TLS RSA Root CA 2021",
+   "ski": "0A4823A660A4920A33EA935BC557EA254DBD12EE"
+  },
+  "5a2fc03f0c83b090bbfa40604b0988446c7636183df9846e17101a447fb8efd6": {
+   "name": "Hongkong Post Root CA 3",
+   "ski": "179DCD1E8BD6392B70D35CD4A0B81FB000FCC561"
+  },
+  "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6": {
+   "name": "ISRG Root X1",
+   "ski": "79B459E67BB6E5E40173800888C81A58F6E99B6E"
+  },
+  "69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470": {
+   "name": "ISRG Root X2",
+   "ski": "7C4296AEDE4B483BFA92F89E8CCF6D8BA9723795"
+  },
+  "5d56499be4d2e08bcfcad08a3e38723d50503bde706948e42f55603019e528ae": {
+   "name": "IdenTrust Commercial Root CA 1",
+   "ski": "ED4419C0D3F0068BEEA47BBE42E72654C88E3676"
+  },
+  "2530cc8e98321502bad96f9b1fba1b099e2d299e0f4548bb914f363bc0d4531f": {
+   "name": "Izenpe.com",
+   "ski": "1D1C650EA8F2257BB491CFE4B1B1E6BD55746C05",
+   "sct_not_after": "2026-04-14T23:59:59Z"
+  },
+  "358df39d764af9e1b766e9c972df352ee15cfac227af6ad1d70e8e4a6edcba02": {
+   "name": "Microsoft ECC Root Certificate Authority 2017",
+   "ski": "C8CB997270520CF8E6BEB20457292ACF4210ED35"
+  },
+  "c741f70f4b2a8d88bf2e71c14122ef53ef10eba0cfa5e64cfa20f418853073e0": {
+   "name": "Microsoft RSA Root Certificate Authority 2017",
+   "ski": "09CB597F86B2708F1AC339E3C0D9E9BFBB4DB223"
+  },
+  "88f438dcf8ffd1fa8f429115ffe5f82ae1e06e0c70c375faad717b34a49e7265": {
+   "name": "NAVER Global Root Certification Authority",
+   "ski": "D29F88DFA1CD2CBDECF53B0101933327B2EB604B"
+  },
+  "eec997c0c30f216f7e3b8b307d2bae42412d753fc8219dafd1520b2572850f49": {
+   "name": "OISTE Server Root ECC G1",
+   "ski": "374D8865CFFC3D8AD5A3F149C04E0C106F42B49C"
+  },
+  "9ae36232a5189ffddb353dfd26520c015395d22777dac59db57b98c089a651e6": {
+   "name": "OISTE Server Root RSA G1",
+   "ski": "F2C9C10F0D6300BBEC450E4A1FB5B1B336CD0E8D"
+  },
+  "6b9c08e86eb0f767cfad65cd98b62149e5494a67f5845e7bd1ed019f27b86bd6": {
+   "name": "OISTE WISeKey Global Root GB CA",
+   "ski": "350FC836635EE2A3ECF93B6615CE5152E3919A3D",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "8560f91c3624daba9570b5fea0dbe36ff11a8323be9486854fb3f34a5571198d": {
+   "name": "OISTE WISeKey Global Root GC CA",
+   "ski": "488714ACE3C39E90603AD7CA89EED3AD8CB45066",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "8fe4fb0af93a4d0d67db0bebb23e37c71bf325dcbcdd240ea04daf58b47e1840": {
+   "name": "QuoVadis Root CA 2 G3",
+   "ski": "EDE76F765ABF60EC495BC6A577BB7216719BC43D",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "88ef81de202eb018452e43f864725cea5fbd1fc2d9d205730709c5d8b8690f46": {
+   "name": "QuoVadis Root CA 3 G3",
+   "ski": "C617D0BCA8EA0243F21B06995D2B9020B9D79CE4",
+   "sct_not_after": "2027-09-14T23:59:59Z"
+  },
+  "22a2c1f7bded704cc1e701b5f408c310880fe956b5de2a4a44f99c873a25a7c8": {
+   "name": "SSL.com EV Root Certification Authority ECC",
+   "ski": "5BCA5EE5DED281AACDA82D6451B6D9729B97E64F",
+   "sct_not_after": "2026-06-14T23:59:59Z"
+  },
+  "2e7bf16cc22485a7bbe2aa8696750761b0ae39be3b2fe9d0cc6d4ef73491425c": {
+   "name": "SSL.com EV Root Certification Authority RSA R2",
+   "ski": "F960BBD4E3D534F6B8F5068025A773DB4669A89E",
+   "sct_not_after": "2026-06-14T23:59:59Z"
+  },
+  "3417bb06cc6007da1b961c920b8ab4ce3fad820e4aa30b9acbc4a74ebdcebc65": {
+   "name": "SSL.com Root Certification Authority ECC",
+   "ski": "82D1857330E73504D38E0292FBE5A4D1C421E8CD",
+   "sct_not_after": "2026-06-14T23:59:59Z"
+  },
+  "85666a562ee0be5ce925c1d8890a6f76a87ec16d4d7d5f29ea7419cf20123b69": {
+   "name": "SSL.com Root Certification Authority RSA",
+   "ski": "DD040907A2F57A7D5253129295EE3880250DA659",
+   "sct_not_after": "2026-06-14T23:59:59Z"
+  },
+  "c32ffd9f46f936d16c3673990959434b9ad60aafbb9e7cf33654f144cc1ba143": {
+   "name": "SSL.com TLS ECC Root CA 2022",
+   "ski": "898F2FA3E82BA014547BF356B8265F67380B9CD0"
+  },
+  "8faf7d2e2cb4709bb8e0b33666bf75a5dd45b5de480f8ea8d4bfe6bebc17f2ed": {
+   "name": "SSL.com TLS RSA Root CA 2022",
+   "ski": "FB2E37EEE3847A272ECD1935B1337CFFD44442B9"
+  },
+  "a1339d33281a0b56e557d3d32b1ce7f9367eb094bd5fa72a7e5004c8ded7cafe": {
+   "name": "SZAFIR ROOT CA2",
+   "ski": "2E16A94A18B5CBCCF56F50F3235FF85DE7ACF0C8"
+  },
+  "c90f26f0fb1b4018b22227519b5ca2b53e2ca5b3be5cf18efe1bef47380c5383": {
+   "name": "Sectigo Public Server Authentication Root E46",
+   "ski": "D122DA4C59F14B5F2638AA9DD6EEEB0DC3FBA961"
+  },
+  "7bb647a62aeeac88bf257aa522d01ffea395e0ab45c73f93f65654ec38f25a06": {
+   "name": "Sectigo Public Server Authentication Root R46",
+   "ski": "5673586495F9921AB0122A046279A14015882149"
+  },
+  "e74fbda55bd564c473a36b441aa799c8a68e077440e8288b9fa1e50e4bbaca11": {
+   "name": "Security Communication ECC RootCA1",
+   "ski": "861CE7FE2DA54A8B08FE2811FABEA366F860592F"
+  },
+  "513b2cecb810d4cde5dd85391adfc6c2dd60d87bb736d2b521484aa47a0ebef6": {
+   "name": "Security Communication RootCA2",
+   "ski": "0A85A9776505987C4081F80F972C38F10AEC3CCF"
+  },
+  "2ce1cb0bf9d2f9e102993fbe215152c3b2dd0cabde1c68e5319b839154dbb7f5": {
+   "name": "Starfield Root Certificate Authority - G2",
+   "ski": "7C0C321FA7D9307FC47D68A362A8A1CEAB075B27"
+  },
+  "193144f431e0fddb740717d4de926a571133884b4360d30e272913cbe660ce41": {
+   "name": "SwissSign RSA TLS Root CA 2022 - 1",
+   "ski": "6F8E628B9343B0E140F6A7C3FDF10FB80F1538A5",
+   "sct_not_after": "2027-06-14T23:59:59Z"
+  },
+  "91e2f5788d5810eba7ba58737de1548a8ecacd014598bc0b143e041b17052552": {
+   "name": "T-TeleSec GlobalRoot Class 2",
+   "ski": "BF5920360079A0A0226B8CD5F261D2B82CCB824A",
+   "sct_not_after": "2026-05-28T23:59:59Z"
+  },
+  "fd73dad31c644ff1b43bef0ccdda96710b9cd9875eca7e31707af3e96d522bbd": {
+   "name": "T-TeleSec GlobalRoot Class 3",
+   "ski": "B503F7763B61826A12AA1853EB032194BFFECECA",
+   "sct_not_after": "2026-05-28T23:59:59Z"
+  },
+  "46edc3689046d53a453fb3104ab80dcaec658b2660ea1629dd7e867990648716": {
+   "name": "TUBITAK Kamu SM SSL Kok Sertifikasi - Surum 1",
+   "ski": "653FC78A86C63CDD3C545C35F83AED520C4757C8"
+  },
+  "3f63bb2814be174ec8b6439cf08d6d56f0b7c405883a5648a334424d6b3ec558": {
+   "name": "TWCA CYBER Root CA",
+   "ski": "9D8561147CC1626F9768E44F3740E1ADE00D5637"
+  },
+  "59769007f7685d0fcd50872f9f95d5755a5b2b457d81f3692b610a98672f0e1b": {
+   "name": "TWCA Global Root CA",
+   "ski": null,
+   "sct_not_after": "2026-09-14T23:59:59Z"
+  },
+  "578af4ded0853f4e5998db4aeaf9cbea8d945f60b620a38d1a3c13b2bc7ba8e1": {
+   "name": "Telekom Security TLS ECC Root 2020",
+   "ski": "E372CC6E959947B1E6B3614CD1CBABE3BACDDE9F",
+   "sct_not_after": "2027-08-30T23:59:59Z"
+  },
+  "efc65cadbb59adb6efe84da22311b35624b71b3b1ea0da8b6655174ec8978646": {
+   "name": "Telekom Security TLS RSA Root 2023",
+   "ski": "B6A797823D74859BF73C9F939A957975528C6D47",
+   "sct_not_after": "2027-08-30T23:59:59Z"
+  },
+  "242b69742fcb1e5b2abf98898b94572187544e5b4d9911786573621f6a74b82c": {
+   "name": "Telia Root CA v2",
+   "ski": "72ACE43379AA4587F6FDAC1D9ED6C72F86D82439"
+  },
+  "c0076b9ef0531fb1a656d67c4ebe97cd5dbaa41ef44598acc2489878c92d8711": {
+   "name": "TrustAsia TLS ECC Root CA",
+   "ski": "2C8553BBB143CD32EA9EA387FEA298A8A693E910"
+  },
+  "06c08d7dafd876971eb1124fe67f847ec0c7a158d3ea53cbe940e2ea9791f4c3": {
+   "name": "TrustAsia TLS RSA Root CA",
+   "ski": "B80791795C06F446FD7B59CA5A2691A7452BF853"
+  },
+  "2e44102ab58cb85419451c8e19d9acf3662cafbc614b6a53960a30f7d0e2eb41": {
+   "name": "TunTrust Root CA",
+   "ski": "069A9B1F537DF1F5A4C8D3863EA17359B4F74421"
+  },
+  "d43af9b35473755c9684fc06d7d8cb70ee5c28e773fb294eb41ee71722924d24": {
+   "name": "UCA Extended Validation Root",
+   "ski": "D9743AE4303D0DF712DC7E5A059F1E349AF7E114"
+  },
+  "9bea11c976fe014764c1be56a6f914b5a560317abd9988393382e5161aa0493c": {
+   "name": "UCA Global G2 Root",
+   "ski": "81C48CCCF5E430FFA50C085F8C1567217401DFDF"
+  },
+  "4ff460d54b9c86dabfbcfc5712e0400d2bed3fbc4d4fbdaa86e06adcd2a9ad7a": {
+   "name": "USERTrust ECC Certification Authority",
+   "ski": "3AE10986D4CF19C29676744976DCE035C663639A",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "e793c9b02fd8aa13e21c31228accb08119643b749c898964b1746d46c3d4cbd2": {
+   "name": "USERTrust RSA Certification Authority",
+   "ski": "5379BF5AAA2B4ACF5480E1D89BC09DF2B20366CB",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "b2fae53e14ccd7ab9212064701ae279c1d8988facb775fa8a008914e663988a8": {
+   "name": "b2fae53e14ccd7ab9212064701ae279c1d8988facb775fa8a008914e663988a8",
+   "ski": "762825D67DE0669A7A09B26A3B8E33D736D34FA2"
+  },
+  "b4585f22e4ac756a4e8612a1361c5d9d031a93fd84febb778fa3068b0fc42dc2": {
+   "name": "b4585f22e4ac756a4e8612a1361c5d9d031a93fd84febb778fa3068b0fc42dc2",
+   "ski": "F32818CB6475EE292AEBEDAE23583885EBC82207"
+  },
+  "657cfe2fa73faa38462571f332a2363a46fce7020951710702cdfbb6eeda3305": {
+   "name": "certSIGN ROOT CA G2",
+   "ski": "82212D66C6D7A0E015EBCE4C0977C4609E546E03"
+  },
+  "beb00b30839b9bc32c32e4447905950641f26421b15ed089198b518ae2ea1b99": {
+   "name": "e-Szigno Root CA 2017",
+   "ski": "87111508D1AAC1780CB1AFCEC6C990EFBF3004C0",
+   "sct_not_after": "2026-09-30T23:59:59Z"
+  },
+  "b49141502d00663d740f2e7ec340c52800962666121a36d09cf7dd2b90384fb4": {
+   "name": "e-Szigno TLS Root CA 2023",
+   "ski": "598402625A4678F55DDC8F0A102823DCD5D6FB45"
+  },
+  "40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367": {
+   "name": "emSign Root CA - G1",
+   "ski": "FBEF0D869EB0E3DDA9B9F121177F3EFCF0772B1A",
+   "sct_not_after": "2026-11-16T23:59:59Z"
+  },
+  "30fbba2c32238e2a98547af97931e550428b9b3f1c8eeb6633dcfa86c5b27dd3": {
+   "name": "vTrus ECC Root CA",
+   "ski": "9839CDBED8B28CF7B2ABE1AD24AF7B7CA1DB1FCF",
+   "sct_not_after": "2027-01-14T23:59:59Z"
+  },
+  "8a71de6559336f426c26e53880d00d88a18da4c6a91f0dcb6194e206c5c96387": {
+   "name": "vTrus Root CA",
+   "ski": "54627063F1758443588ED11620B1C6AC1ABCF689",
+   "sct_not_after": "2027-01-14T23:59:59Z"
+  }
+ }
+}

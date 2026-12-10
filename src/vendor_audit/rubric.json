@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.89",
+  "rubric_version": "3.5.90",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -150,8 +150,12 @@
       "DANE TLSA on MX",
       "STARTTLS-MX",
       "Mail server certificates",
+      "Mail server certificate key",
+      "Mail server legacy TLS",
       "Mail server password login",
       "Mail client settings",
+      "Mail server software",
+      "Mail server version shown",
       "DKIM (common selectors)",
       "DKIM key strength",
       "DKIM testing mode",
@@ -164,12 +168,14 @@
       "DNSSEC algorithm",
       "DNSSEC DS digest",
       "NSEC3 parameters",
+      "DNSSEC zone listing",
       "DNSSEC signature expiry",
       "DNSSEC RSA key size",
       "DNSSEC CDS/CDNSKEY",
       "CAA records",
       "CAA allows current CA",
       "CAA account binding",
+      "CAA wildcard rule",
       "Nameserver count",
       "Authoritative delegation",
       "Nameserver delegation match",
@@ -182,6 +188,7 @@
       "Nameservers on IPv6",
       "Nameserver networks",
       "Dangling CNAME",
+      "Unregistered domains in records",
       "Wildcard DNS",
       "Private addresses in DNS"
     ],
@@ -201,6 +208,7 @@
       "TLS 1.3",
       "Legacy TLS disabled",
       "Forward secrecy",
+      "DHE key exchange",
       "Obsolete ciphers",
       "TLS 1.2 CBC ciphers",
       "Post-quantum key exchange",
@@ -213,6 +221,8 @@
       "Certificate key size",
       "Certificate signature",
       "Certificate CA key",
+      "Certificate trusted by Chrome",
+      "Wildcard certificate",
       "HSTS",
       "HSTS max-age",
       "HSTS includeSubDomains",
@@ -245,6 +255,8 @@
       "CSP script-src safety",
       "CSP object-src",
       "CSP base-uri",
+      "CSP form-action",
+      "CSP delivery",
       "Cross-Origin-Opener-Policy",
       "Cross-Origin-Resource-Policy",
       "X-XSS-Protection deprecated",
@@ -267,11 +279,13 @@
       "Mixed content (in-page)",
       "Forms submit over HTTPS",
       "Password form method",
+      "Password paste allowed",
       "Page language declared",
       "Known-vulnerable libraries",
       "Known exploited vulnerabilities",
       "Third-party scripts",
       "Script source domains",
+      "Source maps",
       "Image alt text",
       "Form labels",
       "Link names",
@@ -657,6 +671,14 @@
         "pass",
         "Every nameserver answers authoritatively for your domain"
       ],
+      "unregistered": [
+        "critical",
+        "A nameserver for your domain is under a domain that doesn't exist — whoever registers it can answer for your domain and take over your website and email"
+      ],
+      "claimable": [
+        "critical",
+        "A nameserver for your domain doesn't answer for it, at a DNS provider where anyone can create the zone — whoever does can answer for your domain and take over your website and email"
+      ],
       "some_lame": [
         "high",
         "A nameserver listed at your registry doesn't answer for your domain (lame delegation) — visitors whose lookups reach it get errors"
@@ -902,6 +924,10 @@
       "ok": [
         "pass",
         "HSTS set"
+      ],
+      "missing_login": [
+        "critical",
+        "No HSTS on a page that asks for a password — an attacker on the network can keep visitors on an unencrypted copy of your site and capture the passwords they type"
       ],
       "missing": [
         "high",
@@ -1548,6 +1574,10 @@
       "all": [
         "pass",
         "Every MX host has an address"
+      ],
+      "unregistered": [
+        "critical",
+        "An MX host is under a domain that doesn't exist — whoever registers it receives email sent to you"
       ],
       "some_missing": [
         "medium",
@@ -2378,6 +2408,162 @@
       "missing": [
         "info",
         "No privacy policy link found on your home page — California law (CalOPPA) expects sites that collect personal information to link one from the home page"
+      ]
+    },
+    "Unregistered domains in records": {
+      "none": [
+        "pass",
+        "Every domain your SPF record and report addresses name exists"
+      ],
+      "spf": [
+        "critical",
+        "Your SPF record names a domain that doesn't exist — whoever registers it can send email that passes SPF as you"
+      ],
+      "reports": [
+        "medium",
+        "A report address in your DMARC, TLS-RPT or CAA records is at a domain that doesn't exist — whoever registers it gets your reports"
+      ]
+    },
+    "Certificate trusted by Chrome": {
+      "trusted": [
+        "pass",
+        "Your certificate chains to a root Chrome trusts for it"
+      ],
+      "distrusted": [
+        "critical",
+        "Your certificate was issued after Chrome stopped trusting its root — Chrome blocks your site"
+      ],
+      "not_in_chrome": [
+        "critical",
+        "Your certificate chains to a root that isn't in the Chrome Root Store — Chrome blocks your site"
+      ]
+    },
+    "Wildcard certificate": {
+      "names": [
+        "pass",
+        "Your certificate lists its host names, with no wildcard"
+      ],
+      "wildcard": [
+        "info",
+        "Your certificate is a wildcard (*.) — any server that holds its key can pose as any name under your domain"
+      ]
+    },
+    "DHE key exchange": {
+      "none": [
+        "pass",
+        "DHE key exchange not offered (ECDHE only)"
+      ],
+      "strong": [
+        "pass",
+        "DHE key exchange uses a group of 2048 bits or more"
+      ],
+      "weak": [
+        "medium",
+        "Your server offers DHE key exchange with a group under 2048 bits — weaker than the rest of your TLS (RFC 9325 §4.5)"
+      ],
+      "very_weak": [
+        "high",
+        "Your server offers DHE key exchange with a group of 1024 bits or less — an attacker with enough computing power can decrypt connections that use it (Logjam)"
+      ]
+    },
+    "Mail server legacy TLS": {
+      "refused": [
+        "pass",
+        "Your mail servers refuse TLS 1.0 and 1.1, RC4 and 3DES"
+      ],
+      "accepted": [
+        "low",
+        "A mail server accepts TLS 1.0 or 1.1, RC4 or 3DES — senders that still use them protect email sent to you less well (RFC 8996, RFC 7465)"
+      ]
+    },
+    "Mail server certificate key": {
+      "strong": [
+        "pass",
+        "Your mail servers' certificate keys and signatures are strong"
+      ],
+      "weak_key": [
+        "medium",
+        "A mail server's certificate key is too short (under 2048-bit RSA or 256-bit EC) — an attacker who factors it can pose as your mail server"
+      ],
+      "weak_signature": [
+        "medium",
+        "A mail server's certificate is signed with SHA-1 or MD5 — such signatures can be forged"
+      ]
+    },
+    "Mail server software": {
+      "exchange_onprem": [
+        "info",
+        "Your mail server runs Exchange Server on your own servers — Exchange 2016 and 2019 stopped getting security updates on October 14, 2025; make sure it's Exchange Server Subscription Edition"
+      ]
+    },
+    "Mail server version shown": {
+      "hidden": [
+        "pass",
+        "Your mail servers' greetings don't name a software version"
+      ],
+      "shown": [
+        "low",
+        "A mail server's greeting names its software version — attackers can match it to known vulnerabilities"
+      ]
+    },
+    "CSP form-action": {
+      "set": [
+        "pass",
+        "CSP restricts form-action"
+      ],
+      "missing": [
+        "low",
+        "Your CSP doesn't restrict form-action — an injected form can send what visitors type, passwords included, to another site"
+      ]
+    },
+    "CSP delivery": {
+      "header": [
+        "pass",
+        "CSP sent as a header"
+      ],
+      "meta_only": [
+        "low",
+        "Your CSP is set only in a <meta> tag — browsers ignore frame-ancestors there, so it doesn't stop other sites framing yours"
+      ]
+    },
+    "Password paste allowed": {
+      "allowed": [
+        "pass",
+        "Your password fields allow pasting"
+      ],
+      "blocked": [
+        "low",
+        "A password field on your page blocks pasting — people who copy passwords from a password manager can't, which pushes them toward short, reused ones (NIST SP 800-63B)"
+      ]
+    },
+    "Source maps": {
+      "none": [
+        "pass",
+        "Your page's scripts don't point to source maps"
+      ],
+      "referenced": [
+        "info",
+        "A script on your page points to its source map — anyone can read your original source code and its comments"
+      ]
+    },
+    "DNSSEC zone listing": {
+      "nsec3": [
+        "pass",
+        "Your signed zone uses NSEC3, so its names can't simply be listed"
+      ],
+      "nsec": [
+        "info",
+        "Your signed zone uses NSEC — anyone can list every name in it, including ones you don't link to"
+      ]
+    },
+    "CAA wildcard rule": {
+      "set": [
+        "pass",
+        "Your CAA records set a rule for wildcard certificates (issuewild)"
+      ],
+      "missing": [
+        "low",
+        "Your CAA records don't restrict wildcard certificates — the CAs you allow can also issue *. certificates for your domain"
       ]
     }
   }
