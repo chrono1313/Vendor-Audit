@@ -71,8 +71,10 @@ def test_pages_carry_the_theme():
     js = theme.THEME_JS
     check("localStorage.removeItem(KEY)" in js and "next === system()" in js,
           "choosing the system's theme clears the stored choice")
-    check('prefers-color-scheme: light' in js and '[data-theme="dark"]' in theme.THEME_CSS,
-          "follows the system until a choice is stored")
+    check('prefers-color-scheme: dark' in js and '? "dark" : "light"' in js,
+          "follows the system until a choice is stored, light when it doesn't say (3.5.92)")
+    check("@media not all and (prefers-color-scheme: dark)" in theme.THEME_CSS, "without script, light unless dark")
+    check('getAttribute("data-wired")' in js, "each button is wired once")
 
 
 def run():

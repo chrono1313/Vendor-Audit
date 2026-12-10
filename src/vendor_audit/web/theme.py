@@ -5,13 +5,13 @@ Every page is dark by default, with its palette in CSS variables in its own
 
   - THEME_CSS holds the light values of those variables.
     They apply when the visitor chose light with the toggle
-    (<html data-theme="light">), or when the system prefers light and the
-    visitor hasn't chosen dark. Without JavaScript the system setting still
-    applies through the media query.
+    (<html data-theme="light">). Without JavaScript they apply unless the
+    system asks for dark (3.5.92: a browser that doesn't say gets light).
   - THEME_JS runs in <head>, before the page is drawn, so
     a chosen theme never flashes the other one. It sets data-theme from the
-    visitor's choice (localStorage) or the system, follows the system while
-    no choice is stored, and wires up the toggle buttons. Choosing the
+    visitor's choice (localStorage) or the system (light unless the system
+    asks for dark), follows the system while no choice is stored, and wires
+    up the toggle buttons. Choosing the
     theme the system already prefers clears the stored choice, so the page
     follows the system again.
   - TOGGLE_HTML is the button. It is hidden until the script shows it, so
@@ -62,8 +62,10 @@ THEME_CSS = f"""/* Vendor Audit light theme and theme toggle (3.5.91). */
 :root[data-theme="light"] {{
 {_LIGHT}
 }}
-@media (prefers-color-scheme: light) {{
-  :root:not([data-theme="dark"]) {{
+/* No script: light unless the system asks for dark (or doesn't support the
+   query, which also reads as "not dark"). */
+@media not all and (prefers-color-scheme: dark) {{
+  :root:not([data-theme]) {{
 {_LIGHT}
   }}
 }}
@@ -101,12 +103,13 @@ THEME_JS = """(function () {
   "use strict";
   var KEY = "va-theme";
   var root = document.documentElement;
-  var query = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+  // 3.5.92: dark only when the system asks for it; light when it doesn't say.
+  var query = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   function stored() {
     try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; }
     catch (e) { return null; }
   }
-  function system() { return query && query.matches ? "light" : "dark"; }
+  function system() { return query && query.matches ? "dark" : "light"; }
   function current() { return root.getAttribute("data-theme") || system(); }
   function label() {
     var next = current() === "light" ? "dark" : "light";
@@ -124,9 +127,14 @@ THEME_JS = """(function () {
     if (query.addEventListener) { query.addEventListener("change", follow); }
     else if (query.addListener) { query.addListener(follow); }
   }
+  // 3.5.92: once per button. Cloudflare's Rocket Loader fires
+  // DOMContentLoaded again after the scripts it defers (the report page's),
+  // and a second listener made each click switch twice: no change.
   function wire() {
     var buttons = document.querySelectorAll(".theme-toggle");
     for (var i = 0; i < buttons.length; i++) {
+      if (buttons[i].getAttribute("data-wired")) { continue; }
+      buttons[i].setAttribute("data-wired", "1");
       buttons[i].hidden = false;
       buttons[i].addEventListener("click", function () {
         var next = current() === "light" ? "dark" : "light";
