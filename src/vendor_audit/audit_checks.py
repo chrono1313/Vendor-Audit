@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.87"
+__version__ = "3.5.88"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -10969,7 +10969,9 @@ def _collect_outcomes(results):
     wau = results.get("www_apex_unified", {})
     wau_outcome = wau.get("outcome")
     if wau and not no_web_presence:
-        if wau_outcome == "half_missing":
+        if wau_outcome == "half_missing" and not www_expected(wau):
+            pass        # 3.5.88: a subdomain such as support.example.com needs no www form
+        elif wau_outcome == "half_missing":
             side = wau.get("missing_side")
             _p("www and apex resolve", f"half_missing_{side}" if side in ("apex", "www") else "half_missing")
         elif (wau.get("apex_resolves") is True and wau.get("www_resolves") is True) or \
@@ -11264,9 +11266,12 @@ def check_counts():
 _TLS_REFUSED = re.compile(r"ALERT_|HANDSHAKE_FAILURE|UNRECOGNIZED_NAME", re.I)
 
 
-def other_form_works(results):
+def other_form_works(results, elsewhere=True):
     """3.5.72: the other form of the audited name (www, or the bare domain),
     when it ended at an https:// page in the www/apex check, else None.
+    3.5.88: with elsewhere, only when that page isn't on the audited name
+    itself: an other form that redirects back to a name whose HTTPS failed
+    shows that name answering some connections, not the other form working.
     3.5.85: the check records the final host name, not a URL, and whether
     that page came over https:// in <side>_final_https; before, this looked
     for "https://" at the start of the host name and never matched."""
@@ -11278,7 +11283,37 @@ def other_form_works(results):
             https = w.get(f"{other}_final_https")
             if https is None:           # a result saved before 3.5.85
                 https = final.lower().startswith("https://")
+            if elsewhere and final.lower().rstrip(".") == host:
+                return None
             return w.get(f"{other}_host") if final and https else None
+    return None
+
+
+def www_expected(wau):
+    """3.5.88: whether the name needs both a bare and a www form: a
+    registered domain (example.com, example.co.uk) or its www form does; a
+    subdomain such as support.example.com doesn't, unless its www form
+    exists anyway."""
+    apex = (wau or {}).get("apex_host") or ""
+    return (_org_domain(apex) or apex) == apex or bool((wau or {}).get("www_resolves"))
+
+
+def https_got_through(results):
+    """3.5.88: a request during the audit that reached the name the TLS check
+    failed on over HTTPS, described for the report, or None: the home page
+    fetch, or the www/apex check landing on that name."""
+    host = (results.get("tls") or {}).get("host", "").rsplit(":", 1)[0].lower()
+    if not host:
+        return None
+    r = results.get("redirect") or {}
+    url = r.get("final_url") or ""
+    if not r.get("error") and urlparse(url).scheme == "https" and (urlparse(url).hostname or "").lower() == host:
+        return f"the home page fetch ({url})"
+    w = results.get("www_apex_unified") or {}
+    for side in ("apex", "www"):
+        if (w.get(f"{side}_final") or "").lower().rstrip(".") == host and w.get(f"{side}_final_https"):
+            start = w.get(f"{side}_host")
+            return f"https://{start}" + (f" (ends at {host})" if start != host else "")
     return None
 
 
@@ -11378,7 +11413,7 @@ def hsts_other_form(results):
     other form of the audited name (www, or the bare domain), when it
     answers over HTTPS; else (None, None)."""
     w = results.get("www_apex_unified") or {}
-    other = other_form_works(results)
+    other = other_form_works(results, elsewhere=False)
     if not other:
         return None, None
     side = "www" if other == w.get("www_host") else "apex"
@@ -11410,11 +11445,15 @@ def hsts_other_form_outcome(results):
 def tls_failure_outcome(results):
     """3.5.72: why the TLS connection failed, for a failure that isn't a
     certificate error: "other_form_works" when the other form of the name
-    serves the site over HTTPS (whatever the cause), "handshake_refused"
+    serves the site over HTTPS (whatever the cause), "intermittent" (3.5.88)
+    when another request during the audit reached this name over HTTPS,
+    "handshake_refused"
     when the server answered on 443 and refused the handshake, else
     "no_tls" (nothing listening, or no answer)."""
     if other_form_works(results):
         return "other_form_works"
+    if https_got_through(results):
+        return "intermittent"                   # 3.5.88
     if _TLS_REFUSED.search(str((results.get("tls") or {}).get("error") or "")):
         return "handshake_refused"
     return "no_tls"

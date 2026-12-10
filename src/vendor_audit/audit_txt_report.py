@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.87"
+__version__ = "3.5.88"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3207,7 +3207,8 @@ def _render_routing_section(data):
     from .audit_checks import roa_loose, roa_outcome
     ro = roa_outcome(ipr)
     if ro == "loose":
-        loose = [f'{r["prefix"]} maxLength {r["max_length"]}, but {(ipr.get(f) or {}).get("prefix")} is announced'
+        loose = [f'ROA for {r["prefix"]} allows prefixes down to /{r["max_length"]}; only '
+                 f'{(ipr.get(f) or {}).get("prefix")} is announced'
                  for f in ("v4", "v6") for r in (roa_loose(ipr.get(f)) or [])]
         parts.extend(["", _status("warn", "Your website's route authorization (ROA) allows longer prefixes than "
                                   "the one announced (maxLength) — someone can announce part of your range with "
@@ -3310,9 +3311,16 @@ def _render_tls_section(data):
         parts.append(_status("fail", head + " — browsers block your site with a full-page warning", sub_lines=sub,
                              check="TLS connection"))
     elif tls.get("error"):
-        from .audit_checks import _transient, tls_failure_outcome, other_form_works, serves_plain_http
+        from .audit_checks import _transient, tls_failure_outcome, other_form_works, serves_plain_http, \
+            https_got_through
         why = tls_failure_outcome(r)
-        if why == "other_form_works":
+        if why == "intermittent":
+            # 3.5.88
+            parts.append(_status("warn",
+                "HTTPS to your site failed on both tries, but another connection during this audit got through — "
+                "some visitors can't reach your site securely",
+                sub_lines=[f"Error: {tls['error']}", f"Got through: {https_got_through(r)}"], check="TLS connection"))
+        elif why == "other_form_works":
             parts.append(_status("warn",
                 f"HTTPS fails on this name, but {other_form_works(r)} works — visitors who type this one get an error "
                 "instead of your site", sub_lines=[f"Error: {tls['error']}"], check="TLS connection"))

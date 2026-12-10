@@ -132,7 +132,8 @@ def test_roa_max_length():
     check(found(d, "ROA maxLength") == ("low", "loose"), f"{found(d, 'ROA maxLength')}")
     text = detail(d)
     check(line(text, "LOW", "allows longer prefixes than the one announced"), "report line")
-    check("192.0.2.0/24 maxLength 28, but 192.0.2.0/24 is announced" in text, "names the ROA")
+    check("ROA for 192.0.2.0/24 allows prefixes down to /28; only 192.0.2.0/24 is announced" in text,
+          "names the ROA")
 
 
 # ── security.txt Expires ─────────────────────────────────────────────────────

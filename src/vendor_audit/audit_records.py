@@ -1309,6 +1309,16 @@ _OUTCOME_TEXT = {
         "flattened CNAME at the bare domain), and have that service redirect it, with a certificate that covers "
         "both names. If this name is meant to point where it does, add a certificate and a site for it on that "
         "server."),
+    # 3.5.88
+    ("TLS connection", "intermittent"): (
+        "HTTPS to this name failed on both of the TLS check's tries, while another request during the same audit "
+        "reached it over HTTPS.",
+        "Your site answers some HTTPS connections and refuses or drops others, so some visitors get an error "
+        "instead of your site, and reloading may or may not help. The usual causes are an overloaded server, a "
+        "firewall or DDoS protection that limits connections from one address, or one of several servers behind "
+        "the name that is down.",
+        "Check the server's and any firewall's logs for refused or reset connections, and whether every server "
+        "behind this name serves HTTPS. If a firewall limits connections per address, raise the limit."),
     ("TLS connection", "handshake_refused"): (
         "Your server answers on port 443 but refuses the HTTPS handshake.",
         "Browsers show an error instead of your site. A server or CDN usually refuses the handshake this way when "
@@ -1722,6 +1732,9 @@ def _ev_tls(G):
     # 3.5.68: where it connected, what the error means, and how the other
     # form of the name (www, or the bare domain) fared.
     other = None
+    # 3.5.88: another request that got through to this name.
+    from .audit_checks import https_got_through
+    got = https_got_through(G("__all__")) if t.get("error") and not t.get("tls_cert_error") else None
     if t.get("error") and not t.get("tls_cert_error"):
         w = G("www_apex_unified")
         host = (t.get("host") or "").rsplit(":", 1)[0].lower()
@@ -1739,7 +1752,8 @@ def _ev_tls(G):
               ("What it means", _tls_error_words(t.get("error")) if not t.get("tls_cert_error") else None),
               ("Connected to" if t.get("version") else "Host tried", host),
               ("Tries", "2 (the first was reset or timed out)" if t.get("retried") else None),
-              other or (None, None))
+              other or (None, None),
+              ("Got through over HTTPS", got))
     c = t.get("cert_failed_details") or {}
     if c:
         days = _days_from_now(c.get("not_after"))
@@ -1888,8 +1902,9 @@ def _ev_roa(G):
         rows.append((f"{name} route announced", f'{a.get("prefix")} by AS{a.get("asn")}'))
         loose = roa_loose(a) or []
         for r in a["roas"]:
-            rows.append((f"{name} ROA", f'{r.get("prefix")}, maxLength {r.get("max_length")}, AS{r.get("origin")}'
-                         + (" (allows longer prefixes than announced)" if r in loose else "")))
+            rows.append((f"{name} ROA", f'{r.get("prefix")}, prefixes down to /{r.get("max_length")} '
+                         f'(maxLength), AS{r.get("origin")}'
+                         + (" — longer than the prefix announced" if r in loose else "")))
     return [("kv", rows)] if rows else []
 
 

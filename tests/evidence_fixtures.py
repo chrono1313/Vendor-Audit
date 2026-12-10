@@ -148,6 +148,11 @@ FIXTURES = {
     ("HSTS on www and apex", "covered"): _all(_set(("www_apex_unified", "www_first_hsts"), ""),
                                               _merge("hsts", includes_subdomains=True,
                                                      header="max-age=31536000; includeSubDomains")),
+    # 3.5.88: both TLS tries reset, but the home page fetch got through.
+    ("TLS connection", "intermittent"): _all(
+        _merge("tls", error="[Errno 104] Connection reset by peer", version=None, tls_cert_error=False,
+               host="sample-vendor.example:443", address="192.0.2.80", retried=True),
+        _merge("redirect", final_url="https://sample-vendor.example/", error=None)),
     # 3.5.87
     ("DMARC testing mode", "testing"): _merge("dmarc", testing=True,
                                               record="v=DMARC1; p=reject; t=y; rua=mailto:dmarc@sample-vendor.example"),
@@ -461,11 +466,15 @@ FIXTURES = {
     ("TLS connection", "no_tls"): _all(
         _merge("tls", error="[Errno 111] Connection refused", version=None,
                tls_cert_error=False, host="sample-vendor.example:443"),
-        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="Connection refused")),
+        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="Connection refused",
+               apex_final=None, apex_final_https=None, apex_error="Connection refused"),
+        _merge("redirect", final_url=None, error="unreachable")),
     ("TLS connection", "handshake_refused"): _all(
         _merge("tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
                tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),
-        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="TLS error")),
+        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="TLS error",
+               apex_final=None, apex_final_https=None, apex_error="TLS error"),
+        _merge("redirect", final_url=None, error="unreachable")),
     ("TLS connection", "other_form_works"): _all(
         _merge("tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
                tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),
