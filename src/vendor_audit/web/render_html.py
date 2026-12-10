@@ -56,7 +56,7 @@ from datetime import datetime
 
 from .. import audit_txt_report
 from .. import audit_records
-from ..audit_txt_report import _ReportData, bot_challenge_note, ipv6_only_note, home_page_note
+from ..audit_txt_report import _ReportData, bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
 from . import learn
 
 
@@ -440,9 +440,10 @@ def _render_banners_html(data):
         head, lines = note
         out.append(f'<div class="banner banner-warn" role="note"><strong>{_h(head)}:</strong> '
                    f'{_h(" ".join(lines))}</div>')
-    # 3.5.73
-    note = home_page_note(r, data.audit_domain)
-    if note:
+    # 3.5.73; 3.5.89
+    for note in (home_page_note(r, data.audit_domain), site_down_note(r)):
+        if not note:
+            continue
         head, lines = note
         out.append(f'<div class="banner banner-warn" role="note"><strong>{_h(head)}:</strong> '
                    f'{_h(" ".join(lines))}</div>')

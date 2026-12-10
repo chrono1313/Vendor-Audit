@@ -78,7 +78,7 @@ Minimum Python version: 3.8+
 """
 from __future__ import annotations
 
-__version__ = "3.5.88"
+__version__ = "3.5.89"
 
 import os
 import sys

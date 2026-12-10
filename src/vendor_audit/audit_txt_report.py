@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.88"
+__version__ = "3.5.89"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -5305,6 +5305,30 @@ def home_page_note(results, domain):
     ]
 
 
+def site_down_note(results):
+    """3.5.89: (heading, lines) when the site answered nothing at all: HTTPS
+    failed without a certificate error, no other request reached it over
+    HTTPS, the home page fetch failed, and port 80 didn't answer; else None.
+    Said once here, so the sections' "couldn't fetch" lines need no reading
+    together."""
+    from .audit_checks import auditor_cannot_reach, https_got_through, other_form_works
+    tls = results.get("tls") or {}
+    if not tls.get("error") or tls.get("tls_cert_error") or auditor_cannot_reach(results):
+        return None
+    if https_got_through(results) or other_form_works(results):
+        return None
+    if not (results.get("redirect") or {}).get("error"):
+        return None
+    if (results.get("http_redirect") or {}).get("status") not in ("unreachable", "no_answer"):
+        return None
+    return "Website not reachable", [
+        "your website didn't answer on port 443 (HTTPS) or port 80 (HTTP)",
+        "during this audit, so the checks that read your site couldn't run and",
+        "aren't rated. Email, DNS and routing checks don't need your site and",
+        "still ran.",
+    ]
+
+
 def bot_challenge_note(server_header):
     """(heading, lines) for the notice shown when a bot defence answered the
     audit instead of the site, or None. Shared by the text report and the page."""
@@ -5348,7 +5372,8 @@ def _render_markdown(data):
         out += [f"**⚠ Partial audit:** {_md_inline(reason)}", ""]
 
     for note in (bot_challenge_note(data.results.get("server_header")),
-                 ipv6_only_note(data.results), home_page_note(data.results, data.audit_domain)):
+                 ipv6_only_note(data.results), home_page_note(data.results, data.audit_domain),
+                 site_down_note(data.results)):
         if note:
             head, lines = note
             out += [f"**{head}:** {_md_inline(' '.join(lines))}", ""]
