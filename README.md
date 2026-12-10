@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 129 checks in one to two seconds. `--deep` adds 20 more
+A default run makes 132 checks in one to two seconds. `--deep` adds 20 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -145,7 +145,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 150 checks in six categories: 129 run on every scan, 20 more
+Vendor Audit has 153 checks in six categories: 132 run on every scan, 20 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -156,9 +156,10 @@ Forum baseline requirement) — no made-up checks.
 **Email** — SPF (one record, ending, lookup count, lookups that return
 nothing, `ptr`, includes with no SPF record, `redirect=` resolution, very wide
 address ranges), DKIM (common-selector probe, providers' fixed selectors for Microsoft 365, Fastmail and Proton, key strength, keys left in testing
-mode, keys limited to SHA-1), DMARC (one record, `p=` policy, `pct=`,
-`sp=`, `rua=` reporting address, authorization of reports sent to other
-domains, strict or relaxed alignment), MX records (hygiene, hosts that don't resolve, reverse DNS), null MX
+mode, keys limited to SHA-1), DMARC (one record, `p=` policy, `pct=`, testing
+mode (`t=y`), `sp=`, `rua=` reporting address, authorization of reports sent
+to other domains, strict or relaxed alignment; a subdomain's policy is found
+with RFC 9989's DNS Tree Walk), MX records (hygiene, hosts that don't resolve, reverse DNS), null MX
 for domains that receive no mail, MTA-STS (record, policy fetch, policy
 covering every MX host, `max_age`), TLS-RPT (record and a valid reporting
 address), BIMI, mail client SRV records (RFC 6186, RFC 8314), DANE TLSA on MX
@@ -177,7 +178,8 @@ and spread over networks, CNAMEs that point at names which no longer
 exist (subdomain takeover), and wildcard records.
 
 **Routing** — IPv6 reachability, IPv4 / IPv6 RPKI ROA coverage, IPv4 / IPv6
-IRR/RIS presence (via RIPEstat), and RPKI for the nameservers' and mail
+IRR/RIS presence (via RIPEstat), ROAs no looser than the prefix announced
+(maxLength, RFC 9319), and RPKI for the nameservers' and mail
 servers' addresses, plus mail servers on IPv6. ASN is reported for context only.
 The web service keeps RIPEstat answers for 4 hours, shared by its workers, and
 the report says when cached data was looked up; a re-audit looks the site's own
@@ -199,7 +201,8 @@ strength, and sent by both the bare domain and www), and an optional SSL Labs gr
 
 **HTTP** — HTTP/2 / HTTP/3 (Alt-Svc) support, HTTPS DNS record (RFC 9460) and
 Encrypted Client Hello (RFC 9849),
-HTTP→HTTPS redirect presence, first-hop redirect hygiene, `www` / apex
+HTTP→HTTPS redirect presence (on both the bare domain and www), first-hop
+redirect hygiene, `www` / apex
 unification, and how many of the audit's own HTTPS requests the site dropped
 (resets and timeouts; no extra requests). Response time is reported for
 context only.
@@ -212,7 +215,7 @@ Cross-Origin-Opener-Policy, Cross-Origin-Resource-Policy, and the deprecated
 X-XSS-Protection, Public-Key-Pins and Expect-CT), cookie attributes (Secure,
 HttpOnly, SameSite, `__Host-` / `__Secure-` prefixes, whether shared caches may
 store the response that sets them), security.txt (contact,
-expiry, location, Canonical), change-password URL, Global Privacy Control
+expiry, expiry under a year ahead, location, Canonical), change-password URL, Global Privacy Control
 support file, default error page, CORS, server clock,
 end-of-life detection for the operating system, server software and
 client-side libraries, library versions with known vulnerabilities (from
@@ -510,6 +513,22 @@ Two rules keep the findings defensible:
   proxies may obscure other findings like outdated server OSes, but the
   report should still be accurate as to externally-visible exposure
   and configuration.
+
+  If you run the site, you can let Vendor Audit through. Every request it
+  sends to a site has a User-Agent that starts with `vendor-audit/`, for
+  example `vendor-audit/3.5.87 (+https://vendoraudit.org)`. In Cloudflare,
+  add a custom rule (Security → WAF → Custom rules) with this expression and
+  the action **Skip**, choosing what to skip (Super Bot Fight Mode, Browser
+  Integrity Check, rate limiting rules, managed rules):
+
+  ```
+  starts_with(http.user_agent, "vendor-audit/")
+  ```
+
+  Anyone can send that User-Agent, so for a tighter rule also match the
+  address the audits come from, with `and ip.src eq <address>`. The free
+  Bot Fight Mode can't be skipped by any rule; it has to be turned off
+  (Security → Bots).
 
 ## Contributing
 

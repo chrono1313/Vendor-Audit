@@ -163,7 +163,8 @@ def results(now: datetime | None = None) -> dict:
         # ── Routing ──
         "ip_routing": {
             "v4": {"address": "192.0.2.80", "prefix": "192.0.2.0/24", "asn": 64496, "asn_name": "SAMPLE-HOSTING",
-                   "rpki_status": "valid", "irr_in_ris": True, "error": None},
+                   "rpki_status": "valid", "irr_in_ris": True, "error": None,
+                   "roas": [{"prefix": "192.0.2.0/24", "max_length": 24, "origin": "64496"}]},     # 3.5.87
             "v6": {"address": "2001:db8:80::10", "prefix": "2001:db8::/32", "asn": 64496,
                    "asn_name": "SAMPLE-HOSTING", "rpki_status": "not-found", "irr_in_ris": True, "error": None}},
         # ── TLS ──
@@ -179,6 +180,11 @@ def results(now: datetime | None = None) -> dict:
         "http_redirect": {"status": "https_only", "start_host": d, "first_hop_url": f"https://{d}/",
                           "final_url": f"https://{d}/", "redirect_codes": [302],
                           "redirect_hops": [f"302: http://{d} → https://{d}/"]},
+        # 3.5.87: the www form also redirects to HTTPS.
+        "http_redirect_other": {"status": "https_only", "host": f"www.{d}", "resolves": True,
+                                "start_host": f"www.{d}", "first_hop_url": f"https://www.{d}/",
+                                "final_url": f"https://www.{d}/", "status_code": 301, "redirect_codes": [301],
+                                "detail": f"http:// redirects to HTTPS (https://www.{d}/)"},
         "private_addrs": {"names": {d: ["198.51.100.20"], f"www.{d}": ["198.51.100.20"]}, "private": [], "error": None},
         "redirect": {"redirected": False, "original": d, "final": d, "first_hop_url": f"https://{d}/",
                      "first_hop_https": True, "first_hop_same_host": True},

@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.86"
+__version__ = "3.5.87"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -448,6 +448,7 @@ _CRITICALITY_RANK_TABLE = {
     "Known-vulnerable libraries":   21,   # public exploits against visitors
     "Obsolete ciphers":             22,   # RC4 / 3DES
     "DMARC pct":                    25,
+    "DMARC testing mode":           25,   # 3.5.87
     "DMARC sp":                     26,
     "DMARC np":                     26,
     "SPF record size":              28,
@@ -529,6 +530,7 @@ _CRITICALITY_RANK_TABLE = {
     "SSL Labs grade":               54,
     "TLS 1.3":                      55,
     "HTTP→HTTPS redirect":          56,
+    "HTTP→HTTPS on www and apex":   56,   # 3.5.87
     "www and apex resolve":         57,
     "www and apex unified":         57,
     "CSP script-src safety":        59,
@@ -561,6 +563,7 @@ _CRITICALITY_RANK_TABLE = {
     "Mail server RPKI":             81,
     "IPv4 IRR/RIS":                 82,
     "IPv6 IRR/RIS":                 83,
+    "ROA maxLength":                83,   # 3.5.87
     "IPv6":                         84,
     "Nameservers on IPv6":          85,
     "Mail servers on IPv6":         85,
@@ -1929,8 +1932,11 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     check=chk + "DMARC single record"))
             inherited = dmarc.get("inherited_from")
             if inherited:
+                # 3.5.87: found by RFC 9989 §4.10's DNS Tree Walk.
                 out.append(_st("info",
-                    f"DMARC inherited from organizational domain {inherited}", check=chk + "DMARC policy"))
+                    f"DMARC inherited from {inherited}, the nearest name above with a record (RFC 9989 §4.10)",
+                    sub_lines=["Queried: " + " → ".join(f"_dmarc.{n}" for n in dmarc.get("walked") or [])]
+                    if len(dmarc.get("walked") or []) > 2 else None, check=chk + "DMARC policy"))
             pol = dmarc.get("policy")
             if dmarc.get("policy_error"):
                 # 3.5.62: RFC 9989 §4.10.1.
@@ -1971,6 +1977,17 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         "email pretending to be from you may be "
                         + ("sent to spam instead of rejected" if pol == "reject" else "delivered instead of sent to spam")
                         + " (RFC 9989 Appendix A.6)", check=chk + "DMARC pct"))
+                # 3.5.87: t=y, test mode (RFC 9989 §4.7).
+                if dmarc.get("testing"):
+                    out.append(_st("fail",
+                        "Testing mode (t=y) — email systems that follow the current standard apply "
+                        + ("quarantine instead of reject" if pol == "reject" else "none instead of quarantine")
+                        + ", so email pretending to be from you may be "
+                        + ("sent to spam instead of refused" if pol == "reject" else "delivered")
+                        + " (RFC 9989 §4.7)", check=chk + "DMARC testing mode"))
+                else:
+                    out.append(_st("pass", "No testing mode (t=y) — email systems apply your policy as published",
+                                   check=chk + "DMARC testing mode"))
                 sp = dmarc.get("sp")
                 if sp == "none":
                     out.append(_st("fail",
@@ -3186,6 +3203,20 @@ def _render_routing_section(data):
     parts.append("")
     parts.extend(_af_block("IPv6", ipr.get("v6", {}) or {}))
 
+    # 3.5.87: ROAs that allow longer prefixes than announced (RFC 9319).
+    from .audit_checks import roa_loose, roa_outcome
+    ro = roa_outcome(ipr)
+    if ro == "loose":
+        loose = [f'{r["prefix"]} maxLength {r["max_length"]}, but {(ipr.get(f) or {}).get("prefix")} is announced'
+                 for f in ("v4", "v6") for r in (roa_loose(ipr.get(f)) or [])]
+        parts.extend(["", _status("warn", "Your website's route authorization (ROA) allows longer prefixes than "
+                                  "the one announced (maxLength) — someone can announce part of your range with "
+                                  "your network's number and draw your traffic away (RFC 9319)",
+                                  sub_lines=loose, check="ROA maxLength")])
+    elif ro == "minimal":
+        parts.extend(["", _status("pass", "Your website's route authorization (ROA) covers only the prefix "
+                                  "announced", check="ROA maxLength")])
+
     # 3.4: nameserver and mail server addresses — RPKI, and mail on IPv6.
     infra = data.results.get("infra_routing") or {}
     rows = _infra_rows(infra)
@@ -3752,6 +3783,24 @@ def _render_http_section(data):
         parts.append(_status("info",
             "HTTP port 80 not reachable",
             note_lines=notes, check="HTTP→HTTPS redirect"))
+
+    # 3.5.87: the other form of the name (with or without www).
+    hro = data.results.get("http_redirect_other") or {}
+    if hro.get("status") in ("https_only", "http_error", "http_available") \
+            and hr_status not in ("http_available", "https_downgrade"):
+        other = hro.get("host")
+        if hro["status"] == "https_only":
+            line = _status("pass", f"http://{other} redirects to HTTPS too ({hro.get('final_url')})",
+                           check="HTTP→HTTPS on www and apex")
+        elif hro["status"] == "http_error":
+            line = _status("pass", f"Plain HTTP doesn't serve your site on {other} either "
+                           f"(status {hro.get('status_code')})", check="HTTP→HTTPS on www and apex")
+        else:
+            line = _status("fail", f"{other} serves your site over plain HTTP without a redirect to HTTPS — "
+                           "visitors who type it get a page anyone on the network can read or change "
+                           "(RFC 6797 §7.2)", note_lines=[f"Verify with: curl -v http://{other}"],
+                           check="HTTP→HTTPS on www and apex")
+        parts.append(line)
 
     return "\n".join(parts)
 
@@ -4470,7 +4519,12 @@ def _render_security_txt_section(data):
             parts.append(_status("info", f"Policy: {sectxt['policy']}"))
         expires = sectxt.get("expires")
         expired = sectxt.get("expired")
-        if expires and expired is False:
+        if expires and expired is False and sectxt.get("expires_far"):
+            # 3.5.87: RFC 9116 §2.5.5.
+            parts.append(_status("info", f"Expires: {expires} — more than a year from now; RFC 9116 recommends "
+                                 "under a year, so the contact details are checked again before they go stale "
+                                 "(RFC 9116 §2.5.5)", check="security.txt"))
+        elif expires and expired is False:
             parts.append(_status("pass", f"Expires: {expires}", check="security.txt"))
         elif expires and expired is True:
             parts.append(_status("fail",

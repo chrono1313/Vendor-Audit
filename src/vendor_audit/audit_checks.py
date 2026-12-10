@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.86"
+__version__ = "3.5.87"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -60,7 +60,7 @@ import contextlib
 import urllib.parse
 from html.parser import HTMLParser
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 import dns.resolver
@@ -1274,6 +1274,7 @@ def _parse_dmarc_record(record):
     ruf    = []    # forensic report destinations (less common)
     adkim  = "r"   # 3.5.25: alignment modes, relaxed unless set (RFC 9989 §4.7)
     aspf   = "r"
+    testing = False  # 3.5.87: t=y, test mode (RFC 9989 §4.7)
     bad_tags = []  # 3.5.62: tags email systems ignore (unknown, or an invalid value)
     p_raw = None
     for part in record.split(";"):
@@ -1309,6 +1310,8 @@ def _parse_dmarc_record(record):
             rua = [u.strip() for u in part[4:].split(",") if u.strip()]
         elif tag_low.startswith("ruf="):
             ruf = [u.strip() for u in part[4:].split(",") if u.strip()]
+        elif tag_low.startswith("t="):
+            testing = part[2:].strip().lower() == "y"      # 3.5.87: RFC 9989 §4.7
         elif tag_low.startswith("adkim="):
             adkim = "s" if part[6:].strip().lower() == "s" else "r"
         elif tag_low.startswith("aspf="):
@@ -1324,7 +1327,7 @@ def _parse_dmarc_record(record):
     elif np is not None and np not in _DMARC_POLICIES:
         policy_error = f"np={np}"
     out = {"present": True, "policy": policy, "pct": pct, "sp": sp, "np": np,
-           "rua": rua, "ruf": ruf, "record": record, "adkim": adkim, "aspf": aspf,
+           "rua": rua, "ruf": ruf, "record": record, "adkim": adkim, "aspf": aspf, "testing": testing,
            "bad_tags": [b for b in bad_tags if not policy_error or not b.lower().replace(" ", "").startswith(policy_error)],
            "rua_valid": any(_dmarc_uri_ok(u) for u in rua)}
     if policy_error:
@@ -1355,11 +1358,28 @@ def _dmarc_uri_ok(uri):
     return u.lower().startswith("https://") and len(u) > 8
 
 
+def dmarc_walk_targets(domain):
+    """3.5.87: the names RFC 9989 §4.10's DNS Tree Walk queries after the
+    domain itself, nearest first: one label removed at a time, with a name of
+    more than eight labels cut to seven first, until no labels remain."""
+    labels = [x for x in (domain or "").lower().rstrip(".").split(".") if x]
+    out = []
+    if len(labels) > 8:
+        labels = labels[-7:]
+        out.append(".".join(labels))
+    while len(labels) > 1:
+        labels = labels[1:]
+        out.append(".".join(labels))
+    return out
+
+
 def check_dmarc(domain):
-    """Check DMARC for domain, falling back to the organizational domain
-    when the subdomain has no record of its own (RFC 7489's method; RFC 9989
-    §4.10 replaces it with a DNS Tree Walk, which gives the same answer for
-    a registered domain and its direct subdomains).
+    """Check DMARC for domain. When it has no record of its own, 3.5.87
+    follows RFC 9989 §4.10's DNS Tree Walk: the parent names are queried one
+    label at a time, nearest first, and the first DMARC record found applies
+    (its sp=, or np=, to the subdomain). Before 3.5.87 only the
+    organizational domain from the Public Suffix List was tried (RFC 7489),
+    which skipped the names in between.
 
     record_count: TXT records at _dmarc.<domain> starting with v=DMARC1.
     With more than one, they are all discarded (RFC 9989 §4.10).
@@ -1402,19 +1422,22 @@ def check_dmarc(domain):
             # record of its own; reported as such.
             return {**first, "pct": None, "sp": None, "inherited_from": None}
 
+    walked = [domain]
     if result is None:
-        org = _org_domain(domain)
-        if org and org != domain:
-            org_result = _lookup(org)
-            if org_result is not None and org_result.get("present"):
-                result = {**org_result, "inherited_from": org}
-            elif org_result is not None and org_result.get("error"):
-                return {**org_result, "inherited_from": None}
+        for parent in dmarc_walk_targets(domain):
+            walked.append(parent)
+            found = _lookup(parent)
+            if found is not None and found.get("present"):
+                result = {**found, "inherited_from": parent}
+                break
+            if found is not None and found.get("error"):
+                return {**found, "inherited_from": None, "walked": walked}
 
     if result is None:
         return {"present": False, "policy": None, "pct": None, "sp": None,
                 "rua": [], "ruf": [], "record_count": 0,
-                "record": None, "inherited_from": None}
+                "record": None, "inherited_from": None, "walked": walked}
+    result["walked"] = walked                  # 3.5.87: the names queried
 
     # 3.5.62: ruf= destinations need the same authorization (RFC 9991 §5).
     result["rua_external"] = _dmarc_external_reports(result.get("inherited_from") or domain,
@@ -3227,20 +3250,27 @@ def check_ip_routing(domain):
             "asn_name":    None,
             "rpki_status": None,
             "rpki_detail": None,        # 3.5.78: why an invalid route is invalid
+            "roas":        None,        # 3.5.87: the ROAs that validate the route
             "irr_in_ris":  False,
             "error":       None,
         }
 
     def _fetch_rpki(asn, prefix):
-        """(status, detail): see rpki_status."""
+        """(status, detail, roas): see rpki_status; roas (3.5.87) are the
+        ROAs RIPEstat says validate the route, each {"prefix", "max_length",
+        "origin"}."""
         try:
             resp = _ripe_get(
                 f"{RIPESTAT}/rpki-validation/data.json",
                 params={"resource": str(asn), "prefix": prefix},
             )
-            return rpki_status(resp.json().get("data", {}).get("status"))
+            data = resp.json().get("data", {})
+            roas = [{"prefix": x.get("prefix"), "max_length": x.get("max_length"), "origin": x.get("origin")}
+                    for x in data.get("validating_roas") or []
+                    if isinstance(x, dict) and (x.get("validity") or "valid") == "valid"]
+            return (*rpki_status(data.get("status")), roas)
         except Exception:
-            return "error", None
+            return "error", None, None
 
     def _fetch_ris(asn, afi, prefix):
         try:
@@ -3292,7 +3322,7 @@ def check_ip_routing(domain):
         with ThreadPoolExecutor(max_workers=2) as inner:
             rpki_fut = inner.submit(_fetch_rpki, r["asn"], r["prefix"])
             ris_fut  = inner.submit(_fetch_ris,  r["asn"], afi, r["prefix"])
-        r["rpki_status"], r["rpki_detail"] = rpki_fut.result()
+        r["rpki_status"], r["rpki_detail"], r["roas"] = rpki_fut.result()
         if r["rpki_status"] == "error":
             r["error"] = "rpki-validation: request failed"
         r["irr_in_ris"] = ris_fut.result()
@@ -4928,6 +4958,24 @@ def _probe_final_host(url, *, timeout=2.0):
         return None, str(e) or e.__class__.__name__, None, None
 
 
+def other_form(host):
+    """3.5.87: the other form of a name: www.example.com for example.com,
+    and example.com for www.example.com."""
+    h = (host or "").lower().rstrip(".")
+    return h[4:] if h.startswith("www.") else f"www.{h}"
+
+
+def check_http_redirect_other(domain):
+    """3.5.87: check_http_redirect for the other form of the audited name
+    (with or without www), when it has an address; else status None."""
+    other = other_form(domain)
+    if not _has_a_or_aaaa(other):
+        return {"status": None, "host": other, "resolves": False}
+    out = check_http_redirect(other)
+    out.update(host=other, resolves=True)
+    return out
+
+
 def check_www_apex_unification(domain):
     """Check whether the apex and www forms resolve to one canonical entry.
 
@@ -5330,6 +5378,7 @@ def check_security_txt(domain):
                 if exp_dt.tzinfo is None:
                     exp_dt = exp_dt.replace(tzinfo=timezone.utc)
                 result["expired"] = exp_dt < datetime.now(timezone.utc)
+                result["expires_far"] = security_txt_expires_far(result)      # 3.5.87
             except Exception:
                 result["expired"] = None
         return ("found", None)
@@ -8028,6 +8077,13 @@ def _refine_iis_finding(finding: dict, tls_result: dict | None) -> dict:
     return finding
 
 
+# 3.5.87: releases whose paid extension has ended with no way to buy more.
+# Windows Server 2012 and 2012 R2 (IIS 8.0 and 8.5): ESU ended 2026-10-13
+# everywhere, Azure included. Not Server 2008 (Azure ran a year longer) or
+# Ubuntu (Canonical's Legacy add-on runs to 15 years).
+_ESU_ENDED = {("windows-server", "2012"), ("windows-server", "2012-r2"), ("iis", "8.0"), ("iis", "8.5")}
+
+
 def _annotate_os_eol(os_key: str, version: str, source: str, today=None) -> dict:
     """Look up EOL status for a detected OS + version.
 
@@ -8055,6 +8111,13 @@ def _annotate_os_eol(os_key: str, version: str, source: str, today=None) -> dict
         if isinstance(ext, str) and ext > today:
             notes.append(f"Paid extended support is sold until {ext}; "
                          "the audit cannot see whether this server has it")
+        elif isinstance(ext, str) and ext and (os_key, version) in _ESU_ENDED:
+            # 3.5.87: Windows Server 2012 and 2012 R2, whose paid Extended
+            # Security Updates ended for good (no Azure or other extension).
+            notes.append(f"Microsoft's paid Extended Security Updates ended on {ext}. They were the only way "
+                         f"to get fixes after {j.get('date') or 'free support ended'}, including for "
+                         "vulnerabilities CISA lists as exploited; vulnerabilities found since will never "
+                         "be fixed")
         if j.get("reason") == "retired" and entry.get("retired_reason"):
             notes.append(entry["retired_reason"])
         if notes:
@@ -10019,6 +10082,8 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None):
             # 100 is applied unpredictably (Medium); pct=100 does nothing (Low).
             pct = dmarc.get("pct")
             _p("DMARC pct", "absent" if pct is None else "obsolete_100" if pct == 100 else "partial")
+            # 3.5.87: t=y asks for the policy one step weaker (RFC 9989 §4.7).
+            _p("DMARC testing mode", "testing" if dmarc.get("testing") else "off")
             sp = dmarc.get("sp")
             if sp is not None:
                 _p("DMARC sp", "none" if sp == "none" else "enforced")
@@ -10234,6 +10299,12 @@ def _collect_outcomes(results):
             pts.append(("IPv6 RPKI",    "lookup_failed"))
             pts.append(("IPv6 IRR/RIS", "lookup_failed"))
 
+    # 3.5.87: ROAs that allow longer prefixes than announced (RFC 9319).
+    if not no_web_presence and routing_done:
+        outcome = roa_outcome(ipr)
+        if outcome:
+            _p("ROA maxLength", outcome)
+
     # ── DNSSEC ────────────────────────────────────────────────────────────────
     tld_d = dnssec.get("tld", {})
     dom_d = dnssec.get("domain", {})
@@ -10398,6 +10469,12 @@ def _collect_outcomes(results):
     hr_s = hr.get("status")
     if hr_s in ("https_only", "http_error", "http_available", "https_downgrade") and not no_web_presence:
         _p("HTTP→HTTPS redirect", hr_s)
+    # 3.5.87: the other form of the name (with or without www). Not rated
+    # when the audited name already serves plain HTTP: one cause, one finding.
+    hro = results.get("http_redirect_other") or {}
+    if hro.get("status") in ("https_only", "http_error", "http_available") and not no_web_presence \
+            and hr_s not in ("http_available", "https_downgrade"):
+        _p("HTTP→HTTPS on www and apex", hro["status"])
     # "unreachable" → not scored
 
     # ── HSTS ──────────────────────────────────────────────────────────────────
@@ -10518,7 +10595,9 @@ def _collect_outcomes(results):
     sectxt = results.get("security_txt", {})
     if not sectxt.get("error") and not no_web_presence:
         if sectxt.get("present") and sectxt.get("contact"):
-            if sectxt.get("expired") is False:
+            if sectxt.get("expired") is False and sectxt.get("expires_far"):
+                _p("security.txt", "expires_far")        # 3.5.87: RFC 9116 §2.5.5
+            elif sectxt.get("expired") is False:
                 _p("security.txt", "present_with_expiry")
             elif sectxt.get("expired") is True:
                 # Expired: one step below missing (Low), so Informational.
@@ -11201,6 +11280,46 @@ def other_form_works(results):
                 https = final.lower().startswith("https://")
             return w.get(f"{other}_host") if final and https else None
     return None
+
+
+def security_txt_expires_far(sectxt):
+    """3.5.87: True when security.txt's Expires is more than a year ahead.
+    RFC 9116 §2.5.5: "It is RECOMMENDED that the value of this field be less
+    than a year into the future to avoid staleness." """
+    raw = (sectxt or {}).get("expires") or ""
+    try:
+        when = datetime.fromisoformat(raw.replace("Z", "+00:00").replace("z", "+00:00"))
+    except ValueError:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when > datetime.now(timezone.utc) + timedelta(days=366)
+
+
+def roa_loose(addr):
+    """3.5.87: the ROAs validating the website's route that allow longer
+    prefixes than the one announced: a maxLength above its length. RFC 9319
+    (BCP 185): operators "SHOULD use 'minimal ROAs'"; a looser one lets
+    anyone announce a more-specific part of the range with the authorized
+    network number (a forged-origin sub-prefix hijack). [] when none does,
+    None when RIPEstat gave no ROA list."""
+    roas = (addr or {}).get("roas")
+    prefix = (addr or {}).get("prefix") or ""
+    if roas is None or "/" not in prefix or (addr or {}).get("rpki_status") != "valid":
+        return None
+    length = int(prefix.rsplit("/", 1)[1])
+    return [r for r in roas if isinstance(r.get("max_length"), int) and r["max_length"] > length]
+
+
+def roa_outcome(ip_routing):
+    """3.5.87: "loose" when a ROA behind the website's IPv4 or IPv6 route
+    allows longer prefixes than announced, "minimal" when the ones checked
+    don't, None when there was nothing to check."""
+    seen = [roa_loose((ip_routing or {}).get(fam)) for fam in ("v4", "v6")]
+    seen = [x for x in seen if x is not None]
+    if not seen:
+        return None
+    return "loose" if any(seen) else "minimal"
 
 
 def tls_rpt_addresses(tls_rpt):

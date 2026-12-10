@@ -148,6 +148,19 @@ FIXTURES = {
     ("HSTS on www and apex", "covered"): _all(_set(("www_apex_unified", "www_first_hsts"), ""),
                                               _merge("hsts", includes_subdomains=True,
                                                      header="max-age=31536000; includeSubDomains")),
+    # 3.5.87
+    ("DMARC testing mode", "testing"): _merge("dmarc", testing=True,
+                                              record="v=DMARC1; p=reject; t=y; rua=mailto:dmarc@sample-vendor.example"),
+    ("HTTP→HTTPS on www and apex", "http_available"): _merge(
+        "http_redirect_other", status="http_available", final_url="http://www.sample-vendor.example",
+        status_code=200, redirect_codes=None, detail="Page is accessible over plain HTTP "
+        "(final: http://www.sample-vendor.example)"),
+    ("HTTP→HTTPS on www and apex", "http_error"): _merge(
+        "http_redirect_other", status="http_error", final_url="http://www.sample-vendor.example",
+        status_code=403, redirect_codes=None, detail="HTTP port 80 open but returned 403 with no HTTPS redirect"),
+    ("ROA maxLength", "loose"): _set(("ip_routing", "v4", "roas"),
+                                     [{"prefix": "192.0.2.0/23", "max_length": 25, "origin": "64496"}]),
+    ("security.txt", "expires_far"): _merge("security_txt", expires="2030-01-01T00:00:00Z", expires_far=True),
     ("Mail server password login", "before_tls"): _set(("starttls_mx", "results", "mx1.mailhost.example",
                                                         "auth_before_tls"), ["LOGIN", "NTLM", "PLAIN"]),
     ("Mail servers on IPv6", "partial"): _set(("infra_routing", "mx", "hosts"), {

@@ -145,7 +145,7 @@
 
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> › <a href="/learn/">Learn</a> › {{ p.meta.name }}</nav>
 <h1>{{ p.meta.h1 }}</h1>
-<p class="lede">{{ p.what }} {{ p.why }}</p>
+{% for part in (p.what ~ " " ~ p.why) | paragraphs %}<p{% if loop.first %} class="lede"{% endif %}>{{ part }}</p>{% endfor %}
 
 <form class="try" method="get" action="/audit">
   <label for="domain">{% if p.multi %}Check a domain{% else %}Check a domain's {{ p.meta.name }}{% endif %} and everything else Vendor Audit checks:</label>
@@ -168,13 +168,13 @@
 {% if heading %}<h3>{{ heading }}</h3>{% endif %}
 {% if text is mapping %}<p>{{ text.lead }}</p>
 <ul class="bullets">{% for item in text["items"] %}<li>{{ item }}</li>{% endfor %}</ul>
-{% else %}<p>{{ text }}</p>{% endif %}
+{% else %}{% for part in text | paragraphs %}<p>{{ part }}</p>{% endfor %}{% endif %}
 {% endfor %}
 
 <h2 id="fix">How to fix it</h2>
 {% for heading, lines in p.fixes %}
 {% if heading %}<h3>{{ heading }}</h3>{% endif %}
-{% for line in lines %}<p>{{ line }}</p>{% endfor %}
+{% for line in lines %}{% for part in line | paragraphs %}<p>{{ part }}</p>{% endfor %}{% endfor %}
 {% endfor %}
 
 {% if p.lists %}
@@ -196,9 +196,9 @@
 <section class="check" id="{{ c.anchor }}">
   <h3>{{ c.name }}</h3>
   {% if c.standard %}<p class="std">Standard: {{ c.standard }}</p>{% endif %}
-  {% if c.what %}<p class="kv"><b>What it checks.</b> {{ c.what }}</p>{% endif %}
-  {% if c.why %}<p class="kv"><b>Why it matters.</b> {{ c.why }}</p>{% endif %}
-  {% if c.fix %}<p class="kv"><b>How to fix it.</b> {{ c.fix }}</p>{% endif %}
+  {% for label, body in (("What it checks.", c.what), ("Why it matters.", c.why), ("How to fix it.", c.fix)) if body %}
+  {% for part in body | paragraphs %}<p class="kv">{% if loop.first %}<b>{{ label }}</b> {% endif %}{{ part }}</p>{% endfor %}
+  {% endfor %}
   <ul class="results">
     {% for r in c.results %}<li><span class="sev sev-{{ r.severity }}">{{ r.label }}</span><span>{{ r.text }}{% if r.when %}
       <span class="when">{% for word, part in r.when %}<span class="when-part"><b>{{ word }}.</b> {{ part }}</span>{% endfor %}</span>{% endif %}</span></li>

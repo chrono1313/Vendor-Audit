@@ -72,6 +72,7 @@ from .audit_checks import (
     check_cors,
     check_dane,
     check_dkim_common,
+    check_http_redirect_other,
     check_mail_srv,
     check_dmarc,
     check_dnssec,
@@ -110,7 +111,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.5.86"
+__version__ = "3.5.87"
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +137,7 @@ _JOB_NAMES = {
     "ip_routing": "routing lookup (RIPEstat)", "infra_routing": "nameserver and mail server routing (RIPEstat)",
     "tls": "TLS connection", "tls_legacy": "legacy TLS probes", "hsts": "HSTS",
     "server_header": "home page headers", "redirect": "redirect check", "http_redirect": "HTTP redirect",
+    "http_redirect_other": "HTTP redirect on the other form of the name",
     "security_txt": "security.txt", "error_page": "error page", "cors": "CORS", "http_version": "HTTP version",
     "dnssec": "DNSSEC", "ns_soa": "nameservers", "ns_health": "nameserver health", "caa": "CAA",
     "spf": "SPF", "dmarc": "DMARC", "mx": "MX", "dkim": "DKIM", "mta_sts": "MTA-STS", "tls_rpt": "TLS-RPT",
@@ -354,6 +356,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         ("http_version",     lambda d: check_http_version(d, _cached_response=cached_resp)),
         ("hsts",             lambda d: check_hsts(d, _cached_response=cached_resp)),
         ("http_redirect",    lambda d: check_http_redirect(d)),
+        ("http_redirect_other", lambda d: check_http_redirect_other(d)),   # 3.5.87
         ("server_header",    lambda d: check_server_header(d, _cached_response=cached_resp)),
         ("security_txt",     lambda d: check_security_txt(d)),
         # 3.5.60: /.well-known/change-password (W3C).

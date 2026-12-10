@@ -363,6 +363,32 @@ def codeify(text):
     return Markup(re.sub(r"&#34;(<code>[^<]*</code>)&#34;", r"\1", html))
 
 
+# 3.5.87: a paragraph longer than this many words is split in two at the
+# sentence break nearest its middle, so learn pages read in shorter blocks.
+LONG_PARAGRAPH_WORDS = 90
+# A sentence break: ". ", "? " or "! " (after any closing quote, bracket or
+# </code>) followed by a capital, a quote or a digit; not after e.g. or i.e.
+_SENTENCE_BREAK = re.compile(r'(?<!\be\.g)(?<!\bi\.e)([.?!](?:&#34;|&quot;|"|\)|</code>)*)\s+(?=[A-Z0-9"&<])')
+
+
+def split_paragraph(text, limit=LONG_PARAGRAPH_WORDS):
+    """3.5.87: `text` (plain or Markup) as a list of paragraphs of at most
+    about `limit` words, split only at sentence breaks."""
+    html = str(text)
+    words = len(re.sub(r"<[^>]+>", "", html).split())
+    if words <= limit:
+        return [text]
+    mid = len(html) / 2
+    cuts = [m.end(1) for m in _SENTENCE_BREAK.finditer(html)
+             if html.count("<code>", 0, m.end(1)) == html.count("</code>", 0, m.end(1))]
+    if not cuts:
+        return [text]
+    cut = min(cuts, key=lambda c: abs(c - mid))
+    wrap = Markup if isinstance(text, Markup) else str
+    first, rest = wrap(html[:cut].rstrip()), wrap(html[cut:].lstrip())
+    return split_paragraph(first, limit) + split_paragraph(rest, limit)
+
+
 def _results(label, general):
     """Each distinct result, with the text written for it where it has its
     own (3.5.23): only the parts that differ from the check's general text."""

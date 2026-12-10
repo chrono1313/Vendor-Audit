@@ -67,7 +67,9 @@ def test_lines():
     assert got["Email records: SPF, DMARC, DKIM, MX, MTA-STS"]["state"] == "done"
     tls = got["TLS certificate, versions and ciphers"]
     assert tls["state"] == "running" and tls["note"] == "waiting on fbi.gov's web server · 5 s"
-    assert "Page scripts and libraries" not in got, "deep-only lines only for deep audits"
+    assert "Mail servers: STARTTLS and DANE" not in got, "deep-only lines only for deep audits"
+    # 3.5.87: library versions run on every scan, so their line shows on a quick one too.
+    assert got["Page scripts and libraries"]["state"] == "pending"
     deep = {x["label"]: x for x in progress.lines(snap, "fbi.gov", deep=True)}
     assert deep["Page scripts and libraries"]["state"] == "pending"
     snap["phase"] = "finishing"

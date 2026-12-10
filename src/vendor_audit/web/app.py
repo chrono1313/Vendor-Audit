@@ -464,6 +464,8 @@ def _worker_audit(domain: str, *, deep: bool = False, progress_id: str | None = 
 
 _TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "templates")
 templates = Jinja2Templates(directory=_TEMPLATE_DIR)
+# 3.5.87: long learn-page paragraphs are split at a sentence break.
+templates.env.filters["paragraphs"] = learn.split_paragraph
 
 
 # ── App construction ─────────────────────────────────────────────────────────

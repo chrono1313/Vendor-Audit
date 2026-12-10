@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.86",
+  "rubric_version": "3.5.87",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -130,6 +130,7 @@
       "DMARC sp",
       "DMARC np",
       "DMARC pct",
+      "DMARC testing mode",
       "DMARC rua reporting",
       "DMARC alignment",
       "DMARC single record",
@@ -190,6 +191,7 @@
       "IPv4 IRR/RIS",
       "IPv6 RPKI",
       "IPv6 IRR/RIS",
+      "ROA maxLength",
       "Nameserver RPKI",
       "Mail servers on IPv6",
       "Mail server RPKI"
@@ -225,6 +227,7 @@
       "HTTPS DNS record",
       "Encrypted Client Hello",
       "HTTP→HTTPS redirect",
+      "HTTP→HTTPS on www and apex",
       "Redirect first-hop hygiene",
       "HTTPS redirect permanent",
       "www and apex resolve",
@@ -417,6 +420,16 @@
       "partial": [
         "medium",
         "DMARC sets pct under 100, a tag removed from the standard because email systems applied it unpredictably — some email pretending to be from you may get a weaker policy than you set"
+      ]
+    },
+    "DMARC testing mode": {
+      "off": [
+        "pass",
+        "DMARC isn't in testing mode (t=y), so email systems apply your policy as published"
+      ],
+      "testing": [
+        "medium",
+        "DMARC is in testing mode (t=y) — email systems that follow the current standard apply a policy one step weaker than you set: reject becomes quarantine, and quarantine becomes none"
       ]
     },
     "DMARC rua reporting": {
@@ -761,6 +774,16 @@
         "Global routing for your website's IPv6 route couldn't be checked (RIPEstat lookup failed)"
       ]
     },
+    "ROA maxLength": {
+      "minimal": [
+        "pass",
+        "Your website's route authorization (ROA) covers only the prefix announced"
+      ],
+      "loose": [
+        "low",
+        "Your website's route authorization (ROA) allows longer prefixes than the one announced (maxLength) — someone can announce part of your range with your network's number and draw your traffic away"
+      ]
+    },
     "TLS connection": {
       "ok": [
         "pass",
@@ -1033,6 +1056,20 @@
       "https_downgrade": [
         "high",
         "Your HTTPS address redirects back to plain HTTP — visitors end up on an unencrypted page"
+      ]
+    },
+    "HTTP→HTTPS on www and apex": {
+      "https_only": [
+        "pass",
+        "The other form of your domain (with or without www) also redirects plain HTTP to HTTPS"
+      ],
+      "http_error": [
+        "pass",
+        "The other form of your domain (with or without www) doesn't serve your site over plain HTTP"
+      ],
+      "http_available": [
+        "high",
+        "The other form of your domain (with or without www) serves your site over plain HTTP without redirecting to HTTPS — visitors who type it get a page anyone on the network can read or change"
       ]
     },
     "Redirect first-hop hygiene": {
@@ -1309,6 +1346,10 @@
       "present_with_expiry": [
         "pass",
         "Security contact published (security.txt, RFC 9116)"
+      ],
+      "expires_far": [
+        "info",
+        "Your security.txt expires more than a year from now — RFC 9116 recommends under a year, so the contact details are checked again before they go stale"
       ],
       "present_no_expiry": [
         "low",

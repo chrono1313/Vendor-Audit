@@ -130,7 +130,8 @@ LINES = [
      "RIPEstat routing data"),
     ("TLS certificate, versions and ciphers", ("tls", "tls_legacy"), "{domain}'s web server"),
     ("HTTP headers and redirects",
-     ("http_version", "hsts", "http_redirect", "server_header", "www_apex_unified", "error_page", "cors"),
+     ("http_version", "hsts", "http_redirect", "http_redirect_other", "server_header", "www_apex_unified",
+      "error_page", "cors"),
      "{domain}'s web server"),
     ("security.txt and other well-known files", ("security_txt", "change_password", "gpc"),
      "{domain}'s web server"),
@@ -143,7 +144,9 @@ SLOW_AFTER_S = 4
 # once the home page is in, and (3.5.81) the mail-server checks once MX is.
 _POST = {"mta_sts_policy", "redirect_target_mta_sts_policy", "versioned_libs", "page_signals",
          "script_domains", "starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx"}
-_DEEP_ONLY = {"versioned_libs", "starttls_mx"}
+# Lines shown only for a deep scan, by their first check. 3.5.87: not the
+# page scripts line, whose library versions run on every scan.
+_DEEP_ONLY = {"starttls_mx"}
 
 
 def elapsed_now(snapshot: dict | None) -> float:

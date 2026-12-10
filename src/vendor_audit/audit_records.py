@@ -42,6 +42,7 @@ _REDIRECT_PREFIX = "redirect target: "
 _TOPIC = {
     "SPF policy": "spf", "SPF lookup count": "spf",
     "DMARC policy": "dmarc", "DMARC sp": "dmarc", "DMARC np": "dmarc", "DMARC pct": "dmarc",
+    "DMARC testing mode": "dmarc",                         # 3.5.87
     "DMARC rua reporting": "dmarc", "DMARC alignment": "dmarc",
     "MX targets not CNAMEs": "mx", "MX targets are hostnames": "mx",
     "MTA-STS": "mta_sts", "TLS-RPT": "tls_rpt",
@@ -62,6 +63,7 @@ _TOPIC = {
     "NS not open resolver": "nameservers",
     "IPv6": "ipv6",
     "IPv4 RPKI": "rpki", "IPv6 RPKI": "rpki",
+    "ROA maxLength": "rpki",                                # 3.5.87
     "IPv4 IRR/RIS": "routing", "IPv6 IRR/RIS": "routing",
     "TLS connection": "tls", "TLS 1.3": "tls", "Certificate lifetime": "tls",
     "Certificate renewal": "tls", "Certificate name match": "tls",
@@ -70,6 +72,7 @@ _TOPIC = {
     "HSTS": "hsts", "HSTS max-age": "hsts", "HSTS includeSubDomains": "hsts", "HSTS preload": "hsts",
     "HSTS on www and apex": "hsts",                        # 3.5.86
     "HTTP version": "http_version", "HTTP→HTTPS redirect": "http_redirect",
+    "HTTP→HTTPS on www and apex": "http_redirect",          # 3.5.87
     "Redirect first-hop hygiene": "http", "www and apex resolve": "http", "www and apex unified": "http",
     "Server header": "server_disclosure", "X-Powered-By absent": "server_disclosure",
     "Server clock accuracy": "server_disclosure",
@@ -161,6 +164,7 @@ TOPIC_TITLES = {
 _STANDARD = {
     "SPF policy": "RFC 7208", "SPF lookup count": "RFC 7208 §4.6.4",
     "DMARC policy": "RFC 9989 §4.7", "DMARC sp": "RFC 9989 §4.7", "DMARC np": "RFC 9989 §4.7", "DMARC pct": "RFC 9989 Appendix A.6",
+    "DMARC testing mode": "RFC 9989 §4.7",                 # 3.5.87
     "DMARC rua reporting": "RFC 9989 §4.7, RFC 9990", "DMARC alignment": "RFC 9989 §4.4, §4.7",
     "MX targets not CNAMEs": "RFC 2181 §10.3", "MX targets are hostnames": "RFC 5321 §5.1",
     "MTA-STS": "RFC 8461", "TLS-RPT": "RFC 8460",
@@ -181,6 +185,7 @@ _STANDARD = {
     "NS not open resolver": "RFC 5358",
     "IPv6": "RFC 8200",
     "IPv4 RPKI": "RFC 6480", "IPv6 RPKI": "RFC 6480",
+    "ROA maxLength": "RFC 9319 (BCP 185)",                  # 3.5.87
     "IPv4 IRR/RIS": "RFC 7454", "IPv6 IRR/RIS": "RFC 7454",
     "TLS connection": "RFC 8446", "TLS 1.3": "RFC 8446",
     "Certificate lifetime": "CA/B Forum BR", "Certificate renewal": "CA/B Forum BR",
@@ -190,6 +195,7 @@ _STANDARD = {
     "HSTS includeSubDomains": "RFC 6797 §6.1.2", "HSTS preload": "hstspreload.org",
     "HSTS on www and apex": "RFC 6797 §8.1",               # 3.5.86
     "HTTP version": "RFC 9113, 9114", "HTTP→HTTPS redirect": "RFC 6797 §7.2",
+    "HTTP→HTTPS on www and apex": "RFC 6797 §7.2",          # 3.5.87
     "Redirect first-hop hygiene": "RFC 6797", "www and apex resolve": "MDN",
     "Connection reliability": "RFC 9293 §3.5.2",   # 3.5.73: what a reset is; no standard sets a limit
     "www and apex unified": "MDN",
@@ -395,7 +401,7 @@ _CHECK_TEXT = {
     "DKIM key strength": (
         "A DKIM signing key should be RSA of at least 2048 bits, or Ed25519 (RFC 8463). RFC 8301 §3.2 says signers \"SHOULD use RSA keys of at least 2048 bits\".",
         "Anyone who factors your RSA key can sign email that passes DKIM as yours. Keys of 512 bits have been factored in practice, and mail servers \"MUST NOT consider signatures using RSA keys of less than 1024 bits as valid\" (RFC 8301 §3.2), so email signed with one fails DKIM. 1024-bit keys are still accepted but are below the recommendation, and NIST SP 800-131A has disallowed them for new signatures since 2014.",
-        "Generate a 2048-bit key under a new selector, switch signing to it, then remove the old selector's record. If a provider signs for you, use its option for a 2048-bit key."),
+        "Generate a 2048-bit RSA key under a new selector, switch signing to it, then remove the old selector's record. If a provider signs for you, use its option for a 2048-bit key. Use an Ed25519 key only alongside an RSA one: many large email providers, Microsoft 365 among them, don't check Ed25519 signatures yet."),
     "IPv4 IRR/RIS": (
         "RIPE's Routing Information Service (RIS) collects route announcements from hundreds of networks. This checks that it sees your website's address prefix announced by the network that holds it. The Internet Routing Registry (IRR) isn't consulted; the RPKI checks cover route origin.",
         "A prefix that route collectors don't see announced by its own network is either badly announced, so parts of the internet can't reach your site, or announced by someone else, so traffic for your site can go astray.",
@@ -741,6 +747,35 @@ _CHECK_TEXT = {
         "weaker than your other policy lets their email through: np=none delivers it, and np=quarantine sends it "
         "to spam where reject would refuse it.",
         "Remove np=, so subdomains that don't exist follow sp= or p=, or set np=reject."),
+    # 3.5.87
+    "ROA maxLength": (
+        "A Route Origin Authorization (ROA) says which network may announce an address range, and its maxLength "
+        "how long a prefix within it that network may announce. This checks the ROAs behind your website's "
+        "routes, as RIPEstat reports them.",
+        "A maxLength longer than the prefix actually announced authorizes more-specific prefixes nobody "
+        "announces. Someone can announce one of them with your network's number as the origin: route checks "
+        "pass it, and because the more-specific prefix wins, your traffic goes to them (a forged-origin "
+        "sub-prefix hijack). RFC 9319 (BCP 185): operators \"SHOULD use 'minimal ROAs' that authorize only those "
+        "IP prefixes that are actually originated in BGP\".",
+        "Ask whoever manages your addresses' ROAs (often the hosting or network provider) to set maxLength to "
+        "the announced prefix length, or to issue one ROA per prefix announced. A DDoS protection service that "
+        "announces more-specific prefixes during an attack is the usual exception; RFC 9319 describes how to "
+        "cover it."),
+    "HTTP→HTTPS on www and apex": (
+        "Whether the other form of your domain, with or without www, also sends visitors who use plain http:// "
+        "to HTTPS.",
+        "Visitors type either form, and old links use both. A form that serves your site over plain HTTP "
+        "gives those visitors a page anyone on the network can read or change, and HSTS can't protect a name "
+        "until it has been reached over HTTPS once.",
+        "Set the other form to answer http:// with a 301 redirect to https://, on the same host first "
+        "(RFC 6797 §7.2), then to your main form."),
+    "DMARC testing mode": (
+        "t=y in a DMARC record says the domain is testing its policy (RFC 9989 §4.7). It replaces pct=, which "
+        "RFC 9989 removed.",
+        "Email systems that follow RFC 9989 apply the policy one step weaker than written: p=reject is treated as "
+        "quarantine, so email pretending to be from you goes to spam instead of being refused, and p=quarantine "
+        "is treated as none, so it is delivered. Reports are still sent, and older email systems ignore the tag.",
+        "Remove t=y, or set t=n, once your DMARC reports show that all the email you send passes DMARC."),
     "DMARC pct": (
         "pct= was meant to apply your DMARC policy to only a percentage of the email that fails DMARC. RFC 9989, "
         "the current DMARC standard (May 2026), removed it.",
@@ -992,7 +1027,9 @@ _CHECK_TEXT = {
         "A key limited to h=sha1 can only make rsa-sha1 signatures, and RFC 8301 says rsa-sha1 \"MUST NOT be used "
         "for signing or verifying\". Mail servers that follow it ignore those signatures, so email signed with the key "
         "fails DKIM.",
-        "Remove the h= tag, or set h=sha256, and sign with rsa-sha256 or Ed25519."),
+        "Remove the h= tag, or set h=sha256, and sign with rsa-sha256. An Ed25519 signature (RFC 8463) can be "
+        "added alongside it under its own selector, but not instead of it: many large email providers, "
+        "Microsoft 365 among them, don't check Ed25519 signatures yet."),
     "NSEC3 parameters": (
         "A DNSSEC-signed zone proves that a name doesn't exist with NSEC or NSEC3 records; NSEC3 hashes the names, "
         "with an iteration count and a salt.",
@@ -1055,7 +1092,12 @@ _OUTCOME_TEXT = {
         "Mail the provider sends for you isn't signed with your domain, so it can only pass DMARC through SPF, "
         "and fails whenever it's forwarded. With a DMARC policy of quarantine or reject, that mail can be lost.",
         "Turn on DKIM for your domain in the provider's admin center, and publish the CNAME records it gives "
-        "you. In Microsoft 365, that's under Email authentication settings in the Defender portal."),
+        "you. In Microsoft 365: in the Microsoft Defender portal, go to Email & collaboration > Policies & rules "
+        "> Threat policies > Email authentication settings and open the DKIM tab "
+        "(security.microsoft.com/authentication). Select your domain and copy the two CNAME records under "
+        "Publish CNAMEs, for selector1._domainkey and selector2._domainkey. Create both at your DNS host (in "
+        "Cloudflare, set them to DNS only). Once they're found, turn on Sign messages for this domain with DKIM "
+        "signatures."),
     ("Post-quantum key exchange", "not_offered_x25519"): (
         "Your server doesn't offer hybrid post-quantum key exchange, and when offered P-384, X25519 and P-256, "
         "in the order Firefox now uses, it picks X25519.",
@@ -1184,6 +1226,12 @@ _OUTCOME_TEXT = {
         "DANE publishes a mail server's certificate fingerprint in DNSSEC-signed TLSA records, one MX host at a time.",
         "A sending server that checks DANE protects only the email it delivers to hosts with TLSA records. An attacker who blocks those hosts pushes email sent to you to one without them, where encryption can be stripped and the email read or changed in transit.",
         "Publish a TLSA record for every MX host, or remove the hosts that can't have one from your MX records."),
+    # 3.5.87
+    ("security.txt", "expires_far"): (
+        "The Expires field says until when the file's contents may be relied on.",
+        "RFC 9116 §2.5.5: \"It is RECOMMENDED that the value of this field be less than a year into the future to "
+        "avoid staleness.\" A date further out lets the file outlive the people and addresses it names.",
+        "Set Expires to a date less than a year ahead, and renew it before it passes."),
     ("security.txt", "expired"): (
         "The Expires field says until when the file's contents may be relied on.",
         "RFC 9116 says that after that date the contents are considered stale and should not be used, so "
@@ -1401,9 +1449,13 @@ def _ev_dmarc(G):
                 ("Policy for subdomains that don't exist",
                  f'np={d["np"]}' if d.get("np") else "not set (they follow sp=, or p=)"),
                 ("pct= (obsolete)", None if d.get("pct") is None else f'pct={d["pct"]}'),
+                ("Test mode", "t=y" if d.get("testing") else None),           # 3.5.87
                 ("Aggregate reports", ", ".join(d.get("rua") or []) or "no rua= address"),
                 ("Failure reports", ", ".join(d.get("ruf") or [])),
-                ("Inherited from", d.get("inherited_from")))
+                ("Inherited from", d.get("inherited_from")),
+                # 3.5.87: RFC 9989 §4.10's DNS Tree Walk, when it went past the domain itself.
+                ("Names queried (DNS Tree Walk)",
+                 " → ".join(f"_dmarc.{n}" for n in d["walked"]) if len(d.get("walked") or []) > 1 else None))
             + _code("DMARC record published", d.get("record")))
 
 
@@ -1815,6 +1867,30 @@ def _ev_http_redirect(G):
     return _kv(("Result", r.get("detail")), (where, r.get("final_url")),
                ("First redirect status", codes[0] if codes else None),     # 3.5.68
                ("Final status", r.get("status_code")))
+
+
+def _ev_http_redirect_other(G):
+    """3.5.87: the other form of the name's plain-HTTP answer."""
+    r = G("http_redirect_other")
+    where = "Redirects to" if r.get("status") == "https_only" else "Final address"
+    return _kv(("Asked for", f'http://{r.get("host")}' if r.get("host") else None), ("Result", r.get("detail")),
+               (where, r.get("final_url")), ("Final status", r.get("status_code")))
+
+
+def _ev_roa(G):
+    """3.5.87: the ROAs behind the website's routes, and their maxLength."""
+    from .audit_checks import roa_loose
+    ipr, rows = G("ip_routing"), []
+    for fam, name in (("v4", "IPv4"), ("v6", "IPv6")):
+        a = ipr.get(fam) or {}
+        if a.get("roas") is None:
+            continue
+        rows.append((f"{name} route announced", f'{a.get("prefix")} by AS{a.get("asn")}'))
+        loose = roa_loose(a) or []
+        for r in a["roas"]:
+            rows.append((f"{name} ROA", f'{r.get("prefix")}, maxLength {r.get("max_length")}, AS{r.get("origin")}'
+                         + (" (allows longer prefixes than announced)" if r in loose else "")))
+    return [("kv", rows)] if rows else []
 
 
 def _ev_first_hop(G):
@@ -2502,6 +2578,7 @@ def _ev_lang(G):
 _EVIDENCE = {
     "SPF policy": _ev_spf, "SPF lookup count": _ev_spf,
     "DMARC policy": _ev_dmarc, "DMARC sp": _ev_dmarc, "DMARC np": _ev_dmarc, "DMARC pct": _ev_dmarc,
+    "DMARC testing mode": _ev_dmarc,                       # 3.5.87
     "DMARC rua reporting": _ev_dmarc,
     "MX targets not CNAMEs": _ev_mx, "MX targets are hostnames": _ev_mx,
     "MTA-STS": _ev_mta_sts, "TLS-RPT": _ev_tls_rpt,
@@ -2524,6 +2601,8 @@ _EVIDENCE = {
     "HSTS on www and apex": _ev_hsts_other_form,           # 3.5.86
     "SSL Labs grade": _ev_ssl_labs,
     "HTTP version": _ev_http_version, "HTTP→HTTPS redirect": _ev_http_redirect,
+    "HTTP→HTTPS on www and apex": _ev_http_redirect_other,  # 3.5.87
+    "ROA maxLength": _ev_roa,                               # 3.5.87
     "Redirect first-hop hygiene": _ev_first_hop,
     "www and apex resolve": _ev_www_apex, "www and apex unified": _ev_www_apex,
     "Server header": _ev_server,
@@ -2629,7 +2708,8 @@ def _ev_eol(label, results):
         if key == label:
             return rows(f, f'{f.get("name") or f.get("os")} {ver}'.strip(),
                         (("Implies", f.get("underlying_os")),
-                         ("Seen in", (f.get("source") or "").replace("_", " "))))
+                         ("Seen in", (f.get("source") or "").replace("_", " ")),
+                         ("Note", " ".join(f.get("notes") or []) or None)))    # 3.5.87
     for lib in ((results.get("versioned_libs") or {}).get("libraries") or []):
         if label == f'EOL library: {lib.get("library")} {lib.get("version")}':
             return rows(lib, f'{lib.get("name") or lib.get("library")} {lib.get("version")}',
