@@ -57,7 +57,7 @@ from datetime import datetime
 from .. import audit_txt_report
 from .. import audit_records
 from ..audit_txt_report import _ReportData, bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
-from . import learn
+from . import learn, theme
 
 
 # ── Brand ────────────────────────────────────────────────────────────────────
@@ -141,6 +141,7 @@ def render_result(envelope: dict) -> str:
                                  f"<title>{_h(_EXAMPLE_TITLE)}</title>\n" + _example_meta(), 1)
     else:
         head = _DOC_HEAD.replace("__TITLE__", _h(f"Vendor Audit — {domain}"))
+    head = head.replace("__THEME__", theme.HEAD, 1)                                           # 3.5.91
     parts = [head,
              '<body>',
              _render_top_bar_html(data, domain, example),
@@ -323,6 +324,7 @@ def _render_top_bar_html(data, domain, example=False):
         '  </span>',
         '  </div>',
         '  <!--/site-->',
+        f'  {theme.toggle_html()}',                    # 3.5.91: kept in the saved copy
         '</header>',
     ] if line)
 
@@ -1313,7 +1315,7 @@ h1, h2, h3 { text-wrap: balance; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
   padding: 0.55rem 1.2rem;
   border-bottom: 1px solid var(--border-soft);
-  background: rgb(38, 38, 37);
+  background: var(--topbar, rgb(38, 38, 37));
 }
 .brand-link { display: flex; align-items: center; gap: 0.55rem; min-height: 44px; color: inherit; text-decoration: none; }
 .brand-link:hover .brand { color: var(--accent); }
@@ -1328,7 +1330,7 @@ h1, h2, h3 { text-wrap: balance; }
 .top-actions { margin-left: auto; display: flex; align-items: center; gap: 0.5rem 1rem; }
 .inline-audit-form { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
 .inline-audit-form input[type="text"] {
-  flex: 0 1 240px; min-width: 0; width: 240px;
+  flex: 0 1 200px; min-width: 0; width: 200px;
   font: inherit; font-size: 0.92rem; padding: 0.45rem 0.7rem;
   border: 1px solid var(--border); border-radius: 5px;
   background: var(--surface); color: var(--fg);
@@ -1343,7 +1345,7 @@ h1, h2, h3 { text-wrap: balance; }
 .inline-deep:hover { color: var(--fg); }
 .inline-audit-form button {
   font: inherit; font-size: 0.92rem; font-weight: 600; padding: 0.45rem 1rem;
-  background: var(--accent); color: rgb(20, 22, 28);
+  background: var(--accent); color: var(--on-accent, rgb(20, 22, 28));
   border: none; border-radius: 5px; cursor: pointer; white-space: nowrap;
 }
 .inline-audit-form button:hover { background: var(--accent-hover); }
@@ -1493,12 +1495,12 @@ rect.seg-pass     { fill: var(--pass); }
   display: inline-block; padding: 0.12rem 0.55rem; border-radius: 6px;
   font-size: 0.78rem; font-weight: 600; white-space: nowrap;
 }
-.sev-badge.sev-critical { background: var(--critical-bg); color: #ffb4b4; }
-.sev-badge.sev-high     { background: var(--high-bg);     color: #ffc48a; }
-.sev-badge.sev-medium   { background: var(--medium-bg);   color: #ffd978; }
-.sev-badge.sev-low      { background: var(--low-bg);      color: #c3dcff; }
-.sev-badge.sev-info     { background: var(--info-bg);     color: #d6d6d2; }
-.sev-badge.sev-pass     { background: var(--pass-bg);     color: #9af0b8; }
+.sev-badge.sev-critical { background: var(--critical-bg); color: var(--critical-fg, #ffb4b4); }
+.sev-badge.sev-high     { background: var(--high-bg);     color: var(--high-fg, #ffc48a); }
+.sev-badge.sev-medium   { background: var(--medium-bg);   color: var(--medium-fg, #ffd978); }
+.sev-badge.sev-low      { background: var(--low-bg);      color: var(--low-fg, #c3dcff); }
+.sev-badge.sev-info     { background: var(--info-bg);     color: var(--info-fg, #d6d6d2); }
+.sev-badge.sev-pass     { background: var(--pass-bg);     color: var(--pass-fg, #9af0b8); }
 
 /* ── Blocks: fix first, categories, checks ───────────────────────────── */
 .block { margin-bottom: 2.2rem; scroll-margin-top: 1rem; }
@@ -1528,8 +1530,8 @@ html.js .filters { display: flex; flex-wrap: wrap; align-items: center; justify-
 }
 .filter-chip span { margin-left: 0.25rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .filter-chip:hover { background: var(--surface-hover); }
-.filter-chip[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: rgb(28, 28, 27); font-weight: 600; }
-.filter-chip[aria-pressed="true"] span { color: rgb(70, 70, 66); }
+.filter-chip[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--on-fg, rgb(28, 28, 27)); font-weight: 600; }
+.filter-chip[aria-pressed="true"] span { color: var(--on-fg-muted, rgb(70, 70, 66)); }
 
 .table-wrap { border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .checks-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
@@ -1573,7 +1575,7 @@ html:not(.js) .drawer:target, .drawer.open { display: flex; }
 .drawer-panel {
   flex: 0 0 auto; width: min(720px, 100%); height: 100%; overflow-y: auto;
   padding: 1.1rem 1.6rem 2.5rem;
-  background: rgb(38, 38, 37); border-left: 1px solid var(--border);
+  background: var(--topbar, rgb(38, 38, 37)); border-left: 1px solid var(--border);
   box-shadow: -12px 0 32px rgba(0, 0, 0, 0.35);
   overscroll-behavior: contain;
 }
@@ -1689,5 +1691,6 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   @keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
 }
 </style>
+__THEME__
 </head>
 """

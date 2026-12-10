@@ -19,6 +19,7 @@ import ast
 import asyncio
 import glob
 import os
+import re
 import sys
 import time
 
@@ -191,7 +192,11 @@ def test_csp_allows_cloudflare_beacon():
     check(ac.analyze_csp(csp)["script_src_outcome"] == "nonce_or_hash", "own homepage CSP still passes")
     check(appmod.CF_BEACON_HASH.startswith("'sha512-") and appmod.CF_BEACON_HASH.endswith("=='"), "hash is quoted")
     csp = _request("GET", example.PATH).headers.get("content-security-policy", "")
-    check(f"script-src 'self' {appmod.CF_BEACON_HASH}" in csp, "result page keeps 'self'")
+    from vendor_audit.web import theme
+    check(f"script-src 'self' {theme.SCRIPT_HASH} {appmod.CF_BEACON_HASH}" in csp, "result page keeps 'self'")
+    for path in ("/", "/learn/spf", example.PATH, "/audit?domain=example.com"):     # 3.5.91
+        csp = _request("GET", path).headers.get("content-security-policy", "")
+        check(theme.SCRIPT_HASH in csp and theme.STYLE_HASH in csp, f"{path}: the theme is allowed")
 
 
 def test_reaudit_any_form_of_the_domain():
@@ -481,7 +486,10 @@ def test_learn_pages():
                 check(text in page, f"{slug}: {label}: result text missing: {text[:50]}")
         for rel in learn.PAGES[slug]["related"]:
             check(rel in learn.PAGES, f"{slug}: related page {rel} exists")
-        check("<script" not in r.text and "&#34;<code>" not in r.text, f"{slug}: no script, no quoted code")
+        # 3.5.91: the theme script is the page's only one.
+        from vendor_audit.web import theme
+        body = r.text.replace(theme.HEAD, "")
+        check("<script" not in body and "&#34;<code>" not in r.text, f"{slug}: no script, no quoted code")
     spf = _request("GET", "/learn/spf").text
     check('href="https://www.rfc-editor.org/rfc/rfc7208.html#section-4.6.4"' in spf, "standards are linked")
     check("<code>v=spf1 -all</code>" in spf, "record syntax set as code")

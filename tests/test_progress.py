@@ -98,7 +98,8 @@ def test_waiting_page_and_status(tmp_path):
     assert '<script data-cfasync="false">' in r.text, "Cloudflare's Rocket Loader leaves it alone"
     assert '<li class="pending"><span>Fetching example.com&#39;s home page</span></li>' in r.text, \
         "the lines are in the page from the start"
-    script = re.findall(r"<script[^>]*>(.*?)</script>", r.text, re.S)
+    from vendor_audit.web import theme
+    script = re.findall(r"<script[^>]*>(.*?)</script>", r.text.replace(theme.HEAD, ""), re.S)   # 3.5.91
     assert len(script) == 1
     digest = base64.b64encode(hashlib.sha256(script[0].encode()).digest()).decode()
     assert f"'sha256-{digest}'" in r.headers["content-security-policy"], "the inline script is allowed by hash"

@@ -31,7 +31,7 @@
     font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     color: var(--fg);
     background: var(--bg);
-    background-image: linear-gradient(180deg, rgb(36, 36, 35) 0%, rgb(33, 33, 32) 100%);
+    background-image: var(--bg-grad, linear-gradient(180deg, rgb(36, 36, 35) 0%, rgb(33, 33, 32) 100%));
     background-attachment: fixed;
     margin: 0;
     min-height: 100vh;
@@ -107,15 +107,17 @@
   .steps li::before { content: "\25CB"; color: var(--border); }
   .steps li.running { color: var(--fg); }
   .steps li.running::before { content: "\25CF"; color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
-  .steps li.done::before { content: "\2713"; color: #8fd18f; }
-  .steps .note { grid-column: 2; font-size: 0.82rem; color: #e0c27a; }
+  .steps li.done::before { content: "\2713"; color: var(--step-done, #8fd18f); }
+  .steps .note { grid-column: 2; font-size: 0.82rem; color: var(--step-note, #e0c27a); }
   .elapsed { color: var(--muted); font-size: 0.82rem; margin: 0.5rem 0 0; }
   @media (prefers-reduced-motion: reduce) {
     .pulse, .steps li.running::before { animation: none; }
   }
 </style>
+{{ theme_head }}
 </head>
 <body>
+{{ theme_toggle }}
 <main>
 <a class="brand-link" href="/" aria-label="Vendor Audit home">
 <div class="logo">

@@ -236,7 +236,8 @@ def test_mta_sts_default_mode():
 
 def test_page_budget():
     """The report page is one response: no stylesheet, image or font to
-    fetch, and exactly one first-party script."""
+    fetch, and exactly one first-party script besides the inline theme
+    script (3.5.91)."""
     try:
         from vendor_audit.web import render_html
     except Exception as exc:                     # web extras not installed
@@ -245,7 +246,9 @@ def test_page_budget():
     d = sample(); d["_scan"] = {"deep": True, "version": "3.4.4"}
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-19T04:55:32Z", "duration_ms": 1200})
-    scripts = re.findall(r"<script\b[^>]*>", page)
+    from vendor_audit.web import theme
+    check(page.count(theme.HEAD) == 1, "the theme's style and script, inline, once")
+    scripts = re.findall(r"<script\b[^>]*>", page.replace(theme.HEAD, ""))
     check(len(scripts) == 1 and 'src="/static/result.js' in scripts[0], f"expected one first-party script, got {scripts}")
     check(not re.search(r'<link[^>]+rel="stylesheet"', page), "page must not load a stylesheet")
     check("<img" not in page and "@font-face" not in page and "@import" not in page, "page must not load images or fonts")
@@ -254,11 +257,13 @@ def test_page_budget():
     import gzip
     raw = page.encode("utf-8")
     kb, wire = len(raw) / 1024, len(gzip.compress(raw)) / 1024
-    check(kb < 250, f"page is {kb:.0f} KB; budget is 250 KB")
+    # 3.5.91: 260 KB, for the light theme (about 5 KB).
+    check(kb < 260, f"page is {kb:.0f} KB; budget is 260 KB")
     # 3.5.35: 44.8 KB before the eight checks added then, 45.1 KB after.
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
     # 3.5.70: 54 KB, for the known-exploited check and its explanation.
-    check(wire < 54, f"page is {wire:.0f} KB compressed; budget is 54 KB on the wire")
+    # 3.5.91: 56 KB, for the light theme.
+    check(wire < 56, f"page is {wire:.0f} KB compressed; budget is 56 KB on the wire")
     check("2 critical and 5 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
     check('class="ring"' in page and "passed of" in page, "pass-rate ring should be on the page")
@@ -284,8 +289,11 @@ def test_saved_copy():
     check('href="/audit/example.com.html?deep=1"' in page, "site page should link the .html download")
     check('class="banner banner-saved" hidden' in page, "saved-copy note should be hidden on the site")
     check("</script" not in render_html._RESULT_JS, "the script must not contain </script, or inlining breaks")
+    from vendor_audit.web import theme
+    check("</script" not in theme.THEME_JS and "</style" not in theme.THEME_CSS, "the theme can't end its tags")
     saved = render_html.to_standalone(page, "https://vendoraudit.org", "<svg></svg>")
-    scripts = re.findall(r"<script\b[^>]*>", saved)
+    check(saved.count(theme.HEAD) == 1, "the saved copy keeps the theme (3.5.91)")
+    scripts = re.findall(r"<script\b[^>]*>", saved.replace(theme.HEAD, ""))
     check(scripts == ["<script>"], f"saved copy should have one inline script, got {scripts}")
     check("openDrawer" in saved, "the inlined script should be the page script")
     left = re.findall(r'(?:href|src|action)="/[^"]*"', saved)

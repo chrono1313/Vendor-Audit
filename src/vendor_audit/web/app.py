@@ -72,7 +72,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from .. import audit, audit_checks, audit_txt_report, netguard
 from .. import progress as audit_progress
-from . import example, learn, render_html
+from markupsafe import Markup
+
+from . import example, learn, render_html, theme
 from .validate import ValidationError, validate_domain_input
 
 log = logging.getLogger("vendor_audit.web")
@@ -466,6 +468,9 @@ _TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "templates")
 templates = Jinja2Templates(directory=_TEMPLATE_DIR)
 # 3.5.87: long learn-page paragraphs are split at a sentence break.
 templates.env.filters["paragraphs"] = learn.split_paragraph
+# 3.5.91: the light/dark theme's tags and toggle, on every template page.
+templates.env.globals["theme_head"] = Markup(theme.HEAD)
+templates.env.globals["theme_toggle"] = Markup(theme.toggle_html(corner=True))
 
 
 # ── App construction ─────────────────────────────────────────────────────────
@@ -635,7 +640,8 @@ def _style_hashes() -> str:
                 blocks += re.findall(r"<style>(.*?)</style>", fh.read(), re.S)
     digests = sorted({base64.b64encode(hashlib.sha256(b.encode("utf-8")).digest()).decode()
                       for b in blocks})
-    return " ".join(f"'sha256-{d}'" for d in digests)
+    # 3.5.91: the theme's block, inserted into every page (web/theme.py).
+    return " ".join([f"'sha256-{d}'" for d in digests] + [theme.STYLE_HASH])
 
 
 _STYLE_SRC = f"style-src 'self' {_style_hashes()}"
@@ -725,12 +731,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # allowed by its hash, not its host (see CF_BEACON_HASH). It reports
         # to /cdn-cgi/rum on this origin, which default-src 'self' already
         # covers (developers.cloudflare.com/web-analytics/faq/).
+        # 3.5.91: every page carries the theme script, allowed by its hash.
         if is_result_page:
-            script_src = f"script-src 'self' {CF_BEACON_HASH}"
+            script_src = f"script-src 'self' {theme.SCRIPT_HASH} {CF_BEACON_HASH}"
         elif path in ("/audit", "/audit/") and _LOADING_SCRIPT:
-            script_src = f"script-src {_LOADING_SCRIPT} {CF_BEACON_HASH}"   # 3.5.75
+            script_src = f"script-src {_LOADING_SCRIPT} {theme.SCRIPT_HASH} {CF_BEACON_HASH}"   # 3.5.75
         else:
-            script_src = f"script-src {CF_BEACON_HASH}"
+            script_src = f"script-src {theme.SCRIPT_HASH} {CF_BEACON_HASH}"
 
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "

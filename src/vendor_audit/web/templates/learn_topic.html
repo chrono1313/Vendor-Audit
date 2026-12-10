@@ -73,7 +73,7 @@
   .try input::placeholder { color: var(--muted-soft); }
   .try button {
     font: inherit; font-weight: 600; padding: 0.6rem 1.2rem;
-    background: var(--accent); color: rgb(20, 22, 28);
+    background: var(--accent); color: var(--on-accent, rgb(20, 22, 28));
     border: none; border-radius: 5px; cursor: pointer;
   }
   .try button:hover { background: var(--accent-hover); }
@@ -118,12 +118,12 @@
     justify-self: start; padding: 0.05rem 0.5rem; border-radius: 6px;
     font-size: 0.78rem; font-weight: 600; white-space: nowrap; height: fit-content;
   }
-  .sev-pass { background: var(--pass-bg); color: #9af0b8; }
-  .sev-critical { background: var(--critical-bg); color: #ffb4b4; }
-  .sev-high { background: var(--high-bg); color: #ffc48a; }
-  .sev-medium { background: var(--medium-bg); color: #ffd978; }
-  .sev-low { background: var(--low-bg); color: #c3dcff; }
-  .sev-info { background: var(--info-bg); color: #d6d6d2; }
+  .sev-pass { background: var(--pass-bg); color: var(--pass-fg, #9af0b8); }
+  .sev-critical { background: var(--critical-bg); color: var(--critical-fg, #ffb4b4); }
+  .sev-high { background: var(--high-bg); color: var(--high-fg, #ffc48a); }
+  .sev-medium { background: var(--medium-bg); color: var(--medium-fg, #ffd978); }
+  .sev-low { background: var(--low-bg); color: var(--low-fg, #c3dcff); }
+  .sev-info { background: var(--info-bg); color: var(--info-fg, #d6d6d2); }
   footer {
     color: var(--muted-soft); font-size: 0.85rem; margin-top: 3rem;
     padding-top: 1rem; border-top: 1px solid var(--border-soft);
@@ -131,8 +131,10 @@
   footer a { color: var(--muted); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 </style>
+{{ theme_head }}
 </head>
 <body>
+{{ theme_toggle }}
 <main>
 <a class="top" href="/">
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" aria-hidden="true">
