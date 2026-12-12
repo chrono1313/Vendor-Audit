@@ -55,6 +55,7 @@ NOT_RATED = {
     # 3.5.90
     "CSP form-action": "only rated when a Content-Security-Policy is published; this vendor has none",
     "CSP delivery": "only rated when a Content-Security-Policy is published; this vendor has none",
+    "CSP Trusted Types": "only rated when a Content-Security-Policy is published; this vendor has none",  # 3.5.93
     "DNSSEC zone listing": "only rated when the domain is DNSSEC signed",
     "Mail server software": "only listed when a mail server greets as Exchange Server on the domain's own servers",
 }

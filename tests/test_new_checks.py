@@ -686,7 +686,7 @@ def test_csp_subchecks():
     check("report-only mode" in [x for x in ac.assess_results(d) if x["label"] == "CSP script-src safety"][0]["text"],
           "and says Report-Only")
     check("CSP object-src" not in f and "CSP base-uri" not in f, "no CSP enforced: sub-checks not rated twice")
-    check(line(detail(d), "HIGH", "Content-Security-Policy-Report-Only only"), "Report-Only line reads HIGH")
+    check(line(detail(d), "MEDIUM", "Content-Security-Policy-Report-Only only"), "Report-Only line reads MEDIUM")
 
 
 def test_security_txt_subchecks():

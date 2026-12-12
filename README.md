@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 140 checks in one to two seconds. `--deep` adds 26 more
+A default run makes 141 checks in one to two seconds. `--deep` adds 26 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -145,7 +145,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 167 checks in six categories: 140 run on every scan, 26 more
+Vendor Audit has 168 checks in six categories: 141 run on every scan, 26 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -217,8 +217,9 @@ context only.
 
 **Website** — Server / X-Powered-By header disclosure, security headers (CSP
 analyzed Google-Evaluator-style: `script-src`, `object-src`, `base-uri`,
-`form-action`, `frame-ancestors`, Report-Only-only policies, and policies set
-only in a `<meta>` tag;
+`form-action`, `frame-ancestors`, Trusted Types, Report-Only-only policies,
+policies set only in a `<meta>` tag, and headers that carry several policies,
+each judged on its own;
 X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy,
 Cross-Origin-Opener-Policy, Cross-Origin-Resource-Policy, and the deprecated
 X-XSS-Protection, Public-Key-Pins and Expect-CT), cookie attributes (Secure,

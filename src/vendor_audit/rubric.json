@@ -1,5 +1,5 @@
 {
-  "rubric_version": "3.5.92",
+  "rubric_version": "3.5.94",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -256,6 +256,7 @@
       "CSP object-src",
       "CSP base-uri",
       "CSP form-action",
+      "CSP Trusted Types",
       "CSP delivery",
       "Cross-Origin-Opener-Policy",
       "Cross-Origin-Resource-Policy",
@@ -1086,6 +1087,10 @@
       "https_downgrade": [
         "high",
         "Your HTTPS address redirects back to plain HTTP — visitors end up on an unencrypted page"
+      ],
+      "challenge": [
+        "info",
+        "Not checked — port 80 answered with a bot check, not your site"
       ]
     },
     "HTTP→HTTPS on www and apex": {
@@ -1100,6 +1105,10 @@
       "http_available": [
         "high",
         "The other form of your domain (with or without www) serves your site over plain HTTP without redirecting to HTTPS — visitors who type it get a page anyone on the network can read or change"
+      ],
+      "challenge": [
+        "info",
+        "Not checked — port 80 on the other form of your domain answered with a bot check, not your site"
       ]
     },
     "Redirect first-hop hygiene": {
@@ -1264,19 +1273,19 @@
         "Your CSP allows scripts from a list of hosts — weaker than nonces or hashes, since any script on those hosts can run"
       ],
       "unsafe_inline": [
-        "high",
+        "medium",
         "Your CSP allows inline scripts ('unsafe-inline') — a script injected into your page can run"
       ],
       "wildcard_or_scheme": [
-        "high",
+        "medium",
         "Your CSP allows scripts from any host, or any https: address — it gives little protection against injected scripts"
       ],
       "missing": [
-        "high",
+        "medium",
         "No Content-Security-Policy restricting scripts — a script injected into your page runs with full access to your visitors' sessions"
       ],
       "report_only": [
-        "high",
+        "medium",
         "Your Content Security Policy is in report-only mode — browsers report what it would block but block nothing, so it doesn't protect your visitors from injected scripts"
       ]
     },
@@ -2564,6 +2573,16 @@
       "missing": [
         "low",
         "Your CAA records don't restrict wildcard certificates — the CAs you allow can also issue *. certificates for your domain"
+      ]
+    },
+    "CSP Trusted Types": {
+      "set": [
+        "pass",
+        "Your CSP requires Trusted Types — the usual ways your page's own scripts write HTML can't be used to inject a script"
+      ],
+      "missing": [
+        "info",
+        "Your CSP doesn't require Trusted Types (optional) — an injection bug in your page's own scripts isn't blocked"
       ]
     }
   }

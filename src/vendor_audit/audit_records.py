@@ -89,7 +89,7 @@ _TOPIC = {
     "Cross-Origin-Opener-Policy": "security_headers",
     "Cross-Origin-Resource-Policy": "security_headers",
     "X-XSS-Protection deprecated": "security_headers",
-    "CSP script-src safety": "csp",
+    "CSP script-src safety": "csp", "CSP Trusted Types": "csp",           # 3.5.93
     "Cookie Secure": "cookies", "Cookie HttpOnly": "cookies",
     "Cookie SameSite": "cookies", "Cookie name prefixes": "cookies",
     "Cache-Control on cookie responses": "cookies",
@@ -222,7 +222,7 @@ _STANDARD = {
     "Referrer-Policy": "W3C Referrer Policy", "Permissions-Policy": "W3C Permissions Policy",
     "Cross-Origin-Opener-Policy": "WHATWG HTML", "Cross-Origin-Resource-Policy": "WHATWG Fetch",
     "X-XSS-Protection deprecated": "OWASP Secure Headers",
-    "CSP script-src safety": "CSP Level 3",
+    "CSP script-src safety": "CSP Level 3", "CSP Trusted Types": "W3C Trusted Types",   # 3.5.93
     "Cookie Secure": "RFC 6265", "Cookie HttpOnly": "RFC 6265",
     "Cookie SameSite": "RFC 6265bis", "Cookie name prefixes": "RFC 6265bis",
     "Cache-Control on cookie responses": "RFC 9111 §3, §5.2.2",
@@ -336,8 +336,19 @@ _CHECK_TEXT = {
         "Remove it: expose_php = Off in php.ini, app.disable('x-powered-by') in Express, or remove it under HTTP Response Headers in IIS."),
     "CSP script-src safety": (
         "The script-src directive of your Content-Security-Policy (CSP Level 3) lists which scripts browsers may run on your pages.",
-        "If an attacker finds a way to inject a script into your page (cross-site scripting), a strict script-src stops the browser running it. Without one, the script can steal your visitors' sessions, read what they type and act as them. 'unsafe-inline', wildcards and report-only policies leave that open.",
+        "If an attacker finds a way to inject a script into your page (cross-site scripting), a strict script-src stops the browser running it. Without one, the script can steal your visitors' sessions, read what they type and act as them. 'unsafe-inline', wildcards and report-only policies leave that open. It only matters once a page has an injection bug, which a passive audit can't see, so this is Medium.",
         "Use a nonce or hash for each script, with 'strict-dynamic', for example script-src 'nonce-<random per page>' 'strict-dynamic'; object-src 'none'; base-uri 'none'. Test with Content-Security-Policy-Report-Only first, then switch to enforcing."),
+    # 3.5.93
+    "CSP Trusted Types": (
+        "require-trusted-types-for 'script' in a Content-Security-Policy turns on Trusted Types: the page's own "
+        "scripts can no longer pass plain text to the browser features that turn text into HTML or script "
+        "(innerHTML, eval and the like), only values made by a policy the site defines.",
+        "Many injection bugs are in a page's own scripts: a script copies text from the address or a message "
+        "into the page as HTML. A script-src policy doesn't stop those, because the script doing it is allowed "
+        "to run. Trusted Types does, which is why Google requires it on its sign-in pages. It takes work to "
+        "adopt, so it's optional.",
+        "Add require-trusted-types-for 'script' to a Content-Security-Policy-Report-Only header first, fix what "
+        "the reports show, then move it to the enforcing header."),
     # 3.5.52
     "Cookie Secure": (
         "The Secure attribute tells browsers to send a cookie only over HTTPS (RFC 6265 §4.1.2.5).",
@@ -2048,9 +2059,12 @@ def _ev_http_redirect(G):
     # stops there); otherwise where http:// ends up.
     where = "Redirects to" if r.get("status") == "https_only" else "Final address"
     codes = r.get("redirect_codes") or []
+    preloaded = r.get("status") == "http_available" and G("hsts").get("preload_status") == "preloaded"
     return _kv(("Result", r.get("detail")), (where, r.get("final_url")),
                ("First redirect status", codes[0] if codes else None),     # 3.5.68
-               ("Final status", r.get("status_code")))
+               ("Final status", r.get("status_code")),
+               ("Bot check", r.get("challenge")), ("Page title", r.get("page_title")),         # 3.5.94
+               ("HSTS preload list", "yes — browsers that ship the list never ask for http://" if preloaded else None))
 
 
 def _ev_http_redirect_other(G):
@@ -2058,7 +2072,8 @@ def _ev_http_redirect_other(G):
     r = G("http_redirect_other")
     where = "Redirects to" if r.get("status") == "https_only" else "Final address"
     return _kv(("Asked for", f'http://{r.get("host")}' if r.get("host") else None), ("Result", r.get("detail")),
-               (where, r.get("final_url")), ("Final status", r.get("status_code")))
+               (where, r.get("final_url")), ("Final status", r.get("status_code")),
+               ("Bot check", r.get("challenge")), ("Page title", r.get("page_title")))          # 3.5.94
 
 
 def _ev_roa(G):
@@ -2148,10 +2163,12 @@ def _ev_csp(G):
     s, a = G("server_header"), G("csp_analysis")
     if not s.get("csp") and not s.get("csp_report_only"):
         return _kv(("Content-Security-Policy header", "not sent"))
-    out = _kv(("script-src", (a.get("script_src_outcome") or "").replace("_", " ")),
+    out = _kv(("Policies", f'{a["policies"]}, each enforced (judged one by one)' if a.get("policies") else None),
+              ("script-src", (a.get("script_src_outcome") or "").replace("_", " ")),
               ("object-src", (a.get("object_src_outcome") or "").replace("_", " ")),
               ("base-uri", (a.get("base_uri_outcome") or "").replace("_", " ")),
               ("form-action", (a.get("form_action_outcome") or "").replace("_", " ")),     # 3.5.90
+              ("Trusted Types", {"set": "required", "missing": "not required"}.get(a.get("trusted_types_outcome"))),
               ("Mode", "report-only" if not s.get("csp") else "enforced"))
     out += _list("Policy notes", [f[1] if isinstance(f, (list, tuple)) and len(f) > 1 else f
                                   for f in (a.get("findings") or [])])
@@ -2897,7 +2914,7 @@ _EVIDENCE = {
     "Wildcard certificate": _ev_wildcard_cert, "DHE key exchange": _legacy_rows("DHE key exchange"),
     "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
     "Mail server software": _ev_mail_greeting, "Mail server version shown": _ev_mail_greeting,
-    "CSP form-action": _ev_csp, "CSP delivery": _ev_csp_meta, "Password paste allowed": _ev_paste,
+    "CSP form-action": _ev_csp, "CSP Trusted Types": _ev_csp, "CSP delivery": _ev_csp_meta, "Password paste allowed": _ev_paste,
     "Source maps": _ev_source_maps, "DNSSEC zone listing": _ev_nsec, "CAA wildcard rule": _ev_caa_wild,
     "Redirect first-hop hygiene": _ev_first_hop,
     "www and apex resolve": _ev_www_apex, "www and apex unified": _ev_www_apex,

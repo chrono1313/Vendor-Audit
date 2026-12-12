@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.92"
+__version__ = "3.5.94"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -4982,7 +4982,8 @@ def check_http_redirect(domain):
 
     status: "https_only" (a hop leads to https://), "http_available" (a page
     is served over http://), "http_error" (http:// answers 4xx/5xx without
-    redirecting), "unreachable" (no connection to port 80), "no_answer"
+    redirecting), "challenge" (3.5.94: a bot check answered instead of the
+    site; Info), "unreachable" (no connection to port 80), "no_answer"
     (connected, but no answer in time). The last two are not rated.
     """
     result = {
@@ -4999,6 +5000,13 @@ def check_http_redirect(domain):
             with _http_stream(url, follow_redirects=False) as resp:
                 code = resp.status_code
                 location = resp.headers.get("location")
+                challenge = title = None
+                if not (300 <= code < 400 and location) and code < 400:
+                    # 3.5.94: a page, not a redirect: is it the site, or a
+                    # bot check standing in front of it?
+                    body, _ = _read_capped(resp, CHALLENGE_SNIFF_BYTES, budget_s=3.0)
+                    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else (body or "")
+                    challenge, title = challenge_provider(resp, text), page_title(text)
             if 300 <= code < 400 and location:
                 result.setdefault("redirect_codes", []).append(code)    # 3.5.62
                 nxt = str(httpx.URL(url).join(location))
@@ -5018,6 +5026,11 @@ def check_http_redirect(domain):
                 result["status"] = "http_error"
                 result["detail"] = (f"HTTP port 80 open but returned {code} "
                                     f"with no HTTPS redirect (final: {url})")
+            elif challenge:
+                # 3.5.94: what a visitor gets after passing it can't be
+                # seen without passing it, so this isn't rated.
+                result.update(status="challenge", challenge=challenge, page_title=title,
+                              detail=f"Port 80 answered with a bot check ({challenge}), not the site")
             else:
                 result["status"] = "http_available"
                 result["detail"] = f"Page is accessible over plain HTTP (final: {url})"
@@ -6010,6 +6023,32 @@ def _bot_defence_kind(resp, body):
     return None
 
 
+# 3.5.94: bot checks a provider answers with instead of the site. Google's
+# reCAPTCHA challenge page answered port 80 for linkedin.com (2026-12-12):
+# status 200, "Checking your browser - reCAPTCHA", no redirect.
+_RECAPTCHA_CHALLENGE_MARKERS = ("/recaptcha/challengepage/", "<title>Checking your browser - reCAPTCHA</title>")
+_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
+CHALLENGE_SNIFF_BYTES = 65536
+
+
+def challenge_provider(resp, text):
+    """3.5.94: the name of the provider whose bot check answered instead
+    of the site ("Cloudflare", "Google reCAPTCHA"), or None."""
+    if _bot_defence_kind(resp, text) == "challenge":
+        return "Cloudflare"
+    if any(m in (text or "") for m in _RECAPTCHA_CHALLENGE_MARKERS):
+        return "Google reCAPTCHA"
+    return None
+
+
+def page_title(text):
+    """3.5.94: a page's <title>, whitespace collapsed, at most 120 characters."""
+    m = _TITLE_RE.search(text or "")
+    if not m:
+        return None
+    return " ".join(m.group(1).split())[:120] or None
+
+
 # 3.5.62: headers debugging tools add. Symfony's profiler (X-Debug-Token,
 # X-Debug-Token-Link: "Never enable the profiler in production
 # environments"), Laravel Debugbar (phpdebugbar-id), and ASP.NET debug
@@ -6362,7 +6401,80 @@ def _parse_csp_header(header):
     return out
 
 
+# 3.5.93: how well a policy's outcome protects, best first, for a header
+# that holds several policies.
+_SCRIPT_SRC_RANK = {"strict": 0, "none": 0, "nonce_or_hash": 1, "host_allowlist": 2,
+                    "unsafe_inline": 3, "wildcard_or_scheme": 3, "missing": 4}
+_OBJECT_SRC_RANK = {"none_or_self": 0, "missing": 1, "unrestricted": 2}
+_FINDING_TOPICS = (("script", ("script-src", "nonce", "IP source")), ("object", ("object-src",)),
+                   ("base", ("base-uri",)), ("frame", ("frame-ancestors",)))
+
+
+def _finding_topic(message):
+    return next((t for t, words in _FINDING_TOPICS if any(w in message for w in words)), "other")
+
+
+def trusted_types_required(policy_header):
+    """3.5.93: True when a policy has require-trusted-types-for 'script'."""
+    for policy in (policy_header or "").split(","):
+        values = _parse_csp_header(policy).get("require-trusted-types-for") or []
+        if "'script'" in [v.lower() for v in values]:
+            return True
+    return False
+
+
 def analyze_csp(csp_header, csp_report_only=False):
+    """Analyze a Content-Security-Policy header, which can hold several
+    policies (3.5.93).
+
+    A site that sends the header more than once gets one value with the
+    policies joined by commas (RFC 9110 §5.3); the browser enforces each of
+    them, so what one policy restricts stays restricted (CSP Level 3,
+    "Enforcing multiple policies"). Each policy is judged on its own, and a
+    directive counts as restricted when any policy restricts it. Before
+    3.5.93 the policies ran together: a second policy's script-src became
+    part of the first's report-uri, and the CSP read as having none.
+
+    Also sets trusted_types_outcome: "set" when a policy has
+    require-trusted-types-for 'script', else "missing".
+    """
+    policies = [p.strip() for p in (csp_header or "").split(",") if p.strip()]
+    if len(policies) <= 1:
+        result = _analyze_csp_policy(csp_header, csp_report_only)
+    else:
+        each = [_analyze_csp_policy(p, csp_report_only) for p in policies]
+        result = dict(each[0])
+        result["policies"] = len(policies)
+        best = min(each, key=lambda r: _SCRIPT_SRC_RANK.get(r["script_src_outcome"], 4))
+        result["script_src_outcome"] = best["script_src_outcome"]
+        result["object_src_outcome"] = min((r["object_src_outcome"] for r in each),
+                                           key=lambda o: _OBJECT_SRC_RANK.get(o, 1))
+        for key in ("base_uri_outcome", "form_action_outcome", "frame_ancestors_outcome"):
+            result[key] = "set" if any(r.get(key) == "set" for r in each) else "missing"
+        merged = {}
+        for r in each:
+            for name, values in r["directives"].items():
+                merged.setdefault(name, []).extend(values)
+        result["directives"] = merged
+        # The notes that still hold: script notes from the policy that
+        # protects scripts best, and the others only where no policy
+        # covers what they say is missing.
+        notes = [f for f in best["findings"] if _finding_topic(f[1]) == "script"]
+        covered = {"object": result["object_src_outcome"] == "none_or_self",
+                   "base": result["base_uri_outcome"] == "set",
+                   "frame": result["frame_ancestors_outcome"] == "set"}
+        for r in each:
+            for f in r["findings"]:
+                topic = _finding_topic(f[1])
+                if topic != "script" and not covered.get(topic) and f not in notes:
+                    notes.append(f)
+        result["findings"] = notes
+    if csp_header:
+        result["trusted_types_outcome"] = "set" if trusted_types_required(csp_header) else "missing"
+    return result
+
+
+def _analyze_csp_policy(csp_header, csp_report_only=False):
     """Return a dict with per-directive findings and outcome keys for scoring.
 
     Outcome keys returned (for use by assess_results):
@@ -11108,12 +11220,13 @@ def _collect_outcomes(results):
     # ── HTTP→HTTPS redirect ──────────────────────────────────────────────────
     hr = results.get("http_redirect", {})
     hr_s = hr.get("status")
-    if hr_s in ("https_only", "http_error", "http_available", "https_downgrade") and not no_web_presence:
+    if hr_s in ("https_only", "http_error", "http_available", "https_downgrade", "challenge") \
+            and not no_web_presence:
         _p("HTTP→HTTPS redirect", hr_s)
     # 3.5.87: the other form of the name (with or without www). Not rated
     # when the audited name already serves plain HTTP: one cause, one finding.
     hro = results.get("http_redirect_other") or {}
-    if hro.get("status") in ("https_only", "http_error", "http_available") and not no_web_presence \
+    if hro.get("status") in ("https_only", "http_error", "http_available", "challenge") and not no_web_presence \
             and hr_s not in ("http_available", "https_downgrade"):
         _p("HTTP→HTTPS on www and apex", hro["status"])
     # "unreachable" → not scored
@@ -11539,6 +11652,8 @@ def _collect_outcomes(results):
             _p("CSP base-uri",   csp_a.get("base_uri_outcome", "missing"))
             if "form_action_outcome" in csp_a:
                 _p("CSP form-action", csp_a["form_action_outcome"])      # 3.5.90
+            if "trusted_types_outcome" in csp_a:
+                _p("CSP Trusted Types", csp_a["trusted_types_outcome"])  # 3.5.93
     # 3.5.90: a CSP sent only in a <meta> tag (deep page analysis).
     outcome = csp_delivery_outcome(results)
     if outcome and not no_web_presence:

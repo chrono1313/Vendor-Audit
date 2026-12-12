@@ -65,7 +65,7 @@ from collections import defaultdict
 from urllib.parse import urlparse
 
 
-__version__ = "3.5.92"
+__version__ = "3.5.94"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -574,6 +574,7 @@ _CRITICALITY_RANK_TABLE = {
     "Mail server software":         39,
     "Mail server version shown":    72,
     "CSP form-action":              61,
+    "CSP Trusted Types":           112,   # 3.5.93
     "CSP delivery":                 61,
     "Password paste allowed":      100,
     "Source maps":                 72,
@@ -826,6 +827,8 @@ EXPLANATIONS = {
             "Every modern HTTPS deployment should redirect plain-HTTP requests to HTTPS. Without the redirect, anyone on the network path between the user and your server can read or alter the response — and in practice this means injecting tracking, ads, or hostile JavaScript into pages that should have been encrypted. Public Wi-Fi, hotel networks, and (historically) some ISPs have all done this at scale.",
             "The redirect should happen on the same hostname before any cross-host redirect. http://example.com should go to https://example.com, not directly to https://www.example.com. Why? Because HSTS is set on the host the browser landed on first — if you skip the same-host hop, the browser never sees an HSTS header for the apex domain and the next plain-HTTP request to example.com is again unprotected.",
             "Use 301 (Moved Permanently) rather than 302 — browsers cache 301s aggressively, which means subsequent visits skip the plaintext request entirely even before HSTS kicks in. A server that doesn't listen on port 80 at all also serves nothing over plain HTTP, and this audit counts that as a pass. Visitors who type the bare name then get an error instead of the site, though, so a 301 redirect is the better choice.",
+            "Why a browser can behave differently from this audit: a browser that has your domain on its HSTS preload list, or has already seen your HSTS header, switches http:// to https:// before sending anything, so it never asks port 80. This audit asks as a first-time visitor without that list, as apps, scripts, link previews and older clients do. The risk remains for those visitors, and for anyone whose browser hasn't seen your HSTS header yet.",
+            "Some sites answer port 80 with a bot check (Cloudflare's, or Google's reCAPTCHA) instead of the site. What a visitor gets after passing it can't be seen without passing it, so this audit doesn't rate the redirect then. The check page itself still travels unencrypted.",
         ],
     },
     "http": {
@@ -871,6 +874,8 @@ EXPLANATIONS = {
             "Content Security Policy (CSP, W3C standard) is a defense-in-depth layer for cross-site scripting (XSS). It doesn't prevent XSS bugs from existing in your code — that's input validation's job — but it constrains what an injected script can actually do. A well-configured CSP can turn an exploitable XSS bug into one that does nothing, because the browser refuses to run the attacker's script.",
             "The most important directives are script-src, object-src, base-uri, frame-ancestors, and form-action. script-src controls where JavaScript can come from — the strongest configurations use a per-request nonce or content hash with 'strict-dynamic'. object-src 'none' blocks legacy plugin content (Flash, Java applets) which has been a perennial source of CSP bypasses. base-uri restricts the <base> tag, which can otherwise rewrite all relative URLs in a page. frame-ancestors is the modern replacement for X-Frame-Options.",
             "Common pitfalls: 'unsafe-inline' in script-src defeats most of CSP's value (it permits inline <script> blocks, which is exactly what most XSS injects). data: URLs in script-src or object-src likewise allow attacker-controlled inline payloads. Wildcard sources (*) or scheme-only sources (https:) are too permissive for production. The Google CSP Evaluator at https://csp-evaluator.withgoogle.com/ is excellent for catching these.",
+            "A site can send Content-Security-Policy more than once, or one header with several policies separated by commas. Browsers enforce every policy, so what any one of them restricts stays restricted; Vendor Audit judges each policy on its own the same way.",
+            "require-trusted-types-for 'script' turns on Trusted Types, which stops a page's own scripts from writing plain text into the page as HTML or script (innerHTML, eval and the like). It covers the injection bugs a script-src policy can't, where an allowed script does the injecting.",
             "Roll out incrementally with Content-Security-Policy-Report-Only, which logs violations to a reporting endpoint without blocking. Watch the reports for a few weeks, identify legitimate sources you missed, refine the policy, then switch to enforcing Content-Security-Policy. Don't try to write a perfect policy on the first attempt — incremental is the only way that doesn't break the site.",
         ],
     },
@@ -1351,6 +1356,15 @@ def _status_word(severity, check):
     if not check:
         return "note"
     return found or "note"
+
+
+def _preload_notes(results):
+    """3.5.94: for a plain-HTTP finding, why browsers may not see it: the
+    domain is on the HSTS preload list."""
+    if ((results or {}).get("hsts") or {}).get("preload_status") != "preloaded":
+        return []
+    return ["Your domain is on the HSTS preload list, so Chrome, Firefox, Safari and Edge switch to https:// "
+            "before asking — apps, scripts and older clients still get the plain-HTTP page"]
 
 
 def _rubric_status(label, outcome, sub_lines=None, note_lines=None, chk=""):
@@ -3854,10 +3868,19 @@ def _render_http_section(data):
         notes = []
         if trimmed:
             notes.append(trimmed)
+        notes += _preload_notes(data.results)
         notes.append(verify)
         parts.append(_status("fail",
             "Your site is served over plain HTTP without a redirect to HTTPS — anyone on the network can read or change "
             "those pages (RFC 6797 §7.2)",
+            note_lines=notes, check="HTTP→HTTPS redirect"))
+    elif hr_status == "challenge":
+        # 3.5.94: a bot check, not the site.
+        notes = [f"Page title: {http_redir['page_title']}"] if http_redir.get("page_title") else []
+        notes.append(f"Verify with: curl -v http://{data.audit_domain}")
+        parts.append(_status("info",
+            f"Not checked — port 80 answered with a bot check ({http_redir.get('challenge')}), not your site. "
+            "The check page itself is sent unencrypted",
             note_lines=notes, check="HTTP→HTTPS redirect"))
     elif hr_status == "http_error":
         sc = http_redir.get("status_code", "")
@@ -3882,7 +3905,7 @@ def _render_http_section(data):
 
     # 3.5.87: the other form of the name (with or without www).
     hro = data.results.get("http_redirect_other") or {}
-    if hro.get("status") in ("https_only", "http_error", "http_available") \
+    if hro.get("status") in ("https_only", "http_error", "http_available", "challenge") \
             and hr_status not in ("http_available", "https_downgrade"):
         other = hro.get("host")
         if hro["status"] == "https_only":
@@ -3891,10 +3914,15 @@ def _render_http_section(data):
         elif hro["status"] == "http_error":
             line = _status("pass", f"Plain HTTP doesn't serve your site on {other} either "
                            f"(status {hro.get('status_code')})", check="HTTP→HTTPS on www and apex")
+        elif hro["status"] == "challenge":
+            line = _status("info", f"Not checked — port 80 on {other} answered with a bot check "
+                           f"({hro.get('challenge')}), not your site", note_lines=[f"Verify with: curl -v http://{other}"],
+                           check="HTTP→HTTPS on www and apex")
         else:
             line = _status("fail", f"{other} serves your site over plain HTTP without a redirect to HTTPS — "
                            "visitors who type it get a page anyone on the network can read or change "
-                           "(RFC 6797 §7.2)", note_lines=[f"Verify with: curl -v http://{other}"],
+                           "(RFC 6797 §7.2)",
+                           note_lines=_preload_notes(data.results) + [f"Verify with: curl -v http://{other}"],
                            check="HTTP→HTTPS on www and apex")
         parts.append(line)
 
@@ -4356,6 +4384,12 @@ def _render_browser_security_headers_section(data):
         line = _rubric_status("CSP form-action", csp_a.get("form_action_outcome"))      # 3.5.90
         if line:
             parts.append(line)
+        line = _rubric_status("CSP Trusted Types", csp_a.get("trusted_types_outcome"))  # 3.5.93
+        if line:
+            parts.append(line)
+        if csp_a.get("policies"):
+            parts.append(_status("info", f"{csp_a['policies']} policies in the Content-Security-Policy header — "
+                                 "browsers enforce each, so each is judged on its own"))
         from .audit_checks import csp_delivery_outcome
         if csp_delivery_outcome(data.results) == "header":
             parts.append(_rubric_status("CSP delivery", "header"))

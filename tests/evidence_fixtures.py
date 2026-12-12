@@ -638,6 +638,22 @@ FIXTURES = {
     ("CSP form-action", "missing"): _csp("script-src 'self'", form_action_outcome="missing",
                                          script_src_outcome="strict", base_uri_outcome="missing",
                                          object_src_outcome="missing"),
+    # 3.5.94: a bot check on port 80 (linkedin.com, 2026-12-12).
+    ("HTTP→HTTPS redirect", "challenge"): _set(("http_redirect",), {
+        "status": "challenge", "challenge": "Google reCAPTCHA", "status_code": 200,
+        "final_url": "http://sample-vendor.example", "page_title": "Checking your browser - reCAPTCHA",
+        "detail": "Port 80 answered with a bot check (Google reCAPTCHA), not the site"}),
+    ("HTTP→HTTPS on www and apex", "challenge"): _set(("http_redirect_other",), {
+        "status": "challenge", "challenge": "Cloudflare", "status_code": 200, "host": "www.sample-vendor.example",
+        "resolves": True, "final_url": "http://www.sample-vendor.example", "page_title": "Just a moment...",
+        "detail": "Port 80 answered with a bot check (Cloudflare), not the site"}),
+    # 3.5.93
+    ("CSP Trusted Types", "set"): _csp("require-trusted-types-for 'script', script-src 'nonce-abc'",
+                                       trusted_types_outcome="set", script_src_outcome="nonce_or_hash",
+                                       base_uri_outcome="missing", object_src_outcome="missing", policies=2),
+    ("CSP Trusted Types", "missing"): _csp("script-src 'nonce-abc'", trusted_types_outcome="missing",
+                                           script_src_outcome="nonce_or_hash", base_uri_outcome="missing",
+                                           object_src_outcome="missing"),
     ("CSP delivery", "meta_only"): _all(_merge("server_header", csp=None),
                                         _merge("page_signals", meta_csp="script-src 'self'")),
     ("Certificate trusted by Chrome", "distrusted"): _merge(
