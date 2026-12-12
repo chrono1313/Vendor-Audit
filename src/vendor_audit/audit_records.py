@@ -42,21 +42,13 @@ _REDIRECT_PREFIX = "redirect target: "
 
 _TOPIC = {
     # 3.5.67
-    "Encrypted Client Hello": "http_version", "Secure renegotiation": "tls",
+    "Encrypted Client Hello": "http_version",
     "Password form method": "page_analysis", "Global Privacy Control": "page_analysis",
     "Link names": "page_analysis", "Button names": "page_analysis", "Frame titles": "page_analysis",
     "Page heading": "page_analysis",
     # 3.5.90
-    "Certificate trusted by Chrome": "tls",
-    "Wildcard certificate": "tls", "DHE key exchange": "tls",
     "CSP form-action": "csp", "CSP delivery": "csp",
     "Password paste allowed": "page_analysis", "Source maps": "page_analysis",
-    "TLS connection": "tls", "TLS 1.3": "tls", "Certificate lifetime": "tls",
-    "Certificate renewal": "tls", "Certificate name match": "tls",
-    "Cert covers www variant": "tls", "Cert chain completeness": "tls",
-    "SSL Labs grade": "tls",
-    "HSTS": "hsts", "HSTS max-age": "hsts", "HSTS includeSubDomains": "hsts", "HSTS preload": "hsts",
-    "HSTS on www and apex": "hsts",                        # 3.5.86
     "HTTP version": "http_version", "HTTP→HTTPS redirect": "http_redirect",
     "HTTP→HTTPS on www and apex": "http_redirect",          # 3.5.87
     "Redirect first-hop hygiene": "http", "www and apex resolve": "http", "www and apex unified": "http",
@@ -89,10 +81,6 @@ _TOPIC = {
     "Debug headers": "server_disclosure", "Character encoding": "security_headers", "Cookie Domain scope": "cookies",
     "Privacy policy link": "page_analysis", "Change-password URL": "security_txt",
     "HTTPS DNS record": "http_version",
-    "Legacy TLS disabled": "tls",
-    "Forward secrecy": "tls", "Obsolete ciphers": "tls", "TLS 1.2 CBC ciphers": "tls",
-    "Post-quantum key exchange": "tls",
-    "Certificate key size": "tls", "Certificate signature": "tls", "Certificate CA key": "tls",
     "CSP object-src": "csp",
     "CSP base-uri": "csp",
     "security.txt location": "security_txt",
@@ -127,22 +115,12 @@ TOPIC_TITLES = {
 _STANDARD = {
     # 3.5.67
     "Encrypted Client Hello": "RFC 9849; RFC 9848",
-    "Secure renegotiation": "RFC 5746", "Password form method": "CWE-598; OWASP ASVS V8.3.1",
+    "Password form method": "CWE-598; OWASP ASVS V8.3.1",
     "Global Privacy Control": "W3C Global Privacy Control §4", "Link names": "WCAG 2.2 SC 2.4.4, 4.1.2",
     "Button names": "WCAG 2.2 SC 4.1.2", "Frame titles": "WCAG 2.2 SC 4.1.2", "Page heading": "WCAG 2.2 SC 1.3.1, 2.4.1",
     # 3.5.90
-    "Certificate trusted by Chrome": "Chrome Root Program Policy",
-    "Wildcard certificate": "NSA, Avoid Dangers of Wildcard TLS Certificates (2021)",
-    "DHE key exchange": "RFC 9325 §4.5; RFC 7919",
     "CSP form-action": "CSP Level 3", "CSP delivery": "CSP Level 3",
     "Password paste allowed": "NIST SP 800-63B §3.1.1.2", "Source maps": "OWASP WSTG-INFO-05",
-    "TLS connection": "RFC 8446", "TLS 1.3": "RFC 8446",
-    "Certificate lifetime": "CA/B Forum BR", "Certificate renewal": "CA/B Forum BR",
-    "Certificate name match": "RFC 9110 §4.3", "Cert covers www variant": "RFC 9110 §4.3",
-    "Cert chain completeness": "RFC 8446 §4.4.2", "SSL Labs grade": "SSL Labs",
-    "HSTS": "RFC 6797", "HSTS max-age": "RFC 6797 §6.1.1",
-    "HSTS includeSubDomains": "RFC 6797 §6.1.2", "HSTS preload": "hstspreload.org",
-    "HSTS on www and apex": "RFC 6797 §8.1",               # 3.5.86
     "HTTP version": "RFC 9113, 9114", "HTTP→HTTPS redirect": "RFC 6797 §7.2",
     "HTTP→HTTPS on www and apex": "RFC 6797 §7.2",          # 3.5.87
     "Redirect first-hop hygiene": "RFC 6797", "www and apex resolve": "MDN",
@@ -175,14 +153,6 @@ _STANDARD = {
     "Compression": "RFC 9110 §8.4", "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
     "Change-password URL": "W3C A Well-Known URL for Changing Passwords",
     "HTTPS DNS record": "RFC 9460",
-    "Legacy TLS disabled": "RFC 8996",
-    "Forward secrecy": "RFC 9325 §4.1",
-    "Obsolete ciphers": "RFC 7465; RFC 9325 §4.1",
-    "TLS 1.2 CBC ciphers": "RFC 9325 §4.2; RFC 7366",
-    "Post-quantum key exchange": "RFC 10024; NIST FIPS 203",
-    "Certificate key size": "CA/B Forum BR §6.1.5",
-    "Certificate signature": "CA/B Forum BR §7.1.3.2",
-    "Certificate CA key": "Chrome Root Program, December 3, 2026",
     "CSP object-src": "CSP Level 3",
     "CSP base-uri": "CSP Level 3",
     "security.txt location": "RFC 9116 §3",
@@ -200,11 +170,6 @@ _STANDARD = {
 # sentences here: what it is, why it matters, how to fix it.
 
 _CHECK_TEXT = {
-    # 3.5.50
-    "TLS 1.3": (
-        "The highest TLS version your site agrees to. TLS 1.3 (RFC 8446) is current; TLS 1.2 is still acceptable.",
-        "TLS 1.3 removed the older ciphers and key exchanges with known weaknesses, makes forward secrecy mandatory and connects faster, in one round trip. With TLS 1.2 those protections depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996).",
-        "Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (Windows Server 2022 or later), Caddy and the major CDNs support it."),
     # 3.5.51
     "Server header": (
         "The Server response header names your web server software, and sometimes its version. RFC 9110 §10.2.4 says servers \"SHOULD NOT generate a Server header field containing needlessly fine-grained detail\".",
@@ -256,52 +221,12 @@ _CHECK_TEXT = {
         "If your site trusts any origin, the 'null' origin, or echoes back whatever origin asks, a page on an attacker's site can read what your site returns to a visitor, and with credentials allowed, what it returns to a logged-in one: account details, messages, tokens. Browsers refuse a wildcard with credentials, but sending it shows the server is set up to share logged-in data with other sites.",
         "List the exact origins that need access, check each request's Origin against that list, and send it back only on a match, with Vary: Origin. Never trust null, and never combine * with credentials."),
     # 3.5.86
-    "Certificate lifetime": (
-        "How long the site's TLS certificate is valid, from issue to expiry.",
-        "A long-lived certificate usually means renewal is done by hand, and a stolen key stays useful for longer. The maximum lifetime public CAs may issue drops to 100 days on March 15, 2027 and to 47 days on March 15, 2029 (CA/Browser Forum Ballot SC081v3), so manual renewal will soon mean doing it every few weeks, and one missed renewal makes browsers block your site.",
-        "Issue certificates through an automated client (ACME) with a lifetime of 90 days or less, or put your "
-        "site behind a CDN or managed hosting provider that issues and renews certificates for you. If one "
-        "already serves your site, switch to its managed certificates instead of one you uploaded."),
-    "Certificate renewal": (
-        "How much of the certificate's lifetime is left.",
-        "Automated renewal replaces a certificate well before it expires. One that is nearly spent suggests renewal is manual or has failed, and once it expires, browsers block your site with a full-page warning.",
-        "Renew the certificate now, then automate renewal so it happens well before expiry, or put your site "
-        "behind a CDN or managed hosting provider that renews certificates for you."),
-    "Certificate name match": (
-        "The certificate must list the name the visitor asked for.",
-        "When it doesn't, browsers show a full-page warning in place of your site, and apps and scripts refuse to connect, unless the certificate covers the other form of the name (www or bare), which browsers quietly accept.",
-        "Reissue the certificate with every name the site answers on."),
-    "Cert covers www variant": (
-        "The certificate should cover both the bare domain and its www form.",
-        "A visitor who types the form that isn't covered gets a certificate warning before your redirect can run, because the encrypted connection is set up first.",
-        "Reissue the certificate with both names."),
-    "Cert chain completeness": (
-        "The server should send its certificate together with the intermediate certificates that link it to a trusted root.",
-        "Browsers usually fetch or remember a missing intermediate, so your site looks fine in them, but apps, scripts, API clients and some devices can't, and refuse to connect. RFC 8446 §4.4.2 has the server send the chain itself.",
-        "Install the full chain file from the certificate authority, not only the site's own certificate."),
-    "SSL Labs grade": (
-        "Qualys SSL Labs grades a server's TLS setup from A+ to F.",
-        "The grade reflects protocol versions, cipher suites and known weaknesses that this audit does not test one by one.",
-        "Open the SSL Labs report and work through the items it lists, starting with anything that caps the grade."),
     "Redirect first-hop hygiene": (
         "The first redirect from http:// should go to https:// on the same host.",
         "HSTS is remembered per host name, and a browser only sees it on an HTTPS response from that host. If http://yourdomain.com goes straight to https://www.yourdomain.com, browsers never get HSTS for yourdomain.com, so the next visitor who types it starts over plain HTTP again, unprotected. hstspreload.org also requires the same-host redirect first.",
         "Redirect http://<domain> to https://<domain> first, then on to the final address."),
     # 3.5.8: Low, with what has to be true before submitting.
     # 3.5.86
-    "HSTS on www and apex": (
-        "A browser applies HSTS to the host name that sent the header (RFC 6797 §8.1), and to its subdomains "
-        "only with includeSubDomains. So yourdomain.com and www.yourdomain.com each need it, on their first "
-        "HTTPS response, even when that response is a redirect to the other.",
-        "A visitor who types the form that doesn't send HSTS, or follows an old link to it, gets no protection "
-        "on that name: their first plain-HTTP request can be intercepted on the network and they can be kept on "
-        "an unencrypted copy of your site.",
-        "Send the same Strict-Transport-Security header from both forms, including on the redirect from one to "
-        "the other. Adding includeSubDomains on the bare domain also covers www, once a visitor has been there."),
-    "HSTS preload": (
-        "The HSTS preload list is built into Chrome, Firefox, Safari and Edge: a domain on it is HTTPS-only from a browser's very first visit.",
-        "Without it, the first visit, and any visit after the HSTS header has expired, can be intercepted before the header is ever seen.",
-        "First make sure every subdomain, including internal and legacy names, works over HTTPS. Then send Strict-Transport-Security: max-age=31536000 or more; includeSubDomains; preload, redirect http:// to https:// on the same host, and submit at hstspreload.org. Leaving the list takes months, so don't submit while any subdomain still needs plain HTTP."),
     "www and apex resolve": (
         "The bare domain and its www form should both have DNS records.",
         "Visitors who type the missing form, or follow a link or business card that uses it, get a DNS error, as if your site didn't exist.",
@@ -310,14 +235,6 @@ _CHECK_TEXT = {
         "The bare domain and its www form should end at the same site: MDN's guidance is to pick one as canonical.",
         "When both serve your site separately, search engines see two copies and split your ranking between them, visitors' logins and cookies don't carry over from one to the other, and a change made on one may not show on the other.",
         "Redirect one form to the other with a 301, or serve both with <link rel=\"canonical\"> naming the same one on each (MDN, Choosing between www and non-www URLs)."),
-    "HSTS max-age": (
-        "max-age tells browsers how many seconds to keep using HTTPS only for the site.",
-        "A short value lapses between visits, and the first visit after it lapses can be intercepted before the header is seen again. 180 days is the common minimum, and the preload list asks for at least a year.",
-        "Set max-age to at least 31536000 (one year); 63072000 (two years) is common."),
-    "HSTS includeSubDomains": (
-        "includeSubDomains applies the HSTS policy to every subdomain as well.",
-        "Without it, an attacker on the network can use a plain-HTTP subdomain to plant cookies for your main site, for example to fix a visitor's session, and your domain can't join the preload list.",
-        "Add includeSubDomains once every subdomain, including internal and legacy names, works over HTTPS."),
     "Server clock accuracy": (
         "The Date header shows the server's clock.",
         "A clock that is far off breaks signed tokens such as OAuth and SAML sign-ins, which expire within minutes, as well as certificate checks and the matching of logs between systems, so an incident is harder to piece together.",
@@ -378,13 +295,6 @@ _CHECK_TEXT = {
         "even over HTTPS. It's optional.",
         "Turn it on at your CDN or hosting provider if it offers ECH. Running it yourself means publishing an ECH "
         "key in the HTTPS record and serving it from your TLS server."),
-    "Secure renegotiation": (
-        "Whether the server confirms secure renegotiation (RFC 5746) when a client connects with TLS 1.2.",
-        "Servers without it can be open to a 2009 attack (CVE-2009-3555) that lets someone in the network path "
-        "add their own data to the start of a visitor's connection, such as a request sent with the visitor's "
-        "cookies. Every TLS library has supported the fix since 2010, so a server without it runs very old software.",
-        "Update the server's TLS library, or the load balancer or appliance in front of it. TLS 1.3 has no "
-        "renegotiation, so connections that use it aren't affected."),
     "Password form method": (
         "A form's method decides how what's typed is sent: POST sends it in the request body, GET puts it in "
         "the address. A form with no method attribute uses GET.",
@@ -514,33 +424,6 @@ _CHECK_TEXT = {
         "Redirect /.well-known/change-password (302 or 303) to your change-password page, or to your sign-in "
         "page if users must sign in first."),
     # 3.5.90
-    "Certificate trusted by Chrome": (
-        "Chrome trusts a certificate only when its chain ends at a root in the Chrome Root Store, and for some "
-        "roots only when the certificate was issued before a set date (by its earliest Certificate "
-        "Transparency timestamp). Chrome distrusts a CA this way, or removes its roots, after it fails to meet "
-        "the Chrome Root Program Policy, and phases old roots out the same way. This checks your certificate's "
-        "chain against a copy of the Chrome Root Store that ships with Vendor Audit.",
-        "Chrome, Edge and other Chromium browsers show a full-page warning instead of your site. Other "
-        "browsers may still trust it, so it can look fine when you test in one of them.",
-        "Get a new certificate from a CA that Chrome trusts. If a CDN or hosting provider issues your "
-        "certificate, ask it to reissue from a current root."),
-    "Wildcard certificate": (
-        "A wildcard certificate (*.example.com) is valid for every name one level under your domain.",
-        "Every server that holds the certificate's private key can pose as any of those names, so one "
-        "compromised server, such as a test or marketing site, can impersonate your login or mail pages. The "
-        "NSA advises against wildcards for this reason. They're common and often the practical choice, which "
-        "is why this is Info.",
-        "Where you can, use certificates that list each host name, issued automatically (ACME), and keep "
-        "wildcard keys on as few servers as possible."),
-    "DHE key exchange": (
-        "Finite-field Diffie-Hellman (DHE) is an older TLS 1.2 key exchange. Its strength depends on the size of "
-        "the group the server sends. This asks the server, in one connection, for a DHE cipher suite and reads "
-        "the group's size; no keys are exchanged.",
-        "RFC 9325 §4.5: \"DH key lengths of at least 2048 bits are REQUIRED.\" Groups of 1024 bits or less can be "
-        "broken by an attacker with nation-state computing power, which then decrypts recorded connections "
-        "that used them (Logjam, 2015). Clients that offer DHE are mostly old software.",
-        "Offer only ECDHE key exchange, as Mozilla's intermediate configuration does, or set a 2048-bit or "
-        "larger group from RFC 7919 (ffdhe2048)."),
     "CSP form-action": (
         "form-action limits where forms on your pages may send what's typed into them. It doesn't fall back to "
         "default-src.",
@@ -583,48 +466,7 @@ _CHECK_TEXT = {
         "An HTTPS DNS record (RFC 9460) tells browsers, before they connect, that the site speaks HTTPS and which protocols it offers.",
         "It lets browsers go straight to HTTPS and HTTP/3 on a visitor's first connection, and it can carry the key for Encrypted ClientHello, which hides from the network which site a visitor is opening. It's optional.",
         "Many DNS providers publish it automatically; otherwise add an HTTPS record with alpn=\"h2,h3\"."),
-    "Legacy TLS disabled": (
-        "Whether the server still accepts TLS 1.0 or 1.1 when a client asks for them.",
-        "Both \"MUST NOT be used\" (RFC 8996), and accepting them fails PCI DSS. Current browsers no longer offer them, so the clients still connecting this way are old devices and software, and their traffic gets weak protection.",
-        "Set the server's minimum TLS version to 1.2."),
-    "Obsolete ciphers": (
-        "RC4 and 3DES are old ciphers. This asks the server, in one connection each, whether it will use either.",
-        "RC4 has practical attacks and RFC 7465 forbids it. 3DES has 64-bit blocks, so the Sweet32 attack recovers data from long connections, and it offers 112-bit security, under the 128 bits RFC 9325 asks for. No current browser offers either, so the only clients left using them are ones an attacker steers there.",
-        "Remove RC4 and 3DES from the server's cipher list. Mozilla's intermediate configuration is a good starting point."),
-    "TLS 1.2 CBC ciphers": (
-        "CBC cipher suites encrypt and then authenticate in a way that has allowed padding-oracle attacks (Lucky 13 and its successors). AEAD suites, AES-GCM and ChaCha20-Poly1305, do both at once. This asks, in one connection, whether the server accepts a CBC suite in TLS 1.2.",
-        "RFC 9325 §4.2 says not to use CBC suites unless encrypt-then-MAC is negotiated, and Mozilla's intermediate configuration leaves them out. Every browser released since 2016 supports AEAD suites. TLS 1.3 has only AEAD suites, so this concerns TLS 1.2 connections.",
-        "Offer only ECDHE suites with AES-GCM or ChaCha20-Poly1305 in TLS 1.2, as in Mozilla's intermediate configuration."),
-    "Post-quantum key exchange": (
-        "Hybrid key exchange (X25519MLKEM768, RFC 10024) combines classic elliptic-curve key agreement with ML-KEM, a post-quantum algorithm (NIST FIPS 203). This asks, in one connection, whether the server offers it in TLS 1.3.",
-        "Traffic recorded today can be decrypted later, once its key exchange is broken: by a large quantum computer, or by an advance against elliptic curves. Hybrid key exchange protects it now, and stays as strong as today's key exchange if ML-KEM is ever broken. Current Chrome, Firefox and Safari offer it by default, and OpenSSL 3.5 supports it.",
-        "Upgrade to a TLS library that supports it (OpenSSL 3.5 or later, BoringSSL, recent Go and Java), or enable it at the CDN. Most turn it on by default."),
-    "Forward secrecy": (
-        "Whether the server accepts TLS 1.2 key exchanges without forward secrecy, or ciphers without encryption.",
-        "With static RSA key exchange, anyone who later obtains your server's private key, from a breach or an old backup, can decrypt traffic recorded today, including passwords and session cookies. RFC 9325 §4.1 says these cipher suites should not be used.",
-        "Allow only ECDHE (or DHE) key exchange with AES-GCM or ChaCha20-Poly1305 for TLS 1.2, and remove NULL ciphers."),
-    "Certificate key size": (
-        "The size of the certificate's public key.",
-        "An attacker who factors a short RSA key can impersonate your site with a certificate browsers accept. Public CAs stopped issuing keys under 2048 bits years ago (CA/Browser Forum Baseline Requirements §6.1.5), so one usually means a private CA or a very old certificate.",
-        "Issue a new certificate with an ECDSA P-384 key, or an RSA key of 3072 bits or more."),
-    "Certificate signature": (
-        "The hash the certificate authority signed the certificate with.",
-        "A SHA-1 or MD5 signature can be forged, and browsers reject both, so visitors see a warning in place of your site. Public CAs stopped using them years ago, so one usually means a private CA or a very old certificate.",
-        "Get a new certificate from a CA that signs with SHA-256 or stronger."),
     # 3.5.65
-    "Certificate CA key": (
-        "The keys of the certificate authorities (CAs) in your certificate's chain: the intermediate that "
-        "signed your certificate, and the certificates above it. From March 15, 2027, Chrome blocks any "
-        "certificate whose chain includes a CA key on the P-256 elliptic curve.",
-        "After that date, Chrome visitors see a full-page security warning instead of your site, even if your "
-        "certificate hasn't expired. Chrome is moving this fast because of a newly reported weakness in P-256. "
-        "In December 2026 the NSA told U.S. national security systems to stop using every elliptic curve "
-        "except P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some "
-        "cryptography currently in use\". Mozilla said it is evaluating ways to move away from \"weaker "
-        "cryptosystems like P-256\". The weakness hasn't been published.",
-        "Before March 15, 2027, get a replacement certificate whose chain has no P-256 CA key, from a CA that "
-        "uses P-384 or RSA. If a CDN or managed hosting provider issues your certificate, check whether it has "
-        "already switched."),
     "CSP object-src": (
         "object-src controls what <object> and <embed> elements may load.",
         "Left open, an attacker who can inject HTML can load script through them and get around script-src.",
@@ -695,38 +537,6 @@ _P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 
              "cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit "
              "isn't known.")
 _OUTCOME_TEXT = {
-    # 3.5.90
-    ("HSTS", "missing_login"): (
-        "This page has a password field, and your site doesn't send HSTS.",
-        "A visitor's first request often goes over plain HTTP, from a typed address or an old link. An attacker "
-        "on the same network (public Wi-Fi, for example) can answer it, keep the visitor on an unencrypted copy "
-        "of your site, and read the password they type (SSL stripping). HSTS makes browsers use HTTPS from the "
-        "start.",
-        "Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses."),
-    # 3.5.67
-    ("Post-quantum key exchange", "not_offered_x25519"): (
-        "Your server doesn't offer hybrid post-quantum key exchange, and when offered P-384, X25519 and P-256, "
-        "in the order Firefox now uses, it picks X25519.",
-        "Traffic recorded today can be decrypted once its key exchange is broken. The NSA's December 2026 "
-        "advisory asks for P-384 or P-521 among the classic curves, leaving X25519 out, and Firefox now prefers "
-        "P-384 when hybrid key exchange isn't available.",
-        "Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where that isn't available, make P-384 the "
-        "server's first choice."),
-    # 3.5.65
-    ("Certificate key size", "p256"): (
-        "Your certificate's key uses the P-256 elliptic curve. Browsers still accept it, but they and the NSA "
-        "are moving away from it.",
-        "If P-256's newly reported weakness lets someone recover your private key, they can impersonate "
-        "your site. " + _P256_WHY,
-        "Request your next certificate with a P-384 or RSA 3072-bit key. If a provider manages your "
-        "certificate, check its key setting."),
-    ("Post-quantum key exchange", "not_offered_p256"): (
-        "Your server doesn't offer hybrid post-quantum key exchange, and when offered P-384, X25519 and P-256, "
-        "in the order Firefox now uses, it picks P-256.",
-        "If P-256's newly reported weakness can be exploited, traffic recorded today can be decrypted, "
-        "including passwords and session cookies. " + _P256_WHY,
-        "Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where that isn't available, make P-384 "
-        "the server's first choice."),
     # 3.5.51
     ("CSP script-src safety", "report_only"): (
         "Your site sends Content-Security-Policy-Report-Only and no enforcing Content-Security-Policy.",
@@ -748,73 +558,6 @@ _OUTCOME_TEXT = {
         "RFC 9116 requires it in every security.txt. Without it, researchers can't tell whether the contact "
         "details are still current, and tools that check the file report it as invalid.",
         "Add an Expires line, for example Expires: 2027-11-30T23:59:59Z, less than a year ahead."),
-    ("TLS connection", "cert_expired"): (
-        "The site's TLS certificate has passed its expiry date.",
-        _CERT_BLOCKED,
-        "Renew the certificate and install it together with its intermediate certificate. Automate renewal "
-        "(ACME, for example Let's Encrypt or the CDN's managed certificates) so it can't lapse again."),
-    ("TLS connection", "cert_not_yet_valid"): (
-        "The certificate's start date is still in the future.",
-        _CERT_BLOCKED + " Usually the server's clock is wrong, or a new certificate was installed before it became valid.",
-        "Check the server's clock (NTP), and install a certificate that is already valid."),
-    ("TLS connection", "cert_self_signed"): (
-        "The certificate was signed by the server itself, not by a certificate authority browsers trust.",
-        "Browsers block the site, and anyone on the network path can present a self-signed certificate of "
-        "their own — visitors who click through cannot tell it from the real one.",
-        "Install a certificate from a public certificate authority; Let's Encrypt issues them free."),
-    ("TLS connection", "cert_untrusted"): (
-        "The certificate does not chain to a certificate authority browsers trust. Usually the server leaves "
-        "out its intermediate certificate, or the certificate comes from a private CA.",
-        "Browsers, apps and scripts that can't complete the chain refuse to connect, so visitors see a warning in place of your site. Some browsers fill in a missing intermediate certificate themselves, which can hide the problem from you.",
-        "Configure the server to send the full chain (certificate plus intermediates). Replace a certificate "
-        "from a private CA with one from a public CA."),
-    ("TLS connection", "cert_error"): (
-        "The site's TLS certificate failed verification.",
-        _CERT_BLOCKED,
-        "Check the certificate and its chain (SSL Labs shows exactly what fails), then install a valid "
-        "certificate from a public CA with its intermediates."),
-    ("Certificate name match", "other_form_only"): (
-        "The certificate must list every name the site answers on. This one lists the other form of the "
-        "name, www or bare, but not the one the visitor asked for.",
-        "Chrome and Firefox hide this error. When a certificate covers only the other form of the name, they "
-        "switch to it without telling the visitor. They added that as a workaround for sites that put only one "
-        "of the two names on their certificate, usually when they first set up HTTPS. Everything that isn't a "
-        "browser still gets a certificate error: curl, scripts, API and webhook clients, link checkers, email "
-        "security scanners and many apps.",
-        "Reissue the certificate with both the bare name and the www name."),
-    ("TLS connection", "no_tls"): (
-        "The server does not complete an HTTPS (TLS) connection on port 443.",
-        # 3.5.72: true whether or not the site still answers over plain HTTP.
-        "If the site still answers over plain HTTP, every page, password and cookie travels readable and "
-        "changeable by anyone on the network path, and browsers mark it Not Secure. If it doesn't, visitors "
-        "can't reach it at all.",
-        "Enable HTTPS on port 443 with a certificate from a public CA, then redirect HTTP to HTTPS."),
-    # 3.5.72
-    # 3.5.86
-    ("TLS connection", "other_form_works"): (
-        "HTTPS fails on this name, while the other form of your domain (with or without www) serves your site.",
-        "Visitors who type this form, or follow a link that uses it, get a browser error instead of your site. "
-        "Usually this name's DNS points at a server or service that isn't set up for it.",
-        "Serve this name from the same place as the one that works: point its DNS there (an ALIAS, ANAME or "
-        "flattened CNAME at the bare domain), and have that service redirect it, with a certificate that covers "
-        "both names. If this name is meant to point where it does, add a certificate and a site for it on that "
-        "server."),
-    # 3.5.88
-    ("TLS connection", "intermittent"): (
-        "HTTPS to this name failed on both of the TLS check's tries, while another request during the same audit "
-        "reached it over HTTPS.",
-        "Your site answers some HTTPS connections and refuses or drops others, so some visitors get an error "
-        "instead of your site, and reloading may or may not help. The usual causes are an overloaded server, a "
-        "firewall or DDoS protection that limits connections from one address, or one of several servers behind "
-        "the name that is down.",
-        "Check the server's and any firewall's logs for refused or reset connections, and whether every server "
-        "behind this name serves HTTPS. If a firewall limits connections per address, raise the limit."),
-    ("TLS connection", "handshake_refused"): (
-        "Your server answers on port 443 but refuses the HTTPS handshake.",
-        "Browsers show an error instead of your site. A server or CDN usually refuses the handshake this way when "
-        "it has no certificate or site set up for the name it was asked for.",
-        "Set up a certificate for this name on the server or CDN that answers for it, then redirect HTTP to "
-        "HTTPS."),
 }
 
 # 3.6.0: the declared checks' topics, standards and explanations (checks/).

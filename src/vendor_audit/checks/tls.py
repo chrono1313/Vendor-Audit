@@ -1,0 +1,588 @@
+"""The TLS checks (3.6.3). See checks/__init__.py for what a declaration holds."""
+from . import Critical, High, Info, Low, Medium, Pass, check
+
+
+@check("TLS connection", category="TLS", topic="tls", standard="RFC 8446", rank=15)  # rank: TLS broken = users can't reach site safely
+class TlsConnection:
+    outcomes = {
+        "ok": Pass("HTTPS connection works, with a valid certificate"),
+        "cert_expired": Critical("Your TLS certificate has expired — browsers block your site with a "
+                                 "full-page warning",
+                                 what="The site's TLS certificate has passed its expiry date.",
+                                 why="Browsers show a full-page warning and most visitors cannot "
+                                     "continue. Visitors who click through, and apps and scripts that "
+                                     "skip the check, lose the protection a certificate gives against "
+                                     "someone on the network impersonating the site.",
+                                 fix="Renew the certificate and install it together with its intermediate "
+                                     "certificate. Automate renewal (ACME, for example Let's Encrypt or "
+                                     "the CDN's managed certificates) so it can't lapse again."),
+        "cert_not_yet_valid": Critical("Your TLS certificate isn't valid yet — browsers block your site "
+                                       "with a full-page warning",
+                                       what="The certificate's start date is still in the future.",
+                                       why="Browsers show a full-page warning and most visitors cannot "
+                                           "continue. Visitors who click through, and apps and scripts "
+                                           "that skip the check, lose the protection a certificate gives "
+                                           "against someone on the network impersonating the site. "
+                                           "Usually the server's clock is wrong, or a new certificate was "
+                                           "installed before it became valid.",
+                                       fix="Check the server's clock (NTP), and install a certificate "
+                                           "that is already valid."),
+        "cert_self_signed": Critical("Your TLS certificate is self-signed — browsers block your site, and "
+                                     "visitors can't tell it from an impostor's",
+                                     what="The certificate was signed by the server itself, not by a "
+                                          "certificate authority browsers trust.",
+                                     why="Browsers block the site, and anyone on the network path can "
+                                         "present a self-signed certificate of their own — visitors who "
+                                         "click through cannot tell it from the real one.",
+                                     fix="Install a certificate from a public certificate authority; "
+                                         "Let's Encrypt issues them free."),
+        "cert_untrusted": Critical("Your TLS certificate doesn't chain to a trusted authority — browsers "
+                                   "and apps refuse to connect to your site",
+                                   what="The certificate does not chain to a certificate authority "
+                                        "browsers trust. Usually the server leaves out its intermediate "
+                                        "certificate, or the certificate comes from a private CA.",
+                                   why="Browsers, apps and scripts that can't complete the chain refuse "
+                                       "to connect, so visitors see a warning in place of your site. Some "
+                                       "browsers fill in a missing intermediate certificate themselves, "
+                                       "which can hide the problem from you.",
+                                   fix="Configure the server to send the full chain (certificate plus "
+                                       "intermediates). Replace a certificate from a private CA with one "
+                                       "from a public CA."),
+        "cert_error": Critical("Your TLS certificate failed verification — browsers block your site with "
+                               "a full-page warning",
+                               what="The site's TLS certificate failed verification.",
+                               why="Browsers show a full-page warning and most visitors cannot continue. "
+                                   "Visitors who click through, and apps and scripts that skip the check, "
+                                   "lose the protection a certificate gives against someone on the "
+                                   "network impersonating the site.",
+                               fix="Check the certificate and its chain (SSL Labs shows exactly what "
+                                   "fails), then install a valid certificate from a public CA with its "
+                                   "intermediates."),
+        "other_form_works": High("HTTPS fails on this name, but the other form (with or without www) "
+                                 "works — visitors who type this one get an error instead of your site",
+                                 what="HTTPS fails on this name, while the other form of your domain "
+                                      "(with or without www) serves your site.",
+                                 why="Visitors who type this form, or follow a link that uses it, get a "
+                                     "browser error instead of your site. Usually this name's DNS points "
+                                     "at a server or service that isn't set up for it.",
+                                 fix="Serve this name from the same place as the one that works: point "
+                                     "its DNS there (an ALIAS, ANAME or flattened CNAME at the bare "
+                                     "domain), and have that service redirect it, with a certificate that "
+                                     "covers both names. If this name is meant to point where it does, "
+                                     "add a certificate and a site for it on that server."),
+        "intermittent": High("HTTPS to your site failed on both tries, but another connection during this "
+                             "audit got through — some visitors can't reach your site securely",
+                             what="HTTPS to this name failed on both of the TLS check's tries, while "
+                                  "another request during the same audit reached it over HTTPS.",
+                             why="Your site answers some HTTPS connections and refuses or drops others, "
+                                 "so some visitors get an error instead of your site, and reloading may "
+                                 "or may not help. The usual causes are an overloaded server, a firewall "
+                                 "or DDoS protection that limits connections from one address, or one of "
+                                 "several servers behind the name that is down.",
+                             fix="Check the server's and any firewall's logs for refused or reset "
+                                 "connections, and whether every server behind this name serves HTTPS. If "
+                                 "a firewall limits connections per address, raise the limit."),
+        "handshake_refused": Critical("Your server refuses HTTPS connections — it answers on port 443 but "
+                                      "has no certificate or site set up for this name",
+                                      what="Your server answers on port 443 but refuses the HTTPS "
+                                           "handshake.",
+                                      why="Browsers show an error instead of your site. A server or CDN "
+                                          "usually refuses the handshake this way when it has no "
+                                          "certificate or site set up for the name it was asked for.",
+                                      fix="Set up a certificate for this name on the server or CDN that "
+                                          "answers for it, then redirect HTTP to HTTPS."),
+        "no_tls": Critical("No HTTPS — the TLS connection to your site failed, so pages, passwords and "
+                           "cookies travel unprotected",
+                           what="The server does not complete an HTTPS (TLS) connection on port 443.",
+                           why="If the site still answers over plain HTTP, every page, password and "
+                               "cookie travels readable and changeable by anyone on the network path, and "
+                               "browsers mark it Not Secure. If it doesn't, visitors can't reach it at "
+                               "all.",
+                           fix="Enable HTTPS on port 443 with a certificate from a public CA, then "
+                               "redirect HTTP to HTTPS."),
+    }
+
+
+@check("TLS 1.3", category="TLS", topic="tls", standard="RFC 8446", rank=55)
+class Tls13:
+    outcomes = {
+        "negotiated": Pass("TLS 1.3 negotiated"),
+        "tls_1_2": Low("Your site uses TLS 1.2 at best — still secure with good ciphers, but not the "
+                       "current TLS 1.3"),
+        "older": High("Your site negotiates TLS 1.0 or 1.1 — retired versions with known weaknesses (RFC "
+                      "8996), so visitors' traffic is poorly protected"),
+    }
+    what = ("The highest TLS version your site agrees to. TLS 1.3 (RFC 8446) is current; TLS 1.2 is still "
+            "acceptable.")
+    why = ("TLS 1.3 removed the older ciphers and key exchanges with known weaknesses, makes forward "
+           "secrecy mandatory and connects faster, in one round trip. With TLS 1.2 those protections "
+           "depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996).")
+    fix = ("Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (Windows Server 2022 or "
+           "later), Caddy and the major CDNs support it.")
+
+
+@check("Legacy TLS disabled", category="TLS", topic="tls", standard="RFC 8996", rank=20)  # rank: TLS 1.0 / 1.1 still accepted
+class LegacyTlsDisabled:
+    outcomes = {
+        "disabled": Pass("TLS 1.0 and 1.1 refused"),
+        "tls1_1_accepted": High("Your site still accepts TLS 1.1 — retired by RFC 8996, so old clients "
+                                "connect with weak protection, and it fails PCI DSS"),
+        "tls1_0_accepted": High("Your site still accepts TLS 1.0 — retired by RFC 8996, so old clients "
+                                "connect with weak protection, and it fails PCI DSS"),
+        "unprobed": Info("TLS 1.0 and 1.1 couldn't be tested from this system"),
+    }
+    what = "Whether the server still accepts TLS 1.0 or 1.1 when a client asks for them."
+    why = ("Both \"MUST NOT be used\" (RFC 8996), and accepting them fails PCI DSS. Current browsers no "
+           "longer offer them, so the clients still connecting this way are old devices and software, and "
+           "their traffic gets weak protection.")
+    fix = "Set the server's minimum TLS version to 1.2."
+
+
+@check("Forward secrecy", category="TLS", topic="tls", standard="RFC 9325 §4.1", rank=40)
+class ForwardSecrecy:
+    outcomes = {
+        "required": Pass("Forward secrecy required for every connection"),
+        "static_rsa": Medium("Your site accepts static RSA key exchange — anyone who later gets your "
+                             "server's private key can decrypt recorded traffic from those connections"),
+        "null_cipher": High("Your site accepts a NULL cipher — traffic can be sent unencrypted"),
+        "unprobed": Info("Key exchange couldn't be tested from this system"),
+    }
+    what = ("Whether the server accepts TLS 1.2 key exchanges without forward secrecy, or ciphers without "
+            "encryption.")
+    why = ("With static RSA key exchange, anyone who later obtains your server's private key, from a "
+           "breach or an old backup, can decrypt traffic recorded today, including passwords and session "
+           "cookies. RFC 9325 §4.1 says these cipher suites should not be used.")
+    fix = ("Allow only ECDHE (or DHE) key exchange with AES-GCM or ChaCha20-Poly1305 for TLS 1.2, and "
+           "remove NULL ciphers.")
+
+
+@check("DHE key exchange", category="TLS", topic="tls", standard="RFC 9325 §4.5; RFC 7919", rank=41)
+class DheKeyExchange:
+    outcomes = {
+        "none": Pass("DHE key exchange not offered (ECDHE only)"),
+        "strong": Pass("DHE key exchange uses a group of 2048 bits or more"),
+        "weak": Medium("Your server offers DHE key exchange with a group under 2048 bits — weaker than "
+                       "the rest of your TLS (RFC 9325 §4.5)"),
+        "very_weak": High("Your server offers DHE key exchange with a group of 1024 bits or less — an "
+                          "attacker with enough computing power can decrypt connections that use it "
+                          "(Logjam)"),
+    }
+    what = ("Finite-field Diffie-Hellman (DHE) is an older TLS 1.2 key exchange. Its strength depends on "
+            "the size of the group the server sends. This asks the server, in one connection, for a DHE "
+            "cipher suite and reads the group's size; no keys are exchanged.")
+    why = ("RFC 9325 §4.5: \"DH key lengths of at least 2048 bits are REQUIRED.\" Groups of 1024 bits or "
+           "less can be broken by an attacker with nation-state computing power, which then decrypts "
+           "recorded connections that used them (Logjam, 2015). Clients that offer DHE are mostly old "
+           "software.")
+    fix = ("Offer only ECDHE key exchange, as Mozilla's intermediate configuration does, or set a 2048-bit "
+           "or larger group from RFC 7919 (ffdhe2048).")
+
+
+@check("Obsolete ciphers", category="TLS", topic="tls", standard="RFC 7465; RFC 9325 §4.1", rank=22)  # rank: RC4 / 3DES
+class ObsoleteCiphers:
+    outcomes = {
+        "refused": Pass("RC4 and 3DES cipher suites refused"),
+        "3des": Medium("Your site accepts 3DES — 112-bit security, open to the Sweet32 attack on long "
+                       "connections (RFC 9325 §4.1)"),
+        "rc4": High("Your site accepts RC4 — forbidden by RFC 7465, and attacks can recover data from "
+                    "connections that use it"),
+    }
+    what = ("RC4 and 3DES are old ciphers. This asks the server, in one connection each, whether it will "
+            "use either.")
+    why = ("RC4 has practical attacks and RFC 7465 forbids it. 3DES has 64-bit blocks, so the Sweet32 "
+           "attack recovers data from long connections, and it offers 112-bit security, under the 128 bits "
+           "RFC 9325 asks for. No current browser offers either, so the only clients left using them are "
+           "ones an attacker steers there.")
+    fix = ("Remove RC4 and 3DES from the server's cipher list. Mozilla's intermediate configuration is a "
+           "good starting point.")
+
+
+@check("TLS 1.2 CBC ciphers", category="TLS", topic="tls", standard="RFC 9325 §4.2; RFC 7366", rank=69)
+class Tls12CbcCiphers:
+    outcomes = {
+        "aead_only": Pass("CBC cipher suites refused — only AEAD suites (AES-GCM, ChaCha20-Poly1305) are "
+                          "accepted"),
+        "cbc": Low("Your site accepts CBC cipher suites — open to padding-oracle attacks; RFC 9325 §4.2 "
+                   "says not to use them without encrypt-then-MAC"),
+    }
+    what = ("CBC cipher suites encrypt and then authenticate in a way that has allowed padding-oracle "
+            "attacks (Lucky 13 and its successors). AEAD suites, AES-GCM and ChaCha20-Poly1305, do both at "
+            "once. This asks, in one connection, whether the server accepts a CBC suite in TLS 1.2.")
+    why = ("RFC 9325 §4.2 says not to use CBC suites unless encrypt-then-MAC is negotiated, and Mozilla's "
+           "intermediate configuration leaves them out. Every browser released since 2016 supports AEAD "
+           "suites. TLS 1.3 has only AEAD suites, so this concerns TLS 1.2 connections.")
+    fix = ("Offer only ECDHE suites with AES-GCM or ChaCha20-Poly1305 in TLS 1.2, as in Mozilla's "
+           "intermediate configuration.")
+
+
+@check("Post-quantum key exchange", category="TLS", topic="tls",
+       standard="RFC 10024; NIST FIPS 203", rank=113)
+class PostQuantumKeyExchange:
+    outcomes = {
+        "offered": Pass("Hybrid post-quantum key exchange (ML-KEM, RFC 10024) offered"),
+        "not_offered": Low("No post-quantum key exchange — traffic recorded today can be decrypted once "
+                           "its key exchange is broken"),
+        "not_offered_p256": Low("No post-quantum key exchange, and your server picks P-256, which has a "
+                                "newly reported weakness — traffic recorded today can be decrypted once "
+                                "its key exchange is broken",
+                                what="Your server doesn't offer hybrid post-quantum key exchange, and "
+                                     "when offered P-384, X25519 and P-256, in the order Firefox now "
+                                     "uses, it picks P-256.",
+                                why="If P-256's newly reported weakness can be exploited, traffic "
+                                    "recorded today can be decrypted, including passwords and session "
+                                    "cookies. P-256 was approved by NIST until 2035 (NIST IR 8547). In "
+                                    "December 2026 it was dropped on months' notice: the NSA told U.S. "
+                                    "national security systems to stop using every elliptic curve except "
+                                    "P-384 and P-521, after AI companies disclosed \"discoveries that "
+                                    "impact the security of some cryptography currently in use\"; Chrome "
+                                    "set a date to stop trusting P-256 certificate authorities, citing "
+                                    "\"emerging attacks\"; and Mozilla said it is evaluating ways to move "
+                                    "away from \"weaker cryptosystems like P-256\". The weakness hasn't "
+                                    "been published, so how hard it is to exploit isn't known.",
+                                fix="Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where "
+                                    "that isn't available, make P-384 the server's first choice."),
+        "not_offered_x25519": Low("No post-quantum key exchange, and your server picks X25519 over P-384 "
+                                  "— the NSA's December 2026 advisory leaves X25519 out, and Firefox now "
+                                  "prefers P-384 when hybrid key exchange isn't available",
+                                  what="Your server doesn't offer hybrid post-quantum key exchange, and "
+                                       "when offered P-384, X25519 and P-256, in the order Firefox now "
+                                       "uses, it picks X25519.",
+                                  why="Traffic recorded today can be decrypted once its key exchange is "
+                                      "broken. The NSA's December 2026 advisory asks for P-384 or P-521 "
+                                      "among the classic curves, leaving X25519 out, and Firefox now "
+                                      "prefers P-384 when hybrid key exchange isn't available.",
+                                  fix="Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where "
+                                      "that isn't available, make P-384 the server's first choice."),
+    }
+    what = ("Hybrid key exchange (X25519MLKEM768, RFC 10024) combines classic elliptic-curve key agreement "
+            "with ML-KEM, a post-quantum algorithm (NIST FIPS 203). This asks, in one connection, whether "
+            "the server offers it in TLS 1.3.")
+    why = ("Traffic recorded today can be decrypted later, once its key exchange is broken: by a large "
+           "quantum computer, or by an advance against elliptic curves. Hybrid key exchange protects it "
+           "now, and stays as strong as today's key exchange if ML-KEM is ever broken. Current Chrome, "
+           "Firefox and Safari offer it by default, and OpenSSL 3.5 supports it.")
+    fix = ("Upgrade to a TLS library that supports it (OpenSSL 3.5 or later, BoringSSL, recent Go and "
+           "Java), or enable it at the CDN. Most turn it on by default.")
+
+
+@check("Secure renegotiation", category="TLS", topic="tls", standard="RFC 5746", rank=60)
+class SecureRenegotiation:
+    outcomes = {
+        "secure": Pass("Your server supports secure renegotiation in TLS 1.2"),
+        "insecure": Medium("Your server doesn't confirm secure renegotiation in TLS 1.2 — an attacker in "
+                           "the network path may be able to inject data into your visitors' connections"),
+    }
+    what = ("Whether the server confirms secure renegotiation (RFC 5746) when a client connects with TLS "
+            "1.2.")
+    why = ("Servers without it can be open to a 2009 attack (CVE-2009-3555) that lets someone in the "
+           "network path add their own data to the start of a visitor's connection, such as a request sent "
+           "with the visitor's cookies. Every TLS library has supported the fix since 2010, so a server "
+           "without it runs very old software.")
+    fix = ("Update the server's TLS library, or the load balancer or appliance in front of it. TLS 1.3 has "
+           "no renegotiation, so connections that use it aren't affected.")
+
+
+@check("Certificate lifetime", category="TLS", topic="tls", standard="CA/B Forum BR", rank=47)
+class CertificateLifetime:
+    outcomes = {
+        "short_lived": Pass("Certificate auto-renewed (short-lived)"),
+        "long_lived": Medium("Your TLS certificate is valid for more than 91 days — usually a sign of "
+                             "manual renewal, which the shrinking maximum lifetime will make hard to keep "
+                             "up"),
+    }
+    what = "How long the site's TLS certificate is valid, from issue to expiry."
+    why = ("A long-lived certificate usually means renewal is done by hand, and a stolen key stays useful "
+           "for longer. The maximum lifetime public CAs may issue drops to 100 days on March 15, 2027 and "
+           "to 47 days on March 15, 2029 (CA/Browser Forum Ballot SC081v3), so manual renewal will soon "
+           "mean doing it every few weeks, and one missed renewal makes browsers block your site.")
+    fix = ("Issue certificates through an automated client (ACME) with a lifetime of 90 days or less, or "
+           "put your site behind a CDN or managed hosting provider that issues and renews certificates for "
+           "you. If one already serves your site, switch to its managed certificates instead of one you "
+           "uploaded.")
+
+
+@check("Certificate renewal", category="TLS", topic="tls", standard="CA/B Forum BR", rank=47)  # rank: about to lapse — same tier as lifetime
+class CertificateRenewal:
+    outcomes = {
+        "on_schedule": Pass("Certificate renewed on schedule"),
+        "overdue": Medium("Your certificate has under 10% of its lifetime left — renewal looks overdue, "
+                          "and if it expires, browsers block your site"),
+    }
+    what = "How much of the certificate's lifetime is left."
+    why = ("Automated renewal replaces a certificate well before it expires. One that is nearly spent "
+           "suggests renewal is manual or has failed, and once it expires, browsers block your site with a "
+           "full-page warning.")
+    fix = ("Renew the certificate now, then automate renewal so it happens well before expiry, or put your "
+           "site behind a CDN or managed hosting provider that renews certificates for you.")
+
+
+@check("Certificate name match", category="TLS", topic="tls", standard="RFC 9110 §4.3", rank=16)
+class CertificateNameMatch:
+    outcomes = {
+        "match": Pass("Certificate name matches your domain"),
+        "other_form_only": High("Your certificate is missing the bare or www name — browsers hide the "
+                                "error, but apps, scripts and email scanners fail",
+                                what="The certificate must list every name the site answers on. This one "
+                                     "lists the other form of the name, www or bare, but not the one the "
+                                     "visitor asked for.",
+                                why="Chrome and Firefox hide this error. When a certificate covers only "
+                                    "the other form of the name, they switch to it without telling the "
+                                    "visitor. They added that as a workaround for sites that put only one "
+                                    "of the two names on their certificate, usually when they first set "
+                                    "up HTTPS. Everything that isn't a browser still gets a certificate "
+                                    "error: curl, scripts, API and webhook clients, link checkers, email "
+                                    "security scanners and many apps.",
+                                fix="Reissue the certificate with both the bare name and the www name."),
+        "no_match": Critical("Your TLS certificate doesn't cover your domain — browsers block your site "
+                             "with a full-page warning"),
+    }
+    what = "The certificate must list the name the visitor asked for."
+    why = ("When it doesn't, browsers show a full-page warning in place of your site, and apps and scripts "
+           "refuse to connect, unless the certificate covers the other form of the name (www or bare), "
+           "which browsers quietly accept.")
+    fix = "Reissue the certificate with every name the site answers on."
+
+
+@check("Cert covers www variant", category="TLS", topic="tls", standard="RFC 9110 §4.3", rank=46)
+class CertCoversWwwVariant:
+    outcomes = {
+        "covers": Pass("Certificate covers both your bare and www names"),
+        "missing_variant": Medium("Your certificate doesn't cover the other form of your name (www or "
+                                  "bare) — visitors who type that form get a certificate warning before "
+                                  "any redirect"),
+    }
+    what = "The certificate should cover both the bare domain and its www form."
+    why = ("A visitor who types the form that isn't covered gets a certificate warning before your "
+           "redirect can run, because the encrypted connection is set up first.")
+    fix = "Reissue the certificate with both names."
+
+
+@check("Cert chain completeness", category="TLS", topic="tls", standard="RFC 8446 §4.4.2", rank=45)
+class CertChainCompleteness:
+    outcomes = {
+        "complete": Pass("Server sends the complete certificate chain"),
+        "incomplete": Medium("Your server doesn't send its intermediate certificate — browsers usually "
+                             "recover, but apps, scripts and some devices fail to connect"),
+    }
+    what = ("The server should send its certificate together with the intermediate certificates that link "
+            "it to a trusted root.")
+    why = ("Browsers usually fetch or remember a missing intermediate, so your site looks fine in them, "
+           "but apps, scripts, API clients and some devices can't, and refuse to connect. RFC 8446 §4.4.2 "
+           "has the server send the chain itself.")
+    fix = "Install the full chain file from the certificate authority, not only the site's own certificate."
+
+
+@check("Certificate key size", category="TLS", topic="tls", standard="CA/B Forum BR §6.1.5", rank=45)
+class CertificateKeySize:
+    outcomes = {
+        "strong": Pass("Certificate key is strong enough (RSA 2048-bit or larger, or EC P-384 or larger)"),
+        "weak_key": High("Your certificate's key is too short (under 2048-bit RSA or 256-bit EC) — an "
+                         "attacker who factors it can impersonate your site"),
+        "p256": Low("Your certificate key uses P-256, which has a newly reported weakness — request a "
+                    "P-384 or RSA 3072-bit key at your next renewal",
+                    what="Your certificate's key uses the P-256 elliptic curve. Browsers still accept it, "
+                         "but they and the NSA are moving away from it.",
+                    why="If P-256's newly reported weakness lets someone recover your private key, they "
+                        "can impersonate your site. P-256 was approved by NIST until 2035 (NIST IR 8547). "
+                        "In December 2026 it was dropped on months' notice: the NSA told U.S. national "
+                        "security systems to stop using every elliptic curve except P-384 and P-521, "
+                        "after AI companies disclosed \"discoveries that impact the security of some "
+                        "cryptography currently in use\"; Chrome set a date to stop trusting P-256 "
+                        "certificate authorities, citing \"emerging attacks\"; and Mozilla said it is "
+                        "evaluating ways to move away from \"weaker cryptosystems like P-256\". The "
+                        "weakness hasn't been published, so how hard it is to exploit isn't known.",
+                    fix="Request your next certificate with a P-384 or RSA 3072-bit key. If a provider "
+                        "manages your certificate, check its key setting."),
+    }
+    what = "The size of the certificate's public key."
+    why = ("An attacker who factors a short RSA key can impersonate your site with a certificate browsers "
+           "accept. Public CAs stopped issuing keys under 2048 bits years ago (CA/Browser Forum Baseline "
+           "Requirements §6.1.5), so one usually means a private CA or a very old certificate.")
+    fix = "Issue a new certificate with an ECDSA P-384 key, or an RSA key of 3072 bits or more."
+
+
+@check("Certificate signature", category="TLS", topic="tls", standard="CA/B Forum BR §7.1.3.2", rank=45)
+class CertificateSignature:
+    outcomes = {
+        "strong": Pass("Certificate signature uses a current hash (not SHA-1 or MD5)"),
+        "weak_signature": High("Your certificate is signed with SHA-1 or MD5 — browsers reject it, and "
+                               "such signatures can be forged"),
+    }
+    what = "The hash the certificate authority signed the certificate with."
+    why = ("A SHA-1 or MD5 signature can be forged, and browsers reject both, so visitors see a warning in "
+           "place of your site. Public CAs stopped using them years ago, so one usually means a private CA "
+           "or a very old certificate.")
+    fix = "Get a new certificate from a CA that signs with SHA-256 or stronger."
+
+
+@check("Certificate CA key", category="TLS", topic="tls",
+       standard="Chrome Root Program, December 3, 2026", rank=45)
+class CertificateCaKey:
+    outcomes = {
+        "ok": Pass("No certificate authority in your chain uses a P-256 key"),
+        "p256": High("A certificate authority in your chain uses a P-256 key — Chrome stops trusting "
+                     "these chains on March 15, 2027, and its visitors will see a full-page warning "
+                     "instead of your site"),
+    }
+    what = ("The keys of the certificate authorities (CAs) in your certificate's chain: the intermediate "
+            "that signed your certificate, and the certificates above it. From March 15, 2027, Chrome "
+            "blocks any certificate whose chain includes a CA key on the P-256 elliptic curve.")
+    why = ("After that date, Chrome visitors see a full-page security warning instead of your site, even "
+           "if your certificate hasn't expired. Chrome is moving this fast because of a newly reported "
+           "weakness in P-256. In December 2026 the NSA told U.S. national security systems to stop using "
+           "every elliptic curve except P-384 and P-521, after AI companies disclosed \"discoveries that "
+           "impact the security of some cryptography currently in use\". Mozilla said it is evaluating "
+           "ways to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been published.")
+    fix = ("Before March 15, 2027, get a replacement certificate whose chain has no P-256 CA key, from a "
+           "CA that uses P-384 or RSA. If a CDN or managed hosting provider issues your certificate, check "
+           "whether it has already switched.")
+
+
+@check("Certificate trusted by Chrome", category="TLS", topic="tls",
+       standard="Chrome Root Program Policy", rank=15)
+class CertificateTrustedByChrome:
+    outcomes = {
+        "trusted": Pass("Your certificate chains to a root Chrome trusts for it"),
+        "distrusted": Critical("Your certificate was issued after Chrome stopped trusting its root — "
+                               "Chrome blocks your site"),
+        "not_in_chrome": Critical("Your certificate chains to a root that isn't in the Chrome Root Store "
+                                  "— Chrome blocks your site"),
+    }
+    what = ("Chrome trusts a certificate only when its chain ends at a root in the Chrome Root Store, and "
+            "for some roots only when the certificate was issued before a set date (by its earliest "
+            "Certificate Transparency timestamp). Chrome distrusts a CA this way, or removes its roots, "
+            "after it fails to meet the Chrome Root Program Policy, and phases old roots out the same way. "
+            "This checks your certificate's chain against a copy of the Chrome Root Store that ships with "
+            "Vendor Audit.")
+    why = ("Chrome, Edge and other Chromium browsers show a full-page warning instead of your site. Other "
+           "browsers may still trust it, so it can look fine when you test in one of them.")
+    fix = ("Get a new certificate from a CA that Chrome trusts. If a CDN or hosting provider issues your "
+           "certificate, ask it to reissue from a current root.")
+
+
+@check("Wildcard certificate", category="TLS", topic="tls",
+       standard="NSA, Avoid Dangers of Wildcard TLS Certificates (2021)", rank=112)
+class WildcardCertificate:
+    outcomes = {
+        "names": Pass("Your certificate lists its host names, with no wildcard"),
+        "wildcard": Info("Your certificate is a wildcard (*.) — any server that holds its key can pose as "
+                         "any name under your domain"),
+    }
+    what = "A wildcard certificate (*.example.com) is valid for every name one level under your domain."
+    why = ("Every server that holds the certificate's private key can pose as any of those names, so one "
+           "compromised server, such as a test or marketing site, can impersonate your login or mail "
+           "pages. The NSA advises against wildcards for this reason. They're common and often the "
+           "practical choice, which is why this is Info.")
+    fix = ("Where you can, use certificates that list each host name, issued automatically (ACME), and "
+           "keep wildcard keys on as few servers as possible.")
+
+
+@check("HSTS", category="TLS", topic="hsts", standard="RFC 6797", rank=30)
+class Hsts:
+    outcomes = {
+        "ok_preloaded": Pass("HSTS set, and your domain is on the preload list"),
+        "ok": Pass("HSTS set"),
+        "missing_login": Critical("No HSTS on a page that asks for a password — an attacker on the "
+                                  "network can keep visitors on an unencrypted copy of your site and "
+                                  "capture the passwords they type",
+                                  what="This page has a password field, and your site doesn't send HSTS.",
+                                  why="A visitor's first request often goes over plain HTTP, from a typed "
+                                      "address or an old link. An attacker on the same network (public "
+                                      "Wi-Fi, for example) can answer it, keep the visitor on an "
+                                      "unencrypted copy of your site, and read the password they type "
+                                      "(SSL stripping). HSTS makes browsers use HTTPS from the start.",
+                                  fix="Send Strict-Transport-Security: max-age=31536000; "
+                                      "includeSubDomains on your HTTPS responses."),
+        "missing": High("No HSTS — an attacker on the network can intercept a visitor's first plain-HTTP "
+                        "request and keep them on an unencrypted copy of your site"),
+    }
+
+
+@check("HSTS max-age", category="TLS", topic="hsts", standard="RFC 6797 §6.1.1", rank=32)
+class HstsMaxAge:
+    outcomes = {
+        "long": Pass("HSTS max-age is 180 days or longer"),
+        "short": Low("HSTS max-age is under 180 days — browsers forget it between visits, leaving those "
+                     "visits open to interception"),
+    }
+    what = "max-age tells browsers how many seconds to keep using HTTPS only for the site."
+    why = ("A short value lapses between visits, and the first visit after it lapses can be intercepted "
+           "before the header is seen again. 180 days is the common minimum, and the preload list asks for "
+           "at least a year.")
+    fix = "Set max-age to at least 31536000 (one year); 63072000 (two years) is common."
+
+
+@check("HSTS includeSubDomains", category="TLS", topic="hsts", standard="RFC 6797 §6.1.2", rank=31)
+class HstsIncludesubdomains:
+    outcomes = {
+        "set": Pass("HSTS includeSubDomains set"),
+        "unset": Low("HSTS doesn't include subdomains — an attacker can use a plain-HTTP subdomain to "
+                     "plant cookies for your site, and you can't join the preload list"),
+    }
+    what = "includeSubDomains applies the HSTS policy to every subdomain as well."
+    why = ("Without it, an attacker on the network can use a plain-HTTP subdomain to plant cookies for "
+           "your main site, for example to fix a visitor's session, and your domain can't join the preload "
+           "list.")
+    fix = ("Add includeSubDomains once every subdomain, including internal and legacy names, works over "
+           "HTTPS.")
+
+
+@check("HSTS preload", category="TLS", topic="hsts", standard="hstspreload.org", rank=34)
+class HstsPreload:
+    outcomes = {
+        "pending": Info("HSTS preload submission pending — accepted by hstspreload.org, waiting for the "
+                        "next Chrome release"),
+        "preload_directive": Low("HSTS preload directive set, but your domain hasn't been submitted to "
+                                 "hstspreload.org — first visits aren't protected yet"),
+        "not_preloaded": Low("Your domain isn't on the HSTS preload list — a browser's first visit to "
+                             "your site isn't protected"),
+        "not_ready": Info("Not on the HSTS preload list; your HSTS header needs fixing first"),
+    }
+    what = ("The HSTS preload list is built into Chrome, Firefox, Safari and Edge: a domain on it is "
+            "HTTPS-only from a browser's very first visit.")
+    why = ("Without it, the first visit, and any visit after the HSTS header has expired, can be "
+           "intercepted before the header is ever seen.")
+    fix = ("First make sure every subdomain, including internal and legacy names, works over HTTPS. Then "
+           "send Strict-Transport-Security: max-age=31536000 or more; includeSubDomains; preload, redirect "
+           "http:// to https:// on the same host, and submit at hstspreload.org. Leaving the list takes "
+           "months, so don't submit while any subdomain still needs plain HTTP.")
+
+
+@check("HSTS on www and apex", category="TLS", topic="hsts", standard="RFC 6797 §8.1", rank=34)
+class HstsOnWwwAndApex:
+    outcomes = {
+        "sent": Pass("The other form of your domain (with or without www) sends HSTS too"),
+        "covered": Pass("Your HSTS includeSubDomains covers the www form of your domain"),
+        "missing": Medium("The other form of your domain (with or without www) doesn't send HSTS — "
+                          "visitors who type it can be kept on an unencrypted copy of your site"),
+    }
+    what = ("A browser applies HSTS to the host name that sent the header (RFC 6797 §8.1), and to its "
+            "subdomains only with includeSubDomains. So yourdomain.com and www.yourdomain.com each need "
+            "it, on their first HTTPS response, even when that response is a redirect to the other.")
+    why = ("A visitor who types the form that doesn't send HSTS, or follows an old link to it, gets no "
+           "protection on that name: their first plain-HTTP request can be intercepted on the network and "
+           "they can be kept on an unencrypted copy of your site.")
+    fix = ("Send the same Strict-Transport-Security header from both forms, including on the redirect from "
+           "one to the other. Adding includeSubDomains on the bare domain also covers www, once a visitor "
+           "has been there.")
+
+
+@check("SSL Labs grade", category="TLS", topic="tls", standard="SSL Labs", rank=54)
+class SslLabsGrade:
+    outcomes = {
+        "A+": Pass("SSL Labs grade: A+"),
+        "A": Pass("SSL Labs grade: A"),
+        "A-": Low("SSL Labs grade: A-"),
+        "B": Low("SSL Labs grade: B"),
+        "C": Medium("SSL Labs grade: C"),
+        "D": High("SSL Labs grade: D"),
+        "E": High("SSL Labs grade: E"),
+        "F": Critical("SSL Labs grade: F"),
+        "M": Critical("SSL Labs grade: M (certificate name mismatch)"),
+        "T": Critical("SSL Labs grade: T (certificate not trusted)"),
+    }
+    what = "Qualys SSL Labs grades a server's TLS setup from A+ to F."
+    why = ("The grade reflects protocol versions, cipher suites and known weaknesses that this audit does "
+           "not test one by one.")
+    fix = ("Open the SSL Labs report and work through the items it lists, starting with anything that caps "
+           "the grade.")
