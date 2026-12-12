@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.7.4"
+__version__ = "3.7.5"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3809,13 +3809,14 @@ def _render_server_disclosure_section(data):
     # Server clock
     clock = r.get("clock", {}) or {}
     skew = clock.get("skew_seconds")
-    if clock.get("outcome") == "in_sync":
+    clock_o = _decided("Server clock accuracy", lambda: clock.get("outcome"))                 # 3.7.5
+    if clock_o == "in_sync":
         parts.append(_status("pass",
             f"Server clock in sync with UTC (skew: {skew:+.0f}s)", check="Server clock accuracy"))
-    elif clock.get("outcome") == "minor_skew":
+    elif clock_o == "minor_skew":
         parts.append(_status("warn",
             f"Server clock skew: {skew:+.0f}s — small but noticeable", check="Server clock accuracy"))
-    elif clock.get("outcome") == "bad_skew":
+    elif clock_o == "bad_skew":
         parts.append(_status("fail",
             f"Server clock skew: {skew:+.0f}s — can break sign-ins (OAuth, SAML), certificate checks and log matching",
             check="Server clock accuracy"))
@@ -4077,7 +4078,7 @@ def _render_browser_security_headers_section(data):
                 "CSP script-src: wildcard or whole scheme — scripts from almost anywhere can run, so it gives little "
                 "protection", check="CSP script-src safety"))
 
-        oso = csp_a.get("object_src_outcome")
+        oso = _decided("CSP object-src", lambda: csp_a.get("object_src_outcome"))           # 3.7.5
         if oso == "none_or_self":
             parts.append(_status("pass",
                 "CSP object-src restricted ('none' or 'self')", check="CSP object-src"))
@@ -4091,7 +4092,7 @@ def _render_browser_security_headers_section(data):
                 "object-src 'none')",
                 check="CSP object-src"))
 
-        buo = csp_a.get("base_uri_outcome")
+        buo = _decided("CSP base-uri", lambda: csp_a.get("base_uri_outcome"))               # 3.7.5
         if buo == "set":
             parts.append(_status("pass",
                 "CSP base-uri restricted (prevents <base> hijack)", check="CSP base-uri"))
@@ -4099,7 +4100,8 @@ def _render_browser_security_headers_section(data):
             parts.append(_status("warn",
                 "CSP base-uri missing — an injected <base> tag can make your page load its scripts from an attacker's "
                 "server", check="CSP base-uri"))
-        line = _rubric_status("CSP form-action", csp_a.get("form_action_outcome"))      # 3.5.90
+        line = _rubric_status("CSP form-action", _decided("CSP form-action",
+                                                          lambda: csp_a.get("form_action_outcome")))   # 3.5.90
         if line:
             parts.append(line)
         line = _rubric_status("CSP Trusted Types", csp_a.get("trusted_types_outcome"))  # 3.5.93
@@ -4109,7 +4111,7 @@ def _render_browser_security_headers_section(data):
             parts.append(_status("info", f"{csp_a['policies']} policies in the Content-Security-Policy header — "
                                  "browsers enforce each, so each is judged on its own"))
         from .audit_checks import csp_delivery_outcome
-        if csp_delivery_outcome(data.results) == "header":
+        if _decided("CSP delivery", lambda: csp_delivery_outcome(data.results)) == "header":   # 3.7.5
             parts.append(_rubric_status("CSP delivery", "header"))
 
         fao     = csp_a.get("frame_ancestors_outcome")
@@ -4164,7 +4166,8 @@ def _render_browser_security_headers_section(data):
 
     # X-Content-Type-Options
     xcto = srv.get("x_content_type")
-    if xcto and xcto.lower() == "nosniff":
+    if _decided("X-Content-Type-Options",
+                lambda: "nosniff" if xcto and xcto.lower() == "nosniff" else "missing") == "nosniff":   # 3.7.5
         parts.append(_status("pass", "X-Content-Type-Options: nosniff", check="X-Content-Type-Options"))
     elif xcto:
         parts.append(_status("warn",
@@ -4174,7 +4177,7 @@ def _render_browser_security_headers_section(data):
                              "uploaded to your site as a script", check="X-Content-Type-Options"))
     # 3.5.62: the page's character encoding (WHATWG HTML §4.2.5.4).
     from .audit_checks import charset_outcome
-    cs_o = charset_outcome(srv)
+    cs_o = _decided("Character encoding", lambda: charset_outcome(srv))                       # 3.7.5
     if cs_o == "utf8":
         parts.append(_status("pass", f"Character encoding: UTF-8 (from the {srv.get('charset_source')})",
                              check="Character encoding"))
@@ -4205,7 +4208,7 @@ def _render_browser_security_headers_section(data):
 
     # Permissions-Policy
     pp = srv.get("permissions_policy")
-    if pp:
+    if _decided("Permissions-Policy", lambda: "set" if pp else "missing") == "set":            # 3.7.5
         parts.append(_status("pass", "Permissions-Policy set", check="Permissions-Policy"))
     else:
         parts.append(_status("warn", "Permissions-Policy not set — any script or embedded frame on your pages can ask "
@@ -4214,9 +4217,11 @@ def _render_browser_security_headers_section(data):
     # COOP
     coop     = (srv.get("coop") or "").strip()
     coop_low = coop.lower()
-    if coop_low == "same-origin":
+    coop_o = _decided("Cross-Origin-Opener-Policy", lambda: {"same-origin": "same_origin",       # 3.7.5
+                      "same-origin-allow-popups": "same_origin_allow_popups"}.get(coop_low, "missing"))
+    if coop_o == "same_origin":
         parts.append(_status("pass", f"Cross-Origin-Opener-Policy: {coop}", check="Cross-Origin-Opener-Policy"))
-    elif coop_low == "same-origin-allow-popups":
+    elif coop_o == "same_origin_allow_popups":
         # 3.7.1: rated a pass, so it reads as one (the word was PASS already).
         parts.append(_status("pass",
             f"Cross-Origin-Opener-Policy: {coop} — partial isolation", check="Cross-Origin-Opener-Policy"))
@@ -4230,9 +4235,12 @@ def _render_browser_security_headers_section(data):
     # CORP
     corp     = (srv.get("corp") or "").strip()
     corp_low = corp.lower()
-    if corp_low in ("same-origin", "same-site"):
+    corp_o = _decided("Cross-Origin-Resource-Policy", lambda: "same_origin_or_site"               # 3.7.5
+                      if corp_low in ("same-origin", "same-site") else "cross_origin" if corp_low == "cross-origin"
+                      else "missing")
+    if corp_o == "same_origin_or_site":
         parts.append(_status("pass", f"Cross-Origin-Resource-Policy: {corp}", check="Cross-Origin-Resource-Policy"))
-    elif corp_low == "cross-origin":
+    elif corp_o == "cross_origin":
         parts.append(_status("warn",
             f"Cross-Origin-Resource-Policy: {corp} — any site can load your resources", check="Cross-Origin-Resource-Policy"))
     elif corp:
@@ -4378,18 +4386,23 @@ def _render_security_txt_section(data):
             parts.append(_status("info", f"Policy: {sectxt['policy']}"))
         expires = sectxt.get("expires")
         expired = sectxt.get("expired")
-        if expires and expired is False and sectxt.get("expires_far"):
+        st_o = _decided("security.txt", lambda: (                                                # 3.7.5
+            "expires_far" if expires and expired is False and sectxt.get("expires_far") else
+            "present_with_expiry" if expires and expired is False else
+            "expired" if expires and expired is True else
+            "present_no_expiry" if expires is None else None))
+        if st_o == "expires_far":
             # 3.5.87: RFC 9116 §2.5.5.
             parts.append(_status("info", f"Expires: {expires} — more than a year from now; RFC 9116 recommends "
                                  "under a year, so the contact details are checked again before they go stale "
                                  "(RFC 9116 §2.5.5)", check="security.txt"))
-        elif expires and expired is False:
+        elif st_o == "present_with_expiry":
             parts.append(_status("pass", f"Expires: {expires}", check="security.txt"))
-        elif expires and expired is True:
+        elif st_o == "expired":
             parts.append(_status("fail",
                 f"Expires: {expires} — your security.txt has expired, so researchers may treat you as having no "
                 "security contact (RFC 9116)", check="security.txt"))
-        elif expires is None:
+        elif st_o == "present_no_expiry":
             parts.append(_status("warn",
                 "Expires field missing — required by RFC 9116; tools report the file as invalid", check="security.txt"))
         canon = sectxt.get("canonical") or []
@@ -4441,7 +4454,7 @@ def _render_error_page_section(data):
 
     parts = ["", _heading("DEFAULT ERROR PAGE"), ""]
 
-    epo      = epr.get("outcome")
+    epo      = _decided("Default error page", lambda: epr.get("outcome"))                      # 3.7.5
     detected = epr.get("detected")
     version  = epr.get("version")
     status   = epr.get("status")
@@ -4480,7 +4493,7 @@ def _render_cors_section(data):
 
     parts = ["", _heading("CORS CONFIGURATION"), ""]
 
-    co_outcome = cors.get("outcome")
+    co_outcome = _decided("CORS configuration", lambda: cors.get("outcome"))                   # 3.7.5
     details = cors.get("details") or {}
     if co_outcome == "no_cors":
         parts.append(_status("pass",
@@ -4642,7 +4655,7 @@ def _render_page_analysis_section(data):
         parts.append(_para(para))
         parts.append("")
 
-    sri_outcome = page.get("sri_outcome")
+    sri_outcome = _decided("Subresource Integrity", lambda: page.get("sri_outcome"))           # 3.7.5
     protected   = page.get("sri_protected", 0)
     ext_total   = page.get("sri_external_total", 0)
     if sri_outcome == "no_external_scripts":
@@ -4665,7 +4678,7 @@ def _render_page_analysis_section(data):
                 f"No Subresource Integrity on any of the {ext_total} external resources — whoever can change them on the "
                 "other site can run code on yours", check="Subresource Integrity"))
 
-    mc_outcome = page.get("mixed_outcome")
+    mc_outcome = _decided("Mixed content (in-page)", lambda: page.get("mixed_outcome"))     # 3.7.5
     mc_count   = page.get("mixed_active_count", 0)
     mc_list    = page.get("mixed_active", []) or []
     if mc_outcome == "active":
@@ -4691,7 +4704,7 @@ def _render_page_analysis_section(data):
     # 3.5.35: whether those sites still exist, and known-untrusted CDNs.
     from .audit_checks import script_domains_outcome
     sd = r.get("script_domains") or {}
-    sd_o = script_domains_outcome(sd)
+    sd_o = _decided("Script source domains", lambda: script_domains_outcome(sd))             # 3.7.5
     if sd_o == "untrusted_cdn":
         parts.append(_status("fail", "Scripts from a CDN run by the operator behind the 2024 polyfill.io attack — it can "
                              "serve malware to your visitors",
@@ -4717,7 +4730,7 @@ def _render_page_analysis_section(data):
                                  check="Forms submit over HTTPS"))
     # 3.5.67: password forms sent with GET (CWE-598).
     from .audit_checks import password_form_outcome
-    pfo = password_form_outcome(page.get("a11y") or {})
+    pfo = _decided("Password form method", lambda: password_form_outcome(page.get("a11y") or {}))   # 3.7.5
     if pfo == "get":
         pw = [f for f in (page.get("a11y") or {}).get("password_forms") or []
               if f.get("method") in (None, "get") and not f.get("post_button")]
@@ -4733,10 +4746,12 @@ def _render_page_analysis_section(data):
     a11y = page.get("a11y") or {}
     sm = r.get("source_maps") or {}
     for label, outcome, sub in (
-            ("Password paste allowed", paste_outcome(a11y), a11y.get("paste_blocked") or None),
-            ("Source maps", source_map_outcome(sm),
+            ("Password paste allowed", _decided("Password paste allowed", lambda: paste_outcome(a11y)),
+             a11y.get("paste_blocked") or None),
+            ("Source maps", _decided("Source maps", lambda: source_map_outcome(sm)),
              [f'{m["script"]} → {m["map"]}' for m in sm.get("maps") or []][:5] or None),
-            ("CSP delivery", csp_delivery_outcome(r) if csp_delivery_outcome(r) == "meta_only" else None, None)):
+            ("CSP delivery", "meta_only" if _decided("CSP delivery", lambda: csp_delivery_outcome(r)) == "meta_only"
+             else None, None)):
         line = _rubric_status(label, outcome, sub_lines=sub)
         if line:
             parts.append(line)
@@ -4981,7 +4996,8 @@ def _mail_server_lines(data, prefix):
     lines = []
     enforcing = mta_sts_enforcing({"mta_sts": r.get(f"{prefix}mta_sts"),
                                    "mta_sts_policy": r.get(f"{prefix}mta_sts_policy")})
-    mo = _mail_cert_outcome(starttls, r.get(f"{prefix}dane") or {}, enforcing)
+    mo = _decided(chk + "Mail server certificates",
+                  lambda: _mail_cert_outcome(starttls, r.get(f"{prefix}dane") or {}, enforcing))       # 3.7.5
     if mo:
         bad = [f"{h}: {x.get('cert_verify_reason') or 'did not validate'}"
                for h, x in (starttls.get("results") or {}).items()
@@ -5002,16 +5018,20 @@ def _mail_server_lines(data, prefix):
     weak_keys = [f"{h}: {x.get('cert_key_type')} {x.get('cert_key_bits')}-bit, {x.get('cert_sig_alg')}"
                  for h, x in (starttls.get("results") or {}).items() if (x or {}).get("cert_key_type")]
     for label, outcome, sub in (
-            ("Mail server certificate key", mail_cert_key_outcome(starttls),
-             weak_keys if mail_cert_key_outcome(starttls) not in (None, "strong") else None),
-            ("Mail server legacy TLS", None if prefix else mail_weak_tls_outcome(r.get("mx_weak_tls")),
+            ("Mail server certificate key", (key_o := _decided(chk + "Mail server certificate key",
+                                                               lambda: mail_cert_key_outcome(starttls))),
+             weak_keys if key_o not in (None, "strong") else None),
+            ("Mail server legacy TLS", None if prefix else _decided("Mail server legacy TLS",
+                                                                    lambda: mail_weak_tls_outcome(r.get("mx_weak_tls"))),
              [f"{h}: " + ", ".join(w for w, ok in (
                  (f"TLS 1.0/1.1 ({x.get('legacy_version') or 'accepted'})", x.get("legacy") == "accepted"),
                  (x.get("obsolete_suite") or "RC4 or 3DES", x.get("obsolete") == "accepted")) if ok)
               for h, x in ((r.get("mx_weak_tls") or {}).get("results") or {}).items()
               if x.get("legacy") == "accepted" or x.get("obsolete") == "accepted"] or None),
-            ("Mail server software", mail_software_outcome(starttls), info["exchange"] or None),
-            ("Mail server version shown", mail_version_outcome(starttls),
+            ("Mail server software", _decided(chk + "Mail server software", lambda: mail_software_outcome(starttls)),
+             info["exchange"] or None),
+            ("Mail server version shown", _decided(chk + "Mail server version shown",
+                                                   lambda: mail_version_outcome(starttls)),
              [f"{h}: {p} {v}" for h, p, v in info["versions"]] or None)):
         line = _rubric_status(label, outcome, sub_lines=sub, chk=chk)
         if line:
@@ -5022,7 +5042,7 @@ def _mail_server_lines(data, prefix):
 def _mail_login_line(starttls, check="Mail server password login"):
     """3.5.86: whether a mail server offered password login before STARTTLS."""
     from .audit_checks import mail_login_hosts, mail_login_outcome
-    outcome = mail_login_outcome(starttls)
+    outcome = _decided(check, lambda: mail_login_outcome(starttls))                              # 3.7.5
     if outcome == "none":
         return _status("pass", "No mail server offers password login before encryption", check=check)
     if outcome == "before_tls":

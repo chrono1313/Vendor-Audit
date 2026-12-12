@@ -98,8 +98,10 @@ how they are defined and run:
   report line contradicts its check's rating (`render_detail_sections(report,
   disagreements)`). A section picks its line with `_decided(label,
   fallback)`: the rating's outcome, or the fallback's when the check
-  wasn't rated. Converted: Email (3.7.2), DNS and Routing (3.7.3), TLS, HTTP and HSTS (3.7.4). The other sections still branch
-  on the raw results in places, and move one category a release.
+  wasn't rated. Converted: Email (3.7.2), DNS and Routing (3.7.3), TLS, HTTP and HSTS (3.7.4),
+  Website (3.7.5). Lines that only show data, and checks whose section
+  computes the same thing from the same collector field, still read the
+  results directly.
 
 The migration ships in phases, each a normal release. Within a phase, code
 is moved or changed, never both in one step, and old code is deleted only
