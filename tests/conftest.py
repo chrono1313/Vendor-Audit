@@ -13,6 +13,9 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+# 3.9.0: a read of a result field schema.py doesn't declare fails the test.
+os.environ.setdefault("VENDOR_AUDIT_STRICT", "1")
+
 
 @pytest.hookimpl(wrapper=True)
 def pytest_pyfunc_call(pyfuncitem):

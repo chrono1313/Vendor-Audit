@@ -28,6 +28,7 @@ from typing import Any, Callable
 
 from . import audit as _a
 from . import audit_checks
+from . import schema
 
 log = logging.getLogger("vendor_audit.audit")
 
@@ -474,6 +475,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         "elapsed_s": scan_elapsed, "check_timings": check_timings, "deep": deep, "version": _a.__version__,
         "auditor_ipv6": _a.auditor_has_ipv6(), "cache": audit_checks.cache_use(),
     }
+    # 3.9.0: a result that doesn't follow its declaration in schema.py.
+    for problem in schema.problems(results):
+        log.warning("%s: result shape: %s", domain, problem)
     log.info("done %s (%.1fs)", domain, scan_elapsed)
     if partial is not None:
         results["_partial"] = True

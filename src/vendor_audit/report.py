@@ -40,7 +40,9 @@ class Report:
         self.audit_domain    = audit_domain
         self.timestamp       = timestamp
         self.report_version  = report_version or __version__
-        self.results         = results
+        # 3.9.0: in the tests, reading a field no collector declares raises.
+        from .schema import strict
+        self.results         = strict(results)
 
         # Defer import to runtime to avoid a circular dependency at module
         # load time. audit_checks imports nothing from this file, so this
@@ -48,7 +50,7 @@ class Report:
         from .audit_checks import assess_results, severity_counts, RUBRIC
 
         self.rubric   = RUBRIC
-        self.findings = assess_results(results)
+        self.findings = assess_results(self.results)
         self.counts   = severity_counts(self.findings)
         self.issue_count = sum(self.counts[s] for s in ISSUE_SEVERITIES)
         self.verdict  = verdict_for(self.counts)

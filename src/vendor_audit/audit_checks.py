@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.8.3"
+__version__ = "3.9.0"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -4075,15 +4075,10 @@ def _cert_subject_name(der):
 
 
 def _chain_ders(ssock, verified=True):
-    """3.5.65: the certificate chain as DER bytes, leaf first. The public
-    get_verified_chain / get_unverified_chain came in Python 3.13; the
-    _ssl methods behind them exist in 3.10-3.12 too. [] when neither works."""
-    name = "get_verified_chain" if verified else "get_unverified_chain"
+    """3.5.65: the certificate chain as DER bytes, leaf first; [] when it
+    can't be read."""
     try:
-        if hasattr(ssock, name):
-            return list(getattr(ssock, name)() or [])
-        chain = getattr(ssock._sslobj, name)() or []
-        return [c.public_bytes(ssl._ssl.ENCODING_DER) for c in chain]
+        return list((ssock.get_verified_chain() if verified else ssock.get_unverified_chain()) or [])
     except Exception:                   # noqa: BLE001 — no chain is "not read", not a TLS failure
         return []
 
@@ -4519,9 +4514,8 @@ def _check_tls_once(domain, port=443):
       its trust store. If verified > unverified, the server skipped
       intermediates and AIA filled them in; that's the misconfiguration.
 
-      get_verified_chain / get_unverified_chain were added in CPython 3.13
-      (https://docs.python.org/3/library/ssl.html). On older Pythons we
-      report chain_status=unsupported (rubric scores 0/0).
+      chain_status is "unsupported" when either chain can't be read
+      (rubric scores 0/0).
     """
     result = {
         "version":            None,
@@ -4536,7 +4530,7 @@ def _check_tls_once(domain, port=443):
         "cert_issuer":        None,
         "cert_names_match":   None,
         "cert_san_names":     [],
-        # Chain inspection (3.13+ only; 'unsupported' on older Pythons)
+        # Chain inspection ('unsupported' when a chain can't be read)
         "chain_status":       None,    # 'complete' | 'incomplete' | 'unsupported' | None
         "chain_sent_count":   None,    # certs the server actually sent
         "chain_verified_count": None,  # certs OpenSSL needed to reach a trust anchor
@@ -4632,51 +4626,43 @@ def _check_tls_once(domain, port=443):
                     pass
 
                 # ── Chain completeness inspection ────────────────────────
-                # get_verified_chain / get_unverified_chain were added in
-                # 3.13. Feature-detect at call site rather than at import —
-                # the project's runtime constraint is 3.10+ and the methods
-                # come from the SSLSocket instance, not the module.
-                if hasattr(ssock, "get_verified_chain") and hasattr(ssock, "get_unverified_chain"):
-                    try:
-                        sent     = ssock.get_unverified_chain() or []
-                        verified = ssock.get_verified_chain() or []
-                        result["chain_sent_count"]     = len(sent)
-                        result["chain_verified_count"] = len(verified)
-                        # Comparison logic:
-                        #
-                        # OpenSSL's verified chain INCLUDES the trust anchor
-                        # (root). A correctly-configured server does NOT send
-                        # the root — sending it is unnecessary and wasteful.
-                        # So the typical correct case is:
-                        #   sent     = [leaf, intermediate]              (2)
-                        #   verified = [leaf, intermediate, root]        (3)
-                        # Difference of 1 = server omitted the root only =
-                        # complete. Difference of ≥2 = server skipped at
-                        # least one intermediate and OpenSSL had to AIA-fetch
-                        # or pull from its trust store = incomplete.
-                        #
-                        # Edge cases:
-                        #   - Server sends the root too (rare, harmless):
-                        #     sent == verified, both include root → complete.
-                        #   - Server sends MORE than verified needed
-                        #     (cross-signed cert, OpenSSL trusts an
-                        #     intermediate directly): sent > verified →
-                        #     complete (slightly inefficient but not a
-                        #     finding).
-                        #   - Empty chains (shouldn't happen post-handshake):
-                        #     treat as unsupported rather than misclassify.
-                        if not sent or not verified:
-                            result["chain_status"] = "unsupported"
-                        elif len(verified) - len(sent) <= 1:
-                            result["chain_status"] = "complete"
-                        else:
-                            result["chain_status"] = "incomplete"
-                    except (AttributeError, ssl.SSLError):
-                        # Method exists but failed (e.g., handshake state).
-                        # Don't penalise; mark unsupported.
+                try:
+                    sent     = ssock.get_unverified_chain() or []
+                    verified = ssock.get_verified_chain() or []
+                    result["chain_sent_count"]     = len(sent)
+                    result["chain_verified_count"] = len(verified)
+                    # Comparison logic:
+                    #
+                    # OpenSSL's verified chain INCLUDES the trust anchor
+                    # (root). A correctly-configured server does NOT send
+                    # the root — sending it is unnecessary and wasteful.
+                    # So the typical correct case is:
+                    #   sent     = [leaf, intermediate]              (2)
+                    #   verified = [leaf, intermediate, root]        (3)
+                    # Difference of 1 = server omitted the root only =
+                    # complete. Difference of ≥2 = server skipped at
+                    # least one intermediate and OpenSSL had to AIA-fetch
+                    # or pull from its trust store = incomplete.
+                    #
+                    # Edge cases:
+                    #   - Server sends the root too (rare, harmless):
+                    #     sent == verified, both include root → complete.
+                    #   - Server sends MORE than verified needed
+                    #     (cross-signed cert, OpenSSL trusts an
+                    #     intermediate directly): sent > verified →
+                    #     complete (slightly inefficient but not a
+                    #     finding).
+                    #   - Empty chains (shouldn't happen post-handshake):
+                    #     treat as unsupported rather than misclassify.
+                    if not sent or not verified:
                         result["chain_status"] = "unsupported"
-                else:
-                    # Python <3.13 — feature unavailable. Score 0/0.
+                    elif len(verified) - len(sent) <= 1:
+                        result["chain_status"] = "complete"
+                    else:
+                        result["chain_status"] = "incomplete"
+                except (AttributeError, ssl.SSLError):
+                    # Method exists but failed (e.g., handshake state).
+                    # Don't penalise; mark unsupported.
                     result["chain_status"] = "unsupported"
     except ssl.SSLCertVerificationError as e:
         # Port 443 is open, TLS negotiated, but cert failed CA verification
@@ -4714,6 +4700,7 @@ def check_hsts(domain, _cached_response=None):
             hsts = resp.headers.get("Strict-Transport-Security", "")
             if hsts:
                 out["present"] = True
+                out["header"] = hsts        # 3.9.0: the header as sent, for the report and evidence
                 for part in hsts.split(";"):
                     part = part.strip()
                     if part.lower().startswith("max-age="):
@@ -6172,7 +6159,7 @@ def check_server_header(domain, _cached_response=None):
             "kibana_version":      (h.get("kbn-version") or "").strip() or None,
             "grafana_version":     _grafana_version(body),
             "roundcube_version":   _roundcube_version(body),
-            "final_url":           resp.url,
+            "final_url":           str(resp.url),
             # HTTP status of the page the header checks read, and whether
             # a bot defence answered instead of the site (see
             # _bot_defence_kind). assess_results makes the Website findings
@@ -9483,10 +9470,9 @@ def ca_caa_names(tls):
     aki = (tls.get("cert_aki") or "").upper()
     if aki and aki in CAA_IDENTIFIERS["by_ski"]:
         return sets[CAA_IDENTIFIERS["by_ski"][aki]], "key"
-    for name in (tls.get("cert_issuer_cn"), tls.get("cert_issuer")):
-        key = " ".join(str(name or "").split()).lower()
-        if key and key in CAA_IDENTIFIERS["by_name"]:
-            return sets[CAA_IDENTIFIERS["by_name"][key]], "name"
+    key = " ".join(str(tls.get("cert_issuer") or "").split()).lower()
+    if key and key in CAA_IDENTIFIERS["by_name"]:
+        return sets[CAA_IDENTIFIERS["by_name"][key]], "name"
     return None, None
 
 
@@ -9506,7 +9492,7 @@ def _caa_issuer_outcome(caa, tls):
     ca_names, _how = ca_caa_names(tls)
     if not ca_names:
         return None
-    sans = tls.get("cert_sans") or tls.get("cert_san_names") or []
+    sans = tls.get("cert_san_names") or []
     wildcard = any(str(n).startswith("*.") for n in sans)
     values = caa.get("issue_wild") if wildcard and caa.get("issue_wild") else caa.get("issue")
     if values is None:
@@ -10405,7 +10391,7 @@ def caa_issuewild_outcome(caa, tls):
     caa = caa or {}
     if caa.get("error") or not caa.get("present") or not caa.get("issue"):
         return None
-    if caa.get("issuewild"):
+    if caa.get("issue_wild"):           # 3.9.0: was read as "issuewild", which no CAA result has
         return "set"
     if wildcard_cert_outcome(tls or {}) == "wildcard":
         return None                     # wildcards in use: issue already governs them
@@ -12271,6 +12257,8 @@ def assess_results(results):
     (end-of-life names and dates, certificate time left). Outcomes the
     rubric does not list produce no finding.
     """
+    from .schema import strict
+    results = strict(results)           # 3.9.0: tests read only declared fields
     eol_sev = RUBRIC.get("eol_severity") or {}
     # When a bot defence answered instead of the site, the checks that read
     # the home-page response describe that defence's page. A failure there

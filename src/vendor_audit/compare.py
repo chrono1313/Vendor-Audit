@@ -67,7 +67,13 @@ def load_scan(path):
         raise CompareError(f"{path}: not valid JSON ({e})") from None
     if not isinstance(data, dict) or "redirect" not in data:
         raise CompareError(f"{path}: not a Vendor Audit scan (save one with --json)")
-    results = {k: v for k, v in data.items() if k not in ("findings", "summary", "timestamp", "scan")}
+    # 3.9.0: scans carry the schema their results follow; one from a newer
+    # version may hold fields this one doesn't know.
+    from .schema import SCHEMA
+    if isinstance(data.get("schema"), int) and data["schema"] > SCHEMA:
+        raise CompareError(f"{path}: saved by a newer Vendor Audit (result schema {data['schema']}); "
+                           "upgrade to compare it")
+    results = {k: v for k, v in data.items() if k not in ("findings", "summary", "timestamp", "scan", "schema")}
     results["_scan"] = data.get("scan") or {}
     redirect = data.get("redirect") or {}
     original = redirect.get("original") or "?"

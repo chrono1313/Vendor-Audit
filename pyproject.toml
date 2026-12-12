@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vendor-audit"
-version = "3.8.3"
+version = "3.9.0"
 description = "A lightweight, fast, passive best-practice audit for a domain or list of domains."
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 authors = [
     { name = "chrono1313" },
 ]
@@ -31,8 +31,6 @@ classifiers = [
     "Intended Audience :: System Administrators",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Internet :: Name Service (DNS)",
     "Topic :: Security",
@@ -42,7 +40,7 @@ classifiers = [
 # Versions mirror requirements.txt; see that file for rationale.
 dependencies = [
     "dnspython>=2.4",
-    "httpx[http2]>=0.25",
+    "httpx[http2]>=0.26",
     "tldextract>=5.0",
     "idna>=3.7",
 ]

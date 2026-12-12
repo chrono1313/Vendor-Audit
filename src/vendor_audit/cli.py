@@ -78,7 +78,7 @@ Minimum Python version: 3.8+
 """
 from __future__ import annotations
 
-__version__ = "3.8.3"
+__version__ = "3.9.0"
 
 import os
 import sys
@@ -1728,7 +1728,9 @@ PROJECT
             # same severities the reports show.
             results_clean["findings"] = report.findings
             results_clean["summary"] = report.summary()
-            print(json.dumps({"timestamp": timestamp, **results_clean}, indent=2, default=str))
+            # 3.9.0: the result shapes this JSON follows (schema.py).
+            from .schema import SCHEMA
+            print(json.dumps({"schema": SCHEMA, "timestamp": timestamp, **results_clean}, indent=2, default=str))
         else:
             render(report, dns_server=args.dns_server)
 

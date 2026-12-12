@@ -101,9 +101,8 @@ def results(now: datetime | None = None) -> dict:
         # 3.5.65
         "ca_keys": [{"name": "R12", "key": "RSA 2048-bit", "curve": None},
                     {"name": "ISRG Root X1", "key": "RSA 4096-bit", "curve": None}],
-        "cert_issuer": "R12", "cert_sans": [d, f"www.{d}"],
+        "cert_issuer": "R12",
         "cert_aki": "00B529F22D8E6F31E89B4CAD783EFADCE90CD1D2",      # Let's Encrypt R12 (CCADB)
-        "cipher": "TLS_AES_256_GCM_SHA384", "forward_secrecy": True,
         # 3.5.90: the names, and the root for the Chrome Root Store check (ISRG Root X1).
         "cert_san_names": [d, f"www.{d}"],
         "chain_root_sha256": "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6",
@@ -158,7 +157,7 @@ def results(now: datetime | None = None) -> dict:
         # ── DNS ──
         "dnssec": {"tld": {"signed": True, "tld": "example"}, "domain": {"dnskey": False, "ad_flag": False}},
         "caa": {"present": True, "records": ['0 issue "letsencrypt.org"'], "issue": ["letsencrypt.org"],
-                "issuewild": [], "iodef": []},
+                "issue_wild": [], "iodef": []},
         "ns_soa": {"nameservers": _NS, "ns_count": 3,
                    "soa": {"primary": _NS[0], "admin": f"hostmaster.{d}", "serial": serial, "refresh": 7200,
                            "retry": 3600, "expire": 1209600, "minimum": 3600}},

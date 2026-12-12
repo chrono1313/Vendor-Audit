@@ -585,13 +585,13 @@ def _ev_cert_names(G):
                 ("www / apex coverage", {"covers": "both names are on the certificate",
                                          "missing_variant": "one of the two names is missing",
                                          "no_redirect": None}.get(v.get("outcome"), v.get("outcome"))),
-                ("Missing name", v.get("missing")))
+                ("Missing name", ", ".join(v.get("missing") or []) or None))   # 3.9.0: a list, not its repr
             + _list("Names on the certificate", t.get("cert_san_names")))
 
 
 def _ev_chain(G):
     t = G("tls")
-    status = {"unsupported": "not checked (needs Python 3.13 or later on the audit host)"}.get(
+    status = {"unsupported": "not checked (the certificate chain could not be read)"}.get(
         t.get("chain_status"), t.get("chain_status"))
     return _kv(("Chain status", status), ("Certificates sent", t.get("chain_sent_count")),
                ("Certificates in the verified chain", t.get("chain_verified_count")))
@@ -963,7 +963,7 @@ def _ev_caa_issuer(G):
     from .audit_checks import ca_caa_names, _caa_issuer_names
     t, c = G("tls"), G("caa")
     names, how = ca_caa_names(t)
-    sans = t.get("cert_sans") or t.get("cert_san_names") or []
+    sans = t.get("cert_san_names") or []
     wild = any(str(n).startswith("*.") for n in sans) and c.get("issue_wild")
     allowed = _caa_issuer_names(c.get("issue_wild") if wild else c.get("issue") or [])
     return _kv(("Certificate issued by", _t._expand_cert_issuer(t.get("cert_issuer"))),
@@ -1272,7 +1272,7 @@ def _ev_nsec(G):
 def _ev_caa_wild(G):
     c = G("caa")
     return _kv(("issue", ", ".join(c.get("issue") or []) or None),
-               ("issuewild", ", ".join(c.get("issuewild") or []) or "none"))
+               ("issuewild", ", ".join(c.get("issue_wild") or []) or "none"))
 
 
 def _ev_deprecated_headers(G):
@@ -1648,7 +1648,10 @@ def evidence_for(label, results):
         if key == "__all__":                  # 3.5.70: builders that need several results
             return results
         if redirect_target:
-            return results.get(f"redirect_target_{key}") or {}
+            # 3.9.0: a check the redirect target doesn't get (BIMI) has nothing.
+            from .schema import RESULTS
+            k = f"redirect_target_{key}"
+            return (results.get(k) or {}) if k in RESULTS else {}
         return results.get(key) or {}
 
     try:

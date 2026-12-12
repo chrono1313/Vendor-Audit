@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.8.3"
+__version__ = "3.9.0"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -2253,7 +2253,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         # domain has MX — including the missing case (a fail). The DMARC
         # cross-reference calls out the "published but won't render"
         # misconfiguration explicitly.
-        bimi = results.get(f"{prefix}bimi", {}) or {}
+        bimi = {} if prefix else results.get("bimi") or {}     # 3.9.0: the redirect target has no BIMI result
         if not prefix and not bimi.get("error"):
             from .audit_checks import bimi_dmarc_blocker
             blocker = bimi_dmarc_blocker(dmarc)
@@ -3378,9 +3378,9 @@ def _render_tls_section(data):
                 f"Certificate doesn't cover: {', '.join(missing)} — visitors who type that name get a certificate warning "
                 "before your redirect can run", check="Cert covers www variant"))
 
-        # Chain completeness — only emit a row when chain inspection actually
-        # ran (Python 3.13+). On older Pythons (chain_status='unsupported')
-        # stay silent rather than adding a confusing "we couldn't check" line.
+        # Chain completeness — only emit a row when both chains were read.
+        # When either couldn't be (chain_status='unsupported') stay silent
+        # rather than adding a confusing "we couldn't check" line.
         cs = tls.get("chain_status")
         sent = tls.get("chain_sent_count")
         ver_n = tls.get("chain_verified_count")
@@ -3778,9 +3778,9 @@ def _render_hsts_section(data):
         parts.append(_para(f"Preload status: hstspreload.org, {cached_text(hsts['preload_cached_at'], 'checked')}.",
                            4))
 
-    if hsts.get("present") and hsts.get("raw"):
+    if hsts.get("present") and hsts.get("header"):     # 3.9.0: was "raw", which no HSTS result had
         parts.append("")
-        parts.append(_raw_value("Raw header:", hsts["raw"]))
+        parts.append(_raw_value("Raw header:", hsts["header"]))
 
     return "\n".join(parts)
 

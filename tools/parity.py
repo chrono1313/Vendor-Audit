@@ -49,6 +49,10 @@ from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GOLDEN_DIR = os.path.join(ROOT, "tests", "golden")
+# 3.9.0: reports built here read only the result fields schema.py declares;
+# reading another raises (vendor_audit.schema.strict).
+os.environ.setdefault("VENDOR_AUDIT_STRICT", "1")
+
 GOLDEN_NOW = datetime(2026, 12, 12, 0, 0, 0, tzinfo=timezone.utc)
 FIELDS = ("findings", "evidence", "summary", "csv", "md", "html", "terminal", "disagreements")
 _TAG_BREAK = re.compile(r">\s*<")
@@ -220,7 +224,7 @@ def corpus_results(path):
         data, _ = json.JSONDecoder().raw_decode(fh.read())
     domain = os.path.basename(path)[:-len(".json")]
     timestamp = data.pop("timestamp")
-    for k in ("findings", "summary"):
+    for k in ("findings", "summary", "schema"):
         data.pop(k, None)
     scan = data.pop("scan", None) or {}
     results = dict(data)

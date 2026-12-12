@@ -265,7 +265,9 @@ pipx install git+https://github.com/chrono1313/Vendor-Audit.git
 
 Pipx installs the tool into its own isolated virtualenv and puts a `vendor-audit`
 command on your `PATH`, so dependencies don't collide with anything else on
-the system. This is the smoothest path on modern Linux distros.
+the system. This is the smoothest path on modern Linux distros. It needs
+Python 3.14 or later; if pipx's default Python is older, add
+`--python python3.14`.
 
 This installs **the CLI only**. It does not install a web server, does not
 listen on any port, and does not start anything in the background. The
@@ -296,7 +298,7 @@ pipx uninstall vendor-audit
 
 ### From a clone (for development)
 
-Python 3.12 or later. Use this method if you intend to modify the code.
+Python 3.14 or later. Use this method if you intend to modify the code.
 
 ```bash
 git clone https://github.com/chrono1313/Vendor-Audit.git
@@ -323,8 +325,8 @@ python -m pytest
 
 Each test file also runs on its own, without pytest:
 `python3 tests/test_findings.py`. GitHub runs the full suite on every push
-and pull request, on Python 3.12 through 3.14
-(`.github/workflows/tests.yml`), twice over: with the newest release of
+and pull request, on Python 3.14 (`.github/workflows/tests.yml`), twice
+over: with the newest release of
 every dependency, and with each at the minimum `pyproject.toml` allows
 (`tools/min_constraints.py`). The newest-release run also repeats every
 Thursday, so a dependency release that breaks something shows up before
@@ -437,8 +439,10 @@ Three output formats, used independently or together:
   cleanly; suitable for sharing with the vendor's technical team.
 - **JSON** (`--json`) — the raw result of every check, plus `findings`
   (each with its severity, category and sentence) and a `summary` with the
-  counts by severity. The banner goes to stderr, so `--json > scan.json`
-  saves pure JSON, ready for `--compare`.
+  counts by severity. `schema` numbers the shape of the results
+  (`src/vendor_audit/schema.py` declares every field). The banner goes
+  to stderr, so `--json > scan.json` saves pure JSON, ready for
+  `--compare`.
 
 ## End-of-life data
 

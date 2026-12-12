@@ -397,10 +397,10 @@ def test_dns_and_certs():
     check(ac.nsec_outcome({"domain": {"dnskey": True, "nsec3": None}}) == "nsec", "NSEC")
     check(ac.nsec_outcome({"domain": {"dnskey": True, "nsec3": {"iterations": 0}}}) == "nsec3", "NSEC3")
     check(ac.nsec_outcome({"domain": {"dnskey": False}}) is None, "unsigned")
-    caa = {"present": True, "issue": ["letsencrypt.org"], "issuewild": []}
+    caa = {"present": True, "issue": ["letsencrypt.org"], "issue_wild": []}
     check(ac.caa_issuewild_outcome(caa, {"cert_san_names": ["a.example"]}) == "missing", "no issuewild")
     check(ac.caa_issuewild_outcome(caa, {"cert_san_names": ["*.a.example"]}) is None, "wildcards in use")
-    check(ac.caa_issuewild_outcome({**caa, "issuewild": [";"]}, {}) == "set", "issuewild set")
+    check(ac.caa_issuewild_outcome({**caa, "issue_wild": [";"]}, {}) == "set", "issuewild set")
     check(ac.wildcard_cert_outcome({"cert_san_names": ["a.example", "*.a.example"]}) == "wildcard", "wildcard")
 
     d = example.results()

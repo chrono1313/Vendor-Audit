@@ -2,7 +2,7 @@
 """Print a pip constraints file that pins every dependency to its floor.
 
 pyproject.toml lists each dependency with a minimum version only
-("httpx[http2]>=0.25"), so a normal install gets the newest releases. The
+("httpx[http2]>=0.26"), so a normal install gets the newest releases. The
 "oldest" CI job installs with these constraints instead, to check that the
 minimums the package claims still work:
 
@@ -11,7 +11,7 @@ minimums the package claims still work:
 
 Covers the runtime dependencies and the web and dev extras. A dependency
 without a plain ">=" floor is an error, so a new one can't slip past the
-job untested. Standard library only (tomllib, Python 3.11+).
+job untested. Standard library only.
 """
 import re
 import sys

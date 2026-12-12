@@ -1568,7 +1568,7 @@ def test_min_constraints_cover_every_dependency():
     check(not bad, f"every dependency has a plain >= floor: {bad}")
     names = {ln.split("==")[0] for ln in lines}
     check({"dnspython", "httpx", "tldextract", "idna", "fastapi", "pytest"} <= names, f"pins: {lines}")
-    check("httpx==0.25" in lines, "extras are dropped (a constraints file can't hold them)")
+    check("httpx==0.26" in lines, "extras are dropped (a constraints file can't hold them)")
     wf = open(os.path.join(root, ".github", "workflows", "tests.yml"), encoding="utf-8").read()
     check("tools/min_constraints.py" in wf and "schedule:" in wf, "tests.yml runs the oldest job and on a schedule")
 

@@ -90,7 +90,7 @@ how they are defined and run:
   needs, its time budget, its scan mode and whether it also runs on a
   redirect target. Shared inputs (the page, its headers, the CSP, the
   certificate chain) are parsed once.
-- **Typed results** (standard-library dataclasses) with a schema number.
+- **Typed results** with a schema number (3.9.0, "Result shapes" below).
   4.0 doesn't read 3.x result files.
 - **One Report object** that every output reads; nothing downstream
   re-derives a rating. Built once per audit since 3.7.0. Since 3.7.1 a
@@ -248,3 +248,42 @@ checks the results, the partial-audit banner, which checks were timed
 and the waiting page's notes still match. A change meant to alter them
 rewrites the file (`python3 tests/test_scheduler.py --write`) and its
 diff is reviewed before committing.
+
+## Result shapes (from 3.9.0)
+
+`schema.py` declares what every collector returns: one standard-library
+dataclass per result kind, listing its fields and their types
+(`spf` and `redirect_target_spf` share one). Results stay plain dicts, so
+a field that is absent and one that is `None` keep their meanings and
+every reader works as before; the declarations are what results are
+checked against.
+
+- **Writing.** `schema.validate(key, value)` lists a result's problems: a
+  field that isn't declared, or a value of another type (`None` is always
+  allowed). The scheduler logs a warning for each problem in a real
+  audit. `tests/test_schema.py` checks the example results and every test
+  case, so a test case can't set a field no collector returns.
+- **Reading.** With `VENDOR_AUDIT_STRICT=1` (set by `tests/conftest.py`
+  and `tools/parity.py`), the Report and `assess_results` read results
+  through `schema.strict()`, and reading an undeclared field raises
+  `UndeclaredField`. A check or report line that reads a field no
+  collector returns fails its first test.
+- **Stored audits.** `--json` writes `"schema": 1`. `--compare` refuses a
+  scan with a higher number. Raise `SCHEMA` when a field is renamed,
+  removed or changes type.
+- **Adding a field.** Declare it in `schema.py` in the same change that
+  makes the collector return it.
+
+The declarations were generated from the 158-domain corpus and from the
+fields the check functions returned while the test suite ran; they are
+kept by hand from 3.9.0 on. Nested values (a per-host table, a parsed
+policy) are declared as `dict` or `list` and not checked inside.
+
+Turning strict reads on found fields that were read but never returned:
+the CAA wildcard rule read `issuewild` (the result's field is
+`issue_wild`), so a domain with an issuewild record was never rated
+"set"; the HSTS section's raw header and its evidence read fields
+(`raw`, `header`) the HSTS check didn't return, so neither ever showed the
+header; and two readers fell back to an old field name (`cert_sans`).
+Test cases had hidden each of these by setting the field themselves.
+
