@@ -521,8 +521,7 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
         kicker += ' · <span class="flag">deep</span>'
     out.append(f'  <p class="kicker">{kicker}</p>')
     out.append(f'  <h1 class="headline">{_h(_headline(data, domain))}</h1>')
-    out.append(f'  <p class="verdict verdict-{data.worst_severity}">'
-               f'<span class="verdict-dot" aria-hidden="true"></span>{_h(data.verdict)}</p>')
+    # 4.1.1: no verdict line here; the headline and the summary say it.
     if www_fallback:
         fb_host = redirect_envelope.get("www_fallback_host") or audit_domain
         out.append(f'  <p class="redirect-notice">Apex <strong>{_h(domain)}</strong> has no DNS records — '
@@ -541,34 +540,27 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
         summary += f' and {counts["info"]} {"is" if counts["info"] == 1 else "are"} informational'
     out.append(f'  <p class="summary-line">{summary}.</p>')
 
-    # ── Stat cards ──
-    out.append('  <div class="stat-cards">')
-    # 4.1.0: the grade, first, with the findings that set it.
+    # ── Findings: total, ring with the grade under it, counts (4.1.1) ──
+    # The grade and the findings total moved here from their own cards, and
+    # this row now comes before the fact cards.
+    assessed = data.issue_count + counts["pass"]
+    out.append('  <div class="panels">')
+    out.append('    <section class="panel panel-ring" aria-label="Findings">')
+    sub = (f'of {assessed} assessed checks raised a finding' if data.issue_count
+           else f'none of {assessed} assessed checks raised a finding')
+    out.append(f'      <div class="ring-head"><h2 class="panel-title">Findings</h2>'
+               f'<span class="ring-total">{data.issue_count}</span><span class="ring-total-sub">{sub}</span></div>')
     g_sev = data.grade_severity or "pass"
     deep_tag = ' <span class="flag">deep</span>' if deep else ""
-    out.append(f'    <a class="stat-card" href="#checks-{"issues" if data.grade_severity else "pass"}" '
-               f'aria-label="Grade {_h(data.grade)}: {_h(data.grade_reason)}">')
-    out.append(f'      <span class="stat-title">Grade{deep_tag}</span>')
-    out.append(f'      <span class="stat-value grade-{g_sev}">{_h(data.grade)}</span>')
-    out.append(f'      <span class="stat-line">{_h(data.grade_reason)}</span>')
-    if data.grade_checks:
-        out.append(f'      <span class="stat-line">{_h(data.grade_checks_text())}</span>')
-    out.append('    </a>')
-    out.append('    <a class="stat-card" href="#checks-issues">')
-    out.append('      <span class="stat-title">Findings</span>')
-    out.append(f'      <span class="stat-value">{data.issue_count}</span>')
-    chips = [f'<span class="chip-sev sev-{s}"><span class="dot seg-{s}" aria-hidden="true"></span>'
-             f'{_SEV_WORD[s]} <b>{counts[s]}</b></span>' for s in ISSUE_SEVERITIES if counts[s]]
-    out.append('      <span class="stat-chips">' + ("".join(chips) or
-               '<span class="stat-line">Nothing to fix</span>') + '</span>')
-    out.append('    </a>')
-    out.extend(_glance_cards(data, records))
-    out.append('  </div>')
-
-    # ── Ring + findings by severity ──
-    out.append('  <div class="panels">')
-    out.append('    <section class="panel panel-ring" aria-label="Checks passed">')
-    out.append('      ' + _ring_html(counts))
+    why = _h(data.grade_reason) + (f' · {_h(data.grade_checks_text())}' if data.grade_checks else "")
+    out.append('      <div class="ring-col">')
+    out.append('        ' + _ring_html(counts))
+    out.append(f'        <a class="grade" href="#checks-{"issues" if data.grade_severity else "pass"}" '
+               f'aria-label="Grade {_h(data.grade)}: {_h(data.grade_reason)}">'
+               f'<span class="grade-title">Grade{deep_tag}</span>'
+               f'<span class="grade-letter grade-{g_sev}">{_h(data.grade)}</span>'
+               f'<span class="grade-why">{why}</span></a>')
+    out.append('      </div>')
     out.append('      <div class="tiles">')
     for sev in ("pass",) + tuple(ISSUE_SEVERITIES) + ("info",):
         # 3.5.21: no filters beyond Findings / Passed / All.
@@ -597,6 +589,11 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
     out.append('        <div><dt>Informational</dt><dd>Optional or undetermined. Listed, never counted.</dd></div>')
     out.append('      </dl>')
     out.append('    </section>')
+    out.append('  </div>')
+
+    # ── Fact cards ──
+    out.append('  <div class="stat-cards stat-cards-after">')
+    out.extend(_glance_cards(data, records))
     out.append('  </div>')
 
     out.append('</section>')
@@ -1419,16 +1416,11 @@ h1, h2, h3 { text-wrap: balance; }
 }
 .kicker .flag { color: var(--medium); }
 .headline { margin: 0 0 0.5rem; font-size: 1.9rem; line-height: 1.15; letter-spacing: -0.015em; overflow-wrap: anywhere; }
-.verdict { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.6rem; font-weight: 600; }
-.verdict-dot { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--pass); }
-.verdict-critical .verdict-dot { background: var(--critical); }
-.verdict-high .verdict-dot     { background: var(--high); }
-.verdict-medium .verdict-dot   { background: var(--medium); }
-.verdict-low .verdict-dot      { background: var(--low); }
 .summary-line { margin: 0 0 1.3rem; color: var(--muted); max-width: 46rem; }
 .summary-line strong { color: var(--fg); }
 
-.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
+.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
+.stat-cards-after { margin: 0.75rem 0 0; }
 .stat-card, .cat-card, .panel {
   border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface);
 }
@@ -1441,26 +1433,31 @@ h1, h2, h3 { text-wrap: balance; }
 .stat-value { font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat-value-text { font-size: 1.25rem; line-height: 1.3; padding: 0.25rem 0; }
 .stat-bad  { color: var(--critical); }
-.stat-title .flag { margin-left: 0.35rem; color: var(--medium); font-family: var(--mono); font-size: 0.7rem;
+.grade .flag { margin-left: 0.35rem; color: var(--medium); font-family: var(--mono); font-size: 0.7rem;
   text-transform: uppercase; letter-spacing: 0.08em; }
 .grade-critical { color: var(--critical); } .grade-high { color: var(--high); }
 .grade-medium { color: var(--medium); } .grade-low { color: var(--low); } .grade-pass { color: var(--pass); }
 .stat-good { color: var(--pass); }
 .stat-line { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; }
-.stat-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.chip-sev {
-  display: inline-flex; align-items: center; padding: 0.1rem 0.5rem;
-  border: 1px solid var(--border-soft); border-radius: 6px; font-size: 0.82rem; white-space: nowrap;
-}
-.chip-sev b { margin-left: 0.3rem; font-variant-numeric: tabular-nums; }
 .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.4rem; flex: none; }
 
-.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0.75rem; }
+.panels { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0.75rem; }
 .panel { min-width: 0; padding: 1.2rem 1.3rem; }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.9rem; }
 .panel-head a { font-size: 0.88rem; text-decoration: none; white-space: nowrap; }
 .panel-title { margin: 0; font-size: 1.02rem; }
-.panel-ring { display: flex; align-items: center; gap: 1.6rem; flex-wrap: wrap; }
+.panel-ring { display: flex; align-items: flex-start; gap: 1.6rem; flex-wrap: wrap; }
+.ring-head { flex: 1 0 100%; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.6rem; margin-bottom: -0.4rem; }
+.ring-total { font-size: 2rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.ring-total-sub { color: var(--muted); font-size: 0.86rem; }
+.ring-col { flex: none; width: 190px; display: flex; flex-direction: column; align-items: center; gap: 0.7rem; }
+.panel-ring .tiles { align-self: center; }
+.grade { width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.1rem;
+  border-top: 1px solid var(--border-soft); padding-top: 0.6rem; color: inherit; text-decoration: none; }
+.grade:hover .grade-letter { text-decoration: underline; }
+.grade-title { color: var(--muted); font-size: 0.86rem; }
+.grade-letter { font-size: 2.4rem; font-weight: 800; line-height: 1.1; }
+.grade-why { color: var(--muted); font-size: 0.82rem; overflow-wrap: anywhere; }
 .ring-wrap { position: relative; flex: none; width: 168px; height: 168px; }
 .ring { display: block; width: 100%; height: 100%; }
 .ring-track, .ring-seg { fill: none; stroke-width: 11; }

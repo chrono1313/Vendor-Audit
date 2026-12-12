@@ -45,7 +45,7 @@ def test_every_output_shows_it():
     env = example.envelope()
     page = render_html.render_result(env)
     r = render_html.report_for(env)
-    assert f'<span class="stat-value grade-{r.grade_severity}">{r.grade}</span>' in page
+    assert f'<span class="grade-letter grade-{r.grade_severity}">{r.grade}</span>' in page      # 4.1.1: under the ring
 
 
 def test_reason_names_the_checks():
@@ -62,3 +62,14 @@ def test_compare_shows_both_grades():
     text = compare.render_compare(compare.compare(scan, scan))
     g = _report(fx.base()).grade
     assert text.count(f"Grade {g:<2} · ") == 2, text[:400]
+
+
+def test_overview_layout_4_1_1():
+    """4.1.1: no verdict line or Findings card; the findings box (total, ring,
+    grade, counts) and the severity box come before the fact cards."""
+    from vendor_audit.web import example, render_html
+    page = render_html.render_result(example.envelope())
+    assert 'class="verdict' not in page and '<span class="stat-title">Findings</span>' not in page
+    order = [page.index(x) for x in ('class="ring-total"', 'class="grade"', 'aria-label="Findings by severity"',
+                                     'class="stat-cards stat-cards-after"')]
+    assert order == sorted(order), order
