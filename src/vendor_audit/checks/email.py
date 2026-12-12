@@ -1,5 +1,5 @@
 """The Email checks (3.6.0). See checks/__init__.py for what a declaration holds."""
-from . import Critical, High, Info, Low, Medium, Pass, check  # noqa: F401
+from . import Critical, High, Info, Low, Medium, Pass, check
 
 
 @check("SPF policy", category="Email", topic="spf", standard="RFC 7208", rank=10)  # rank: +all = anyone can spoof

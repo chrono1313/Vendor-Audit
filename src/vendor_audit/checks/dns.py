@@ -1,5 +1,5 @@
 """The DNS checks (3.6.1). See checks/__init__.py for what a declaration holds."""
-from . import Critical, High, Info, Low, Medium, Pass, check  # noqa: F401
+from . import Critical, High, Info, Low, Medium, Pass, check
 
 
 @check("DNSSEC", category="DNS", topic="dnssec", standard="RFC 4033", rank=44)

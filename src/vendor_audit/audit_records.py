@@ -46,15 +46,11 @@ _TOPIC = {
     "Password form method": "page_analysis", "Global Privacy Control": "page_analysis",
     "Link names": "page_analysis", "Button names": "page_analysis", "Frame titles": "page_analysis",
     "Page heading": "page_analysis",
-    "IPv6": "ipv6",
-    "IPv4 RPKI": "rpki", "IPv6 RPKI": "rpki",
-    "ROA maxLength": "rpki",                                # 3.5.87
     # 3.5.90
     "Certificate trusted by Chrome": "tls",
     "Wildcard certificate": "tls", "DHE key exchange": "tls",
     "CSP form-action": "csp", "CSP delivery": "csp",
     "Password paste allowed": "page_analysis", "Source maps": "page_analysis",
-    "IPv4 IRR/RIS": "routing", "IPv6 IRR/RIS": "routing",
     "TLS connection": "tls", "TLS 1.3": "tls", "Certificate lifetime": "tls",
     "Certificate renewal": "tls", "Certificate name match": "tls",
     "Cert covers www variant": "tls", "Cert chain completeness": "tls",
@@ -92,9 +88,6 @@ _TOPIC = {
     "HTTPS redirect permanent": "http_redirect",
     "Debug headers": "server_disclosure", "Character encoding": "security_headers", "Cookie Domain scope": "cookies",
     "Privacy policy link": "page_analysis", "Change-password URL": "security_txt",
-    "Nameserver RPKI": "rpki",
-    "Mail servers on IPv6": "ipv6",
-    "Mail server RPKI": "rpki",
     "HTTPS DNS record": "http_version",
     "Legacy TLS disabled": "tls",
     "Forward secrecy": "tls", "Obsolete ciphers": "tls", "TLS 1.2 CBC ciphers": "tls",
@@ -137,16 +130,12 @@ _STANDARD = {
     "Secure renegotiation": "RFC 5746", "Password form method": "CWE-598; OWASP ASVS V8.3.1",
     "Global Privacy Control": "W3C Global Privacy Control §4", "Link names": "WCAG 2.2 SC 2.4.4, 4.1.2",
     "Button names": "WCAG 2.2 SC 4.1.2", "Frame titles": "WCAG 2.2 SC 4.1.2", "Page heading": "WCAG 2.2 SC 1.3.1, 2.4.1",
-    "IPv6": "RFC 8200",
-    "IPv4 RPKI": "RFC 6480", "IPv6 RPKI": "RFC 6480",
-    "ROA maxLength": "RFC 9319 (BCP 185)",                  # 3.5.87
     # 3.5.90
     "Certificate trusted by Chrome": "Chrome Root Program Policy",
     "Wildcard certificate": "NSA, Avoid Dangers of Wildcard TLS Certificates (2021)",
     "DHE key exchange": "RFC 9325 §4.5; RFC 7919",
     "CSP form-action": "CSP Level 3", "CSP delivery": "CSP Level 3",
     "Password paste allowed": "NIST SP 800-63B §3.1.1.2", "Source maps": "OWASP WSTG-INFO-05",
-    "IPv4 IRR/RIS": "RFC 7454", "IPv6 IRR/RIS": "RFC 7454",
     "TLS connection": "RFC 8446", "TLS 1.3": "RFC 8446",
     "Certificate lifetime": "CA/B Forum BR", "Certificate renewal": "CA/B Forum BR",
     "Certificate name match": "RFC 9110 §4.3", "Cert covers www variant": "RFC 9110 §4.3",
@@ -185,9 +174,6 @@ _STANDARD = {
     "Cookie Domain scope": "RFC 6265 §4.1.2.3; OWASP Session Management Cheat Sheet",
     "Compression": "RFC 9110 §8.4", "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
     "Change-password URL": "W3C A Well-Known URL for Changing Passwords",
-    "Nameserver RPKI": "RFC 6480; RFC 6811",
-    "Mail servers on IPv6": "RFC 8200",
-    "Mail server RPKI": "RFC 6480; RFC 6811",
     "HTTPS DNS record": "RFC 9460",
     "Legacy TLS disabled": "RFC 8996",
     "Forward secrecy": "RFC 9325 §4.1",
@@ -214,11 +200,6 @@ _STANDARD = {
 # sentences here: what it is, why it matters, how to fix it.
 
 _CHECK_TEXT = {
-    # 3.5.49
-    "IPv6": (
-        "Your website's domain should have an IPv6 address (an AAAA record) that is routed on the internet, as well as an IPv4 one.",
-        "More and more networks, mobile ones especially, give users IPv6 first, and some reach IPv4-only sites only through translation (NAT64), which is slower and less reliable. An AAAA record whose address isn't routed is worse than none: clients that try IPv6 first wait for it to fail before falling back to IPv4, or don't reach you at all.",
-        "Turn on IPv6 with your hosting or CDN provider and publish the AAAA record it gives you, for both yourdomain.com and www. If an AAAA record points at an address that isn't routed, remove it until IPv6 works."),
     # 3.5.50
     "TLS 1.3": (
         "The highest TLS version your site agrees to. TLS 1.3 (RFC 8446) is current; TLS 1.2 is still acceptable.",
@@ -275,10 +256,6 @@ _CHECK_TEXT = {
         "If your site trusts any origin, the 'null' origin, or echoes back whatever origin asks, a page on an attacker's site can read what your site returns to a visitor, and with credentials allowed, what it returns to a logged-in one: account details, messages, tokens. Browsers refuse a wildcard with credentials, but sending it shows the server is set up to share logged-in data with other sites.",
         "List the exact origins that need access, check each request's Origin against that list, and send it back only on a match, with Vary: Origin. Never trust null, and never combine * with credentials."),
     # 3.5.86
-    "IPv4 IRR/RIS": (
-        "RIPE's Routing Information Service (RIS) collects route announcements from hundreds of networks. This checks that it sees your website's address prefix announced by the network that holds it. The Internet Routing Registry (IRR) isn't consulted; the RPKI checks cover route origin.",
-        "A prefix that route collectors don't see announced by its own network is either badly announced, so parts of the internet can't reach your site, or announced by someone else, so traffic for your site can go astray.",
-        "Ask your hosting or network provider to check how the prefix is announced. If the addresses are yours, check your BGP configuration and route objects."),
     "Certificate lifetime": (
         "How long the site's TLS certificate is valid, from issue to expiry.",
         "A long-lived certificate usually means renewal is done by hand, and a stolen key stays useful for longer. The maximum lifetime public CAs may issue drops to 100 days on March 15, 2027 and to 47 days on March 15, 2029 (CA/Browser Forum Ballot SC081v3), so manual renewal will soon mean doing it every few weeks, and one missed renewal makes browsers block your site.",
@@ -536,20 +513,6 @@ _CHECK_TEXT = {
         "with accounts.",
         "Redirect /.well-known/change-password (302 or 303) to your change-password page, or to your sign-in "
         "page if users must sign in first."),
-    # 3.5.87
-    "ROA maxLength": (
-        "A Route Origin Authorization (ROA) says which network may announce an address range, and its maxLength "
-        "how long a prefix within it that network may announce. This checks the ROAs behind your website's "
-        "routes, as RIPEstat reports them.",
-        "A maxLength longer than the prefix actually announced authorizes more-specific prefixes nobody "
-        "announces. Someone can announce one of them with your network's number as the origin: route checks "
-        "pass it, and because the more-specific prefix wins, your traffic goes to them (a forged-origin "
-        "sub-prefix hijack). RFC 9319 (BCP 185): operators \"SHOULD use 'minimal ROAs' that authorize only those "
-        "IP prefixes that are actually originated in BGP\".",
-        "Ask whoever manages your addresses' ROAs (often the hosting or network provider) to set maxLength to "
-        "the announced prefix length, or to issue one ROA per prefix announced. A DDoS protection service that "
-        "announces more-specific prefixes during an attack is the usual exception; RFC 9319 describes how to "
-        "cover it."),
     # 3.5.90
     "Certificate trusted by Chrome": (
         "Chrome trusts a certificate only when its chain ends at a root in the Chrome Root Store, and for some "
@@ -616,18 +579,6 @@ _CHECK_TEXT = {
         "until it has been reached over HTTPS once.",
         "Set the other form to answer http:// with a 301 redirect to https://, on the same host first "
         "(RFC 6797 §7.2), then to your main form."),
-    "Nameserver RPKI": (
-        "RPKI lets the holder of an IP address range publish a Route Origin Authorization (ROA) saying which network may announce it (RFC 6480). This checks the routes to your nameservers' addresses against those ROAs (RFC 6811).",
-        "Whoever answers DNS for your domain controls where your website, email and certificate checks go. Without a ROA, a network that announces your nameservers' addresses can answer those lookups itself, and other networks have no way to reject the false route; it could even get a valid certificate issued for your domain, since CAs check domain control through DNS. With a ROA, networks that check RPKI drop routes from any other origin.",
-        "Ask your DNS provider whether it publishes ROAs for its nameserver addresses; most large managed DNS providers do. If it doesn't, that's worth weighing when you choose one."),
-    "Mail servers on IPv6": (
-        "Each mail server (the hosts your MX records name) should have an IPv6 address, an AAAA record, as well as an IPv4 one.",
-        "A sending server that has only IPv6 can't connect to a mail server that has only IPv4, so its email to you can't be delivered. Few sending servers are IPv6-only today, which is why this is Low, but IPv6-only networks are growing as IPv4 addresses run out.",
-        "Add AAAA records for your mail servers once they accept connections over IPv6, or ask your email provider; many hosted email providers already support it."),
-    "Mail server RPKI": (
-        "RPKI lets the holder of an IP address range publish a Route Origin Authorization (ROA) saying which network may announce it (RFC 6480). This checks the routes to your mail servers' addresses against those ROAs (RFC 6811).",
-        "Without a ROA, a network that announces your mail servers' addresses, by mistake or on purpose, can draw email sent to you to itself, and other networks have no way to reject the false route. With a ROA, networks that check RPKI drop routes from any other origin. A route that is itself RPKI-invalid is dropped too, so some senders can't reach your mail servers at all.",
-        "Ask whoever holds the IP addresses (your hosting, internet or email provider) to publish ROAs for them through its regional internet registry. If a provider runs your email and won't, that's worth weighing when you choose one."),
     "HTTPS DNS record": (
         "An HTTPS DNS record (RFC 9460) tells browsers, before they connect, that the site speaks HTTPS and which protocols it offers.",
         "It lets browsers go straight to HTTPS and HTTP/3 on a visitor's first connection, and it can carry the key for Encrypted ClientHello, which hides from the network which site a visitor is opening. It's optional.",
@@ -727,7 +678,6 @@ _CHECK_TEXT = {
         "Screen readers use it to pick a voice and pronunciation, so without it visitors who rely on one may hear your page read in the wrong language. Browsers use it to offer translation. WCAG 2.1 requires it (success criterion 3.1.1).",
         "Add lang to the <html> element, for example <html lang=\"en\">."),
 }
-_CHECK_TEXT["IPv6 IRR/RIS"] = _CHECK_TEXT["IPv4 IRR/RIS"]
 
 
 # Outcomes whose cause differs from the check's usual subject, with text of
@@ -782,19 +732,6 @@ _OUTCOME_TEXT = {
         "Your site sends Content-Security-Policy-Report-Only and no enforcing Content-Security-Policy.",
         "In report-only mode browsers check every page against the policy and report what it would have blocked, but block nothing, so a script injected into your page still runs in your visitors' browsers.",
         "Once the reports show your own scripts pass, send the same policy as Content-Security-Policy. You can keep a Report-Only header alongside it to try out a stricter version."),
-    # 3.5.57: the IPv6 check's own text covers both failures; each has its own.
-    ("IPv6", "missing"): (
-        "Your website has an IPv4 address but no IPv6 address (AAAA record).",
-        "More and more networks, mobile ones especially, give users IPv6 first. Some reach IPv4-only sites only "
-        "through translation (NAT64), which is slower and less reliable.",
-        "Turn on IPv6 with your hosting or CDN provider, and publish the AAAA record it gives you for both "
-        "yourdomain.com and www."),
-    ("IPv6", "unrouted"): (
-        "Your website has an IPv6 address (AAAA record), but the internet's routing tables don't show that "
-        "address as reachable.",
-        "Devices that try IPv6 first wait for it to fail before falling back to IPv4, so your site loads slowly "
-        "for those visitors, or not at all. A broken AAAA record is worse than none.",
-        "Ask your hosting provider to fix IPv6 routing, or remove the AAAA record until IPv6 works."),
     # 3.5.87
     ("security.txt", "expires_far"): (
         "The Expires field says until when the file's contents may be relied on.",

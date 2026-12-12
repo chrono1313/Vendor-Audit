@@ -67,7 +67,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.6.1"
+__version__ = "3.6.2"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -503,16 +503,6 @@ _CRITICALITY_RANK_TABLE = {
     "Cookie name prefixes":         78,
     "Cache-Control on cookie responses": 79,
 
-    # ── Tier 4: routing / availability ──────────────────────────────────
-    # 3.5.5: above the optional headers (was the last tier), so a missing
-    # IPv6 or a single nameserver comes before Referrer-Policy.
-    "IPv4 RPKI":                    80,
-    "IPv6 RPKI":                    81,
-    "Nameserver RPKI":              81,
-    "Mail server RPKI":             81,
-    "IPv4 IRR/RIS":                 82,
-    "IPv6 IRR/RIS":                 83,
-    "ROA maxLength":                83,   # 3.5.87
     # 3.5.90
     "Certificate trusted by Chrome": 15,
     "Wildcard certificate":         112,
@@ -522,8 +512,6 @@ _CRITICALITY_RANK_TABLE = {
     "CSP delivery":                 61,
     "Password paste allowed":      100,
     "Source maps":                 72,
-    "IPv6":                         84,
-    "Mail servers on IPv6":         85,
     "HTTP version":                 89,
     "Redirect first-hop hygiene":   90,
 
