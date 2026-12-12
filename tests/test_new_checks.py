@@ -1582,7 +1582,7 @@ def test_delegation_serials_and_ds_digest():
     addr = {"ns1.example.net": "192.0.2.1", "ns2.example.net": "192.0.2.2", "a.gtld.example": "192.0.2.100"}
     serial = {"192.0.2.1": 2026112601, "192.0.2.2": 2026112001}
 
-    def fake_resolve(name, rtype, lifetime=None):
+    def fake_resolve(name, rtype, lifetime=None, **_kw):
         if rtype == "A":
             return [addr[name]] if name in addr else []
         if rtype == "NS" and name == "com":

@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.7.0"
+__version__ = "3.7.1"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -375,10 +375,6 @@ _TECH_DISPLAY_NAMES = {
 
 
 # Strong Referrer-Policy values — mirror of audit_checks.STRONG_REFERRER_POLICIES
-_STRONG_REFERRER_POLICIES = {
-    "no-referrer", "no-referrer-when-downgrade", "same-origin",
-    "strict-origin", "strict-origin-when-cross-origin",
-}
 
 
 # Cert issuer expansions — short cryptic CNs that benefit from naming
@@ -1159,6 +1155,34 @@ _STATUS_WORD_W = 8
 _CHECK_SEVERITIES = contextvars.ContextVar("vendor_audit_check_severities", default={})
 
 
+# 3.7.1: status lines whose reading disagrees with the rating of the check
+# they report on: (check, the line's reading, the rating's severity). Set
+# by render_detail_sections when a caller passes a list to collect them.
+_DISAGREEMENTS = contextvars.ContextVar("vendor_audit_disagreements", default=None)
+# 3.7.1: label -> outcome for the report being rendered, so a section prints
+# the line for the outcome the rating reached instead of deciding again.
+_CHECK_OUTCOMES = contextvars.ContextVar("vendor_audit_check_outcomes", default={})
+
+
+def _outcome(check):
+    """The outcome the rating reached for `check`, or None when unrated."""
+    return _CHECK_OUTCOMES.get().get(check)
+
+
+def _rated(check):
+    """The severity the rating gave `check`, or None when unrated."""
+    return _CHECK_SEVERITIES.get().get(check)
+
+
+def _note_disagreement(severity, check):
+    found = _CHECK_SEVERITIES.get().get(check) if check else None
+    seen = _DISAGREEMENTS.get()
+    if seen is None or found is None:
+        return
+    if (severity == "pass" and found in ISSUE_SEVERITIES) or (severity in ("warn", "fail") and found == "pass"):
+        seen.append((check, severity, found))
+
+
 def _status_word(severity, check):
     """'' or a key of _STATUS_WORDS for one status line."""
     found = _CHECK_SEVERITIES.get().get(check) if check else None
@@ -1194,19 +1218,23 @@ def _rubric_status(label, outcome, sub_lines=None, note_lines=None, chk=""):
     return _status(reading, entry[1], sub_lines=sub_lines, note_lines=note_lines, check=chk + label)
 
 
-def _status(severity, body, sub_lines=None, note_lines=None, check=None):
+def _status(severity, body, sub_lines=None, note_lines=None, check=None, item=False):
     """Status line: '    PASS      Body text', plus optional indented
     sub-lines (typically raw values like a record string) and note lines
     (typically explanation continuations).
 
     `severity` is the section's own reading (pass / info / warn / fail);
-    `check` names the rubric check the line reports on, if any. The word
+    `check` names the rubric check the line reports on, if any; `item`
+    marks a line about one part of it (one address, one field), which can
+    pass while the check as a whole doesn't. The word
     printed is worked out from both — see "Status-line words" above.
 
     The body is word-wrapped, with continuations indented to align under
     the body text (col 14). sub_lines and note_lines are iterables of
     strings; each is indented further under the body."""
     word = _status_word(severity, check)
+    if not item:
+        _note_disagreement(severity, check)
     if _md():
         label = _STATUS_WORDS.get(word, "")
         body = _md_inline(body)
@@ -1703,7 +1731,10 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         check=chk + "DMARC np"))
 
             rua = dmarc.get("rua") or []
-            if rua:
+            if rua and _outcome(chk + "DMARC rua reporting") == "unusable":
+                # 3.7.1: an address email systems can't use isn't a pass.
+                out.append(_rubric_status("DMARC rua reporting", "unusable", sub_lines=rua, chk=chk))
+            elif rua:
                 if len(rua) == 1:
                     out.append(_st("pass",
                         f"rua= reports go to {rua[0]}", check=chk + "DMARC rua reporting"))
@@ -1876,7 +1907,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 if missing and mx_resolve_outcome(mx) == "all_missing":
                     out.append(_status("fail", "None of your MX hosts has an address, so email sent to you from "
                                        "outside bounces", check=chk + "MX hosts resolve"))
-                if not missing and all(i.get("resolves") for i in hosts.values()):
+                if not missing and all(i.get("resolves") for i in hosts.values()) \
+                        and _outcome(chk + "MX hosts resolve") != "unregistered":
                     out.append(_status("pass", "Every MX host has an address", check=chk + "MX hosts resolve"))
                 # 3.5.10: no PTR and a PTR that doesn't map back are two checks.
                 no_ptr, no_match, good = [], [], 0
@@ -2288,7 +2320,7 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
                         f"{len(lame)} lame nameservers: {', '.join(lame)} \u2014 "
                         f"listed at your registry but don't answer for your domain, so visitors whose lookups "
                         f"reach them get errors (RFC 1034 \u00a74.2)", check=chk + "Authoritative delegation"))
-            else:
+            elif _outcome(chk + "Authoritative delegation") != "unregistered":     # 3.7.1
                 parts.append(_status("pass",
                     "Every nameserver answers authoritatively for your domain", check=chk + "Authoritative delegation"))
 
@@ -2792,7 +2824,7 @@ def _infra_rows(infra, chk=""):
             st = l.get("rpki_status")
             where = f"{l['host']} {l['address']}" + (f" ({l['prefix']}, AS{l['asn']})" if l.get("prefix") else "")
             if st == "valid":
-                rows.append(_status("pass", f"{label} RPKI valid: {where}", check=f"{chk}{label} RPKI"))
+                rows.append(_status("pass", f"{label} RPKI valid: {where}", check=f"{chk}{label} RPKI", item=True))
             elif st == "invalid":
                 rows.append(_status("fail", f"{label} RPKI invalid: {where} — the route contradicts its ROA, so "
                                     "networks that check RPKI drop it (RFC 6811)",
@@ -3651,12 +3683,13 @@ def _render_hsts_section(data):
     other_o = hsts_other_form_outcome(data.results)
     if other_o:
         other, header = hsts_other_form(data.results)
-        parts.append({
-            "sent": _status("pass", f"{other} sends HSTS too", sub_lines=[header], check="HSTS on www and apex"),
-            "covered": _status("pass", f"Your includeSubDomains covers {other}", check="HSTS on www and apex"),
-            "missing": _status("warn", f"{other} doesn't send HSTS — visitors who type it can be kept on an "
-                               "unencrypted copy of your site (RFC 6797 §8.1)", check="HSTS on www and apex"),
-        }[other_o])
+        if other_o == "sent":
+            parts.append(_status("pass", f"{other} sends HSTS too", sub_lines=[header], check="HSTS on www and apex"))
+        elif other_o == "covered":
+            parts.append(_status("pass", f"Your includeSubDomains covers {other}", check="HSTS on www and apex"))
+        else:
+            parts.append(_status("warn", f"{other} doesn't send HSTS — visitors who type it can be kept on an "
+                                 "unencrypted copy of your site (RFC 6797 §8.1)", check="HSTS on www and apex"))
 
     # 3.5.80: the preload status kept from an earlier audit.
     if hsts.get("preload_cached_at"):
@@ -3964,7 +3997,9 @@ def _render_browser_security_headers_section(data):
     csp_header = srv.get("csp")
 
     if csp_q == "present":
-        parts.append(_status("pass", "Content-Security-Policy set", check="CSP script-src safety"))
+        # 3.7.1: PASS only when script-src passes; its own line below says why not.
+        parts.append(_status("pass" if _rated("CSP script-src safety") == "pass" else "info",
+                             "Content-Security-Policy set", check="CSP script-src safety"))
     elif csp_q == "permissive":
         parts.append(_status("warn",
             "Content-Security-Policy present but appears permissive (wildcard src detected)"))
@@ -4117,7 +4152,7 @@ def _render_browser_security_headers_section(data):
     if rp:
         rp_first = rp.split(",")[0].strip().lower()
         dupe = " — header sent multiple times" if "," in rp else ""
-        if rp_first in _STRONG_REFERRER_POLICIES:
+        if _outcome("Referrer-Policy") == "strong":      # 3.7.1: the rating's list, not a second one
             parts.append(_status("pass",
                 f"Referrer-Policy: {rp_first}{dupe}", check="Referrer-Policy"))
         else:
@@ -4142,7 +4177,8 @@ def _render_browser_security_headers_section(data):
     if coop_low == "same-origin":
         parts.append(_status("pass", f"Cross-Origin-Opener-Policy: {coop}", check="Cross-Origin-Opener-Policy"))
     elif coop_low == "same-origin-allow-popups":
-        parts.append(_status("warn",
+        # 3.7.1: rated a pass, so it reads as one (the word was PASS already).
+        parts.append(_status("pass",
             f"Cross-Origin-Opener-Policy: {coop} — partial isolation", check="Cross-Origin-Opener-Policy"))
     elif coop:
         parts.append(_status("warn",
@@ -4297,7 +4333,7 @@ def _render_security_txt_section(data):
         else:
             parts.append(_status("pass", f"Found at {found_at}", check="security.txt location"))
         for contact in sectxt.get("contact", []) or []:
-            parts.append(_status("pass", f"Contact: {contact}", check="security.txt"))
+            parts.append(_status("pass", f"Contact: {contact}", check="security.txt", item=True))
         if sectxt.get("policy"):
             parts.append(_status("info", f"Policy: {sectxt['policy']}"))
         expires = sectxt.get("expires")
@@ -4476,12 +4512,9 @@ def _render_ssl_labs_section(data):
         unique_grades = list(dict.fromkeys(all_g))
         ep_str = (f" — endpoints: {', '.join(all_g)}"
                   if len(unique_grades) > 1 else "")
-        if worst in ("A+", "A", "A-"):
-            sev = "pass"
-        elif worst in ("B", "C", "M"):
-            sev = "warn"
-        else:
-            sev = "fail"
+        # 3.7.1: the line reads as the grade was rated (A- is Low).
+        sev = {"pass": "pass", "info": "info", "high": "fail", "critical": "fail"}.get(
+            _rated("SSL Labs grade"), "warn")
 
         # Wording fix (3.1.0): include the grade in the label so the
         # reader sees the verdict without scrolling to find a fraction.
@@ -5200,17 +5233,26 @@ def _render_markdown(data):
     return "\n".join(out)
 
 
-def render_detail_sections(data):
+def render_detail_sections(data, disagreements=None):
     """The detail sections, one after another.
 
     Shared by the terminal report, which reads the line-kind tags of the
     plain form, and the Markdown text report (render_markdown sets the
     mode). Each section returns "" when its source data is absent.
+
+    3.7.1: pass a list as `disagreements` to collect every status line whose
+    reading contradicts its check's rating — a passing line for a check
+    rated as an issue, or a problem line for a check that passed — as
+    (check, line reading, rated severity).
     """
     token = _CHECK_SEVERITIES.set({r["label"]: r["severity"] for r in data.finding_rows})
+    otoken = _CHECK_OUTCOMES.set({r["label"]: r["outcome"] for r in data.finding_rows})
+    dtoken = _DISAGREEMENTS.set(disagreements)
     try:
         return _render_detail_sections(data)
     finally:
+        _DISAGREEMENTS.reset(dtoken)
+        _CHECK_OUTCOMES.reset(otoken)
         _CHECK_SEVERITIES.reset(token)
 
 

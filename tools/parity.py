@@ -50,7 +50,7 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GOLDEN_DIR = os.path.join(ROOT, "tests", "golden")
 GOLDEN_NOW = datetime(2026, 12, 12, 0, 0, 0, tzinfo=timezone.utc)
-FIELDS = ("findings", "evidence", "summary", "csv", "md", "html", "terminal")
+FIELDS = ("findings", "evidence", "summary", "csv", "md", "html", "terminal", "disagreements")
 _TAG_BREAK = re.compile(r">\s*<")
 _H1 = re.compile(r'<h1 class="headline">(.*?)</h1>', re.S)
 
@@ -166,6 +166,12 @@ def outputs(domain, audit_domain, results, timestamp, now):
             row = audit_render.results_to_csv_row(domain, audit_domain, results, timestamp)
         evidence = {f["label"]: audit_records.evidence_for(f["label"], results) for f in findings}
         page = render_html.render_result(envelope)
+        disagreements = []                  # 3.7.1: report lines that contradict the rating
+        if Report:
+            try:
+                audit_txt_report.render_detail_sections(report, disagreements)
+            except TypeError:
+                disagreements = None
         out = io.StringIO()                 # 3.7.0: the terminal report too
         with contextlib.redirect_stdout(out):
             if Report:
@@ -184,6 +190,7 @@ def outputs(domain, audit_domain, results, timestamp, now):
         "md": md.split("\n"),
         "html": _TAG_BREAK.sub(">\n<", body).split("\n"),
         "terminal": out.getvalue().split("\n"),
+        "disagreements": sorted(set(map(list, disagreements))) if disagreements is not None else None,
     }
 
 
@@ -273,6 +280,8 @@ def diff_entry(a, b):
         ea, eb = a["evidence"].get(label), b["evidence"].get(label)
         if ea != eb:
             out.append(f"  evidence {label}: {json.dumps(ea)[:300]} -> {json.dumps(eb)[:300]}")
+    if (a.get("disagreements") or []) != (b.get("disagreements") or []):
+        out.append(f"  disagreements: {a.get('disagreements')} -> {b.get('disagreements')}")
     if a["summary"] != b["summary"]:
         out.append(f"  summary: {a['summary']} -> {b['summary']}")
     for col in sorted(set(a["csv"]) | set(b["csv"])):
@@ -371,7 +380,7 @@ def golden_build():
     snap = snapshot(cases=True)
     base = snap["entries"].pop("case:base")
     cases = {eid[len("case:"):]: _delta(base, e) for eid, e in snap["entries"].items()}
-    base = {k: v for k, v in base.items() if k != "terminal"}
+    base = {k: v for k, v in base.items() if k not in ("terminal", "disagreements")}
     return {**base, "html": _page_digest(base["html"])}, cases
 
 

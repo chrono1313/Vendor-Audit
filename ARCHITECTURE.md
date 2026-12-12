@@ -92,9 +92,12 @@ how they are defined and run:
 - **Typed results** (standard-library dataclasses) with a schema number.
   4.0 doesn't read 3.x result files.
 - **One Report object** that every output reads; nothing downstream
-  re-derives a rating. Built once per audit since 3.7.0; the report
-  sections still branch on the raw results in places, and move to reading
-  the findings in the rest of phase 2.
+  re-derives a rating. Built once per audit since 3.7.0. Since 3.7.1 a
+  section can read the rating directly (`_outcome(label)`,
+  `_rated(label)` in `audit_txt_report`), and a test fails when any
+  report line contradicts its check's rating (`render_detail_sections(report,
+  disagreements)`). The sections still branch on the raw results in
+  places, and move to reading the findings in the rest of phase 2.
 
 The migration ships in phases, each a normal release. Within a phase, code
 is moved or changed, never both in one step, and old code is deleted only
@@ -115,6 +118,7 @@ records:
 | `md` | the Markdown report, line by line |
 | `html` | the results page body, one tag per line |
 | `terminal` | the command line's report (from 3.7.0; not in the golden files) |
+| `disagreements` | report lines whose reading contradicts their check's rating (from 3.7.1; should be empty) |
 
 Every input is rendered with the clock stopped (`frozen_clock`): test cases
 at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that

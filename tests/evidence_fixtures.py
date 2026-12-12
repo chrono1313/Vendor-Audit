@@ -36,7 +36,13 @@ def _merge(key, **fields):
 def _csp(header, **fields):
     """The CSP header in server_header, and csp_analysis's outcomes."""
     def f(r):
-        r["server_header"] = {**r.get("server_header", {}), "csp": header}
+        # 3.7.1: csp_quality as check_server_header sets it for this header.
+        quality = "present"
+        for d in header.lower().split(";"):
+            t = d.split()
+            if t and t[0] == "default-src" and "*" in t[1:]:
+                quality = "permissive"
+        r["server_header"] = {**r.get("server_header", {}), "csp": header, "csp_quality": quality}
         r["csp_analysis"] = {**(r.get("csp_analysis") or {}), "present": True, **fields}
         return r
     return f
