@@ -67,7 +67,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.6.3"
+__version__ = "3.6.4"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -436,12 +436,9 @@ _CRITICALITY_RANK_TABLE = {
     # ── Tier 2: enables phishing / MITM / takeover ──────────────────────
     "Known exploited vulnerabilities": 20,   # 3.5.70: attacked now (CISA KEV)
     "Known-vulnerable libraries":   21,   # public exploits against visitors
-    "HTTPS redirect permanent":     59,
     "Debug headers":                30,
     "Character encoding":           96,
     "Cookie Domain scope":          79,
-    "Compression":                  60,
-    "Connection reliability":       45,   # 3.5.73
     "Privacy policy link":         111,
     "Change-password URL":          95,
     # 3.5.67
@@ -450,14 +447,9 @@ _CRITICALITY_RANK_TABLE = {
     "Button names":                110,
     "Frame titles":                110,
     "Page heading":                112,
-    "Encrypted Client Hello":      112,
     "Global Privacy Control":      112,
 
     # ── Tier 3: defence-in-depth / hardening ────────────────────────────
-    "HTTP→HTTPS redirect":          56,
-    "HTTP→HTTPS on www and apex":   56,   # 3.5.87
-    "www and apex resolve":         57,
-    "www and apex unified":         57,
     "CSP script-src safety":        59,
     "CSP object-src":               60,
     "CSP base-uri":                 61,
@@ -484,8 +476,6 @@ _CRITICALITY_RANK_TABLE = {
     "CSP delivery":                 61,
     "Password paste allowed":      100,
     "Source maps":                 72,
-    "HTTP version":                 89,
-    "Redirect first-hop hygiene":   90,
 
     # ── Tier 5: optional headers and best-practice signals ──────────────
     "Referrer-Policy":             100,
@@ -498,7 +488,6 @@ _CRITICALITY_RANK_TABLE = {
     "security.txt":                106,
     "security.txt location":       106,
     "security.txt Canonical":      106,
-    "HTTPS DNS record":            108,
     "Page language declared":      110,
     "Image alt text":              110,
     "Form labels":                 110,

@@ -42,16 +42,12 @@ _REDIRECT_PREFIX = "redirect target: "
 
 _TOPIC = {
     # 3.5.67
-    "Encrypted Client Hello": "http_version",
     "Password form method": "page_analysis", "Global Privacy Control": "page_analysis",
     "Link names": "page_analysis", "Button names": "page_analysis", "Frame titles": "page_analysis",
     "Page heading": "page_analysis",
     # 3.5.90
     "CSP form-action": "csp", "CSP delivery": "csp",
     "Password paste allowed": "page_analysis", "Source maps": "page_analysis",
-    "HTTP version": "http_version", "HTTP→HTTPS redirect": "http_redirect",
-    "HTTP→HTTPS on www and apex": "http_redirect",          # 3.5.87
-    "Redirect first-hop hygiene": "http", "www and apex resolve": "http", "www and apex unified": "http",
     "Server header": "server_disclosure", "X-Powered-By absent": "server_disclosure",
     "Server clock accuracy": "server_disclosure",
     "Clickjacking protection": "security_headers",
@@ -75,12 +71,8 @@ _TOPIC = {
     "Forms submit over HTTPS": "page_analysis",
     "Script source domains": "page_analysis", "Page zoom allowed": "page_analysis",
     "Page title": "page_analysis",
-    "Compression": "http_version",
-    "Connection reliability": "http",   # 3.5.73
-    "HTTPS redirect permanent": "http_redirect",
     "Debug headers": "server_disclosure", "Character encoding": "security_headers", "Cookie Domain scope": "cookies",
     "Privacy policy link": "page_analysis", "Change-password URL": "security_txt",
-    "HTTPS DNS record": "http_version",
     "CSP object-src": "csp",
     "CSP base-uri": "csp",
     "security.txt location": "security_txt",
@@ -114,18 +106,12 @@ TOPIC_TITLES = {
 
 _STANDARD = {
     # 3.5.67
-    "Encrypted Client Hello": "RFC 9849; RFC 9848",
     "Password form method": "CWE-598; OWASP ASVS V8.3.1",
     "Global Privacy Control": "W3C Global Privacy Control §4", "Link names": "WCAG 2.2 SC 2.4.4, 4.1.2",
     "Button names": "WCAG 2.2 SC 4.1.2", "Frame titles": "WCAG 2.2 SC 4.1.2", "Page heading": "WCAG 2.2 SC 1.3.1, 2.4.1",
     # 3.5.90
     "CSP form-action": "CSP Level 3", "CSP delivery": "CSP Level 3",
     "Password paste allowed": "NIST SP 800-63B §3.1.1.2", "Source maps": "OWASP WSTG-INFO-05",
-    "HTTP version": "RFC 9113, 9114", "HTTP→HTTPS redirect": "RFC 6797 §7.2",
-    "HTTP→HTTPS on www and apex": "RFC 6797 §7.2",          # 3.5.87
-    "Redirect first-hop hygiene": "RFC 6797", "www and apex resolve": "MDN",
-    "Connection reliability": "RFC 9293 §3.5.2",   # 3.5.73: what a reset is; no standard sets a limit
-    "www and apex unified": "MDN",
     "Server header": "RFC 9110 §10.2.4", "X-Powered-By absent": "OWASP Secure Headers",
     "Server clock accuracy": "RFC 9110 §6.6.1",
     "Clickjacking protection": "CSP Level 3", "X-Content-Type-Options": "WHATWG Fetch",
@@ -147,12 +133,10 @@ _STANDARD = {
     # 3.5.35
     "Forms submit over HTTPS": "OWASP ASVS V9.1.1", "Script source domains": "OWASP Third-Party JavaScript Management",
     "Page zoom allowed": "WCAG 2.2 SC 1.4.4", "Page title": "WCAG 2.2 SC 2.4.2",
-    "HTTPS redirect permanent": "RFC 9110 §15.4",
     "Debug headers": "Symfony, Laravel Debugbar and ASP.NET documentation", "Character encoding": "WHATWG HTML §4.2.5.4",
     "Cookie Domain scope": "RFC 6265 §4.1.2.3; OWASP Session Management Cheat Sheet",
-    "Compression": "RFC 9110 §8.4", "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
+    "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
     "Change-password URL": "W3C A Well-Known URL for Changing Passwords",
-    "HTTPS DNS record": "RFC 9460",
     "CSP object-src": "CSP Level 3",
     "CSP base-uri": "CSP Level 3",
     "security.txt location": "RFC 9116 §3",
@@ -220,21 +204,8 @@ _CHECK_TEXT = {
         "CORS headers (Access-Control-Allow-Origin and Access-Control-Allow-Credentials, WHATWG Fetch) tell browsers which other sites may read your site's responses.",
         "If your site trusts any origin, the 'null' origin, or echoes back whatever origin asks, a page on an attacker's site can read what your site returns to a visitor, and with credentials allowed, what it returns to a logged-in one: account details, messages, tokens. Browsers refuse a wildcard with credentials, but sending it shows the server is set up to share logged-in data with other sites.",
         "List the exact origins that need access, check each request's Origin against that list, and send it back only on a match, with Vary: Origin. Never trust null, and never combine * with credentials."),
-    # 3.5.86
-    "Redirect first-hop hygiene": (
-        "The first redirect from http:// should go to https:// on the same host.",
-        "HSTS is remembered per host name, and a browser only sees it on an HTTPS response from that host. If http://yourdomain.com goes straight to https://www.yourdomain.com, browsers never get HSTS for yourdomain.com, so the next visitor who types it starts over plain HTTP again, unprotected. hstspreload.org also requires the same-host redirect first.",
-        "Redirect http://<domain> to https://<domain> first, then on to the final address."),
     # 3.5.8: Low, with what has to be true before submitting.
     # 3.5.86
-    "www and apex resolve": (
-        "The bare domain and its www form should both have DNS records.",
-        "Visitors who type the missing form, or follow a link or business card that uses it, get a DNS error, as if your site didn't exist.",
-        "Publish A or AAAA records (or a CNAME for www) for the missing form, and redirect it to the other with a 301 (MDN, Choosing between www and non-www URLs)."),
-    "www and apex unified": (
-        "The bare domain and its www form should end at the same site: MDN's guidance is to pick one as canonical.",
-        "When both serve your site separately, search engines see two copies and split your ranking between them, visitors' logins and cookies don't carry over from one to the other, and a change made on one may not show on the other.",
-        "Redirect one form to the other with a 301, or serve both with <link rel=\"canonical\"> naming the same one on each (MDN, Choosing between www and non-www URLs)."),
     "Server clock accuracy": (
         "The Date header shows the server's clock.",
         "A clock that is far off breaks signed tokens such as OAuth and SAML sign-ins, which expire within minutes, as well as certificate checks and the matching of logs between systems, so an incident is harder to piece together.",
@@ -288,13 +259,6 @@ _CHECK_TEXT = {
         "A script runs with your page's full access: it can read what visitors type and change what they see. Each site listed is part of your supply chain, and a compromise there reaches every visitor to your site.",
         "Remove scripts you don't need, host the rest on your own domain where possible, and pin what stays external with Subresource Integrity and a Content-Security-Policy."),
     # 3.5.67
-    "Encrypted Client Hello": (
-        "Encrypted Client Hello (ECH, RFC 9849) encrypts the start of a TLS connection, including the site's name. "
-        "Browsers find its key in the HTTPS DNS record (RFC 9848).",
-        "Without it, your visitors' internet provider and any network in between can see which site they open, "
-        "even over HTTPS. It's optional.",
-        "Turn it on at your CDN or hosting provider if it offers ECH. Running it yourself means publishing an ECH "
-        "key in the HTTPS record and serving it from your TLS server."),
     "Password form method": (
         "A form's method decides how what's typed is sent: POST sends it in the request body, GET puts it in "
         "the address. A form with no method attribute uses GET.",
@@ -351,14 +315,6 @@ _CHECK_TEXT = {
         "Change the http:// addresses to https://, or host the resource on the site itself."),
     # 3.5.58
     # 3.5.62
-    "HTTPS redirect permanent": (
-        "How http:// sends visitors to HTTPS: a permanent redirect (301 or 308) or a temporary one (302, 303 or "
-        "307; RFC 9110 §15.4).",
-        "A permanent redirect tells browsers and search engines that the HTTPS address replaces the old one, so "
-        "they remember it and go there directly next time. With a temporary one, they keep starting at http://, "
-        "and every first request travels unencrypted until HSTS takes over. Google recommends permanent redirects "
-        "(301 or 308) for moved addresses.",
-        "Change the redirect from http:// to HTTPS to a 301 (or 308) in your web server or CDN settings."),
     "Debug headers": (
         "Debugging tools add headers to every response: Symfony's profiler sends X-Debug-Token and "
         "X-Debug-Token-Link, Laravel Debugbar sends phpdebugbar-id, and ASP.NET debug builds send X-SourceFiles.",
@@ -385,25 +341,7 @@ _CHECK_TEXT = {
         "your site at the bare domain is fine: the problem is only the Domain attribute.",
         "Remove the Domain attribute from your cookies unless they must be shared across subdomains, and name "
         "session cookies with the __Host- prefix, which browsers only accept without one."),
-    # 3.5.60
-    "Compression": (
-        "Web servers can compress pages before sending them (gzip, Brotli or Zstandard, RFC 9110 §8.4), and every "
-        "current browser asks for it.",
-        "An HTML page usually shrinks to a quarter of its size or less, so an uncompressed page takes longer to "
-        "arrive, most noticeably on mobile and slow connections, and uses more of your bandwidth. Google's "
-        "Lighthouse flags it as \"Enable text compression\".",
-        "Turn on gzip or Brotli for text responses (HTML, CSS, JavaScript, JSON) in your web server or CDN: in "
-        "nginx, gzip on; in Apache, mod_deflate; most CDNs have a setting."),
     # 3.5.73
-    "Connection reliability": (
-        "How many of the audit's ordinary HTTPS requests to your site were reset or got no answer. The audit "
-        "makes about a dozen of these, spread over a few seconds.",
-        "If your site drops the audit's requests, it probably drops some visitors' too: they see slow pages, or "
-        "an error until they reload. It can mean the server, or a firewall or load balancer in front of it, is "
-        "overloaded, or is limiting how many connections one address may open.",
-        "Check your server's or CDN's error logs around the time of the audit for resets, timeouts or a "
-        "connection limit. If you limit connections per address on purpose, leave room for a browser, which "
-        "opens up to six at once to one site."),
     "Privacy policy link": (
         "A link from your home page to your privacy policy, found by the word \"privacy\" (or its translation) in "
         "the link's text or address.",
@@ -454,18 +392,6 @@ _CHECK_TEXT = {
         "why this is Info.",
         "Don't publish source maps for production builds, or serve them only to your own network or your error "
         "tracking service."),
-    "HTTP→HTTPS on www and apex": (
-        "Whether the other form of your domain, with or without www, also sends visitors who use plain http:// "
-        "to HTTPS.",
-        "Visitors type either form, and old links use both. A form that serves your site over plain HTTP "
-        "gives those visitors a page anyone on the network can read or change, and HSTS can't protect a name "
-        "until it has been reached over HTTPS once.",
-        "Set the other form to answer http:// with a 301 redirect to https://, on the same host first "
-        "(RFC 6797 §7.2), then to your main form."),
-    "HTTPS DNS record": (
-        "An HTTPS DNS record (RFC 9460) tells browsers, before they connect, that the site speaks HTTPS and which protocols it offers.",
-        "It lets browsers go straight to HTTPS and HTTP/3 on a visitor's first connection, and it can carry the key for Encrypted ClientHello, which hides from the network which site a visitor is opening. It's optional.",
-        "Many DNS providers publish it automatically; otherwise add an HTTPS record with alpn=\"h2,h3\"."),
     # 3.5.65
     "CSP object-src": (
         "object-src controls what <object> and <embed> elements may load.",

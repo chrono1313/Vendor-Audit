@@ -33,7 +33,7 @@ def test_rubric_built_from_declarations():
         check(label in ac.RUBRIC["categories"][c.category], f"{label}: listed under {c.category}")
 
 
-DECLARED = ("Email", "DNS", "Routing", "TLS")      # categories whose checks are all declared
+DECLARED = ("Email", "DNS", "Routing", "TLS", "HTTP")      # categories whose checks are all declared
 
 
 def test_categories_fully_declared():
