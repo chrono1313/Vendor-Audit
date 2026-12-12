@@ -3,7 +3,8 @@
 audit_txt_report.render_detail_sections collects every status line whose
 reading disagrees with the rating of the check it reports on: a passing
 line for a check rated as an issue, or a problem line for a check that
-passed. Every test case must render without one. The lines fixed here:
+passed. Every test case must render without one. From 3.7.6 the list also
+holds every issue that no detail line mentions. The lines fixed here:
 Referrer-Policy no-referrer-when-downgrade (rated Low, shown as PASS), the
 SSL Labs grade A- (Low, shown as PASS), an unusable rua= address, the
 CSP presence line, and the "every host answers" lines beside a host under

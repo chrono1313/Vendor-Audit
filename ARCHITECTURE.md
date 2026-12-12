@@ -99,7 +99,10 @@ how they are defined and run:
   disagreements)`). A section picks its line with `_decided(label,
   fallback)`: the rating's outcome, or the fallback's when the check
   wasn't rated. Converted: Email (3.7.2), DNS and Routing (3.7.3), TLS, HTTP and HSTS (3.7.4),
-  Website (3.7.5). Lines that only show data, and checks whose section
+  Website (3.7.5). Since 3.7.6 every issue the summary lists has a line
+  in the detail: where no section line names it, the section adds the
+  finding's own text (`_default_lines`), and anything unplaced goes under
+  OTHER FINDINGS; the disagreements list reports an issue with no line. Lines that only show data, and checks whose section
   computes the same thing from the same collector field, still read the
   results directly.
 

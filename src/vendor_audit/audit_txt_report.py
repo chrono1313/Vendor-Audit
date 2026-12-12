@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.7.5"
+__version__ = "3.7.6"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -1162,6 +1162,41 @@ _DISAGREEMENTS = contextvars.ContextVar("vendor_audit_disagreements", default=No
 # 3.7.1: label -> outcome for the report being rendered, so a section prints
 # the line for the outcome the rating reached instead of deciding again.
 _CHECK_OUTCOMES = contextvars.ContextVar("vendor_audit_check_outcomes", default={})
+# 3.7.6: the checks the detail sections printed a status line for, and the
+# report being rendered (for _default_lines).
+_SHOWN = contextvars.ContextVar("vendor_audit_shown", default=None)
+_REPORT = contextvars.ContextVar("vendor_audit_report", default=None)
+_READING = {"critical": "fail", "high": "fail", "medium": "warn", "low": "warn", "info": "info"}
+
+
+def _mentioned(*labels):
+    """3.7.6: these checks are shown by a table rather than a status line."""
+    shown = _SHOWN.get()
+    if shown is not None:
+        shown.update(labels)
+
+
+def _default_lines(*labels, evidence=False):
+    """3.7.6: a line for each check in `labels` that the rating lists as an
+    issue but no line has mentioned yet: the finding's own text. A section
+    calls it where those checks belong, beside the data that explains it, so
+    nothing the summary lists is missing from the detail. `evidence` adds
+    the finding's evidence rows beneath, for a line with no section around
+    it (OTHER FINDINGS)."""
+    data, shown = _REPORT.get(), _SHOWN.get()
+    if data is None or shown is None:
+        return []
+    from .audit_records import evidence_for
+    rows = {r["label"]: r for r in data.finding_rows}
+    out = []
+    for label in labels:
+        row = rows.get(label)
+        if not row or row["severity"] == "pass" or label in shown:
+            continue
+        sub = [f"{k}: {v}" for kind, *block in evidence_for(label, data.results) if kind == "kv"
+               for k, v in block[0]][:8] if evidence else []
+        out.append(_status(_READING.get(row["severity"], "info"), row["display"], sub_lines=sub or None, check=label))
+    return out
 
 
 def _outcome(check):
@@ -1242,6 +1277,9 @@ def _status(severity, body, sub_lines=None, note_lines=None, check=None, item=Fa
     the body text (col 14). sub_lines and note_lines are iterables of
     strings; each is indented further under the body."""
     word = _status_word(severity, check)
+    shown = _SHOWN.get()
+    if shown is not None and check:
+        shown.add(check)
     if not item:
         _note_disagreement(severity, check)
     if _md():
@@ -1724,6 +1762,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 elif sp in ("reject", "quarantine"):
                     out.append(_st("pass",
                         f"sp={sp} — your subdomains are protected too", check=chk + "DMARC sp"))
+            out += _default_lines(chk + "DMARC sp")                                           # 3.7.6
 
             # 3.5.58: np= for subdomains that don't exist (RFC 9989 §4.7).
             from .audit_checks import dmarc_np_outcome, dmarc_np_base
@@ -2983,6 +3022,7 @@ def _render_routing_section(data):
             sub.append(_status("info",
                 "RIS: prefix not seen announced by its own network (it may be filtered, or newly announced)",
                 check=af_label + " IRR/RIS"))
+        sub += _default_lines(af_label, af_label + " RPKI", af_label + " IRR/RIS")              # 3.7.6
 
         return sub
 
@@ -3533,6 +3573,7 @@ def _render_http_section(data):
         failed = [f"{f['label']}: {f['text']}" for f in rel.get("failed_by_label") or []]
         parts.append(_status(sev, reliability_text(r, rel["status"]), sub_lines=failed or None,
                              check="Connection reliability"))
+    parts += _default_lines("Connection reliability")                                          # 3.7.6
 
     # 3.4: HTTPS (SVCB) DNS record, RFC 9460.
     https_rr = r.get("https_rr") or {}
@@ -3964,6 +4005,9 @@ def _render_kev_section(data):
 
 def _render_versioned_libraries_section(data):
     vlibs = (data.results.get("versioned_libs") or {}).get("libraries") or []
+    # 3.7.6: the table below shows each end-of-life library's finding.
+    _mentioned(*(f"EOL library: {l.get('library', '?')} {l.get('version', '?')}" for l in vlibs
+                 if l.get("eol_status") == "eol"))
     vuln_lines = _render_vulnerable_libraries_lines(data)
     if not vlibs:
         if not vuln_lines:
@@ -4280,6 +4324,7 @@ def _render_browser_security_headers_section(data):
         if not srv.get("public_key_pins") and not srv.get("expect_ct"):
             parts.append(_status("pass", "No deprecated HPKP or Expect-CT headers",
                                  check="HPKP absent"))
+    parts += _default_lines("X-XSS-Protection deprecated", "HPKP absent", "Expect-CT absent")    # 3.7.6
 
     # Raw CSP value(s)
     if csp_header:
@@ -4320,6 +4365,7 @@ def _render_browser_security_headers_section(data):
                                  check="Cookie Domain scope"))
         else:
             parts.append(_status("pass", "Your cookies are sent only to the host that set them", check="Cookie Domain scope"))
+        parts += _default_lines("Cookie Secure", "Cookie HttpOnly", "Cookie SameSite", "Cookie name prefixes")   # 3.7.6
         parts.append("")
     if cookies:
         for ck in cookies:
@@ -4716,6 +4762,7 @@ def _render_page_analysis_section(data):
     if sd_o == "ok" and sd.get("checked"):
         parts.append(_status("pass", f"Every site your page loads scripts from exists ({len(sd['checked'])} checked)",
                              check="Script source domains"))
+    parts += _default_lines("Script source domains")                                          # 3.7.6
     if page.get("forms_total") and page.get("forms_https_page"):
         bad = page.get("forms_http_action") or []
         if bad:
@@ -5073,6 +5120,10 @@ def _render_starttls_hosts(data, key="starttls_mx", title=None):
     if not rows:
         parts.append(_para("No probe results.", 4))
         return "\n".join(parts)
+    # 3.7.6: the finding the hosts below explain.
+    verdict = _default_lines(("redirect target: " if title else "") + "STARTTLS-MX")
+    if verdict:
+        parts += verdict + [""]
     # 3.5.80: results kept from an earlier probe of the same mail server.
     from .audit_checks import cached_text
     for host, info_d in rows.items():
@@ -5308,9 +5359,19 @@ def render_detail_sections(data, disagreements=None):
     token = _CHECK_SEVERITIES.set({r["label"]: r["severity"] for r in data.finding_rows})
     otoken = _CHECK_OUTCOMES.set({r["label"]: r["outcome"] for r in data.finding_rows})
     dtoken = _DISAGREEMENTS.set(disagreements)
+    stoken = _SHOWN.set(set())
+    rtoken = _REPORT.set(data)
     try:
-        return _render_detail_sections(data)
+        text = _render_detail_sections(data)
+        if disagreements is not None:
+            # 3.7.6: an issue the summary lists but no detail line mentions.
+            shown = _SHOWN.get()
+            disagreements.extend((r["label"], "no line", r["severity"]) for r in data.finding_rows
+                                 if r["severity"] != "pass" and r["label"] not in shown)
+        return text
     finally:
+        _REPORT.reset(rtoken)
+        _SHOWN.reset(stoken)
         _DISAGREEMENTS.reset(dtoken)
         _CHECK_OUTCOMES.reset(otoken)
         _CHECK_SEVERITIES.reset(token)
@@ -5339,6 +5400,10 @@ def _render_detail_sections(data):
         block = renderer(data)
         if block:
             out.append(block)
+    # 3.7.6: anything the summary lists that no section mentioned.
+    rest = _default_lines(*(r["label"] for r in data.finding_rows), evidence=True)
+    if rest:
+        out.append("\n".join(["", _heading("OTHER FINDINGS"), ""] + rest))
     return "\n".join(out)
 
 

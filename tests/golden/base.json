@@ -3997,6 +3997,7 @@
   "",
   "- **PASS** Shared caches may not store this cookie-setting response (Cache-Control: no-store, no-cache, must-revalidate)",
   "- **PASS** Your cookies are sent only to the host that set them",
+  "- **LOW** Some cookies have no usable SameSite attribute — other sites may be able to make visitors' browsers send them in forged requests (CSRF)",
   "- `PHPSESSID` — ✓ Secure · ✓ HttpOnly · ✗ SameSite missing",
   "    - Issues: missing_samesite",
   "- `__Host-csrf` — ✓ Secure · ✓ HttpOnly · ✓ SameSite=Lax",
