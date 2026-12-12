@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.0.3"
+__version__ = "4.0.4"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -718,7 +718,7 @@ EXPLANATIONS = {
     },
     "well_known": {
         "what": "Sites publish small files at standard addresses under /.well-known/ (RFC 8615), so tools find them without searching: security.txt for reporting vulnerabilities, change-password for password managers, and gpc.json for privacy signals.",
-        "why":  "A file that isn't at its address is never found: vulnerability reports don't reach you, and your users can't get to your change-password page. Researchers, password managers and browsers look only there.",
+        "why":  "A file that isn't at its address is never found: vulnerability reports don't reach you, and your users can't get to your change-password page. Researchers, password managers and browsers look for these files only at these addresses.",
         "fix":  "Publish /.well-known/security.txt with Contact: and Expires: fields. If your site has accounts, redirect /.well-known/change-password to your change-password page. If your site honors Global Privacy Control, publish /.well-known/gpc.json.",
         "details": [
             "RFC 8615 reserves the /.well-known/ path on every website for files that tools need to find by a fixed address. Vendor Audit asks for three of them: security.txt, change-password and gpc.json.",
@@ -726,7 +726,7 @@ EXPLANATIONS = {
             "Required fields are Contact: (an email address, phone number, or URL — multiple are allowed) and Expires: (an ISO 8601 timestamp after which the file should not be trusted). Optional fields include Encryption: (a PGP key URL for encrypted reports), Policy: (a URL to your coordinated-disclosure policy), Acknowledgments: (a hall-of-fame URL), and Canonical: (the URL of the file itself, useful when redirected).",
             "Best practice: keep Expires: less than a year out and rotate it on a recurring basis (so a stale file doesn't go unnoticed indefinitely). Sign the file with PGP (the signature is inline, just the file contents wrapped in a PGP signature block). Place it at /.well-known/security.txt — the legacy /security.txt path still works but is deprecated.",
             "Generator at https://securitytxt.org/ produces a syntactically valid file with sensible defaults. The whole effort is typically 10 minutes of work, including PGP signing, and meaningfully shortens the time-to-fix for issues researchers report.",
-            "The change-password address is for password managers. When a saved password is weak, reused or found in a breach, Safari, Chrome and Firefox ask your site for /.well-known/change-password and follow its redirect, so the user lands on the page for changing it. Vendor Audit asks for it too, and also for a made-up /.well-known/ address. Some sites answer every address the same way, redirecting everything to the home page or showing a \"not found\" page with a 200 status; when the made-up address gets the same answer, the check can't tell, and isn't rated.",
+            "The change-password address is for password managers. When a saved password is weak, reused or found in a breach, Safari, Chrome and Firefox ask your site for /.well-known/change-password and follow its redirect, so the user lands on the page for changing it. Vendor Audit asks for the same address, and for a made-up /.well-known/ address to compare. Some sites answer every address the same way, redirecting everything to the home page or showing a \"not found\" page with a 200 status. When the made-up address gets the same answer as the change-password address, Vendor Audit can't tell whether the change-password address works, and that check isn't rated.",
             "A site can also publish /.well-known/gpc.json with {\"gpc\": true} to state that it honors Global Privacy Control, a browser signal asking sites not to sell or share a visitor's personal information. The file is optional; it states a policy and doesn't change how the site behaves.",
         ],
     },

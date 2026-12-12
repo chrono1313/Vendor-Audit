@@ -498,8 +498,10 @@ class ChangePasswordUrl:
     }
     what = ("Password managers ask for /.well-known/change-password and follow its redirect to the page "
             "where users change their password (W3C, \"A Well-Known URL for Changing Passwords\", an "
-            "Editor's Draft). Vendor Audit asks for it too, along with a made-up /.well-known/ address. If "
-            "both get the same answer, the site answers every address that way, and the check can't tell.")
+            "Editor's Draft). Vendor Audit asks for the same address, and for a made-up /.well-known/ "
+            "address to compare. If the made-up address gets the same answer, the site answers every "
+            "address that way, so Vendor Audit can't tell whether the change-password address works, and "
+            "this check isn't rated.")
     why = ("Password managers, including those built into Safari, Chrome and Firefox, use it to send users "
            "straight to your change-password page when a password is weak, reused or found in a breach. "
            "Without it, users have to find the page themselves, and fewer of them change the password. It "
