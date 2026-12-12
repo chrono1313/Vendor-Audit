@@ -98,7 +98,7 @@ how they are defined and run:
   report line contradicts its check's rating (`render_detail_sections(report,
   disagreements)`). A section picks its line with `_decided(label,
   fallback)`: the rating's outcome, or the fallback's when the check
-  wasn't rated. Converted: Email (3.7.2). The other sections still branch
+  wasn't rated. Converted: Email (3.7.2), DNS and Routing (3.7.3). The other sections still branch
   on the raw results in places, and move one category a release.
 
 The migration ships in phases, each a normal release. Within a phase, code

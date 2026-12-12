@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.7.2"
+__version__ = "3.7.3"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -2313,7 +2313,7 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
     # 3.5.90: nameservers anyone can take over.
     from .audit_checks import ns_delegation_outcome, claimable_provider
     if not ns_health.get("error") and ns_health.get("ns_list"):
-        nso = ns_delegation_outcome(ns_health, unreg)
+        nso = _decided(chk + "Authoritative delegation", lambda: ns_delegation_outcome(ns_health, unreg))   # 3.7.3
         if nso == "unregistered":
             parts += ["", _rubric_status("Authoritative delegation", "unregistered",
                                          sub_lines=((unreg or {}).get("missing") or {}).get("ns"), chk=chk)]
@@ -2338,12 +2338,12 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
                         f"{len(lame)} lame nameservers: {', '.join(lame)} \u2014 "
                         f"listed at your registry but don't answer for your domain, so visitors whose lookups "
                         f"reach them get errors (RFC 1034 \u00a74.2)", check=chk + "Authoritative delegation"))
-            elif _outcome(chk + "Authoritative delegation") != "unregistered":     # 3.7.1
+            elif _decided(chk + "Authoritative delegation", lambda: "all_authoritative") == "all_authoritative":
                 parts.append(_status("pass",
                     "Every nameserver answers authoritatively for your domain", check=chk + "Authoritative delegation"))
 
             opens = ns_health.get("open_resolver_ns") or []
-            if opens:
+            if _decided(chk + "NS not open resolver", lambda: "some_open" if opens else "all_closed") == "some_open":
                 if len(opens) == 1:
                     parts.append(_status("fail",
                         f"Open recursive resolver: {opens[0]} \u2014 looks up any domain for anyone, so "
@@ -2365,7 +2365,8 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
             if diff:
                 parent, zone, odd = diff
                 pz = (ns_health.get("parent") or {}).get("zone")
-                if parent == zone and not odd:
+                if _decided(chk + "Nameserver delegation match",
+                            lambda: "match" if parent == zone and not odd else "mismatch") == "match":
                     parts.append(_status("pass",
                         f"The parent zone ({pz}) delegates to the same nameservers the zone lists",
                         check=chk + "Nameserver delegation match"))
@@ -2382,7 +2383,8 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
                         sub_lines=sub, check=chk + "Nameserver delegation match"))
             serials = ns_health.get("serials") or {}
             if len(serials) >= 2:
-                if len(set(serials.values())) == 1:
+                if _decided(chk + "Nameserver SOA serials",
+                            lambda: "same" if len(set(serials.values())) == 1 else "differ") == "same":
                     parts.append(_status("pass",
                         f"Every nameserver serves SOA serial {next(iter(serials.values()))}",
                         check=chk + "Nameserver SOA serials"))
@@ -2403,6 +2405,7 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
             got = ns_tcp_outcome(ns_health)
             if got:
                 tcp_o, bad = got
+                tcp_o = _decided(chk + "Nameservers over TCP", lambda: tcp_o)              # 3.7.3
                 if tcp_o == "all":
                     parts.append(_status("pass", "Every nameserver answers over TCP",
                                          check=chk + "Nameservers over TCP"))
@@ -2414,7 +2417,8 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
                         sub_lines=[f"No TCP answer: {h}" for h in bad], check=chk + "Nameservers over TCP"))
             # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
             if "ns_cname" in ns_health:
-                if ns_health["ns_cname"]:
+                if _decided(chk + "NS targets not CNAMEs",
+                            lambda: "cname_target" if ns_health["ns_cname"] else "clean") == "cname_target":
                     parts.append(_status("fail", "A nameserver name is a CNAME — DNS standards forbid it, and some "
                                          "resolvers can't follow it, so lookups for your domain can fail (RFC 2181 §10.3)",
                                          sub_lines=[f"{h} → {t}" for h, t in ns_health["ns_cname"].items()],
@@ -2424,6 +2428,7 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
             got = ns_edns_outcome(ns_health)
             if got:
                 edns_o, bad = got
+                edns_o = _decided(chk + "Nameserver EDNS", lambda: edns_o)                 # 3.7.3
                 from .audit_records import _EDNS_WORDS
                 if edns_o == "compliant":
                     parts.append(_status("pass", "Your nameservers handle EDNS correctly", check=chk + "Nameserver EDNS"))
@@ -2448,7 +2453,8 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
         parts.append("")
         hosts = ns_i["hosts"]
         with_v6 = [h for h, i in hosts.items() if i.get("v6")]
-        if len(with_v6) >= 2:
+        if _decided(chk + "Nameservers on IPv6",
+                    lambda: "two_or_more" if len(with_v6) >= 2 else "fewer_than_two") == "two_or_more":
             parts.append(_status("pass", f"{len(with_v6)} of {len(hosts)} nameservers have an IPv6 address",
                                  check=chk + "Nameservers on IPv6"))
         else:
@@ -2460,7 +2466,8 @@ def _ns_health_lines(ns_health, ns_i, chk="", unreg=None):
         for l in ns_i.get("lookups") or []:
             if l.get("asn") is not None:
                 by_asn.setdefault(l["asn"], set()).add(l["host"])
-        if len(by_asn) >= 2:
+        if by_asn and _decided(chk + "Nameserver networks",
+                               lambda: "diverse" if len(by_asn) >= 2 else "single_network") == "diverse":
             parts.append(_status("pass", f"Nameservers spread over {len(by_asn)} networks",
                                  sub_lines=[f"AS{a}: {', '.join(sorted(h))}" for a, h in sorted(by_asn.items())],
                                  check=chk + "Nameserver networks"))
@@ -2509,10 +2516,11 @@ def _render_dns_section(data):
         if dom_d.get("error"):
             parts.append(_status("info",
                 f"Domain — DNS query failed: {dom_d['error']}", check="DNSSEC"))
-        elif dom_d.get("dnskey") and dom_d.get("ad_flag"):
+        elif (dnssec_o := _decided("DNSSEC", lambda: "ok" if dom_d.get("dnskey") and dom_d.get("ad_flag") else
+                                   "chain_incomplete" if dom_d.get("dnskey") else "not_enabled")) == "ok":
             parts.append(_status("pass",
                 "DNSSEC is on and validates (DNSKEY published, chain of trust confirmed)", check="DNSSEC"))
-        elif dom_d.get("dnskey"):
+        elif dnssec_o == "chain_incomplete":
             parts.append(_status("warn",
                 "DNSSEC keys published but the chain of trust doesn't validate — usually no DS record at your "
                 "registrar, so resolvers treat your domain as unsigned (RFC 4033)", check="DNSSEC"))
@@ -2522,7 +2530,7 @@ def _render_dns_section(data):
         algs = dom_d.get("algorithms") or []
         if dom_d.get("dnskey") and algs:
             from .audit_checks import dnssec_alg_outcome
-            alg_o = dnssec_alg_outcome(dom_d)
+            alg_o = _decided("DNSSEC algorithm", lambda: dnssec_alg_outcome(dom_d))                # 3.7.3
             names = ", ".join(f"{a} ({_DNSSEC_ALG_NAMES.get(a, 'unknown')})" for a in algs)
             if alg_o == "modern":
                 parts.append(_status("pass", f"Signing algorithm: {names}", check="DNSSEC algorithm"))
@@ -2540,7 +2548,7 @@ def _render_dns_section(data):
                     check="DNSSEC algorithm"))
         # 3.5.12: the DS record's digest, in the parent zone.
         from .audit_checks import _ds_digest_outcome
-        ds_o = _ds_digest_outcome(dom_d) if dom_d.get("dnskey") else None
+        ds_o = _decided("DNSSEC DS digest", lambda: _ds_digest_outcome(dom_d)) if dom_d.get("dnskey") else None
         if ds_o:
             names = ", ".join(f"{t} ({_DS_DIGEST_NAMES.get(t, 'unknown')})" for t in dom_d.get("ds_digest_types") or [])
             if ds_o == "modern":
@@ -2554,14 +2562,14 @@ def _render_dns_section(data):
                                      check="DNSSEC DS digest"))
         # 3.5.35: NSEC3 settings (RFC 9276).
         from .audit_checks import nsec3_outcome
-        n3_o = nsec3_outcome(dnssec)
+        n3_o = _decided("NSEC3 parameters", lambda: nsec3_outcome(dnssec))                       # 3.7.3
         if n3_o:
             n3 = dom_d.get("nsec3")
             how = ("NSEC" if n3 is None else
                    f"NSEC3, {n3['iterations']} extra iteration{'s' if n3['iterations'] != 1 else ''}, "
                    + (f"salt {n3['salt']}" if n3.get("salt") else "no salt"))
             from .audit_checks import nsec_outcome           # 3.5.90
-            nl = _rubric_status("DNSSEC zone listing", nsec_outcome(dnssec))
+            nl = _rubric_status("DNSSEC zone listing", _decided("DNSSEC zone listing", lambda: nsec_outcome(dnssec)))
             if nl:
                 parts.append(nl)
             if n3_o == "ok":
@@ -2577,6 +2585,7 @@ def _render_dns_section(data):
         sig = dnssec_sig_outcome(r.get("ns_health"), dnssec)
         if sig:
             sig_o, sig_host, left = sig
+            sig_o = _decided("DNSSEC signature expiry", lambda: sig_o)                       # 3.7.3
             days = left / 86400
             if sig_o == "valid":
                 parts.append(_status("pass", f"DNSSEC signatures are being renewed on time "
@@ -2590,7 +2599,7 @@ def _render_dns_section(data):
                 parts.append(_status("fail", f"DNSSEC signatures on {sig_host} expired {-days:.1f} days ago — DNS "
                                      "resolvers that check DNSSEC can't look up your domain (RFC 4034 §3.1.5)",
                                      check="DNSSEC signature expiry"))
-        rsa_o = dnssec_rsa_outcome(dnssec)
+        rsa_o = _decided("DNSSEC RSA key size", lambda: dnssec_rsa_outcome(dnssec))              # 3.7.3
         if rsa_o:
             bits = ", ".join(str(b) for b in dom_d.get("rsa_bits") or [])
             if rsa_o == "ok":
@@ -2598,7 +2607,7 @@ def _render_dns_section(data):
             else:
                 parts.append(_status("fail", f"RSA key length: {bits} bits — keys under 2048 bits are below current "
                                      "minimums for signing (NIST SP 800-131A Rev. 2)", check="DNSSEC RSA key size"))
-        cds_o = dnssec_cds_outcome(dnssec)
+        cds_o = _decided("DNSSEC CDS/CDNSKEY", lambda: dnssec_cds_outcome(dnssec))               # 3.7.3
         if cds_o == "published":
             parts.append(_status("pass", "CDS/CDNSKEY published — your registry can update your DS record when your "
                                  "keys change (RFC 8078)", check="DNSSEC CDS/CDNSKEY"))
@@ -2700,7 +2709,7 @@ def _render_dns_section(data):
             # 3.5.25: the current certificate's CA.
             from .audit_checks import _caa_issuer_outcome, ca_caa_names
             tls_r = r.get("tls") or {}
-            co = _caa_issuer_outcome(caa, tls_r)
+            co = _decided("CAA allows current CA", lambda: _caa_issuer_outcome(caa, tls_r))         # 3.7.3
             if co:
                 names, _how = ca_caa_names(tls_r)
                 who = _expand_cert_issuer(tls_r.get("cert_issuer")) or "the current CA"
@@ -2713,7 +2722,7 @@ def _render_dns_section(data):
                                          sub_lines=[f"That CA's CAA names: {', '.join(names)}"], check="CAA allows current CA"))
             # 3.5.67: accounturi= (RFC 8657).
             from .audit_checks import caa_binding_outcome
-            bo = caa_binding_outcome(caa)
+            bo = _decided("CAA account binding", lambda: caa_binding_outcome(caa))                  # 3.7.3
             if bo == "bound":
                 parts.append(_status("pass", "CAA records name your ACME account (accounturi, RFC 8657)",
                                      check="CAA account binding"))
@@ -2722,9 +2731,10 @@ def _render_dns_section(data):
                                      "only for certificates you get yourself through ACME", check="CAA account binding"))
             # 3.5.90: wildcard certificates (issuewild).
             from .audit_checks import caa_issuewild_outcome
-            wl = _rubric_status("CAA wildcard rule", caa_issuewild_outcome(caa, r.get("tls") or {}),
+            wild_o = _decided("CAA wildcard rule", lambda: caa_issuewild_outcome(caa, r.get("tls") or {}))   # 3.7.3
+            wl = _rubric_status("CAA wildcard rule", wild_o,
                                 sub_lines=["If you don't use wildcard certificates: 0 issuewild \";\""]
-                                if caa_issuewild_outcome(caa, r.get("tls") or {}) == "missing" else None)
+                                if wild_o == "missing" else None)
             if wl:
                 parts.append(wl)
             if caa.get("iodef"):
@@ -2762,7 +2772,7 @@ def _render_dns_section(data):
     # 3.5.90: domains the SPF record and report addresses name that don't exist.
     from .audit_checks import unregistered_outcome
     unreg = r.get("unregistered_domains") or {}
-    uo = unregistered_outcome(unreg)
+    uo = _decided("Unregistered domains in records", lambda: unregistered_outcome(unreg))     # 3.7.3
     if uo:
         m = unreg.get("missing") or {}
         parts += ["", "", _subheading("Domains your records name"), "",
@@ -2828,7 +2838,8 @@ def _infra_rows(infra, chk=""):
             sampled = ([f"Checked the first {len(hosts)} of {total} mail servers, by MX priority"]
                        if checked else None)
             noun = "mail server" if len(hosts) == 1 else "mail servers"
-            if len(n6) == len(hosts):
+            if _decided(chk + "Mail servers on IPv6",
+                        lambda: "all" if len(n6) == len(hosts) else "partial" if n6 else "none") == "all":
                 head = ("The mail server has an IPv6 address" if len(hosts) == 1
                         else f"All {len(hosts)} mail servers{checked} have an IPv6 address")
                 rows.append(_status("pass", head, note_lines=sampled, check=chk + "Mail servers on IPv6"))
@@ -2947,6 +2958,8 @@ def _render_routing_section(data):
             sub.append(_kv(meta_pairs))
         sub.append("")
 
+        # 3.7.3: the line for the outcome the rating reached.
+        rpki = _decided(af_label + " RPKI", lambda: rpki)
         if rpki == "valid":
             sub.append(_status("pass",
                 "RPKI: valid — the network announcing your route is the one its ROA authorizes", check=af_label + " RPKI"))
@@ -2960,7 +2973,7 @@ def _render_routing_section(data):
             sub.append(_status("warn",
                 "RPKI: not-found — no ROA for this prefix, so networks can't tell a hijacked route from the real "
                 "one (RFC 6480)", check=af_label + " RPKI"))
-        elif rpki == "error" or (rpki is None and af_err):
+        elif rpki in ("error", "lookup_failed") or (rpki is None and af_err):
             err_str = f": {af_err}" if af_err else ""
             sub.append(_status("info", f"RPKI check failed{err_str}", check=af_label + " RPKI"))
 
@@ -2980,7 +2993,7 @@ def _render_routing_section(data):
 
     # 3.5.87: ROAs that allow longer prefixes than announced (RFC 9319).
     from .audit_checks import roa_loose, roa_outcome
-    ro = roa_outcome(ipr)
+    ro = _decided("ROA maxLength", lambda: roa_outcome(ipr))                                    # 3.7.3
     if ro == "loose":
         loose = [f'ROA for {r["prefix"]} allows prefixes down to /{r["max_length"]}; only '
                  f'{(ipr.get(f) or {}).get("prefix")} is announced'
