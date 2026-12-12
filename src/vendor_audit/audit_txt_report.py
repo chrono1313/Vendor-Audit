@@ -64,8 +64,10 @@ from datetime import datetime, timezone
 from collections import defaultdict
 from urllib.parse import urlparse
 
+from . import checks as _checks
 
-__version__ = "3.5.96"
+
+__version__ = "3.6.0"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -434,11 +436,7 @@ _CRITICALITY_RANK_TABLE = {
     # ── Tier 1: domain takeover / direct compromise ─────────────────────
     # EOL OS is handled separately (rank 5) by the prefix check in
     # _criticality_rank, since the label embeds the OS name.
-    "SPF policy":                   10,   # +all = anyone can spoof
-    "SPF single record":            11,   # two records = SPF ignored (permerror)
     "Dangling CNAME":               12,   # subdomain takeover
-    "DMARC policy":                 13,   # p=none = no enforcement
-    "DMARC single record":          14,   # two records = DMARC ignored
     "TLS connection":               15,   # TLS broken = users can't reach site safely
     "Certificate name match":       16,
 
@@ -447,43 +445,21 @@ _CRITICALITY_RANK_TABLE = {
     "Known exploited vulnerabilities": 20,   # 3.5.70: attacked now (CISA KEV)
     "Known-vulnerable libraries":   21,   # public exploits against visitors
     "Obsolete ciphers":             22,   # RC4 / 3DES
-    "DMARC pct":                    25,
-    "DMARC testing mode":           25,   # 3.5.87
-    "DMARC sp":                     26,
-    "DMARC np":                     26,
-    "SPF record size":              28,
-    "SPF syntax":                   11,
-    "DMARC tags":                   29,
     "NS targets not CNAMEs":        47,
     "Private addresses in DNS":     88,
     "HTTPS redirect permanent":     59,
     "Debug headers":                30,
     "Character encoding":           96,
     "Cookie Domain scope":          79,
-    "DMARC failure reports":        92,
     "Compression":                  60,
     "Connection reliability":       45,   # 3.5.73
     "Privacy policy link":         111,
     "Change-password URL":          95,
-    "DMARC rua reporting":          27,
-    "DMARC external reports":       27,
-    "SPF lookup count":             28,
-    "SPF mechanisms":               28,
-    "SPF address ranges":           28,
     "HSTS":                         30,
     "HSTS includeSubDomains":       31,
     "HSTS max-age":                 32,
     "HSTS preload":                 34,
     "HSTS on www and apex":         34,   # 3.5.86
-    "MTA-STS":                      36,
-    "MTA-STS policy MX match":      36,
-    "MTA-STS max_age":              37,
-    "TLS-RPT":                      37,
-    "DANE TLSA on MX":              38,
-    "STARTTLS-MX":                  39,
-    "Mail server certificates":     39,
-    "Mail server password login":   39,   # 3.5.86
-    "Mail client settings":         39,   # 3.5.86
     "Forward secrecy":              40,
     "CAA records":                  42,   # any CA can issue for the domain
     "CAA allows current CA":        42,   # next renewal will be refused
@@ -512,19 +488,9 @@ _CRITICALITY_RANK_TABLE = {
     "Cert covers www variant":      46,
     "Certificate lifetime":         47,
     "Certificate renewal":          47,   # about to lapse — same tier as lifetime
-    "DKIM key strength":            48,
-    "DKIM testing mode":            48,
-    "DKIM hash algorithm":          48,
-    "DKIM (common selectors)":      48,
     "Authoritative delegation":     49,   # lame NS = some users get NODATA/SERVFAIL
     "Nameserver delegation match":  49,
     "NS not open resolver":         50,   # DDoS-amp risk; not a takeover but real
-    "MX targets not CNAMEs":        51,   # RFC 2181 violation; sending MTAs vary
-    "MX targets are hostnames":     51,   # RFC 5321 violation
-    "MX hosts resolve":             51,
-    "MX reverse DNS":               52,
-    "MX reverse DNS matches":       52,
-    "Null MX on no-mail domain":    53,
 
     # ── Tier 3: defence-in-depth / hardening ────────────────────────────
     "SSL Labs grade":               54,
@@ -569,10 +535,6 @@ _CRITICALITY_RANK_TABLE = {
     "Certificate trusted by Chrome": 15,
     "Wildcard certificate":         112,
     "DHE key exchange":             41,
-    "Mail server legacy TLS":       39,
-    "Mail server certificate key":  39,
-    "Mail server software":         39,
-    "Mail server version shown":    72,
     "CSP form-action":              61,
     "CSP Trusted Types":           112,   # 3.5.93
     "CSP delivery":                 61,
@@ -605,16 +567,15 @@ _CRITICALITY_RANK_TABLE = {
     "security.txt location":       106,
     "security.txt Canonical":      106,
     "HTTPS DNS record":            108,
-    "BIMI":                        109,
     "Page language declared":      110,
     "Image alt text":              110,
     "Form labels":                 110,
     "Page zoom allowed":           110,
     "Page title":                  110,
-    "DMARC alignment":             111,
     "Third-party scripts":         112,
     "Post-quantum key exchange":   113,
 }
+_CRITICALITY_RANK_TABLE.update(_checks.ranks())       # 3.6.0: the declared checks' ranks (checks/)
 
 # Default rank for a label not in the table — sorts after everything named.
 # Every rubric label has a rank (tests/test_reports.py), so this only

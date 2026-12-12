@@ -106,6 +106,33 @@ def frozen_clock(when):
             m.datetime = real_dt
 
 
+# ── The version number ──────────────────────────────────────────────────────
+
+VERSION_MARK = "9.9.9-parity"
+
+
+@contextlib.contextmanager
+def pinned_version():
+    """Every module's __version__ reads VERSION_MARK inside the block, so a
+    version bump alone isn't a difference (and a library's own version
+    number in a page that happens to match isn't touched)."""
+    from vendor_audit import __version__ as real
+    from vendor_audit import audit_checks
+    mods = [m for name, m in list(sys.modules.items())
+            if name.startswith("vendor_audit") and getattr(m, "__version__", None) == real]
+    rubric = audit_checks.RUBRIC
+    rubric_version = rubric.get("rubric_version")
+    for m in mods:
+        m.__version__ = VERSION_MARK
+    rubric["rubric_version"] = VERSION_MARK
+    try:
+        yield
+    finally:
+        for m in mods:
+            m.__version__ = real
+        rubric["rubric_version"] = rubric_version
+
+
 # ── What one input produces ─────────────────────────────────────────────────
 # The only place that calls into Vendor Audit. When 4.0 moves these entry
 # points, this function learns the new ones and keeps the snapshot's shape.
@@ -116,18 +143,14 @@ def _jsonable(x):
 
 def outputs(domain, audit_domain, results, timestamp, now):
     """The snapshot of one input: a dict of FIELDS."""
-    from vendor_audit import __version__
     from vendor_audit import audit_checks, audit_records, audit_render, audit_txt_report
     from vendor_audit.web import render_html
 
-    def norm(text):
-        return text.replace(__version__, "<version>")
-
-    with frozen_clock(now):
+    with frozen_clock(now), pinned_version():
         findings = audit_checks.assess_results(results)
         counts = audit_checks.severity_counts(findings)
         evidence = {f["label"]: audit_records.evidence_for(f["label"], results) for f in findings}
-        md = audit_txt_report.markdown_report(domain, audit_domain, results, timestamp, "<version>")
+        md = audit_txt_report.markdown_report(domain, audit_domain, results, timestamp)
         page = render_html.render_result({"ok": True, "domain": domain, "audit_domain": audit_domain,
                                           "results": results, "timestamp": timestamp, "duration_ms": 0})
         row = audit_render.results_to_csv_row(domain, audit_domain, results, timestamp)
@@ -139,9 +162,9 @@ def outputs(domain, audit_domain, results, timestamp, now):
         "summary": {"counts": counts, "verdict": audit_txt_report.verdict_for(counts),
                     "passed_pct": audit_txt_report.passed_pct(counts),
                     "headline": h1.group(1) if h1 else None},
-        "csv": {k: norm(str(v)) for k, v in row.items()},
-        "md": norm(md).split("\n"),
-        "html": _TAG_BREAK.sub(">\n<", norm(body)).split("\n"),
+        "csv": {k: str(v) for k, v in row.items()},
+        "md": md.split("\n"),
+        "html": _TAG_BREAK.sub(">\n<", body).split("\n"),
     }
 
 
@@ -201,7 +224,7 @@ def snapshot(cases=True, corpus=None):
     if corpus:
         inputs += list(corpus_inputs(corpus))
     for eid, dom, adom, make, ts, now in inputs:
-        with frozen_clock(now):                      # fixtures read the clock too
+        with frozen_clock(now), pinned_version():    # fixtures read the clock and version too
             results = make()
         try:
             out["entries"][eid] = outputs(dom, adom, results, ts, now)

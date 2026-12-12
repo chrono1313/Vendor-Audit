@@ -30,6 +30,7 @@ from __future__ import annotations
 import re
 
 from . import audit_txt_report as _t
+from . import checks as _checks
 
 SEVERITY_ORDER = _t.SEVERITY_ORDER
 ISSUE_SEVERITIES = _t.ISSUE_SEVERITIES
@@ -40,18 +41,6 @@ _REDIRECT_PREFIX = "redirect target: "
 # ── Label → explanation topic ────────────────────────────────────────────────
 
 _TOPIC = {
-    "SPF policy": "spf", "SPF lookup count": "spf",
-    "DMARC policy": "dmarc", "DMARC sp": "dmarc", "DMARC np": "dmarc", "DMARC pct": "dmarc",
-    "DMARC testing mode": "dmarc",                         # 3.5.87
-    "DMARC rua reporting": "dmarc", "DMARC alignment": "dmarc",
-    "MX targets not CNAMEs": "mx", "MX targets are hostnames": "mx",
-    "MTA-STS": "mta_sts", "TLS-RPT": "tls_rpt",
-    "DANE TLSA on MX": "mail_transport", "STARTTLS-MX": "mail_transport",
-    "Mail server certificates": "mail_transport",
-    "Mail server password login": "mail_transport",        # 3.5.86
-    "Mail client settings": "mail_transport",              # 3.5.86
-    "DKIM (common selectors)": "dkim", "DKIM key strength": "dkim",
-    "BIMI": "bimi",
     "DNSSEC": "dnssec", "DNSSEC TLD signed": "dnssec",
     "CAA records": "caa", "CAA account binding": "caa",
     # 3.5.67
@@ -66,9 +55,8 @@ _TOPIC = {
     "ROA maxLength": "rpki",                                # 3.5.87
     # 3.5.90
     "Unregistered domains in records": "dangling_dns", "Certificate trusted by Chrome": "tls",
-    "Wildcard certificate": "tls", "DHE key exchange": "tls", "Mail server legacy TLS": "mail_transport",
-    "Mail server certificate key": "mail_transport", "Mail server software": "mail_transport",
-    "Mail server version shown": "mail_transport", "CSP form-action": "csp", "CSP delivery": "csp",
+    "Wildcard certificate": "tls", "DHE key exchange": "tls",
+    "CSP form-action": "csp", "CSP delivery": "csp",
     "Password paste allowed": "page_analysis", "Source maps": "page_analysis",
     "DNSSEC zone listing": "dnssec", "CAA wildcard rule": "caa",
     "IPv4 IRR/RIS": "routing", "IPv6 IRR/RIS": "routing",
@@ -101,25 +89,15 @@ _TOPIC = {
     "Known exploited vulnerabilities": "kev",                                     # 3.5.70
     "Image alt text": "page_analysis", "Form labels": "page_analysis",
     # 3.5.35
-    "SPF address ranges": "spf", "DKIM testing mode": "dkim", "DKIM hash algorithm": "dkim",
     "NSEC3 parameters": "dnssec", "Forms submit over HTTPS": "page_analysis",
     "Script source domains": "page_analysis", "Page zoom allowed": "page_analysis",
     "Page title": "page_analysis",
-    "SPF single record": "spf",
-    "SPF mechanisms": "spf",
-    "DMARC single record": "dmarc",
-    "DMARC external reports": "dmarc",
-    "SPF record size": "spf", "DMARC failure reports": "dmarc", "Compression": "http_version",
+    "Compression": "http_version",
     "Connection reliability": "http",   # 3.5.73
-    "SPF syntax": "spf", "DMARC tags": "dmarc", "NS targets not CNAMEs": "nameservers",
+    "NS targets not CNAMEs": "nameservers",
     "Private addresses in DNS": "dangling_dns", "HTTPS redirect permanent": "http_redirect",
     "Debug headers": "server_disclosure", "Character encoding": "security_headers", "Cookie Domain scope": "cookies",
     "Privacy policy link": "page_analysis", "Change-password URL": "security_txt",
-    "MX hosts resolve": "mx",
-    "MX reverse DNS": "mx", "MX reverse DNS matches": "mx",
-    "Null MX on no-mail domain": "mx",
-    "MTA-STS policy MX match": "mta_sts",
-    "MTA-STS max_age": "mta_sts",
     "Dangling CNAME": "dangling_dns", "Wildcard DNS": "dangling_dns",
     "CAA allows current CA": "caa",
     "DNSSEC algorithm": "dnssec", "DNSSEC DS digest": "dnssec",
@@ -169,18 +147,6 @@ TOPIC_TITLES = {
 # ── Label → standard ─────────────────────────────────────────────────────────
 
 _STANDARD = {
-    "SPF policy": "RFC 7208", "SPF lookup count": "RFC 7208 §4.6.4",
-    "DMARC policy": "RFC 9989 §4.7", "DMARC sp": "RFC 9989 §4.7", "DMARC np": "RFC 9989 §4.7", "DMARC pct": "RFC 9989 Appendix A.6",
-    "DMARC testing mode": "RFC 9989 §4.7",                 # 3.5.87
-    "DMARC rua reporting": "RFC 9989 §4.7, RFC 9990", "DMARC alignment": "RFC 9989 §4.4, §4.7",
-    "MX targets not CNAMEs": "RFC 2181 §10.3", "MX targets are hostnames": "RFC 5321 §5.1",
-    "MTA-STS": "RFC 8461", "TLS-RPT": "RFC 8460",
-    "DANE TLSA on MX": "RFC 7672", "STARTTLS-MX": "RFC 3207; RFC 8996",
-    "Mail server certificates": "RFC 8461 §4; RFC 7672",
-    "Mail server password login": "RFC 4954 §4",            # 3.5.86
-    "Mail client settings": "RFC 6186; RFC 8314 §4.5.2",    # 3.5.86
-    "DKIM (common selectors)": "RFC 6376", "DKIM key strength": "RFC 8301",
-    "BIMI": "draft-brand-indicators-for-message-identification (IETF Internet-Draft)",
     "DNSSEC": "RFC 4033", "DNSSEC TLD signed": "RFC 4033",
     "CAA records": "RFC 8659",
     # 3.5.67
@@ -198,8 +164,6 @@ _STANDARD = {
     "Certificate trusted by Chrome": "Chrome Root Program Policy",
     "Wildcard certificate": "NSA, Avoid Dangers of Wildcard TLS Certificates (2021)",
     "DHE key exchange": "RFC 9325 §4.5; RFC 7919",
-    "Mail server legacy TLS": "RFC 8996; RFC 7465", "Mail server certificate key": "RFC 9325 §4.5",
-    "Mail server software": "Microsoft Lifecycle Policy", "Mail server version shown": "OWASP WSTG-INFO-02",
     "CSP form-action": "CSP Level 3", "CSP delivery": "CSP Level 3",
     "Password paste allowed": "NIST SP 800-63B §3.1.1.2", "Source maps": "OWASP WSTG-INFO-05",
     "DNSSEC zone listing": "RFC 5155; RFC 9276", "CAA wildcard rule": "RFC 8659 §4.3",
@@ -235,27 +199,15 @@ _STANDARD = {
     "Third-party scripts": "W3C SRI; OWASP Third-Party JavaScript Management",
     "Image alt text": "WCAG 2.2 SC 1.1.1", "Form labels": "WCAG 2.2 SC 1.3.1, 4.1.2",
     # 3.5.35
-    "SPF address ranges": "RFC 7208 §5.6", "DKIM testing mode": "RFC 6376 §3.6.1",
-    "DKIM hash algorithm": "RFC 8301 §3.1", "NSEC3 parameters": "RFC 9276",
+    "NSEC3 parameters": "RFC 9276",
     "Forms submit over HTTPS": "OWASP ASVS V9.1.1", "Script source domains": "OWASP Third-Party JavaScript Management",
     "Page zoom allowed": "WCAG 2.2 SC 1.4.4", "Page title": "WCAG 2.2 SC 2.4.2",
-    "SPF single record": "RFC 7208 §3.2",
-    "SPF mechanisms": "RFC 7208 §4.6.4, §5.5",
-    "DMARC single record": "RFC 9989 §4.10",
-    "DMARC external reports": "RFC 9990 §4",
-    "SPF record size": "RFC 7208 §3.4", "DMARC failure reports": "RFC 9991",
-    "SPF syntax": "RFC 7208 §4.6.1", "DMARC tags": "RFC 9989 §4.7, §4.8", "NS targets not CNAMEs": "RFC 2181 §10.3",
+    "NS targets not CNAMEs": "RFC 2181 §10.3",
     "Private addresses in DNS": "RFC 6890; RFC 1918", "HTTPS redirect permanent": "RFC 9110 §15.4",
     "Debug headers": "Symfony, Laravel Debugbar and ASP.NET documentation", "Character encoding": "WHATWG HTML §4.2.5.4",
     "Cookie Domain scope": "RFC 6265 §4.1.2.3; OWASP Session Management Cheat Sheet",
     "Compression": "RFC 9110 §8.4", "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
     "Change-password URL": "W3C A Well-Known URL for Changing Passwords",
-    "MX hosts resolve": "RFC 5321 §5.1",
-    "MX reverse DNS": "M3AAWG; RFC 1912 §2.1",
-    "MX reverse DNS matches": "M3AAWG; RFC 1912 §2.1",
-    "Null MX on no-mail domain": "RFC 7505; M3AAWG",
-    "MTA-STS policy MX match": "RFC 8461 §4.1, §5",
-    "MTA-STS max_age": "RFC 8461 §3.2",
     "Dangling CNAME": "RFC 1034; OWASP WSTG-CONF-10",
     "Wildcard DNS": "RFC 4592",
     "CAA allows current CA": "RFC 8659 §4.2; CCADB CAA identifiers",
@@ -298,10 +250,6 @@ _STANDARD = {
 # sentences here: what it is, why it matters, how to fix it.
 
 _CHECK_TEXT = {
-    "SPF lookup count": (
-        "Evaluating an SPF record may trigger at most 10 DNS lookups, and the lookups inside included records count too: an include: whose record includes other domains in turn uses a lookup for each of them.",
-        "Email systems stop checking an SPF record that needs more than 10 DNS lookups and give it a permanent error (permerror, RFC 7208 §4.6.4), which DMARC (RFC 9989) counts as an SPF failure. Email you send then has to pass on DKIM alone; without DKIM it's more likely to land in spam or be rejected, and email pretending to be from you is harder to tell apart.",
-        "Remove include: entries that are no longer used, or replace them with the provider's IP ranges (which you then have to keep up to date). Check what each include: pulls in, since one provider's record often includes several more."),
     # 3.5.48
     "Nameserver count": (
         "How many authoritative nameservers your domain lists. RFC 1034 §4.1: \"we require every zone to be available on at least two servers\".",
@@ -375,61 +323,7 @@ _CHECK_TEXT = {
         "CORS headers (Access-Control-Allow-Origin and Access-Control-Allow-Credentials, WHATWG Fetch) tell browsers which other sites may read your site's responses.",
         "If your site trusts any origin, the 'null' origin, or echoes back whatever origin asks, a page on an attacker's site can read what your site returns to a visitor, and with credentials allowed, what it returns to a logged-in one: account details, messages, tokens. Browsers refuse a wildcard with credentials, but sending it shows the server is set up to share logged-in data with other sites.",
         "List the exact origins that need access, check each request's Origin against that list, and send it back only on a match, with Vary: Origin. Never trust null, and never combine * with credentials."),
-    "MX targets not CNAMEs": (
-        "Each MX record must point to a host name with its own A or AAAA records, not to an alias (a CNAME). RFC 2181 §10.3 says the name in an MX record \"must not be an alias\".",
-        "Most mail servers follow the CNAME anyway, but not all do, so some email sent to you can be delayed or bounced back to its sender, and you won't see it happen. RFC 2181 §10.3 also notes that a CNAME costs extra DNS lookups on every delivery, because the server's address can't come back with the MX answer.",
-        "Change the MX record to point at the name the CNAME leads to, which dig CNAME mail.yourdomain.com shows. For example, if mail.yourdomain.com is a CNAME for yourdomain-com.mail.protection.outlook.com, use the second name as the MX target. Your email provider's setup page gives the exact host name."),
-    "MX targets are hostnames": (
-        "Each MX record must name a host, not hold an IP address. RFC 5321 §5.1 says the MX record \"MUST contain a domain name\" that returns at least one address record (A or AAAA) when looked up.",
-        "Mail servers treat what's in the MX record as a host name, so an IP address such as 192.0.2.10 is looked up as one, nothing is found, and that MX record can't be used. If it's your only MX record, sending servers must treat that as an error (RFC 5321 §5.1), so email sent to you bounces back to its senders, and you aren't told.",
-        "Give the mail server a host name, such as mail.yourdomain.com, with an A record for its address (or AAAA for IPv6), and point the MX record at that name. If your email provider runs the server, use the host name from its setup page."),
-    "DANE TLSA on MX": (
-        "DANE (RFC 7672) publishes a fingerprint of each mail server's certificate in a TLSA record, in DNS signed with DNSSEC.",
-        "A sending server that checks DANE \"MUST NOT deliver mail via the corresponding host unless a TLS session is negotiated\" (RFC 7672 §2.2.3), and checks the certificate against your TLSA record, so email sent to you can't be downgraded to an unencrypted connection or handed to an impostor server. It only works with DNSSEC (RFC 7672 §10). MTA-STS covers the same risk without DNSSEC, which is why no TLSA record is only Info.",
-        "Sign your zone with DNSSEC, then publish a TLSA record for each MX host at _25._tcp.<mx host>, usually 3 1 1 (a SHA-256 hash of the server's public key). If a provider such as Microsoft 365 runs your email, check whether it supports DANE; otherwise use MTA-STS."),
-    "Mail server certificates": (
-        "Each mail server presents a certificate when a sending server starts STARTTLS. With a deep scan, Vendor Audit checks that it validates against the public certificate authorities and isn't near expiry.",
-        "Most sending servers accept any certificate, but under MTA-STS in enforce mode they must refuse delivery when it doesn't validate (RFC 8461 §5), so email sent to you is delayed and then bounced. A server with a DANE TLSA record is checked against that record instead (RFC 7672), so a self-signed certificate is fine there.",
-        "Install a certificate from a public certificate authority on each mail server and renew it automatically, as for your website. If a provider runs your email, this is its responsibility."),
-    "DMARC alignment": (
-        "DMARC alignment (RFC 9989 §4.4) decides how closely the domain that passed SPF or DKIM must match the domain in the visible From address. Relaxed, the default, accepts any subdomain of your domain: email signed by mail.yourdomain.com passes for yourdomain.com. Strict (adkim=s, aspf=s) requires the exact domain.",
-        "Relaxed alignment suits most domains. Its risk is that anyone who controls DNS for one of your subdomains, such as a vendor you've handed a subdomain to or someone who takes over a forgotten one, can send email from your main domain that passes DMARC (RFC 9989 §11.8). Strict alignment closes that gap. The cost is that services sending email for you often use a subdomain, for bounces (bounce.yourdomain.com) or for DKIM signing (em.yourdomain.com); under strict alignment that half of the check fails for email you send through them, and if neither half passes, DMARC fails and the email can land in spam or be rejected.",
-        "Nothing to fix for most domains. Keep control of your subdomains' DNS: don't hand a subdomain's DNS to a vendor unless you need to, and remove records for subdomains you no longer use. If you want strict alignment, first read your DMARC reports to confirm that every service sending your email passes SPF or DKIM for your exact domain, then add adkim=s, aspf=s, or both, to your DMARC record."),
     # 3.5.86
-    "Mail server password login": (
-        "A mail server lists the ways it accepts a login in its reply to EHLO. With a deep scan, Vendor Audit "
-        "records the ones each MX host offers before STARTTLS has encrypted the connection.",
-        "PLAIN and LOGIN send the password itself. Offered before encryption, an email app set up to connect "
-        "without TLS sends it where anyone on the network can read it. RFC 4954 §4: server sites \"SHOULD NOT "
-        "use any configuration which permits a plaintext password mechanism without such a protection mechanism "
-        "against password snooping\".",
-        "Set the mail server to offer login only after STARTTLS (in Postfix, smtpd_tls_auth_only = yes; in "
-        "Exchange, offer basic authentication only after TLS on the receive connector). Email apps should send "
-        "through the submission ports, 465 or 587, not port 25. If a provider runs your email, this is its "
-        "setting."),
-    "Mail client settings": (
-        "SRV records such as _imaps._tcp and _submissions._tcp tell email apps which servers and ports to use "
-        "for your domain's mail (RFC 6186). Most domains have none: their provider's own setup does this job.",
-        "Ports encrypted from the start (Implicit TLS: 465 for sending, 993 for IMAP, 995 for POP) can't be "
-        "talked into an unencrypted connection. Ports that start unencrypted and switch with STARTTLS (587, 143, "
-        "110) can, if an attacker on the network blocks the switch and the app carries on. RFC 8314 §4.5.2: "
-        "providers \"SHOULD advertise servers that support Implicit TLS in preference to servers that support "
-        "cleartext and/or STARTTLS operation\".",
-        "Publish SRV records for the encrypted ports, for example _submissions._tcp (port 465) and _imaps._tcp "
-        "(port 993), pointing at your mail server. If you keep records for 587 or 143, give the encrypted ones "
-        "the lower priority number."),
-    "STARTTLS-MX": (
-        "STARTTLS (RFC 3207) upgrades the connection between mail servers to an encrypted (TLS) one. With a deep scan, Vendor Audit connects to each MX host on port 25 and records the TLS version it negotiates.",
-        "Without STARTTLS, email sent to you crosses the internet unencrypted, so anyone on the path can read or change it. TLS 1.0 and 1.1 are retired: RFC 8996 says they \"MUST NOT be used\". TLS 1.3 (RFC 8446) is the current version.",
-        "Turn on STARTTLS with TLS 1.2 and 1.3 on every MX host, and turn off TLS 1.0 and 1.1. If a provider runs your email, this is its setting, not yours; a host that fails this may be an old server still listed in your MX records."),
-    "DKIM (common selectors)": (
-        "DKIM keys are published at <selector>._domainkey.yourdomain.com, and each sending service picks its own selector name. Vendor Audit looks up the names common services use, such as google (Google Workspace), selector1 and selector2 (Microsoft 365) and k1 (Mailchimp).",
-        "There's no way to list a domain's selectors from outside, so a key that isn't found may just use another name. If you don't sign with DKIM at all, email you send that is forwarded fails DMARC, because SPF doesn't survive forwarding, and can be sent to spam or rejected. RFC 9989 §7.4 says a domain at p=reject must sign its email with DKIM for this reason.",
-        "Check each service that sends email for you (your mailbox provider, newsletter, CRM, helpdesk, billing) and turn on DKIM signing in its settings; it shows the selector and key to publish. Your DMARC reports show which selectors sign your email."),
-    "DKIM key strength": (
-        "A DKIM signing key should be RSA of at least 2048 bits, or Ed25519 (RFC 8463). RFC 8301 §3.2 says signers \"SHOULD use RSA keys of at least 2048 bits\".",
-        "Anyone who factors your RSA key can sign email that passes DKIM as yours. Keys of 512 bits have been factored in practice, and mail servers \"MUST NOT consider signatures using RSA keys of less than 1024 bits as valid\" (RFC 8301 §3.2), so email signed with one fails DKIM. 1024-bit keys are still accepted but are below the recommendation, and NIST SP 800-131A has disallowed them for new signatures since 2014.",
-        "Generate a 2048-bit RSA key under a new selector, switch signing to it, then remove the old selector's record. If a provider signs for you, use its option for a 2048-bit key. Use an Ed25519 key only alongside an RSA one: many large email providers, Microsoft 365 among them, don't check Ed25519 signatures yet."),
     "IPv4 IRR/RIS": (
         "RIPE's Routing Information Service (RIS) collects route announcements from hundreds of networks. This checks that it sees your website's address prefix announced by the network that holds it. The Internet Routing Registry (IRR) isn't consulted; the RPKI checks cover route origin.",
         "A prefix that route collectors don't see announced by its own network is either badly announced, so parts of the internet can't reach your site, or announced by someone else, so traffic for your site can go astray.",
@@ -625,38 +519,8 @@ _CHECK_TEXT = {
         "A page served over HTTPS should load every resource over HTTPS.",
         "A resource loaded over plain HTTP can be read or changed in transit: a replaced script takes over your page, and a replaced image can mislead or track visitors. Browsers block scripts and styles loaded this way, which can break your page, and warn about the rest.",
         "Change the http:// addresses to https://, or host the resource on the site itself."),
-    "DMARC rua reporting": (
-        "rua= gives an address where email systems send daily DMARC reports: which servers sent email using your "
-        "domain, and whether each passed SPF, DKIM and DMARC.",
-        "rua= (RFC 9989 §4.7) asks email providers for aggregate reports (RFC 9990): XML summaries, usually sent "
-        "once a day, "
-        "of who sent email in your name and whether it passed. Without them you're working blind: you can't see "
-        "someone sending email in your name, or your own services (a CRM, a helpdesk, a billing system) whose "
-        "email is failing and being sent to spam or rejected. That also makes it hard to move safely from p=none "
-        "to p=reject, because you can't tell what would break.",
-        "Add rua=mailto:<address> to your DMARC record. A DMARC reporting service turns the XML into readable "
-        "summaries; many have a free tier. If the address is at another domain, that domain must authorize it "
-        "(see \"DMARC external reports\")."),
     # 3.5.58
     # 3.5.62
-    "SPF syntax": (
-        "Each term in an SPF record is a mechanism (include:, a, mx, ip4:, ip6:, exists:, ptr, all) or a "
-        "modifier (redirect=, exp=), written to the syntax RFC 7208 defines.",
-        "One misspelled mechanism (inclde:), a malformed address (ip4:10.0.0/24) or a doubled redirect= makes "
-        "the whole record invalid. RFC 7208 §4.6.1: \"If there are any syntax errors anywhere in the record, "
-        "check_host() returns immediately with the result \"permerror\"\", so SPF fails for every email you send, "
-        "and email you send relies on DKIM alone to pass DMARC.",
-        "Correct the terms listed under What Vendor Audit found, then check the record with an SPF validator "
-        "before publishing it."),
-    "DMARC tags": (
-        "A DMARC record is a list of tags (p=, sp=, rua=, adkim= and others), each with a fixed set of values "
-        "(RFC 9989 §4.7).",
-        "Email systems ignore any tag they don't recognize and any value they can't read (RFC 9989 §4.7: "
-        "\"unknown tags MUST be ignored\"; §4.8: syntax errors are \"discarded in favor of default values\"). A "
-        "misspelled tag or value doesn't cause an error, it just silently doesn't apply, so the record does less "
-        "than you think.",
-        "Correct or remove the tags listed under What Vendor Audit found. The valid tags are v, p, sp, np, psd, t, "
-        "adkim, aspf, rua, ruf and fo."),
     "NS targets not CNAMEs": (
         "Each NS record names a nameserver for your domain. RFC 2181 §10.3: \"The domain name used as the value "
         "of a NS resource record ... must not be an alias.\"",
@@ -709,28 +573,6 @@ _CHECK_TEXT = {
         "Remove the Domain attribute from your cookies unless they must be shared across subdomains, and name "
         "session cookies with the __Host- prefix, which browsers only accept without one."),
     # 3.5.60
-    "SPF record size": (
-        "Email systems look up your SPF record with a DNS query for your domain's TXT records, and the answer "
-        "holds every TXT record there, including verification codes for other services. RFC 7208 §3.4 says it "
-        "\"SHOULD remain small enough\" to fit in one 512-octet DNS packet.",
-        "A larger answer needs a fallback to TCP or EDNS. RFC 7208 §3.4 warns that where that fails, because of a "
-        "firewall or old software, SPF \"may be silently ignored\", so email you send can fail SPF and is more "
-        "likely to land in spam or be rejected.",
-        "Remove TXT records you no longer need, such as old domain-verification codes. Then move your ip4: and "
-        "ip6: addresses out of your SPF record into a TXT record of their own, and include it, for example: "
-        "v=spf1 include:_spf.yourdomain.com include:spf.protection.outlook.com include:thirdpartyservice.com ~all. "
-        "Here _spf.yourdomain.com is a TXT record that holds your addresses, for example: "
-        "v=spf1 ip4:192.0.2.10 ip4:198.51.100.0/24 ip6:2001:db8::/32 ~all. Each include: counts toward "
-        "SPF's limit of 10 DNS lookups."),
-    "DMARC failure reports": (
-        "ruf= asks email systems to send a failure report for each message that fails DMARC (RFC 9991).",
-        "RFC 9991 §7.1: failure reports \"may include PII and non-public information (NPI) from messages that fail "
-        "to authenticate\", and can expose the whole message. Sent to another organization, such as a DMARC "
-        "reporting service, they hand it the addresses and content of email from your customers and partners, "
-        "and of forged email too. Many large providers no longer send them, and aggregate reports (rua=) are the "
-        "recommended way to see your DMARC results.",
-        "Remove ruf= unless you need message-level reports, or send them to a mailbox in your own domain. If a "
-        "service receives them for you, check that its contract covers that data."),
     "Compression": (
         "Web servers can compress pages before sending them (gzip, Brotli or Zstandard, RFC 9110 §8.4), and every "
         "current browser asks for it.",
@@ -768,13 +610,6 @@ _CHECK_TEXT = {
         "with accounts.",
         "Redirect /.well-known/change-password (302 or 303) to your change-password page, or to your sign-in "
         "page if users must sign in first."),
-    "DMARC np": (
-        "np= sets the DMARC policy for subdomains that don't exist in your DNS, such as invoices.yourdomain.com "
-        "when you never created it (RFC 9989 §4.7). Without it, they follow sp=, or p= when sp= isn't set.",
-        "Made-up subdomains are a favorite for spoofing: they look official, and nobody watches them. An np= "
-        "weaker than your other policy lets their email through: np=none delivers it, and np=quarantine sends it "
-        "to spam where reject would refuse it.",
-        "Remove np=, so subdomains that don't exist follow sp= or p=, or set np=reject."),
     # 3.5.87
     "ROA maxLength": (
         "A Route Origin Authorization (ROA) says which network may announce an address range, and its maxLength "
@@ -827,38 +662,6 @@ _CHECK_TEXT = {
         "that used them (Logjam, 2015). Clients that offer DHE are mostly old software.",
         "Offer only ECDHE key exchange, as Mozilla's intermediate configuration does, or set a 2048-bit or "
         "larger group from RFC 7919 (ffdhe2048)."),
-    "Mail server legacy TLS": (
-        "Whether your mail servers accept TLS 1.0 or 1.1, or the RC4 and 3DES ciphers, over STARTTLS. With a "
-        "deep scan, Vendor Audit asks each of up to three MX hosts in two connections.",
-        "TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996), and RC4 is forbidden (RFC 7465). Current mail "
-        "servers don't need them, so the senders that still use them protect email sent to you poorly. Senders "
-        "fall back to no encryption when TLS fails, so this is Low.",
-        "Set the mail server's minimum TLS version to 1.2 and remove RC4 and 3DES from its cipher list. If a "
-        "provider runs your email, this is its responsibility."),
-    "Mail server certificate key": (
-        "The key size and signature of the certificate each MX host presents over STARTTLS, judged as for "
-        "your website's certificate.",
-        "A sending server that checks the certificate, under MTA-STS or DANE, relies on it to know it reached "
-        "your mail server. A short RSA key can be factored and a SHA-1 or MD5 signature forged, so an attacker "
-        "can pose as your mail server and read email sent to you.",
-        "Install a certificate with an ECDSA P-384 key or an RSA key of 3072 bits or more, signed with SHA-256 "
-        "or stronger. If a provider runs your email, this is its responsibility."),
-    "Mail server software": (
-        "The mail server software your MX hosts name in their SMTP greeting. Exchange Server and Exchange "
-        "Online both greet with \"Microsoft ESMTP MAIL Service\"; one outside Microsoft's own Exchange Online "
-        "hosts is Exchange Server run on your own servers.",
-        "Exchange Server 2016 and 2019 reached end of support on October 14, 2025, and their paid extended "
-        "updates ended November 1, 2026, so new vulnerabilities in them stay open. Exchange servers are a "
-        "frequent target. The greeting doesn't say which version runs, so this is Info.",
-        "Check the version on the server. If it's 2016 or 2019, upgrade to Exchange Server Subscription "
-        "Edition or move to Exchange Online."),
-    "Mail server version shown": (
-        "Whether your MX hosts name their software's version in the SMTP greeting, as some (Exim, Sendmail) do "
-        "by default.",
-        "The version tells attackers which known vulnerabilities to try, without any probing.",
-        "Set the greeting to leave the version out: in Exim, smtp_banner = $smtp_active_hostname ESMTP; in "
-        "Sendmail, the SmtpGreetingMessage option. If a provider runs your email, this is its "
-        "responsibility."),
     "CSP form-action": (
         "form-action limits where forms on your pages may send what's typed into them. It doesn't fall back to "
         "default-src.",
@@ -913,74 +716,6 @@ _CHECK_TEXT = {
         "until it has been reached over HTTPS once.",
         "Set the other form to answer http:// with a 301 redirect to https://, on the same host first "
         "(RFC 6797 §7.2), then to your main form."),
-    "DMARC testing mode": (
-        "t=y in a DMARC record says the domain is testing its policy (RFC 9989 §4.7). It replaces pct=, which "
-        "RFC 9989 removed.",
-        "Email systems that follow RFC 9989 apply the policy one step weaker than written: p=reject is treated as "
-        "quarantine, so email pretending to be from you goes to spam instead of being refused, and p=quarantine "
-        "is treated as none, so it is delivered. Reports are still sent, and older email systems ignore the tag.",
-        "Remove t=y, or set t=n, once your DMARC reports show that all the email you send passes DMARC."),
-    "DMARC pct": (
-        "pct= was meant to apply your DMARC policy to only a percentage of the email that fails DMARC. RFC 9989, "
-        "the current DMARC standard (May 2026), removed it.",
-        "Email systems applied pct unpredictably: values other than 0 and 100 were usually not applied accurately, "
-        "and results varied widely from one email system to another (RFC 9989 Appendix A.6). Systems that follow "
-        "RFC 9989 ignore the tag and apply your full policy; older ones may give some of the email pretending to "
-        "be from you the next policy down, sending it to spam instead of rejecting it under p=reject, or "
-        "delivering it to the inbox under p=quarantine. Either way, you can't tell how much of it gets the policy "
-        "you set.",
-        "Remove pct= from your DMARC record. If you were using it to try out a stricter policy, RFC 9989 replaces "
-        "it with t=y (testing mode): email systems then apply the policy one level below the one you set (reject "
-        "becomes quarantine, quarantine becomes none). Remove t=y once your DMARC reports show your own email "
-        "passes."),
-    "DMARC sp": (
-        "sp= sets the DMARC policy for your subdomains; without it they follow p=.",
-        "sp= sets the DMARC policy for subdomains (RFC 9989 §4.7), and sp=none turns it off for all of them, even "
-        "with p=reject. Your main domain is protected, but email that pretends to come from any subdomain, real "
-        "or made up (invoices.yourdomain.com, it.yourdomain.com), is still delivered, and it looks just as "
-        "convincing to the people who receive it.",
-        "Remove sp= so subdomains follow p=, or set sp=reject. If one subdomain sends email that doesn't pass "
-        "DMARC yet, fix that subdomain's SPF and DKIM rather than leaving every subdomain unprotected."),
-    "SPF single record": (
-        "A domain may publish only one TXT record that starts with v=spf1.",
-        "A domain may publish only one SPF record (RFC 7208 §3.2). With two or more, email systems give SPF a permanent error (permerror, §4.5), which DMARC counts as a failure, so SPF fails for every email you send. Your email then has to pass on DKIM alone; without DKIM it's more likely to land in spam or be rejected, and email pretending to be from you is harder to tell apart.",
-        "Combine them into one record that lists every sender, for example v=spf1 include:spf.protection.outlook.com include:servers.mcsv.net ~all. A second record often appears when a new email service's setup instructions are followed by adding its record instead of adding its include: to the existing one."),
-    "SPF mechanisms": (
-        "Each name an SPF record looks up should exist, and the ptr mechanism should not be used.",
-        "If an include: points at a domain with no SPF record (RFC 7208 §5.2), or more than two of the record's lookups return nothing (void lookups, §4.6.4), email systems give your SPF a permanent error (permerror) and it fails for every email you send. Your email then has to pass on DKIM alone, or risk spam folders and rejection. ptr is slow and unreliable, so it can make SPF fail for your email at random; RFC 7208 §5.5 says not to publish it.",
-        "Remove include:, a: and mx: entries for names that no longer exist, and replace ptr with ip4:, ip6: or include: entries. Names that return nothing are usually left over from an email service or a server you no longer use; the report lists them."),
-    "DMARC single record": (
-        "A domain may publish only one DMARC record: a TXT record starting v=DMARC1 at _dmarc.yourdomain.com.",
-        "With more than one, email systems discard them all, as if you had no DMARC record (RFC 9989 §4.10). Email that pretends to be from you, such as fake invoices or password-reset links, is then likely to be delivered, whatever policy your records set, and you get no DMARC reports, so you can't see it happening.",
-        "Merge them into one record. Keep the policy you want and combine the rua= addresses into one comma-separated list, for example v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com,mailto:abc@reports.vendor.com. A second record usually appears when someone follows a reporting service's setup instructions by adding its record instead of editing the existing one."),
-    "DMARC external reports": (
-        "Your rua= address can be at another organization, such as a DMARC reporting service. That organization must then publish a TXT record saying it accepts reports for your domain: yourdomain.com._report._dmarc.<their domain>, starting v=DMARC1 (RFC 9990 §4).",
-        "Without that record, email systems ignore the address and send it no reports. If it's your only rua= address, you get no DMARC reports at all, so you can't see someone sending email in your name, or your own services whose email is failing. The rule exists so that nobody can point DMARC reports at someone else's mailbox and flood it.",
-        "Ask the reporting service to publish yourdomain.com._report._dmarc.<their domain> TXT \"v=DMARC1\", or send reports to an address in your own domain. The report lists each address that isn't authorized."),
-    "MX hosts resolve": (
-        "Every host an MX record names must have an address: an A record (IPv4) or an AAAA record (IPv6). RFC 5321 §5.1 says the name in an MX record \"MUST return at least one address record\".",
-        "Sending servers can't connect to a host with no address, so they skip it and try your next MX host, which costs time on every delivery. If none of your MX hosts has an address, RFC 5321 §5.1 says senders must treat that as an error, so email sent to you bounces back to its senders, and you aren't told. This usually happens after a move to a new email provider, when the old provider's host names are deleted but their MX records are left behind.",
-        "Remove MX records for hosts that no longer exist, or give the host its address records back. If you changed email provider, your MX records should list only the new provider's host names, from its setup page."),
-    "MX reverse DNS": (
-        "Reverse DNS maps an IP address back to a host name, using a PTR record. Each address of your mail servers (the hosts your MX records name) should have one. RFC 1912 §2.1 says: \"For every IP address, there should be a matching PTR record.\"",
-        "Large email providers check reverse DNS on every server that sends email to them, and mark email from a server without it as spam or don't deliver it. This check looks at the servers that receive your email; many organizations' mail servers send email too, so a missing PTR record often means email you send lands in spam or is refused. If a provider such as Microsoft 365 or Google Workspace runs your email, it manages these records for you.",
-        "Ask whoever controls the IP address to set a PTR record for each mail server address: usually your hosting or internet provider, since you can't set it in your own DNS. The name should be a host whose A or AAAA record is that same address, such as mail.yourdomain.com. If these servers only receive email and never send it, this matters less, but it's still expected (RFC 1912 §2.1)."),
-    "MX reverse DNS matches": (
-        "The name a mail server's PTR record gives should have an A or AAAA record with that same address (forward-confirmed reverse DNS). RFC 1912 §2.1 says: \"Make sure your PTR and A records match.\"",
-        "Whoever controls an IP address can set its PTR record to any name, including one in your domain, so email providers that check reverse DNS look the name up again to confirm it. A name that doesn't lead back fails that check, so if this server also sends your email, it can be marked as spam or not delivered. RFC 1912 §2.1 warns that mismatched PTR and A records \"can cause loss of Internet services similar to not being registered in the DNS at all.\"",
-        "Either change the PTR record to a name whose A or AAAA record is that address (whoever controls the IP address makes this change), or add an A or AAAA record for the address to the name the PTR record already gives. The report lists each address with its PTR name."),
-    "Null MX on no-mail domain": (
-        "A domain that receives no email should say so with a null MX record: one MX record with priority 0 and the target \".\" (RFC 7505 §3).",
-        "With no MX record, sending servers fall back to your domain's web address (RFC 5321 §5.1), so email meant for you queues against your web server and is retried for days before bouncing. With a null MX they \"discover on the first sending attempt that an address is not deliverable\" (RFC 7505 §4.1). It also tells mail servers that email claiming to come from the domain isn't real.",
-        "Publish MX 0 . together with v=spf1 -all and a DMARC record with p=reject. A subdomain that only serves a website needs its own MX 0 ., or the parent can publish *.example.com MX 0 . to cover every subdomain without an MX of its own (M3AAWG, Protecting Parked Domains)."),
-    "MTA-STS policy MX match": (
-        "Each MX host must match an mx: line in your MTA-STS policy. A pattern such as *.yourdomain.com matches exactly one label: mx1.yourdomain.com, but not a.b.yourdomain.com (RFC 8461 §4.1).",
-        "In enforce mode, sending servers \"MUST NOT deliver the message to hosts that fail MX matching\" (RFC 8461 §5). They skip an MX host your policy doesn't name, and if none matches, email sent to you is delayed and then bounced back to its senders. You aren't told unless you receive TLS-RPT reports.",
-        "Add an mx: line for each MX host your MX records name (the report lists the ones not covered), then change the id in the _mta-sts TXT record so sending servers fetch the new policy."),
-    "MTA-STS max_age": (
-        "max_age tells sending servers how long, in seconds, to keep your MTA-STS policy after fetching it; the maximum is 31557600, one year (RFC 8461 §3.2).",
-        "Sending servers apply your policy only while they hold a copy. With a short max_age they refetch it often, and an attacker who blocks the refetch when their copy runs out can make them deliver as if you had no policy, unencrypted. RFC 8461 §3.2 expects the value to be \"in the range of weeks or greater\".",
-        "Set max_age in the policy file to at least 604800 (one week); 1209600 (two weeks) or longer is common. Change the id in the _mta-sts TXT record whenever you update the file."),
     "CAA allows current CA": (
         "Whether the domain's CAA records name the CA that issued the certificate the site serves now. The CA is identified from the certificate itself (its Authority Key Identifier) and CCADB's list of the names each CA recognizes in CAA.",
         "A CA must check CAA before every issuance (RFC 8659 §4.2), so when your records no longer name the current CA, often after a move to a new CDN or CA, the next renewal is refused and visitors get certificate errors once the current certificate expires.",
@@ -1150,30 +885,6 @@ _CHECK_TEXT = {
         "A server with a different serial is serving a different copy of your zone, so some visitors get out-of-date records, for example an old address for your website or mail server. A difference can be momentary while an update spreads.",
         "Check that zone transfers (or the provider's sync) reach every server, and that no secondary is failing to refresh."),
     # 3.5.35
-    "SPF address ranges": (
-        "SPF's ip4: and ip6: terms list the addresses allowed to send mail for the domain.",
-        "Email from any address in an ip4: or ip6: range (RFC 7208 §5.6) passes your SPF check. A range of /8 or "
-        "wider for IPv4 (16.7 million addresses) or /32 or wider for IPv6 (a provider's whole allocation), "
-        "usually a typo or copied from somewhere, covers millions of servers that aren't yours, so they can send "
-        "email that passes as yours: SPF looks in place, but barely protects your domain. The DMARC standard "
-        "calls this out: it asks domain owners to review their SPF records for overly broad ranges before "
-        "publishing DMARC, and periodically after (RFC 9989 §7.1).",
-        "List only the addresses and providers that actually send your email. For a provider, use its include: "
-        "instead of a range; it keeps the list current for you."),
-    "DKIM testing mode": (
-        "The t=y flag in a DKIM key record says the domain is still testing DKIM.",
-        "RFC 6376: verifiers \"MUST NOT treat messages from Signers in testing mode differently from unsigned "
-        "email\". Mail signed with the key gets no credit for its signature, so DKIM gives the domain no "
-        "protection, and DMARC has only SPF to go on, which breaks when mail is forwarded.",
-        "Remove t=y from the key record once signing works."),
-    "DKIM hash algorithm": (
-        "The h= tag in a DKIM key record lists the hash algorithms the key may be used with; without it, all are allowed.",
-        "A key limited to h=sha1 can only make rsa-sha1 signatures, and RFC 8301 says rsa-sha1 \"MUST NOT be used "
-        "for signing or verifying\". Mail servers that follow it ignore those signatures, so email signed with the key "
-        "fails DKIM.",
-        "Remove the h= tag, or set h=sha256, and sign with rsa-sha256. An Ed25519 signature (RFC 8463) can be "
-        "added alongside it under its own selector, but not instead of it: many large email providers, "
-        "Microsoft 365 among them, don't check Ed25519 signatures yet."),
     "NSEC3 parameters": (
         "A DNSSEC-signed zone proves that a name doesn't exist with NSEC or NSEC3 records; NSEC3 hashes the names, "
         "with an iteration count and a salt.",
@@ -1244,12 +955,6 @@ _OUTCOME_TEXT = {
         "name. Attacks like this (\"Sitting Ducks\") have taken over many thousands of domains since 2019.",
         "Remove the provider's nameservers from your domain's NS records at your registrar, or create the zone "
         "at the provider again if you still use it."),
-    ("MX hosts resolve", "unregistered"): (
-        "An MX record names a mail server under a domain that doesn't exist.",
-        "Anyone can register that domain and run a mail server with that name. Sending servers then deliver "
-        "email to you there, so they can read it, including password-reset email for your accounts.",
-        "Remove the MX record, or correct the host name. If it belongs to a mail provider you still use, ask "
-        "for its current MX host names."),
     ("HSTS", "missing_login"): (
         "This page has a password field, and your site doesn't send HSTS.",
         "A visitor's first request often goes over plain HTTP, from a typed address or an old link. An attacker "
@@ -1258,19 +963,6 @@ _OUTCOME_TEXT = {
         "start.",
         "Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses."),
     # 3.5.67
-    ("DKIM (common selectors)", "provider_missing"): (
-        "Your MX records show a mail provider that always uses the same DKIM selectors (Microsoft 365: "
-        "selector1 and selector2; Fastmail: fm1 to fm3; Proton: protonmail to protonmail3), and none of them "
-        "has a key.",
-        "Mail the provider sends for you isn't signed with your domain, so it can only pass DMARC through SPF, "
-        "and fails whenever it's forwarded. With a DMARC policy of quarantine or reject, that mail can be lost.",
-        "Turn on DKIM for your domain in the provider's admin center, and publish the CNAME records it gives "
-        "you. In Microsoft 365: in the Microsoft Defender portal, go to Email & collaboration > Policies & rules "
-        "> Threat policies > Email authentication settings and open the DKIM tab "
-        "(security.microsoft.com/authentication). Select your domain and copy the two CNAME records under "
-        "Publish CNAMEs, for selector1._domainkey and selector2._domainkey. Create both at your DNS host (in "
-        "Cloudflare, set them to DNS only). Once they're found, turn on Sign messages for this domain with DKIM "
-        "signatures."),
     ("Post-quantum key exchange", "not_offered_x25519"): (
         "Your server doesn't offer hybrid post-quantum key exchange, and when offered P-384, X25519 and P-256, "
         "in the order Firefox now uses, it picks X25519.",
@@ -1311,22 +1003,6 @@ _OUTCOME_TEXT = {
         "Your CAA records have no issue tag: only iodef= (a reporting address) or issuewild= (which covers only wildcard certificates such as *.yourdomain.com).",
         "Without an issue tag, CAA puts no limit on ordinary certificates (RFC 8659 §4.2), so any of the hundreds of publicly trusted CAs can still issue one for your domain, and one CA that is fooled or compromised is enough for an attacker to impersonate your website. The records look like protection but give none.",
         "Add an issue record for each CA you use, for example 0 issue \"letsencrypt.org\", or 0 issue \";\" on a domain that needs no certificates. Keep the issuewild and iodef records you have."),
-    # 3.5.47
-    ("Null MX on no-mail domain", "sends_mail"): (
-        "Your domain publishes a null MX, which says it receives no email, but it also sends email: its SPF record lists servers allowed to send for it, or it publishes a DKIM key.",
-        "RFC 7505 §4.2 says domains used to send email \"SHOULD NOT publish a null MX record\", and that one which does \"risks having its mail rejected\": mail servers can refuse email from a domain that says it can't receive replies or bounces.",
-        "If the domain sends email, replace the null MX with MX records for the servers that receive your email. If it doesn't, keep the null MX and change SPF to v=spf1 -all, and remove any DKIM keys you no longer use."),
-    ("Mail server certificates", "invalid_unenforced"): (
-        "A mail server presented a certificate that didn't validate against the public certificate authorities: expired, self-signed or from an unknown authority.",
-        "Without an MTA-STS policy in enforce mode, most sending servers accept any certificate, so email is still delivered, but encrypted to a server they can't confirm is yours. If you switch MTA-STS to enforce, they must refuse it (RFC 8461 §5) and email sent to you is delayed and then bounced.",
-        "Install a certificate from a public certificate authority on each mail server and renew it automatically, before you enforce MTA-STS. If a provider runs your email, this is its responsibility."),
-    # 3.5.41: pct= was removed in RFC 9989.
-    ("DMARC pct", "obsolete_100"): (
-        "Your DMARC record sets pct=100. pct= was removed from the DMARC standard in RFC 9989 (May 2026).",
-        "pct=100 was the default, so your policy already applies in full and the tag changes nothing. It can "
-        "mislead, though: someone may lower it later expecting a gradual rollout, which email systems never "
-        "applied reliably (RFC 9989 Appendix A.6).",
-        "Remove pct=100 from your DMARC record. Nothing else changes."),
     # 3.5.57: the IPv6 check's own text covers both failures; each has its own.
     ("IPv6", "missing"): (
         "Your website has an IPv4 address but no IPv6 address (AAAA record).",
@@ -1340,65 +1016,6 @@ _OUTCOME_TEXT = {
         "Devices that try IPv6 first wait for it to fail before falling back to IPv4, so your site loads slowly "
         "for those visitors, or not at all. A broken AAAA record is worse than none.",
         "Ask your hosting provider to fix IPv6 routing, or remove the AAAA record until IPv6 works."),
-    # 3.5.38
-    # 3.5.62: DMARC records email systems can't read.
-    ("DMARC policy", "invalid"): (
-        "Your DMARC record has a p=, sp= or np= value email systems can't read.",
-        "RFC 9989 §4.10.1: a record that \"does not contain a valid \"p\" tag, or contains an \"sp\" or \"np\" "
-        "tag that is not valid\" is acted on as if it said p=none, as long as it has a valid rua= address. Your "
-        "policy is then monitoring only, so email that pretends to be from you is delivered.",
-        "Correct the value: each of p=, sp= and np= must be none, quarantine or reject."),
-    ("DMARC policy", "invalid_ignored"): (
-        "Your DMARC record has a p=, sp= or np= value email systems can't read, and no rua= address they can use.",
-        "RFC 9989 §4.10.1: without a valid policy and without a valid reporting address, the email system "
-        "\"applies no DMARC processing to this message\". It's as if you had no DMARC record at all, so email "
-        "that pretends to be from you is likely to be delivered.",
-        "Correct the value (none, quarantine or reject), and add a valid rua=mailto: address."),
-    ("DMARC policy", "not_first"): (
-        "Your DMARC record doesn't start with v=DMARC1.",
-        "RFC 9989 §4.7: the v tag \"MUST be the first tag in the list\", and otherwise \"the entire record MUST "
-        "be ignored\". Email systems treat your domain as having no DMARC record, so email that pretends to be "
-        "from you is likely to be delivered, and you get no reports.",
-        "Move v=DMARC1 to the start of the record, for example v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com."),
-    ("DMARC rua reporting", "unusable"): (
-        "Your rua= tag has no address email systems can use.",
-        "Aggregate reports are sent to a mailto: address (or https:), and RFC 9989 §4.7 says URIs email systems "
-        "don't support \"MUST be ignored\". A bare address without mailto:, or a malformed one, means no reports "
-        "are sent, so you can't see who sends email in your name or which of your own email fails.",
-        "Write the address as rua=mailto:dmarc@yourdomain.com."),
-    # 3.5.55/3.5.56: see audit_checks.spf_policy_outcome for the table.
-    ("SPF policy", "hardfail_with_dmarc"): (
-        "Your SPF record ends in -all, you sign email with DKIM, and DMARC is at quarantine or reject.",
-        "With DMARC at quarantine or reject, ~all is just as strong as -all. Email systems that check DMARC "
-        "don't treat a failed SPF check as a soft fail: the email fails DMARC, and your DMARC policy decides "
-        "what happens to it. The difference is forwarded email. It comes from the forwarder's server, not "
-        "yours, so it fails SPF. Some email systems check SPF before DMARC, and with -all they reject it "
-        "without checking your DKIM signature, which would have passed (RFC 9989 §7.1). You never see these "
-        "rejections, and they don't appear in your DMARC reports. M3AAWG recommends ~all as part of a setup "
-        "that signs all email with DKIM and keeps DMARC at reject.",
-        "Change the ending of your SPF record from -all to ~all. Keep -all on any domain that doesn't sign its "
-        "email with DKIM."),
-    ("SPF policy", "softfail_no_dmarc"): (
-        "Your SPF record ends in ~all, and DMARC isn't at quarantine or reject.",
-        "With ~all, email sent in your name from servers you haven't authorized is usually still delivered, "
-        "often only marked as suspicious: RFC 7208 §8.5 says email systems shouldn't reject on a soft fail "
-        "alone. Until DMARC is at quarantine or reject, your SPF ending is the only instruction email systems "
-        "get, and -all tells them to reject that email (RFC 7208 §8.4). M3AAWG notes that some email systems "
-        "are more likely to reject unauthenticated email with -all.",
-        "Change the ending of your SPF record from ~all to -all, and move DMARC to quarantine or reject (see the "
-        "DMARC finding). Once you sign your email with DKIM and DMARC enforces, you can switch to ~all."),
-    ("SPF policy", "softfail_no_mail"): (
-        "The record lists no server that may send for the domain, and ends in ~all.",
-        "A domain that sends no email should say so firmly: -all tells email systems that every message "
-        "claiming to come from it is fake. An ending of ~all only says it probably is, and RFC 7208 §8.5 says "
-        "email systems shouldn't reject on that alone, so email pretending to be from your domain is more likely "
-        "to get through.",
-        "Publish \"v=spf1 -all\" (M3AAWG and GOV.UK guidance for domains that send no email)."),
-    # 3.5.33: rated Low (were Info).
-    ("DANE TLSA on MX", "some_mx"): (
-        "DANE publishes a mail server's certificate fingerprint in DNSSEC-signed TLSA records, one MX host at a time.",
-        "A sending server that checks DANE protects only the email it delivers to hosts with TLSA records. An attacker who blocks those hosts pushes email sent to you to one without them, where encryption can be stripped and the email read or changed in transit.",
-        "Publish a TLSA record for every MX host, or remove the hosts that can't have one from your MX records."),
     # 3.5.87
     ("security.txt", "expires_far"): (
         "The Expires field says until when the file's contents may be relied on.",
@@ -1415,16 +1032,6 @@ _OUTCOME_TEXT = {
         "RFC 9116 requires it in every security.txt. Without it, researchers can't tell whether the contact "
         "details are still current, and tools that check the file report it as invalid.",
         "Add an Expires line, for example Expires: 2027-11-30T23:59:59Z, less than a year ahead."),
-    ("SPF policy", "missing_covered"): (
-        "SPF lists the servers allowed to send mail for one exact name; subdomains don't inherit it.",
-        "A subdomain that sends no mail rarely has its own SPF record. Its parent's DMARC policy still "
-        "applies to it, and email pretending to come from the subdomain fails DMARC, so mail servers send it to spam or reject it.",
-        "Nothing is required. To make the intent explicit, publish v=spf1 -all on the subdomain."),
-    ("DKIM key strength", "weak_rotation"): (
-        "Every DKIM key a domain publishes can verify mail signed with it.",
-        "A 1024-bit key beside a 2048-bit one is usually left over from a key rotation, but mail servers "
-        "still accept signatures made with it, so anyone who factors it can sign email as you.",
-        "Rotate once more so the old selector also gets a 2048-bit key, or remove the old key once nothing signs with it."),
     ("TLS connection", "cert_expired"): (
         "The site's TLS certificate has passed its expiry date.",
         _CERT_BLOCKED,
@@ -1468,12 +1075,6 @@ _OUTCOME_TEXT = {
         "Enable HTTPS on port 443 with a certificate from a public CA, then redirect HTTP to HTTPS."),
     # 3.5.72
     # 3.5.86
-    ("TLS-RPT", "bad_address"): (
-        "A TLS-RPT record names where reports go with rua=: a mailto: address or an https: address (RFC 8460 §3).",
-        "A record with no rua=, or an address in another form, gives sending servers nowhere to send their "
-        "reports, so you won't hear when email sent to you can't be encrypted, as if there were no record.",
-        "Set rua= to an address that reads the reports, for example "
-        "v=TLSRPTv1; rua=mailto:tlsrpt@yourdomain.com. Separate two addresses with a comma."),
     ("TLS connection", "other_form_works"): (
         "HTTPS fails on this name, while the other form of your domain (with or without www) serves your site.",
         "Visitors who type this form, or follow a link that uses it, get a browser error instead of your site. "
@@ -1499,6 +1100,12 @@ _OUTCOME_TEXT = {
         "Set up a certificate for this name on the server or CDN that answers for it, then redirect HTTP to "
         "HTTPS."),
 }
+
+# 3.6.0: the declared checks' topics, standards and explanations (checks/).
+_TOPIC.update(_checks.topics())
+_STANDARD.update(_checks.standards())
+_CHECK_TEXT.update(_checks.check_texts())
+_OUTCOME_TEXT.update(_checks.outcome_texts())
 
 
 def check_explanation(label):

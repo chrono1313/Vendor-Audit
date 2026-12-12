@@ -19,7 +19,9 @@ what a working session needs.
    Python's `ssl` module can't send.
 3. **Rating.** `audit_checks.assess_results(results)` turns the results
    into findings: label, outcome, severity, text, category. Severities and
-   texts come from `rubric.json` (`findings[label][outcome] = [severity, text]`).
+   texts come from `rubric.json` (`findings[label][outcome] = [severity, text]`),
+   which `tools/build_rubric.py` writes from the check declarations
+   (`checks/`, below) for the checks declared so far.
 4. **Presentation.** Every output reads the results dict and the findings:
    - `audit_records.py`: per check, its topic, standard, what/why/fix texts,
      outcome texts and evidence rows (`evidence_for`).
@@ -30,10 +32,43 @@ what a working session needs.
    - `compare.py`: the difference between two `--json` audits.
    - `progress.py`: the waiting page's live progress.
 
-Adding a check today touches `rubric.json`, the rating code, `audit_records.py`,
-`audit_txt_report.py` (report line and rank), `DEEP_ONLY_CHECKS` if it is
-deep-only, the example report (`web/example.py`), a test case in
-`tests/evidence_fixtures.py`, and the README counts.
+### Check declarations (from 3.6.0)
+
+Each declared check lives in `src/vendor_audit/checks/<category>.py`, with
+everything about it that isn't code:
+
+    @check("SPF lookup count", category="Email", topic="spf", standard="RFC 7208 §4.6.4", rank=28)
+    class SpfLookupCount:
+        outcomes = {
+            "within_limit":  Pass("SPF lookup count within limit"),
+            "exceeds_limit": High("SPF needs more than 10 DNS lookups, so it doesn't work — ..."),
+        }
+        what = "..."    # the check's own explanation; leave out to use the topic's
+        why = "..."
+        fix = "..."
+
+An outcome can carry its own `what=`, `why=` and `fix=` for its result
+card. `deep_only=True` marks a check only Deep checks run. The rest of the
+code reads the declarations: `audit_records` (topic, standard,
+explanations), `audit_txt_report` (rank), `audit_checks` (Deep-only), and
+`rubric.json` through `tools/build_rubric.py`.
+
+Declared so far: **Email** (3.6.0). The other categories' checks are still
+in the hand-kept tables, and move one category per release. How a check
+rates (`audit_checks._collect_outcomes`) and its evidence
+(`audit_records._EVIDENCE`) move into the declarations in a later phase.
+
+To change a declared check's wording or severity: edit its declaration,
+run `python3 tools/build_rubric.py` and `python3 tools/parity.py golden
+--write`, and review both diffs. `tests/test_checks.py` fails while
+`rubric.json` is out of date, or when a hand-kept table lists a declared
+check again.
+
+Adding a check today still touches the rating code (`_collect_outcomes`),
+its evidence builder in `audit_records.py`, its report line in
+`audit_txt_report.py`, the example report (`web/example.py`), a test case
+in `tests/evidence_fixtures.py`, and the README counts, as well as its
+declaration (or, outside Email, `rubric.json` and the hand-kept tables).
 
 ## Where 4.0 is going
 
@@ -76,8 +111,8 @@ records:
 Every input is rendered with the clock stopped (`frozen_clock`): test cases
 at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that
 depend on the date (end of life, certificate expiry, Chrome's P-256 date)
-and dates in reports then don't drift. The version number is replaced by
-`<version>`, so a version bump alone isn't a difference.
+and dates in reports then don't drift. Every module's version number reads `9.9.9-parity` while it renders, so a
+version bump alone isn't a difference.
 
 `outputs()` in `tools/parity.py` is the only place the harness calls into
 Vendor Audit. When 4.0 moves an entry point, that function learns the new
