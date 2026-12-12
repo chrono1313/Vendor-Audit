@@ -96,8 +96,10 @@ how they are defined and run:
   section can read the rating directly (`_outcome(label)`,
   `_rated(label)` in `audit_txt_report`), and a test fails when any
   report line contradicts its check's rating (`render_detail_sections(report,
-  disagreements)`). The sections still branch on the raw results in
-  places, and move to reading the findings in the rest of phase 2.
+  disagreements)`). A section picks its line with `_decided(label,
+  fallback)`: the rating's outcome, or the fallback's when the check
+  wasn't rated. Converted: Email (3.7.2). The other sections still branch
+  on the raw results in places, and move one category a release.
 
 The migration ships in phases, each a normal release. Within a phase, code
 is moved or changed, never both in one step, and old code is deleted only

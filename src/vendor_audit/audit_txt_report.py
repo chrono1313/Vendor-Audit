@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.7.1"
+__version__ = "3.7.2"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -1174,6 +1174,15 @@ def _rated(check):
     return _CHECK_SEVERITIES.get().get(check)
 
 
+def _decided(check, fallback=None):
+    """3.7.2: the outcome the rating reached for `check`, so the line printed
+    is the one for that outcome. When the check wasn't rated (its records
+    were discarded, say), what `fallback()` decides from the data, so the
+    section can still describe it."""
+    o = _outcome(check)
+    return o if o is not None or fallback is None else fallback()
+
+
 def _note_disagreement(severity, check):
     found = _CHECK_SEVERITIES.get().get(check) if check else None
     seen = _DISAGREEMENTS.get()
@@ -1421,16 +1430,17 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         record = spf.get("record")
         has_mx = bool(mx.get("entries")) and not mx.get("null_mx")
 
+        # 3.7.2: the line for the outcome the rating reached.
+        spf_o = _decided(chk + "SPF policy")
         if s == "error":
             out.append(_status("info",
                 f"DNS query failed: {spf.get('error')}", check=chk + "SPF policy"))
-        elif s == "null_sender":
+        elif spf_o == "null_sender":
             out.append(_status("pass",
                 "Sends no mail (v=spf1 -all) — the domain says no server may send for it", check=chk + "SPF policy"))
-        elif s == "hardfail":
+        elif spf_o in ("hardfail", "hardfail_with_dmarc"):
             # 3.5.38/3.5.55/3.5.56: see spf_policy_outcome for the table.
-            from .audit_checks import spf_policy_outcome
-            if spf_policy_outcome(spf, dmarc, results.get(f"{prefix}dkim")) == "hardfail_with_dmarc":
+            if spf_o == "hardfail_with_dmarc":
                 out.append(_status("warn", "Hard fail (-all) — "
                                    "email systems that check SPF before DMARC can reject your forwarded email before DKIM can "
                                    "pass it; with your DKIM and DMARC at quarantine or reject, ~all still protects you",
@@ -1445,14 +1455,12 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     check=chk + "SPF policy"))
             else:
                 out.append(_status("pass", "Hard fail (-all)", check=chk + "SPF policy"))
-        elif s == "softfail":
-            from .audit_checks import spf_policy_outcome
-            outcome = spf_policy_outcome(spf, dmarc, results.get(f"{prefix}dkim"))
-            if outcome == "softfail_no_mail":
+        elif spf_o in ("softfail", "softfail_no_mail", "softfail_no_dmarc"):
+            if spf_o == "softfail_no_mail":
                 out.append(_status("warn", "Soft fail (~all) on a domain that sends no email — email pretending to be "
                                    "from it is rejected less reliably; publish v=spf1 -all",
                                    check=chk + "SPF policy"))
-            elif outcome == "softfail_no_dmarc":
+            elif spf_o == "softfail_no_dmarc":
                 out.append(_status("warn", "Soft fail (~all) — "
                                    "without DMARC at quarantine or reject, email pretending to be from you is only flagged as "
                                    "suspicious, not rejected; use -all until DMARC enforces",
@@ -1466,25 +1474,25 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             else:
                 out.append(_status("pass", "Soft fail (~all) — DMARC at quarantine or reject blocks email that pretends to be from you",
                                    check=chk + "SPF policy"))
-        elif s == "pass_all_DANGEROUS":
+        elif spf_o == "pass_all_DANGEROUS":
             out.append(_status("fail",
                 "+all — every server on the internet is allowed to send email as you", check=chk + "SPF policy"))
-        elif s == "neutral":
+        elif spf_o == "neutral":
             out.append(_status("warn",
                 "Neutral (?all) — SPF doesn't flag email that pretends to be from you", check=chk + "SPF policy"))
-        elif s == "no_all_mechanism":
+        elif spf_o == "no_all_mechanism":
             out.append(_status("warn",
                 "SPF has no 'all' at the end — it doesn't flag email that pretends to be from you",
                 check=chk + "SPF policy"))
-        elif s == "redirect_no_all":
+        elif spf_o == "redirect_no_all":
             out.append(_status("warn",
                 "The record SPF redirects to has no 'all' at the end — it doesn't flag email that pretends to be from you",
                 check=chk + "SPF policy"))
-        elif s == "redirect_target_no_spf":
+        elif spf_o == "redirect_target_no_spf":
             out.append(_status("fail",
                 "SPF redirects to a domain with no SPF record, so it doesn't work — email you send may land in spam or be rejected",
                 check=chk + "SPF policy"))
-        elif _spf_covered_by_dmarc(spf, dmarc, mx):
+        elif spf_o == "missing_covered":
             # 3.4.10: a subdomain that sends no mail, under an enforcing DMARC policy.
             source, tag = _spf_covered_by_dmarc(spf, dmarc, mx)
             whose = "its own" if source == (spf.get("domain") or "").lower() else f"{source}'s"
@@ -1508,7 +1516,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
 
         lc = spf.get("lookup_count")
         if lc is not None and s != "null_sender":
-            if lc > 10:
+            if _decided(chk + "SPF lookup count", lambda: "exceeds_limit" if lc > 10 else "within_limit") \
+                    == "exceeds_limit":
                 out.append(_status("fail",
                     f"SPF lookup count: {lc} — over the limit of 10, so SPF fails for email you send "
                     f"(permerror, RFC 7208 §4.6.4)",
@@ -1530,7 +1539,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
 
         # 3.4: one record only, and no lookups that fail or are deprecated.
         n_spf = spf.get("record_count")
-        if n_spf and n_spf > 1:
+        if n_spf and _decided(chk + "SPF single record", lambda: "multiple" if n_spf > 1 else "single") == "multiple":
             out.append(_status("fail",
                 f"{n_spf} SPF records published — SPF fails for every email you send (permerror, RFC 7208 §3.2, §4.5)",
                 check=chk + "SPF single record"))
@@ -1538,13 +1547,13 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("pass", "One SPF record published", check=chk + "SPF single record"))
         # 3.5.60: the TXT answer's size (RFC 7208 §3.4).
         from .audit_checks import spf_size_outcome
-        size_o = spf_size_outcome(spf)
+        size_o = _decided(chk + "SPF record size", lambda: spf_size_outcome(spf))
         if size_o == "fits":
             out.append(_status("pass", f"Your SPF answer fits in one DNS packet ({spf['txt_size']} of 512 octets)",
                                check=chk + "SPF record size"))
         # 3.5.62: syntax errors make the whole record a permerror.
         if "syntax_errors" in spf:
-            if spf["syntax_errors"]:
+            if _decided(chk + "SPF syntax", lambda: "invalid" if spf["syntax_errors"] else "valid") == "invalid":
                 out.append(_status("fail", "Your SPF record has a syntax error — email systems stop reading it, and SPF "
                                    "fails for all email you send (permerror, RFC 7208 §4.6.1)",
                                    sub_lines=[f"Invalid: {t}" for t in spf["syntax_errors"]], check=chk + "SPF syntax"))
@@ -1557,16 +1566,20 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         if "void_lookups" in spf:
             missing_inc = spf.get("missing_includes") or []
             voids = spf.get("void_lookups") or 0
-            if missing_inc:
+            # 3.7.2: an include under a domain that doesn't exist is rated by
+            # "Unregistered domains in records", not here as well.
+            mech_o = _decided(chk + "SPF mechanisms", lambda: "missing_include" if missing_inc else
+                              "too_many_void" if voids > 2 else "uses_ptr" if spf.get("uses_ptr") else "clean")
+            if mech_o == "missing_include":
                 out.append(_status("fail",
                     "SPF includes a domain with no SPF record — SPF fails for every email you send (permerror, RFC 7208 §5.2)",
                     sub_lines=[f"include:{t}" for t in missing_inc], check=chk + "SPF mechanisms"))
-            elif voids > 2:
+            elif mech_o == "too_many_void":
                 out.append(_status("fail",
                     f"{voids} SPF lookups return nothing — more than the 2 allowed, so many email systems fail "
                     f"SPF for email you send (permerror, RFC 7208 §4.6.4)",
                     check=chk + "SPF mechanisms"))
-            elif spf.get("uses_ptr"):
+            elif mech_o == "uses_ptr":
                 out.append(_status("warn",
                     "SPF uses the ptr mechanism — slow and unreliable, so email you send can fail SPF (RFC 7208 §5.5)",
                     check=chk + "SPF mechanisms"))
@@ -1580,7 +1593,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
         if record and s not in ("error", "missing"):
             from .audit_checks import SPF_WIDE_V4, SPF_WIDE_V6, spf_wide_ranges
             wide = spf_wide_ranges(record)
-            if wide:
+            if wide and _decided(chk + "SPF address ranges", lambda: "wide") == "wide":
                 out.append(_status("warn",
                     f"SPF authorizes very wide address ranges (/{SPF_WIDE_V4} or wider for IPv4, "
                     f"/{SPF_WIDE_V6} or wider for IPv6) — millions of servers that aren't yours can send email as you",
@@ -1649,10 +1662,14 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     sub_lines=["Queried: " + " → ".join(f"_dmarc.{n}" for n in dmarc.get("walked") or [])]
                     if len(dmarc.get("walked") or []) > 2 else None, check=chk + "DMARC policy"))
             pol = dmarc.get("policy")
-            if dmarc.get("policy_error"):
+            # 3.7.2: the line for the outcome the rating reached.
+            pol_o = _decided(chk + "DMARC policy", lambda: (
+                ("invalid" if dmarc.get("rua_valid") else "invalid_ignored") if dmarc.get("policy_error")
+                else pol if pol in ("reject", "quarantine", "none") else None))
+            if pol_o in ("invalid", "invalid_ignored"):
                 # 3.5.62: RFC 9989 §4.10.1.
                 pol = None
-                if dmarc.get("rua_valid"):
+                if pol_o == "invalid":
                     out.append(_st("fail", f"{dmarc['policy_error']} isn't a valid policy — email systems treat your "
                                    "record as p=none, so email that pretends to be from you is still delivered "
                                    "(RFC 9989 §4.10.1)", check=chk + "DMARC policy"))
@@ -1660,14 +1677,14 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     out.append(_st("fail", f"{dmarc['policy_error']} isn't a valid policy, and there's no valid rua= "
                                    "address — email systems apply no DMARC at all (RFC 9989 §4.10.1)",
                                    check=chk + "DMARC policy"))
-            elif pol == "reject":
+            elif pol_o == "reject":
                 out.append(_st("pass",
                     "Policy: reject — email that pretends to be from you is rejected (RFC 9989 §4.7)", check=chk + "DMARC policy"))
-            elif pol == "quarantine":
+            elif pol_o == "quarantine":
                 out.append(_st("warn",
                     "Policy: quarantine — email that pretends to be from you goes to spam, not rejected (RFC 9989 §4.7)",
                     note_lines=no_mail_note, check=chk + "DMARC policy"))
-            elif pol == "none":
+            elif pol_o == "none":
                 out.append(_st("fail",
                     "Policy: none — monitoring only, email that pretends to be from you is still delivered (RFC 9989 §4.7)",
                     note_lines=no_mail_note, check=chk + "DMARC policy"))
@@ -1710,7 +1727,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
 
             # 3.5.58: np= for subdomains that don't exist (RFC 9989 §4.7).
             from .audit_checks import dmarc_np_outcome, dmarc_np_base
-            np_out = dmarc_np_outcome(dmarc)
+            np_out = _decided(chk + "DMARC np", lambda: dmarc_np_outcome(dmarc))
             if np_out:
                 base_tag, base = dmarc_np_base(dmarc)
                 np_val = (dmarc.get("np") or "").lower()
@@ -1752,7 +1769,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             # 3.5.60: failure reports (RFC 9991).
             from .audit_checks import dmarc_ruf_outcome
             ruf_o = dmarc_ruf_outcome(dmarc)
-            if ruf_o and ruf_o[0] == "own":
+            if ruf_o and _decided(chk + "DMARC failure reports", lambda: ruf_o[0]) == "own":
                 out.append(_st("pass", "DMARC failure reports (ruf=) go to your own domain",
                                check=chk + "DMARC failure reports"))
             elif ruf_o:
@@ -1763,7 +1780,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             # 3.5.25: alignment modes (RFC 9989 §4.4); 3.5.19: not for a
             # domain that sends no mail.
             from .audit_checks import dmarc_alignment_outcome
-            if dmarc_alignment_outcome(dmarc, spf, results.get(f"{prefix}dkim")):
+            if _decided(chk + "DMARC alignment", lambda: dmarc_alignment_outcome(dmarc, spf, results.get(f"{prefix}dkim"))):
                 modes = f"adkim={dmarc['adkim']}, aspf={dmarc['aspf']}"
                 if dmarc["adkim"] == "s" and dmarc["aspf"] == "s":
                     out.append(_st("pass", f"Strict alignment ({modes}) — only email authenticated for your exact "
@@ -1823,7 +1840,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                 f"DNS query failed: {mx['error']}", check=chk + "MX targets not CNAMEs"))
         elif mx.get("null_mx"):
             from .audit_checks import null_mx_outcome
-            if null_mx_outcome(mx, spf, results.get(f"{prefix}dkim")) == "sends_mail":
+            if _decided(chk + "Null MX on no-mail domain",
+                        lambda: null_mx_outcome(mx, spf, results.get(f"{prefix}dkim"))) == "sends_mail":
                 out.append(_status("fail",
                     "Null MX published, but your domain sends email (its SPF record lists senders, or it publishes a "
                     "DKIM key) — mail servers may reject email you send (RFC 7505 §4.2)",
@@ -1879,7 +1897,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     f"nothing, so email sent to you can bounce (RFC 5321 \u00a75.1)", check=chk + "MX targets are hostnames"))
             # 3.5.43: when every MX record is an address, none is usable.
             from .audit_checks import mx_ip_outcome
-            if mx_ip_outcome(mx) == "ip_literal_only":
+            if _decided(chk + "MX targets are hostnames", lambda: mx_ip_outcome(mx)) == "ip_literal_only":
                 out.append(_status("fail",
                     "None of your MX records names a host, so email sent to you from outside bounces",
                     check=chk + "MX targets are hostnames"))
@@ -1904,7 +1922,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         f"MX host {h} has no address (A or AAAA record) — senders skip it, so email sent to you can "
                         "be delayed (RFC 5321 §5.1)", check=chk + "MX hosts resolve"))
                 from .audit_checks import mx_resolve_outcome
-                if missing and mx_resolve_outcome(mx) == "all_missing":
+                if missing and _decided(chk + "MX hosts resolve", lambda: mx_resolve_outcome(mx)) == "all_missing":
                     out.append(_status("fail", "None of your MX hosts has an address, so email sent to you from "
                                        "outside bounces", check=chk + "MX hosts resolve"))
                 if not missing and all(i.get("resolves") for i in hosts.values()) \
@@ -2033,7 +2051,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             if tls_rpt.get("error"):
                 items.append(_status("info",
                     f"TLS-RPT DNS lookup failed: {tls_rpt['error']}", check=chk + "TLS-RPT"))
-            elif tls_rpt.get("present") and tls_rpt_outcome(tls_rpt) == "bad_address":
+            elif tls_rpt.get("present") and _decided(chk + "TLS-RPT", lambda: tls_rpt_outcome(tls_rpt)) == "bad_address":
                 rua, bad = tls_rpt_addresses(tls_rpt)
                 items.append(_status("warn",
                     "Your TLS-RPT record has no valid reporting address — reports can't be sent, so you won't hear "
@@ -2052,7 +2070,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
 
         # 3.5.86: mail client settings (RFC 6186, RFC 8314), for the audited name only.
         from .audit_checks import mail_srv_outcome
-        srv_o = mail_srv_outcome(results.get("mail_srv")) if not prefix else None
+        srv_o = _decided("Mail client settings", lambda: mail_srv_outcome(results.get("mail_srv"))) if not prefix else None
         if srv_o:
             from .audit_checks import MAIL_SRV_IMPLICIT
             found = [f"{label} → " + ", ".join(f'{x["target"]}:{x["port"]}' for x in recs)
@@ -2097,7 +2115,7 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             # Proton) whose selectors have no key.
             from .audit_checks import dkim_provider, dkim_selector_outcome
             provider, p_sels = dkim_provider(mx)
-            if dkim_selector_outcome(dkim, mx) == "provider_missing":
+            if _decided(chk + "DKIM (common selectors)", lambda: dkim_selector_outcome(dkim, mx)) == "provider_missing":
                 items.append(_status("warn",
                     f"Your mail is hosted by {provider}, but its DKIM selectors ({', '.join(p_sels)}) have no key — "
                     "the mail it sends isn't signed with your domain", check=chk + "DKIM (common selectors)"))
