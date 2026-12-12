@@ -543,6 +543,17 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
 
     # ── Stat cards ──
     out.append('  <div class="stat-cards">')
+    # 4.1.0: the grade, first, with the findings that set it.
+    g_sev = data.grade_severity or "pass"
+    deep_tag = ' <span class="flag">deep</span>' if deep else ""
+    out.append(f'    <a class="stat-card" href="#checks-{"issues" if data.grade_severity else "pass"}" '
+               f'aria-label="Grade {_h(data.grade)}: {_h(data.grade_reason)}">')
+    out.append(f'      <span class="stat-title">Grade{deep_tag}</span>')
+    out.append(f'      <span class="stat-value grade-{g_sev}">{_h(data.grade)}</span>')
+    out.append(f'      <span class="stat-line">{_h(data.grade_reason)}</span>')
+    if data.grade_checks:
+        out.append(f'      <span class="stat-line">{_h(data.grade_checks_text())}</span>')
+    out.append('    </a>')
     out.append('    <a class="stat-card" href="#checks-issues">')
     out.append('      <span class="stat-title">Findings</span>')
     out.append(f'      <span class="stat-value">{data.issue_count}</span>')
@@ -1417,7 +1428,7 @@ h1, h2, h3 { text-wrap: balance; }
 .summary-line { margin: 0 0 1.3rem; color: var(--muted); max-width: 46rem; }
 .summary-line strong { color: var(--fg); }
 
-.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
+.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
 .stat-card, .cat-card, .panel {
   border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface);
 }
@@ -1430,6 +1441,10 @@ h1, h2, h3 { text-wrap: balance; }
 .stat-value { font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat-value-text { font-size: 1.25rem; line-height: 1.3; padding: 0.25rem 0; }
 .stat-bad  { color: var(--critical); }
+.stat-title .flag { margin-left: 0.35rem; color: var(--medium); font-family: var(--mono); font-size: 0.7rem;
+  text-transform: uppercase; letter-spacing: 0.08em; }
+.grade-critical { color: var(--critical); } .grade-high { color: var(--high); }
+.grade-medium { color: var(--medium); } .grade-low { color: var(--low); } .grade-pass { color: var(--pass); }
 .stat-good { color: var(--pass); }
 .stat-line { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; }
 .stat-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }

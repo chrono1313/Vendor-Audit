@@ -571,7 +571,9 @@ def test_checks_and_ratings_page():
     c = learn.checks_and_ratings()
     check(c["checks"] == len(labels) == audit_checks.check_counts()["total"], "check count")
     check(c["results"] == sum(len(audit_checks.RUBRIC["findings"][l]) for l in labels), "result count")
-    check(text.count('class="sev sev-') == c["results"], "one row per result")
+    check(text.count('class="sev sev-') == c["results"] + len(c["grades"]),
+          "one row per result, and one per line of the grade scale (4.1.0)")
+    check('id="grade"' in text and "How the grade is worked out" in text, "the grade scale")
     check(f"Vendor Audit runs {c['checks']} checks in six categories" in text, "intro counts")
     check('href="https://www.rfc-editor.org/rfc/rfc7208.html"' in text, "RFCs linked")
     check("Deep checks</span>" in text, "deep checks marked")

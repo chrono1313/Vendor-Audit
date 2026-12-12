@@ -99,8 +99,8 @@ with published standards.
 
 ## Findings and severity
 
-There is no score. Every check ends in one outcome, and each outcome has a
-severity, set in `rubric.json`:
+Every check ends in one outcome, and each outcome has a severity, set in
+`rubric.json`:
 
 | Severity | Meaning |
 | --- | --- |
@@ -110,10 +110,23 @@ severity, set in `rubric.json`:
 | Low | A refinement: SPF `~all`, version disclosure, minor headers |
 | Info | Optional, or could not be determined (BIMI, DANE). Listed, never counted |
 
-A report leads with the counts ("2 critical, 4 high, 11 medium, 10 low") and
-a one-line verdict taken from the worst severity present. Nothing is added
-up, and one cause is one finding: a missing HSTS header is a single High
-finding, not three.
+A report leads with a grade, the counts ("2 critical, 4 high, 11 medium, 10
+low") and a one-line verdict taken from the worst severity present. Nothing
+is added up, and one cause is one finding: a missing HSTS header is a single
+High finding, not three.
+
+The grade, from A+ to F, also comes from the worst severity present: it
+sets the letter, and how many findings share it sets the plus or minus.
+Informational results don't count. Normal and Deep audits use the same
+scale; a Deep audit is graded on everything it checks.
+
+| Worst finding | Grade |
+| --- | --- |
+| Critical | D with 1; F with 2 or more |
+| High | C+ with 1; C with 2 or 3; C- with 4 or more |
+| Medium | B+ with 1 or 2; B with 3 to 5; B- with 6 or more |
+| Low | A with 1 to 5; A- with 6 or more |
+| None | A+ |
 
 In the detail sections of the text and terminal reports, each line
 starts with a word that follows the same severities (in the text report,
@@ -137,6 +150,7 @@ The CSV carries a few columns meant for sorting:
 | `findings_critical_high` | Critical + high | Ascending |
 | `findings_passed` | Checks met | Descending |
 | `findings_passed_pct` | Passed as a share of passed + issues | Descending |
+| `findings_grade` | The grade, A+ to F | Use `findings_sort_key` to sort; letters with plus and minus don't sort in order |
 
 `findings_sort_key` is a sort key, not a score. Each severity has its own
 block of digits, so no number of lower findings outweighs one higher
@@ -439,7 +453,7 @@ Three output formats, used independently or together:
   cleanly; suitable for sharing with the vendor's technical team.
 - **JSON** (`--json`) — the raw result of every check, plus `findings`
   (each with its severity, category and sentence) and a `summary` with the
-  counts by severity. `schema` numbers the shape of the results
+  counts by severity and the grade. `schema` numbers the shape of the results
   (`src/vendor_audit/schema.py` declares every field). The banner goes
   to stderr, so `--json > scan.json` saves pure JSON, ready for
   `--compare`.

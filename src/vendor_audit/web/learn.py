@@ -543,7 +543,30 @@ def checks_and_ratings():
     return {"url": f"{SITE}{CHECKS_PATH}", "version": rubric.get("rubric_version"),
             "checks": total[0], "results": total[1], "findings": total[2],
             "scan_checks": every_scan[0], "scan_results": every_scan[1], "scan_findings": every_scan[2],
-            "categories": cats}
+            "grades": grade_rows(), "categories": cats}
+
+
+def _span(lo, hi):
+    if hi is None:
+        return f"{lo} or more"
+    if lo == hi:
+        return str(lo)
+    return f"{lo} or {hi}" if hi == lo + 1 else f"{lo} to {hi}"
+
+
+def grade_rows():
+    """4.1.0: the grade scale (report.GRADE_SCALE) as lines for the checks
+    and ratings page, worst severity first: (severity, its label, text)."""
+    from ..report import GRADE_NONE, GRADE_SCALE
+    rows = []
+    for sev, steps in GRADE_SCALE:
+        parts, lo = [], 1
+        for limit, grade in steps:
+            parts.append(f"{grade} with {_span(lo, limit)}")
+            lo = (limit or lo) + 1
+        rows.append((sev, _SEVERITY_LABEL[sev], f"{'; '.join(parts)} {sev} findings"))
+    rows.append(("pass", "None", f"{GRADE_NONE}: no findings"))
+    return rows
 
 
 @lru_cache(maxsize=None)

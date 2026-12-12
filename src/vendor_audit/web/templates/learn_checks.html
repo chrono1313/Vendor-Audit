@@ -169,6 +169,13 @@
 <p class="lede">Vendor Audit runs {{ c.checks }} checks in {{ words[c.categories | length] }} categories, with {{ c.results }} rated results between them, {{ c.findings }} of which are findings. Every scan runs {{ c.scan_checks }} checks with {{ c.scan_results }} rated results ({{ c.scan_findings }} findings); the rest run with Deep checks or the SSL Labs option.</p>
 <p>Each check has a fixed set of results, and each result has one rating. Below is every result, with the exact wording the report uses and the standard behind each check. The page is built from the audit's own rules, so it always matches the running version (v{{ c.version }}).</p>
 
+<h2 id="grade">How the grade is worked out</h2>
+<p>Every report has a grade from A+ to F. The most severe finding sets the letter, and how many findings there are at that severity sets the plus or minus. Informational results don't count. Normal and Deep audits use the same scale; a Deep audit is graded on everything it checks, and its grade is marked Deep.</p>
+<ul class="results">
+  {% for sev, label, text in c.grades %}<li><span class="sev sev-{{ sev }}">{{ label }}</span><span>{{ text }}</span></li>
+  {% endfor %}
+</ul>
+
 <form class="try" method="get" action="/audit">
   <label for="domain">Check a domain against all of these:</label>
   <input id="domain" type="text" name="domain" placeholder="example.com" required

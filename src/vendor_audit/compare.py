@@ -123,9 +123,9 @@ def compare(before, after):
     return {
         "domain": before[0], "after_domain": after[0],
         "before": {"timestamp": before[3], "version": (before[2].get("_scan") or {}).get("version"),
-                   "counts": b_data.counts},
+                   "counts": b_data.counts, "grade": b_data.grade},
         "after": {"timestamp": after[3], "version": (after[2].get("_scan") or {}).get("version"),
-                  "counts": a_data.counts},
+                  "counts": a_data.counts, "grade": a_data.grade},
         "groups": groups,
     }
 
@@ -153,7 +153,8 @@ def render_compare(result, version=""):
         s = result[side]
         pct = passed_pct(s["counts"])
         ver = f" · v{s['version']}" if s.get("version") else ""
-        return (f"  {side.title():<7} {_when(s['timestamp']):<21} {severity_summary(s['counts'])}"
+        grade = f"Grade {s['grade']:<2} · " if s.get("grade") else ""
+        return (f"  {side.title():<7} {_when(s['timestamp']):<21} {grade}{severity_summary(s['counts'])}"
                 + (f" · {pct}% passed" if pct is not None else "") + ver)
 
     out = [f"Vendor Audit comparison — {result['domain']}", "",

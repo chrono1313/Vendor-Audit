@@ -28,6 +28,29 @@ from .audit_txt_report import (
 )
 
 
+# 4.1.0: the grade. The most severe finding sets the letter, and how many
+# findings there are at that severity sets the plus or minus: per severity,
+# (most findings, grade), the last with no limit. Informational results
+# don't count. One scale for normal and Deep audits; a Deep audit is graded
+# on everything it checks.
+GRADE_SCALE = (
+    ("critical", ((1, "D"), (None, "F"))),
+    ("high",     ((1, "C+"), (3, "C"), (None, "C-"))),
+    ("medium",   ((2, "B+"), (5, "B"), (None, "B-"))),
+    ("low",      ((5, "A"), (None, "A-"))),
+)
+GRADE_NONE = "A+"
+
+
+def grade_for(counts):
+    """(grade, the severity that set it or None, how many at that severity)."""
+    for sev, steps in GRADE_SCALE:
+        n = counts.get(sev) or 0
+        if n:
+            return next(g for limit, g in steps if limit is None or n <= limit), sev, n
+    return GRADE_NONE, None, 0
+
+
 class Report:
     """Everything one audit found, for every output: the findings, their
     severity counts, the verdict, the rows the reports show and the
@@ -60,6 +83,32 @@ class Report:
 
         self._build_finding_rows()
         self._build_category_rows()
+        self._build_grade()
+
+    def _build_grade(self):
+        """4.1.0: grade, grade_severity, grade_reason ("1 high finding") and
+        grade_checks (the checks behind it, in report order)."""
+        self.grade, self.grade_severity, n = grade_for(self.counts)
+        if self.grade_severity is None:
+            self.grade_reason, self.grade_checks = "No findings", []
+            return
+        self.grade_reason = f"{n} {self.grade_severity} finding{'s' if n != 1 else ''}"
+        rows = sorted((r for r in self.finding_rows if r["severity"] == self.grade_severity),
+                      key=lambda r: _criticality_rank(r["label"]))
+        # An end-of-life finding's label is internal ("EOL tech: php 7.4.33");
+        # its sentence names the product ("End-of-life server software: PHP 7.4.33").
+        self.grade_checks = [r["display"].split(" (")[0] if r["label"].startswith("EOL ") else r["label"]
+                             for r in rows]
+
+    def grade_checks_text(self, most=2):
+        """The checks behind the grade, for one line: "HSTS, CAA records and 3 more"."""
+        names = self.grade_checks[:most]
+        more = len(self.grade_checks) - len(names)
+        if not names:
+            return ""
+        if more:
+            return f"{', '.join(names)} and {more} more"
+        return " and ".join(names) if len(names) == 2 else names[0]
 
     def _build_category_rows(self):
         """Per-category severity counts, in report order."""
@@ -212,7 +261,8 @@ class Report:
 
     def summary(self):
         """The counts, verdict and pass rate, as --json writes them."""
-        return {"counts": self.counts, "verdict": self.verdict, "passed_pct": self.passed_pct}
+        return {"counts": self.counts, "verdict": self.verdict, "passed_pct": self.passed_pct,
+                "grade": self.grade, "grade_reason": self.grade_reason}
 
     @cached_property
     def records(self):

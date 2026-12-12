@@ -33,7 +33,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.0.4"
+__version__ = "4.1.0"
 
 import sys
 from datetime import datetime, timezone
@@ -169,7 +169,10 @@ def render(report, dns_server=None):
         print(f"\n  {c(GREEN, '✔')} No issues found")
 
     head_color = sev_color.get(data.worst_severity, GREEN)
-    print(f"\n  {c(BOLD, 'Findings:')}  "
+    # 4.1.0: the grade, and the findings that set it.
+    why = data.grade_reason + (f": {data.grade_checks_text()}" if data.grade_checks else "")
+    print(f"\n  {c(BOLD, 'Grade:')}     {c(head_color+BOLD, data.grade)}  {c(GREY, '(' + why + ')')}")
+    print(f"  {c(BOLD, 'Findings:')}  "
           f"{c(head_color+BOLD, severity_summary(data.counts))}  "
           f"{c(GREY, '(' + data.verdict + ')')}")
     print()
@@ -329,6 +332,7 @@ def _score_csv(report):
       findings_passed        checks met
       findings_passed_pct    passed / (passed + issues); informational rows
                              are left out of both
+      findings_grade         the grade (A+ to F; report.GRADE_SCALE)
     then the four severity counts, info, the verdict, and for each category
     the number of issues and its worst severity."""
     from .audit_txt_report import ISSUE_SEVERITIES, verdict_for
@@ -347,6 +351,7 @@ def _score_csv(report):
         "findings_info":     _str_or_blank(counts["info"]),
         "findings_passed":   _str_or_blank(counts["pass"]),
         "findings_verdict":  verdict_for(counts),
+        "findings_grade":    report.grade,             # 4.1.0
     }
     for cat in _CATEGORY_ORDER:
         in_cat = [f["severity"] for f in findings if f["category"] == cat]
@@ -958,7 +963,7 @@ CSV_FIELDS = [
     "findings_sort_key", "findings_issues", "findings_critical_high",
     "findings_passed", "findings_passed_pct",
     "findings_critical", "findings_high", "findings_medium", "findings_low",
-    "findings_info", "findings_verdict",
+    "findings_info", "findings_verdict", "findings_grade",
     "findings_email_issues", "findings_email_worst",
     "findings_dns_issues", "findings_dns_worst",
     "findings_routing_issues", "findings_routing_worst",
