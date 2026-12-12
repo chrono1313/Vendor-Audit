@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.0.1"
+__version__ = "4.0.2"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -5716,16 +5716,29 @@ def check_error_page(domain):
         body = ""
         status = None
         try:
-            with _http_stream(url, follow_redirects=False) as resp:
-                status = resp.status_code
-                CAP = 16 * 1024
-                raw, _truncated = _read_capped(resp, CAP)
-                body = raw.decode("utf-8", errors="replace")
+            # 4.0.2: follow redirects that only move the same address to
+            # another host (the bare domain to www, http to https), as a
+            # browser would; before, that redirect alone ended the probe.
+            for hop in range(_SAME_PATH_HOPS + 1):
+                with _http_stream(url, follow_redirects=False) as resp:
+                    status = resp.status_code
+                    loc = resp.headers.get("location")
+                    target = urllib.parse.urljoin(url, loc) if loc else None
+                    if (300 <= status < 400 and target and hop < _SAME_PATH_HOPS
+                            and _same_path_hop(url, target)):
+                        url = target
+                        continue
+                    CAP = 16 * 1024
+                    raw, _truncated = _read_capped(resp, CAP)
+                    body = raw.decode("utf-8", errors="replace")
+                    break
         except Exception as e:
             out["error"] = _plain_error(e)
+            out["probe_url"] = url
             return out
 
         out["status"] = status
+        out["probe_url"] = url
 
         # 2xx on a UUID path → SPA shell catching everything, or a wildcard
         # route. No 404 to inspect, no signal.
@@ -5733,8 +5746,9 @@ def check_error_page(domain):
             out["outcome"] = "spa_or_2xx"
             return out
 
-        # 3xx — follow_redirects=False, so we have no body to inspect. No
-        # signal. (A real 404 from Apache/nginx/IIS doesn't redirect.)
+        # 3xx to another page (or still moving after _SAME_PATH_HOPS) — no
+        # body to inspect. No signal. (A real 404 from Apache/nginx/IIS
+        # doesn't redirect.)
         if status is not None and 300 <= status < 400:
             out["outcome"] = "spa_or_2xx"
             return out
