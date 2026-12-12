@@ -78,7 +78,7 @@ Minimum Python version: 3.8+
 """
 from __future__ import annotations
 
-__version__ = "3.5.94"
+__version__ = "3.5.95"
 
 import os
 import sys
@@ -1765,7 +1765,7 @@ PROJECT
                 if not file_exists:
                     writer.writeheader()
                 writer.writerow(row)
-            print(f"\n{c(GREEN, '✔')} Result written to {c(BOLD, outcsv_path)}")
+            print(f"\n{c(GREEN, '✔')} Result written to {c(BOLD, outcsv_path)}", file=banner_to)
 
         # ── Text report (--report) ───────────────────────────────────────────
         # In single-domain mode --report writes one detailed .md at the
@@ -1784,15 +1784,16 @@ PROJECT
                     out_path=report_path,
                     report_version=audit_txt_report.__version__,
                 )
-                print(f"{c(GREEN, '✔')} Report written to {c(BOLD, report_path)}")
+                print(f"{c(GREEN, '✔')} Report written to {c(BOLD, report_path)}", file=banner_to)
             except OSError as e:
-                print(f"{c(RED, '✘')} Failed to write report: {e}")
+                print(f"{c(RED, '✘')} Failed to write report: {e}", file=banner_to)
 
     # ── Footer ───────────────────────────────────────────────────────────────
     # Printed after every real audit run (not after --version or
-    # --sslregistration, which return early before the banner).
-    print()
-    print(c(GREY, "https://github.com/chrono1313/Vendor-Audit"))
+    # --sslregistration, which return early before the banner). 3.5.95:
+    # with --json it goes to stderr like the banner, so stdout stays JSON.
+    print(file=banner_to)
+    print(c(GREY, "https://github.com/chrono1313/Vendor-Audit"), file=banner_to)
 
 
 if __name__ == "__main__":

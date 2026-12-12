@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.5.94"
+__version__ = "3.5.95"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -2531,7 +2531,11 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 qt.flags &= ~dns.flags.RD
                 rt = dns.query.tcp(qt, ns_ip, timeout=min(timeout, max(1.5, 8 * rtt)))
                 ok = rt.rcode() == dns.rcode.NOERROR
-            except (dns.exception.DNSException, OSError):
+            except (dns.exception.DNSException, OSError, EOFError):
+                # 3.5.95: dnspython raises EOFError when the server closes
+                # the connection without answering (digiform.be's
+                # nameservers, 2026-12-12). Uncaught, it ended the probe and
+                # the server was left out of the TCP check.
                 ok = False
             with results_lock:
                 tcp_ok[ns_host] = ok
