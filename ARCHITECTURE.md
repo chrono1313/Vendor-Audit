@@ -233,6 +233,13 @@ by up to 3 s between runs). Deep checks were 0.3 s faster at the median;
 the 90th percentile rose on three domains whose mail servers answered
 slowly, probes that start when MX answers in both engines.
 
+**Shared inputs.** From 3.8.3 the home page is parsed once per audit
+(`audit_checks.parse_page`, on first use, under a lock) and the page
+analysis, script source domains and source maps all read that one parse;
+each used to parse the page itself. A normal audit doesn't parse it at
+all: library versions read the page with a regular expression. On a
+2.5 MB page that saves about 1 s of CPU in a Deep check.
+
 Since 3.8.1 the scheduler runs every audit, and 3.8.2 removed the old
 pool. Before removing it, its results for eight scenarios with fake
 network answers went into `tests/golden/scheduler.json`;

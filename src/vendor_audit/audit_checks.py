@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.8.2"
+__version__ = "3.8.3"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -8863,7 +8863,22 @@ _PRIVACY_WORDS = re.compile(
     r"ochrana-osobnich|ochrana osobn", re.I)
 
 
-def check_page_security_signals(html, page_url, audit_domain):
+def parse_page(html):
+    """3.8.3: the home page parsed once, for the page analysis, the script
+    source domains and the source maps. A finalized _DeepHTMLParser, with
+    `error` set to "parse: …" when the HTML broke the parser part way
+    (what was read up to there is kept). Read it; don't change it."""
+    page = _DeepHTMLParser()
+    page.error = None
+    try:
+        page.feed(html or "")
+    except Exception as e:              # noqa: BLE001 — lenient: real pages are full of broken markup
+        page.error = f"parse: {e}"
+    page.finalize()
+    return page
+
+
+def check_page_security_signals(html, page_url, audit_domain, page=None):
     """Parse the HTML body for SRI, mixed content, third-party origins, and
     a regex-light a11y subset. Runs under --deep only.
 
@@ -8879,15 +8894,8 @@ def check_page_security_signals(html, page_url, audit_domain):
     if not html:
         return {"parsed": False, "error": "no body"}
 
-    parser = _DeepHTMLParser()
-    try:
-        parser.feed(html)
-    except Exception as e:
-        # Lenient — return what we got
-        result = {"parsed": False, "error": f"parse: {e}"}
-    else:
-        result = {"parsed": True}
-    parser.finalize()
+    # Lenient: a page that broke the parser part way returns what was read.
+    parser = page or parse_page(html)
 
     # ── First-vs-third-party classification ──────────────────────────────────
     # Use the org domain so https://api.example.com on example.com is "first
@@ -10249,13 +10257,9 @@ def claimable_provider(ns_host):
     return next((name for name, rx in CLAIMABLE_NS if rx.match(h)), None)
 
 
-def script_source_domains(html, audit_domain):
+def script_source_domains(html, audit_domain, page=None):
     """The registrable domains of other sites the page loads scripts from."""
-    parser = _DeepHTMLParser()
-    try:
-        parser.feed(html or "")
-    except Exception:                   # noqa: BLE001 — lenient, as for page_signals
-        pass
+    parser = page or parse_page(html)
     base_org = _org_domain(audit_domain) or audit_domain
     orgs = set()
     for sc in parser.scripts:
@@ -10271,12 +10275,12 @@ def script_source_domains(html, audit_domain):
     return sorted(orgs)
 
 
-def check_script_domains(html, audit_domain):
+def check_script_domains(html, audit_domain, page=None):
     """3.5.35 (deep): whether the other sites the page loads scripts from
     still exist in DNS, and whether any is a known-untrusted CDN. A script
     domain that doesn't exist (unregistered, expired or suspended) can be
     registered by someone else, who then runs code on the page."""
-    orgs = script_source_domains(html, audit_domain)[:SCRIPT_DOMAINS_MAX]
+    orgs = script_source_domains(html, audit_domain, page)[:SCRIPT_DOMAINS_MAX]
     exists = {}
     if orgs:
         with ThreadPoolExecutor(max_workers=min(8, len(orgs))) as ex:
@@ -10311,14 +10315,10 @@ SOURCE_MAP_BUDGET = 6.0
 _SOURCE_MAP_RE = re.compile(r"//[#@]\s*sourceMappingURL=(\S+)")
 
 
-def first_party_scripts(html, page_url):
+def first_party_scripts(html, page_url, page=None):
     """3.5.90: the https:// scripts the page loads from its own registered
     domain, as absolute URLs, at most SOURCE_MAP_SCRIPTS_MAX."""
-    parser = _DeepHTMLParser()
-    try:
-        parser.feed(html or "")
-    except Exception:                   # noqa: BLE001 — lenient, as for page_signals
-        pass
+    parser = page or parse_page(html)
     host = (urlparse(page_url).hostname or "").lower()
     org = _org_domain(host) or host
     out = []
@@ -10354,7 +10354,7 @@ def _script_source_map(url):
     return (m[-1].group(1) if m else None), None
 
 
-def check_source_maps(html, page_url):
+def check_source_maps(html, page_url, page=None):
     """3.5.90 (deep): which of the page's own scripts point to a source map,
     in an inline script or a fetched one. {"checked": [urls read], "maps":
     [{"script", "map"}], "errors": [urls not read]}."""
@@ -10363,7 +10363,7 @@ def check_source_maps(html, page_url):
         ref = m.group(1)
         maps.append({"script": "(inline script)", "map": "embedded (data: URL)" if ref.startswith("data:") else ref})
         break
-    urls = first_party_scripts(html, page_url)
+    urls = first_party_scripts(html, page_url, page)
     got = _run_bounded({u: (_script_source_map, (u,)) for u in urls}, SOURCE_MAP_BUDGET, 5) if urls else {}
     checked, errors = [], []
     for u in urls:

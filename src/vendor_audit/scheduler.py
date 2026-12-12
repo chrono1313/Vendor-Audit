@@ -167,11 +167,11 @@ COLLECTORS = (
               when=_has_body, follow_up=True,
               error=lambda m: {"libraries": [], "any_eol": False, "error": m}),
     Collector("page_signals", lambda au: _a.check_page_security_signals(
-        au.body_html, page_url=_page_url(au), audit_domain=au.audit_domain), needs=(REDIRECT,),
+        au.body_html, page_url=_page_url(au), audit_domain=au.audit_domain, page=au.page), needs=(REDIRECT,),
         when=_has_body, deep_only=True, follow_up=True, error=lambda m: {"parsed": False, "error": m}),
-    Collector("script_domains", lambda au: _a.check_script_domains(au.body_html, au.audit_domain),
+    Collector("script_domains", lambda au: _a.check_script_domains(au.body_html, au.audit_domain, page=au.page),
               needs=(REDIRECT,), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
-    Collector("source_maps", lambda au: _a.check_source_maps(au.body_html, _page_url(au)),
+    Collector("source_maps", lambda au: _a.check_source_maps(au.body_html, _page_url(au), page=au.page),
               needs=(REDIRECT, *_SITE_CHECKS), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
     Collector("redirect_target_mta_sts_policy", lambda au: _a.check_mta_sts_policy(au.audit_domain),
               needs=("redirect_target_mx",), when=lambda au: bool(_mx_entries("redirect_target_mx")(au)),
@@ -221,6 +221,17 @@ class _Audit:
         self.cached_resp = None
         self.body_html = ""
         self.results: dict = {}
+        self._page = None
+        self._page_lock = threading.Lock()
+
+    @property
+    def page(self):
+        """3.8.3: the home page parsed once, on first use, for the page
+        analysis, the script source domains and the source maps."""
+        with self._page_lock:
+            if self._page is None:
+                self._page = audit_checks.parse_page(self.body_html)
+            return self._page
 
     def mark_unresolvable(self):
         ipr = self.results.get("ip_routing", {}) or {}
