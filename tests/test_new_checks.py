@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -1882,14 +1883,22 @@ def test_batch_2_3_5_60():
     # /.well-known/change-password.
     import httpx
 
-    def run(main, control):
+    def run(main, control, www=False, full=False):
+        """main/control: (status, Location) the site's own answer. www: the bare
+        domain first moves every address to www, keeping the path (4.0.1)."""
         def fake_get(url, **kw):
+            parts = urllib.parse.urlparse(url)
+            if www and parts.netloc == "example.com":
+                return httpx.Response(301, headers={"Location": f"https://www.example.com{parts.path}"})
             st, loc = main if "change-password" in url else control
             if st is None:
                 raise httpx.ConnectError("refused")
+            if loc and "{path}" in loc:
+                loc = loc.replace("{path}", parts.path)
             return httpx.Response(st, headers={"Location": loc} if loc else {})
         with mock.patch.object(ac, "_http_get", side_effect=fake_get):
-            return ac.check_change_password("example.com")["outcome"]
+            r = ac.check_change_password("example.com")
+            return r if full else r["outcome"]
     check(run((302, "/account/password"), (404, None)) == "present", "redirects")
     check(run((302, "/"), (302, "/")) is None, "everything redirects home: can't tell")
     check(run((200, None), (404, None)) == "present", "a page of its own")
@@ -1897,6 +1906,27 @@ def test_batch_2_3_5_60():
     check(run((404, None), (404, None)) == "missing", "missing")
     check(run((403, None), (403, None)) is None, "blocked: no outcome")
     check(run((None, None), (None, None)) is None, "unreachable: no outcome")
+    # 4.0.1: the bare domain moving every address to www says nothing by itself.
+    check(run((404, None), (404, None), www=True) == "missing", "www, then 404: missing (was present)")
+    r = run((302, "/account/password"), (404, None), www=True, full=True)
+    check(r["outcome"] == "present" and r["url"] == "https://www.example.com/.well-known/change-password"
+          and r["location"] == "https://www.example.com/account/password", f"www, then a real redirect: {r}")
+    check(run((200, None), (200, None), www=True) is None, "www, then a 200 'not found' page for every path")
+    check(run((302, "/login?next={path}"), (302, "/login?next={path}")) is None,
+          "every path goes to sign-in with its own return address: can't tell")
+    check(run((302, "/404?from={path}"), (302, "/404?from={path}"), www=True) is None, "a not-found page naming the path")
+    check(ac._same_path_hop("https://example.com/a", "https://www.example.com/a"), "another host, same path")
+    check(ac._same_path_hop("http://example.com/a", "https://example.com/a"), "http to https")
+    check(ac._same_path_hop("https://example.com/a", "https://example.com/a/"), "a trailing slash")
+    check(not ac._same_path_hop("https://example.com/a", "https://example.com/b"), "another page")
+    check(not ac._same_path_hop("https://example.com/a", "https://www.example.com/a?x=1"), "a query added")
+
+    def loop(url, **kw):                # a host that sends every address back and forth
+        host = "www.example.com" if "//example.com" in url else "example.com"
+        return httpx.Response(301, headers={"Location": f"https://{host}{urllib.parse.urlparse(url).path}"})
+    with mock.patch.object(ac, "_http_get", side_effect=loop):
+        r = ac.check_change_password("example.com")
+    check(r["outcome"] is None, f"a redirect loop: no outcome: {r}")
 
     # Rated and rendered.
     d = sample()

@@ -227,7 +227,9 @@ def results(now: datetime | None = None) -> dict:
                          "final_url": f"https://{d}/.well-known/security.txt",
                          "canonical": [f"https://{d}/.well-known/security.txt"]},
         "error_page": error_page,
-        "change_password": {"outcome": "missing", "status": 404, "location": None, "control_status": 404, "error": None},
+        "change_password": {"outcome": "missing", "status": 404, "location": None,
+                            "url": f"https://{d}/.well-known/change-password",
+                            "control_status": 404, "control_location": None, "error": None},
         "gpc": {"outcome": "missing", "status": 404, "gpc": None, "error": None},          # 3.5.67
         "cors": {"outcome": "no_cors", "details": {"acao_same_origin_probe": None, "acao_attacker_probe": None,
                                                    "acac_same_origin_probe": None, "acac_attacker_probe": None}},

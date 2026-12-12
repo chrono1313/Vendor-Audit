@@ -1411,8 +1411,12 @@ def _ev_gpc(G):
 
 def _ev_change_password(G):
     c = G("change_password")
-    return _kv(("/.well-known/change-password", c.get("status")), ("Redirects to", c.get("location")),
-               ("A made-up /.well-known/ address answered", c.get("control_status")))
+    # 4.0.1: url is where the answer came from, after redirects that only
+    # move the same address to another host (the bare domain to www).
+    return _kv(("Answered at", c.get("url")),
+               ("/.well-known/change-password", c.get("status")), ("Redirects to", c.get("location")),
+               ("A made-up /.well-known/ address answered", c.get("control_status")),
+               ("The made-up address redirects to", c.get("control_location")))
 
 
 def _cached_suffix(h, host):

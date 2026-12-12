@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.0.0"
+__version__ = "4.0.1"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -5320,39 +5320,78 @@ def check_private_addresses(domain):
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 
+_SAME_PATH_HOPS = 3
+
+
+def _same_path_hop(url, target):
+    """4.0.1: whether a redirect from `url` to `target` only changes the scheme
+    or host, or adds a trailing slash: the site moving every address (to
+    www, say), which says nothing about the address itself."""
+    a, b = urlparse(url), urlparse(target)
+    return (a.path.rstrip("/") == b.path.rstrip("/") and not b.query
+            and (a.scheme, a.netloc.lower()) != (b.scheme, b.netloc.lower()) or
+            (a.netloc.lower() == b.netloc.lower() and b.path == a.path + "/" and not b.query))
+
+
 def check_change_password(domain):
     """3.5.60: /.well-known/change-password (W3C, "A Well-Known URL for
     Changing Passwords"): the server "should redirect" it to the page where
     users change their password, so password managers can send them there.
 
-    Two requests, at once, without following redirects: the URL itself,
-    and a /.well-known/ path that can't exist. A site that answers both the
-    same way (everything redirects to the home page, or every path returns
-    200) tells us nothing, so no outcome.
+    Two requests, at once: the URL itself, and a /.well-known/ path that
+    can't exist. Each follows redirects that only move the same address to
+    another host (the bare domain to www, http to https), up to
+    _SAME_PATH_HOPS, as a password manager would (4.0.1: before, the www
+    redirect itself rated as present). Then:
 
-    Returns {"outcome": "present"|"missing"|None, "status", "location",
-    "control_status", "error"}.
+      present        the URL redirects to another page, or answers 2xx while
+                     the made-up path doesn't
+      missing        the URL answers 404 or 410
+      None           anything else, and whenever the made-up path answers
+                     the same way (every path redirects to one page, or
+                     answers 200 with a "not found" page, or redirects to a
+                     page that names the path, such as /404?from=...)
+
+    Returns {"outcome", "status", "location", "url", "control_status",
+    "control_location", "error"}: status and location are the last answer,
+    from `url`.
     """
     import secrets
     wait = float(_http_timeout) if site_is_slow(domain) else 2.0
     timeout = httpx.Timeout(wait, connect=_http_connect_timeout)
 
     def get(path):
+        """(status, absolute location or None, url answered, error)."""
+        url = f"https://{domain}{path}"
         try:
-            r = _http_get(f"https://{domain}{path}", follow_redirects=False, timeout=timeout)
-            return r.status_code, r.headers.get("location"), None
+            for hop in range(_SAME_PATH_HOPS + 1):
+                r = _http_get(url, follow_redirects=False, timeout=timeout)
+                loc = r.headers.get("location")
+                target = urllib.parse.urljoin(url, loc) if loc else None
+                if r.status_code in _REDIRECT_CODES and target and _same_path_hop(url, target):
+                    if hop == _SAME_PATH_HOPS:
+                        return None, None, url, "too many redirects"
+                    url = target
+                    continue
+                return r.status_code, target, url, None
         except Exception as e:                  # noqa: BLE001 — any failure: no outcome
-            return None, None, str(e) or type(e).__name__
+            return None, None, url, str(e) or type(e).__name__
 
+    token = f"vendor-audit-no-such-resource-{secrets.token_hex(4)}"
     with ThreadPoolExecutor(max_workers=2) as ex:
         f1 = ex.submit(get, "/.well-known/change-password")
-        f2 = ex.submit(get, f"/.well-known/vendor-audit-no-such-resource-{secrets.token_hex(4)}")
-    (status, location, err), (c_status, c_location, _c_err) = f1.result(), f2.result()
-    out = {"outcome": None, "status": status, "location": location, "control_status": c_status, "error": err}
+        f2 = ex.submit(get, f"/.well-known/{token}")
+    (status, location, url, err), (c_status, c_location, _c_url, _c_err) = f1.result(), f2.result()
+    out = {"outcome": None, "status": status, "location": location, "url": url,
+           "control_status": c_status, "control_location": c_location, "error": err}
     if status is None:
         return out
     if status in _REDIRECT_CODES and location:
-        if not (c_status in _REDIRECT_CODES and c_location == location):
+        # The made-up path redirecting somewhere that names it (/404?from=...,
+        # a sign-in page with a return address) means every path does.
+        echoes = token in urllib.parse.unquote(c_location or "")
+        same = c_status in _REDIRECT_CODES and c_location == location
+        if not (echoes or same):
             out["outcome"] = "present"
     elif 200 <= status < 300:
         if c_status is not None and not 200 <= c_status < 300:
@@ -5459,7 +5498,7 @@ def check_security_txt(domain):
         left = max(0.1, _budget_remaining())
         try:
             plain = url.startswith("http://")
-            resp = _http_get(url, verify=False, allow_redirects=not plain,
+            resp = _http_get(url, follow_redirects=not plain,
                              timeout=httpx.Timeout(min(SECURITY_TXT_READ_TIMEOUT, left),
                                                    connect=min(_http_connect_timeout, left)))
             if plain and resp.is_redirect and (resp.headers.get("location") or "").lower().startswith("https://"):

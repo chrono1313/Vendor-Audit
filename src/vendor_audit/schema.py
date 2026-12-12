@@ -88,11 +88,13 @@ class CertVariant:
 @result('change_password')
 @dataclass
 class ChangePassword:
+    control_location: str | None = None
     control_status: int | None = None
     error: str | None = None
     location: str | None = None
     outcome: str | None = None
     status: int | None = None
+    url: str | None = None
 
 
 @result('clock')
