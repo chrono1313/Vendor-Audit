@@ -1662,7 +1662,7 @@ def test_delegation_serials_and_ds_digest():
     d["dnssec"]["domain"].update(dnskey=False, ds_digest_types=[1])
     check("DNSSEC DS digest" not in findings(d), "unsigned zone: not rated")
 
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None:
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw:
                            ["2371 13 2 1F987CC6583E92DF0890718C42", "2371 13 1 AB12"] if t == "DS" else []), \
          mock.patch.object(ac, "udp_query", return_value=None):
         r = ac.check_dnssec("example.com")
@@ -1796,7 +1796,7 @@ def test_dns_batch_3_5_59():
         return fake_udp(q, where, timeout)
 
     addr = {"ns1.example.net": "192.0.2.1", "ns2.example.net": "192.0.2.2"}
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: [addr[n]] if t == "A" and n in addr else []), \
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw: [addr[n]] if t == "A" and n in addr else []), \
          mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
          mock.patch.object(ac.dns.query, "tcp", side_effect=fake_tcp), \
          mock.patch.object(ac, "_is_public_ip", return_value=False), \
@@ -1957,7 +1957,7 @@ def test_batch_3_5_62():
     check(not r["rua_valid"] and r["bad_tags"] == [], "rua without mailto: is unusable, counted once")
     r = p("v=DMARC1; p=reject; adkim=x; ruaa=mailto:d@example.com; rua=mailto:d@example.com!10m; ri=86400")
     check(r["bad_tags"] == ["adkim=x", "ruaa=mailto:d@example.com"] and r["rua_valid"], f"ignored tags: {r['bad_tags']}")
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: ["p=reject; v=DMARC1"] if n == "_dmarc.example.com" else []):
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw: ["p=reject; v=DMARC1"] if n == "_dmarc.example.com" else []):
         r = ac.check_dmarc("example.com")
     check(not r["present"] and r.get("not_first") == "p=reject; v=DMARC1", f"v=DMARC1 not first: {r}")
 
@@ -1980,7 +1980,7 @@ def test_batch_3_5_62():
           f"ignored tag: {got.get('DMARC tags')}")
 
     # ruf= joins rua= in the external-authorization check.
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None:
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw:
                            ["v=DMARC1; p=reject; rua=mailto:d@example.com; ruf=mailto:f@reports.example.net"]
                            if n == "_dmarc.example.com" else []), \
          mock.patch.object(ac, "_org_domain", side_effect=lambda x: ".".join(x.split(".")[-2:])):
@@ -1997,7 +1997,7 @@ def test_batch_3_5_62():
             resp.flags |= dns.flags.AA
         return resp
     res = {("ns1.example.net", "A"): ["192.0.2.1"], ("ns1.example.net", "CNAME"): ["ns1.provider.example."]}
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: res.get((n, t), [])), \
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw: res.get((n, t), [])), \
          mock.patch.object(ac.dns.query, "udp", side_effect=fake_udp), \
          mock.patch.object(ac.dns.query, "tcp", side_effect=fake_udp), \
          mock.patch.object(ac, "_is_public_ip", return_value=False), \
@@ -2008,7 +2008,7 @@ def test_batch_3_5_62():
     # Private addresses.
     recs = {("example.com", "A"): ["203.0.114.7"], ("www.example.com", "A"): ["10.1.2.3"],
             ("www.example.com", "AAAA"): ["fd00::5"]}
-    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None: recs.get((n, t), [])):
+    with mock.patch.object(ac, "resolve", side_effect=lambda n, t, lifetime=None, **_kw: recs.get((n, t), [])):
         pa = ac.check_private_addresses("example.com")
     check(pa["private"] == [["www.example.com", "10.1.2.3"], ["www.example.com", "fd00::5"]], f"private: {pa['private']}")
 

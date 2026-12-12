@@ -256,7 +256,7 @@ def test_mail_server_certificates():
 
 def test_wildcard_dns():
     def fake(answers):
-        return lambda name, rtype, lifetime=None: answers.get(rtype, [])
+        return lambda name, rtype, lifetime=None, **_kw: answers.get(rtype, [])
     with mock.patch.object(ac, "resolve", side_effect=fake({"A": ["192.0.2.7"]})):
         r = ac.check_wildcard_dns("example.com")
     check(r["wildcard"] is True and r["addresses"] == ["192.0.2.7"] and r["name"].endswith(".example.com"),

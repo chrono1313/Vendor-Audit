@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.7.3"
+__version__ = "3.7.4"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3101,7 +3101,7 @@ def _render_tls_section(data):
     elif tls.get("error"):
         from .audit_checks import _transient, tls_failure_outcome, other_form_works, serves_plain_http, \
             https_got_through
-        why = tls_failure_outcome(r)
+        why = _decided("TLS connection", lambda: tls_failure_outcome(r))                     # 3.7.4
         if why == "intermittent":
             # 3.5.88
             parts.append(_status("warn",
@@ -3133,9 +3133,11 @@ def _render_tls_section(data):
                                  check="TLS connection"))
     else:
         ver = tls.get("version", "unknown")
-        if ver == "TLSv1.3":
+        tls13_o = _decided("TLS 1.3", lambda: "negotiated" if ver == "TLSv1.3" else
+                           "tls_1_2" if ver == "TLSv1.2" else "older")                         # 3.7.4
+        if tls13_o == "negotiated":
             parts.append(_status("pass", f"Negotiated {ver}", check="TLS 1.3"))
-        elif ver == "TLSv1.2":
+        elif tls13_o == "tls_1_2":
             parts.append(_status("warn",
                 f"Negotiated {ver} — still secure with good ciphers, but TLS 1.3 isn't supported (RFC 8446)",
                 check="TLS 1.3"))
@@ -3148,7 +3150,7 @@ def _render_tls_section(data):
         from .audit_checks import (_legacy_tls_outcome, _forward_secrecy_outcome, _cert_key_outcome,
                                    _cert_sig_outcome)
         legacy = r.get("tls_legacy") or {}
-        lo = _legacy_tls_outcome(legacy) if legacy else None
+        lo = _decided("Legacy TLS disabled", lambda: _legacy_tls_outcome(legacy)) if legacy else None
         if lo in ("tls1_0_accepted", "tls1_1_accepted"):
             accepted = [v for k, v in (("tls1_0", "TLS 1.0"), ("tls1_1", "TLS 1.1")) if legacy.get(k) == "accepted"]
             parts.append(_status("fail", f"{' and '.join(accepted)} still accepted — retired by RFC 8996, so old "
@@ -3162,7 +3164,7 @@ def _render_tls_section(data):
         elif legacy:
             parts.append(_status("info", "TLS 1.0 and 1.1 not determined — the probe got no answer",
                                  check="Legacy TLS disabled"))
-        fo = _forward_secrecy_outcome(legacy) if legacy else None
+        fo = _decided("Forward secrecy", lambda: _forward_secrecy_outcome(legacy)) if legacy else None
         if fo == "null_cipher":
             parts.append(_status("fail", "NULL cipher accepted — traffic can be sent unencrypted",
                                  check="Forward secrecy"))
@@ -3179,7 +3181,7 @@ def _render_tls_section(data):
                                  check="Forward secrecy"))
         # 3.5.25: hand-built ClientHello probes (tls_hello.py).
         from .audit_checks import _obsolete_cipher_outcome, _cbc_outcome, _pq_outcome
-        oc = _obsolete_cipher_outcome(legacy) if legacy else None
+        oc = _decided("Obsolete ciphers", lambda: _obsolete_cipher_outcome(legacy)) if legacy else None
         if oc == "rc4":
             parts.append(_status("fail", f"RC4 cipher suites accepted ({legacy.get('rc4_suite')}) — forbidden by "
                                  "RFC 7465; attacks can recover data from connections that use it",
@@ -3190,7 +3192,7 @@ def _render_tls_section(data):
                                  check="Obsolete ciphers"))
         elif oc == "refused":
             parts.append(_status("pass", "RC4 and 3DES cipher suites refused", check="Obsolete ciphers"))
-        co = _cbc_outcome(legacy) if legacy else None
+        co = _decided("TLS 1.2 CBC ciphers", lambda: _cbc_outcome(legacy)) if legacy else None
         if co == "cbc":
             parts.append(_status("warn", f"CBC cipher suites accepted in TLS 1.2 ({legacy.get('cbc_suite')}) — open "
                                  "to padding-oracle attacks",
@@ -3198,7 +3200,7 @@ def _render_tls_section(data):
                                  check="TLS 1.2 CBC ciphers"))
         elif co == "aead_only":
             parts.append(_status("pass", "CBC cipher suites refused — AEAD suites only", check="TLS 1.2 CBC ciphers"))
-        po = _pq_outcome(legacy) if legacy else None
+        po = _decided("Post-quantum key exchange", lambda: _pq_outcome(legacy)) if legacy else None
         if po == "offered":
             parts.append(_status("pass", f"Post-quantum key exchange offered ({legacy.get('pq_group')}, RFC 10024)",
                                  check="Post-quantum key exchange"))
@@ -3219,7 +3221,7 @@ def _render_tls_section(data):
                                  check="Post-quantum key exchange"))
         # 3.5.67: secure renegotiation (RFC 5746).
         from .audit_checks import reneg_outcome
-        ro = reneg_outcome(legacy) if legacy else None
+        ro = _decided("Secure renegotiation", lambda: reneg_outcome(legacy)) if legacy else None
         if ro == "secure":
             parts.append(_status("pass", "Secure renegotiation confirmed in TLS 1.2 (RFC 5746)",
                                  check="Secure renegotiation"))
@@ -3228,7 +3230,8 @@ def _render_tls_section(data):
                                  "network path may be able to inject data into visitors' connections (CVE-2009-3555)",
                                  check="Secure renegotiation"))
 
-        ko, so = _cert_key_outcome(tls), _cert_sig_outcome(tls)
+        ko = _decided("Certificate key size", lambda: _cert_key_outcome(tls))               # 3.7.4
+        so = _decided("Certificate signature", lambda: _cert_sig_outcome(tls))
         kind, bits, sig = tls.get("cert_key_type"), tls.get("cert_key_bits"), tls.get("cert_sig_alg") or "?"
         key = f"{kind} {bits}-bit" if bits else str(kind)
         if tls.get("cert_key_curve"):
@@ -3251,7 +3254,7 @@ def _render_tls_section(data):
             parts.append(_status("pass", f"Certificate signed with {sig}", check="Certificate signature"))
         # 3.5.65: P-256 CA keys, which Chrome distrusts from March 15, 2027.
         from .audit_checks import ca_key_outcome
-        cao = ca_key_outcome(tls)
+        cao = _decided("Certificate CA key", lambda: ca_key_outcome(tls))                     # 3.7.4
         ca_p256 = [k["name"] for k in tls.get("ca_keys") or [] if k.get("curve") == "P-256"]
         if cao == "p256":
             parts.append(_status("fail", f"P-256 key in your certificate's chain ({', '.join(ca_p256)}) — Chrome "
@@ -3271,12 +3274,12 @@ def _render_tls_section(data):
             f"{tls.get('cert_earliest_sct')}" if cto == "distrusted" else None) if s])
         if line:
             parts.append(line)
-        line = _rubric_status("Wildcard certificate", wildcard_cert_outcome(tls),
+        line = _rubric_status("Wildcard certificate", _decided("Wildcard certificate", lambda: wildcard_cert_outcome(tls)),
                               sub_lines=[n for n in tls.get("cert_san_names") or [] if str(n).startswith("*.")][:5]
                               or None)
         if line:
             parts.append(line)
-        do = dhe_outcome(legacy) if legacy else None
+        do = _decided("DHE key exchange", lambda: dhe_outcome(legacy)) if legacy else None
         line = _rubric_status("DHE key exchange", do, sub_lines=[
             f'{legacy.get("dhe_suite") or "DHE"}, {legacy["dhe_bits"]}-bit group'] if legacy and legacy.get("dhe_bits")
             else None)
@@ -3297,7 +3300,8 @@ def _render_tls_section(data):
                                  note_lines=note, check="Certificate name match"))
         elif names_match is False:
             from .audit_checks import cert_covers_other_form
-            other_form = cert_covers_other_form(data.audit_domain, san_names)
+            other_form = _decided("Certificate name match", lambda: "other_form_only" if cert_covers_other_form(
+                data.audit_domain, san_names) else "no_match") == "other_form_only"            # 3.7.4
             parts.append(_status("fail",
                 f"Certificate name mismatch — it doesn't cover {data.audit_domain}"
                 + (" (browsers hide this, but apps, scripts and email scanners fail)" if other_form
@@ -3309,7 +3313,8 @@ def _render_tls_section(data):
         expires  = tls.get("cert_expires", "")
         if lifetime is not None:
             date_note = [f"Issued:  {issued}", f"Expires: {expires}"]
-            if lifetime <= _CERT_LIFETIME_MAX_DAYS:
+            if _decided("Certificate lifetime", lambda: "short_lived" if lifetime <= _CERT_LIFETIME_MAX_DAYS
+                        else "long_lived") == "short_lived":                                    # 3.7.4
                 parts.append(_status("pass",
                     f"Certificate lifetime: {lifetime} days — automated issuance likely",
                     note_lines=date_note, check="Certificate lifetime"))
@@ -3430,7 +3435,7 @@ def _render_http_section(data):
                                  check="Redirect first-hop hygiene"))
     # 3.5.62: permanent or temporary (RFC 9110 §15.4).
     from .audit_checks import redirect_permanence_outcome
-    perm = redirect_permanence_outcome(hr_fh)
+    perm = _decided("HTTPS redirect permanent", lambda: redirect_permanence_outcome(hr_fh))     # 3.7.4
     codes = ", ".join(str(c) for c in hr_fh.get("redirect_codes") or [])
     if perm == "permanent":
         parts.append(_status("pass", f"The redirect is permanent ({codes})" if redirects_ok
@@ -3493,22 +3498,26 @@ def _render_http_section(data):
     http3       = server.get("http3_advertised")
     alt_svc_val = server.get("alt_svc")
     hv_ver      = hv.get("version")
-    if http3:
+    # 3.7.4: the rating's outcome; it rates any version but HTTP/2 and /3
+    # as http1, where this section used to say nothing for HTTP/1.0.
+    hv_o = _decided("HTTP version", lambda: "http3" if http3 else "http2" if hv_ver == "HTTP/2" else
+                    "http1" if hv_ver == "HTTP/1.1" else None)
+    if hv_o == "http3":
         alt_note = [f"Alt-Svc: {alt_svc_val}"] if alt_svc_val else None
         parts.append(_status("pass", "HTTP/3 advertised", note_lines=alt_note, check="HTTP version"))
-    elif hv_ver == "HTTP/2":
+    elif hv_o == "http2":
         parts.append(_status("warn", "HTTP/2 supported, HTTP/3 not advertised — visitors on mobile and high-latency "
                              "connections miss the faster version (RFC 9114)", check="HTTP version"))
-    elif hv_ver == "HTTP/1.1":
+    elif hv_o == "http1":
         parts.append(_status("fail",
-            "HTTP/1.1 only — slower for visitors, and where a proxy or CDN uses HTTP/1.1 behind it too, open to "
+            f"{hv_ver or 'HTTP/1.1'} only — slower for visitors, and where a proxy or CDN uses HTTP/1.1 behind it too, open to "
             "request smuggling (desync)", check="HTTP version"))
     elif hv.get("error"):
         parts.append(_status("info",
             f"HTTP version check failed: {hv['error']}", check="HTTP version"))
     # 3.5.60: compression (RFC 9110 §8.4).
     from .audit_checks import compression_outcome
-    comp = compression_outcome(server)
+    comp = _decided("Compression", lambda: compression_outcome(server))                         # 3.7.4
     if comp == "compressed":
         parts.append(_status("pass", f"Your home page is sent compressed ({server.get('content_encoding')})",
                              check="Compression"))
@@ -3648,7 +3657,7 @@ def _render_hsts_section(data):
     if hsts.get("error"):
         parts.append(_status("info",
             f"Could not fetch HTTPS response: {hsts['error']}", check="HSTS"))
-    elif not hsts.get("present"):
+    elif _decided("HSTS", lambda: "ok" if hsts.get("present") else "missing") in ("missing", "missing_login"):
         # 3.5.90: worse on a page that asks for a password.
         from .audit_checks import page_has_password
         login = ["Your page has a password field — this is what an attacker on the network is after"] \
@@ -3711,7 +3720,7 @@ def _render_hsts_section(data):
 
     # 3.5.86: the other form of the name (www, or the bare domain).
     from .audit_checks import hsts_other_form, hsts_other_form_outcome
-    other_o = hsts_other_form_outcome(data.results)
+    other_o = _decided("HSTS on www and apex", lambda: hsts_other_form_outcome(data.results))    # 3.7.4
     if other_o:
         other, header = hsts_other_form(data.results)
         if other_o == "sent":
