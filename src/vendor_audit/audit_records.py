@@ -1697,7 +1697,7 @@ def _raw_evidence(builder, G):
 # ── Records ──────────────────────────────────────────────────────────────────
 
 def build_records(data):
-    """One record per finding row of a _ReportData, in report order: issues
+    """One record per finding row of a Report, in report order: issues
     from critical to low (each ranked by how much the practice matters),
     then informational, then passing."""
     sev_index = {s: i for i, s in enumerate(SEVERITY_ORDER)}

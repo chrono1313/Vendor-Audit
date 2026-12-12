@@ -78,7 +78,7 @@ Minimum Python version: 3.8+
 """
 from __future__ import annotations
 
-__version__ = "3.6.5"
+__version__ = "3.7.0"
 
 import os
 import sys
@@ -169,6 +169,7 @@ from .audit_render import (
 
 from . import audit_render  # for version check
 from . import audit_txt_report  # for version check
+from .report import Report  # 3.7.0: one Report per audit, for every output
 _RUBRIC_VERSION = audit_checks.RUBRIC.get("rubric_version", "?")
 _VERSIONS = {
     "vendor_audit.py":      __version__,
@@ -1063,7 +1064,7 @@ def run_bulk(domains, outcsv_path, ssl_args=None, concurrency=None, report_dir=N
     reports_written = 0
     reports_failed  = 0
 
-    def _write_per_domain_report(original, audit_domain, results, ts):
+    def _write_per_domain_report(original, report):
         """Write one report for a successfully-audited domain. Failures
         are counted but never re-raised — a single broken report should
         not abort the whole bulk run. Returns True on success."""
@@ -1073,14 +1074,7 @@ def run_bulk(domains, outcsv_path, ssl_args=None, concurrency=None, report_dir=N
         try:
             filename = _auto_report_name(original, in_default_dir=False)
             path = os.path.join(report_dir, filename)
-            audit_txt_report.write_md_report(
-                original_domain=original,
-                audit_domain=audit_domain,
-                results=results,
-                timestamp=ts,
-                out_path=path,
-                report_version=audit_txt_report.__version__,
-            )
+            audit_txt_report.write_md_report(report, path)
             reports_written += 1
             return True
         except Exception as e:
@@ -1106,11 +1100,12 @@ def run_bulk(domains, outcsv_path, ssl_args=None, concurrency=None, report_dir=N
                 )
                 if ssl_result:
                     results["ssl_labs"] = ssl_result
-                rows[idx] = results_to_csv_row(original, audit_domain, results, ts)
+                report = Report(original, audit_domain, results, ts)
+                rows[idx] = results_to_csv_row(report)
                 line = _bulk_progress_line(original, rows[idx])
                 if line:
                     _tprint(line)
-                _write_per_domain_report(original, audit_domain, results, ts)
+                _write_per_domain_report(original, report)
             except Exception as e:
                 ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 rows[idx] = error_csv_row(raw, str(e), ts)
@@ -1126,11 +1121,12 @@ def run_bulk(domains, outcsv_path, ssl_args=None, concurrency=None, report_dir=N
                     _outcome["domain"], _outcome["audit_domain"],
                     _outcome["results"], _outcome["timestamp"],
                 )
-                rows[idx] = results_to_csv_row(original, audit_domain, results, ts)
+                report = Report(original, audit_domain, results, ts)
+                rows[idx] = results_to_csv_row(report)
                 line = _bulk_progress_line(original, rows[idx])
                 if line:
                     _tprint(line)
-                _write_per_domain_report(original, audit_domain, results, ts)
+                _write_per_domain_report(original, report)
             except Exception as e:
                 ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 rows[idx] = error_csv_row(raw, str(e), ts)
@@ -1717,6 +1713,9 @@ PROJECT
             if ssl_result:
                 results["ssl_labs"] = ssl_result
 
+        # 3.7.0: one Report for every output below.
+        report = Report(original, audit_domain, results, timestamp)
+
         if args.json:
             # Strip non-serialisable internals before dumping. We keep
             # _scan (timing + version metadata) since it's useful to
@@ -1727,26 +1726,18 @@ PROJECT
                 results_clean["scan"] = scan_meta
             # The findings and their counts, so a JSON consumer gets the
             # same severities the reports show.
-            from .audit_checks import assess_results, severity_counts
-            from .audit_txt_report import passed_pct, verdict_for
-            _findings = assess_results(results)
-            _counts = severity_counts(_findings)
-            results_clean["findings"] = _findings
-            results_clean["summary"] = {
-                "counts": _counts,
-                "verdict": verdict_for(_counts),
-                "passed_pct": passed_pct(_counts),
-            }
+            results_clean["findings"] = report.findings
+            results_clean["summary"] = report.summary()
             print(json.dumps({"timestamp": timestamp, **results_clean}, indent=2, default=str))
         else:
-            render(original, audit_domain, results, dns_server=args.dns_server)
+            render(report, dns_server=args.dns_server)
 
         # Resolve --outcsv: explicit path, AUTO sentinel (bare --outcsv),
         # or None (flag omitted). Sentinel becomes a timestamped filename;
         # None means "don't write a CSV".
         outcsv_path = _resolve_outcsv(args.outcsv)
         if outcsv_path:
-            row = results_to_csv_row(original, audit_domain, results, timestamp)
+            row = results_to_csv_row(report)
             file_exists = os.path.isfile(outcsv_path)
             if file_exists:
                 try:
@@ -1776,14 +1767,7 @@ PROJECT
         report_path = _resolve_report(args.report, original)
         if report_path:
             try:
-                audit_txt_report.write_md_report(
-                    original_domain=original,
-                    audit_domain=audit_domain,
-                    results=results,
-                    timestamp=timestamp,
-                    out_path=report_path,
-                    report_version=audit_txt_report.__version__,
-                )
+                audit_txt_report.write_md_report(report, report_path)
                 print(f"{c(GREEN, '✔')} Report written to {c(BOLD, report_path)}", file=banner_to)
             except OSError as e:
                 print(f"{c(RED, '✘')} Failed to write report: {e}", file=banner_to)

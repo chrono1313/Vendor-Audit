@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit_checks as ac           # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from vendor_audit import audit_txt_report as atr      # noqa: E402
 from test_findings import sample                      # noqa: E402
 
@@ -56,7 +57,7 @@ def findings_text(results, label):
 
 
 def detail(results, domain="example.com"):
-    data = atr._ReportData(domain, domain, results, "2026-11-20T00:00:00Z", "3.4.0")
+    data = Report(domain, domain, results, "2026-11-20T00:00:00Z", "3.4.0")
     return atr.strip_tags(atr.render_detail_sections(data))
 
 
@@ -886,7 +887,7 @@ def test_ipv6_only_site_from_ipv4_only_auditor():
     check(not cats & {"TLS", "HTTP", "Website"}, f"no website/TLS/HTTP findings when the auditor can't reach: {cats}")
     check(f.get("IPv6") == "pass" and f.get("IPv6 RPKI") == "pass", "DNS and routing still rated")
     check(f.get("TLS connection") is None, "the false 'No HTTPS' critical is gone")
-    txt = t.render_markdown(atr._ReportData("example.com", "example.com", d, "2026-11-21T00:00:00Z", "3.4.3"))
+    txt = t.render_markdown(Report("example.com", "example.com", d, "2026-11-21T00:00:00Z", "3.4.3"))
     check("**IPv6-only site:** this site has only IPv6 addresses" in txt, "the text report explains why")
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-21T00:00:00Z", "duration_ms": 1})
@@ -1007,7 +1008,7 @@ def _end_to_end(d, labels):
     on the page."""
     from vendor_audit import audit_records as ar
     f = findings(d)
-    data = atr._ReportData("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.4.0")
+    data = Report("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.4.0")
     by_label = {}
     for r in ar.build_records(data):
         by_label.setdefault(r.get("label") or r.get("id"), r)
@@ -1310,7 +1311,7 @@ def test_spf_fix_line_break():
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
     check("then switch to ~all.<br>A domain that sends no mail needs &quot;v=spf1 -all&quot;.</p>" in page,
           "the page breaks the line before the no-mail fix")
-    md = atr.render_markdown(atr._ReportData("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.5.1"))
+    md = atr.render_markdown(Report("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.5.1"))
     check("**Fix:** Publish a v=spf1 record that lists your senders. End it with -all until you sign your email "
           "with DKIM and DMARC is at quarantine or reject, then switch to ~all.\n\n"
           "A domain that sends no mail needs \"v=spf1 -all\".\n" in md, "the text report gives it its own line")
@@ -1367,7 +1368,7 @@ def test_spf_lookup_tree():
 
     d = sample()
     d["spf"] = spf
-    md = atr.render_markdown(atr._ReportData("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.5.8"))
+    md = atr.render_markdown(Report("example.com", "example.com", d, "2026-11-20T00:00:00Z", "3.5.8"))
     check("Lookups by term (9 of 10 allowed):\n\n```\na " in md, "the text report shows the breakdown as a code block")
     from vendor_audit import audit_records as ar
     ev = [e for e in ar._ev_spf(lambda k: d.get(k) or {}) if e[0] == "code" and e[1] == "DNS lookups by term"]
@@ -1422,7 +1423,7 @@ def test_null_mx_subdomain_wording():
     d = sample()
     d["mx"] = {"entries": [], "null_mx": False}
     txt = " ".join(atr.strip_tags(atr.render_detail_sections(
-        atr._ReportData("m.example.com", "m.example.com", d, "2026-11-20T00:00:00Z", "3.5.8"))).split())
+        Report("m.example.com", "m.example.com", d, "2026-11-20T00:00:00Z", "3.5.8"))).split())
     check("*.example.com MX 0 . to cover every subdomain of example.com" in txt, "subdomain: wildcard option offered")
     txt = " ".join(detail(d).split())
     check("Publish MX 0 . (RFC 7505) if the domain receives no mail" in txt and "*.example.com" not in txt,
@@ -1813,7 +1814,7 @@ def test_dns_batch_3_5_59():
                    "domain": {"dnskey": True, "ad_flag": True, "algorithms": [8], "rsa_bits": [1024, 2048], "cds": "missing"}}
     with mock.patch.object(ac.time, "time", return_value=now):
         got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
-        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+        t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d,
                                                                       "2026-11-29T00:00:00Z", "3.5.59")))
     want = {"Nameservers over TCP": ("medium", "some_fail"), "Nameserver EDNS": ("medium", "broken"),
             "DNSSEC signature expiry": ("high", "overdue"), "DNSSEC RSA key size": ("medium", "small"),
@@ -1910,7 +1911,7 @@ def test_batch_2_3_5_60():
             "Compression": ("low", "uncompressed"), "Change-password URL": ("info", "missing")}
     for label, w in want.items():
         check(got.get(label) == w, f"{label}: {got.get(label)}, want {w}")
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d,
                                                                   "2026-11-29T00:00:00Z", "3.5.60")))
     for words in ("TXT answer is 700 octets, over the 512", "DMARC failure reports (ruf=) go to r.example.net",
                   "is sent without compression", "No /.well-known/change-password (optional)"):
@@ -2046,7 +2047,7 @@ def test_batch_3_5_62():
             "Private addresses in DNS": ("low", "private"), "SPF syntax": ("high", "invalid")}
     for label, w in want.items():
         check(got.get(label) == w, f"{label}: {got.get(label)}, want {w}")
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-29T00:00:00Z", "x")))
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "2026-11-29T00:00:00Z", "x")))
     for words in ("temporary redirect (302)", "X-Debug-Token-Link: https://example.com/_profiler/ab12",
                   "doesn't declare its character encoding", "sid: Domain=example.com", "www.example.com: 10.1.2.3",
                   "Invalid: inclde:x.example"):
@@ -2119,7 +2120,7 @@ def test_retries_and_timeouts_3_5_63():
     from test_findings import sample
     d = sample()
     d["tls"] = {"error": "[Errno 104] Connection reset by peer", "retried": True, "tls_cert_error": False}
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "x", "x")))
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "x", "x")))
     flat = " ".join(t.split())
     check("The HTTPS connection to your site was reset, on both tries (by the site, or a network between it and "
           "Vendor Audit)" in flat, "the reset is described as seen")
@@ -2673,7 +2674,7 @@ def test_connection_reliability_3_5_73():
                  "csp_analysis", "os_eol", "tech_eol", "versioned_libs"):
             d.pop(k)
     d["security_txt"] = {"error": "http:// redirects to the https:// address that failed"}
-    data = atr._ReportData("example.com", "example.com", d, "2026-12-07T00:00:00Z", "3.5.73")
+    data = Report("example.com", "example.com", d, "2026-12-07T00:00:00Z", "3.5.73")
     md = atr.render_markdown(data)
     check("| Website | not checked (home page couldn't be fetched) | — |" in md, "Website row")
     check("**Home page not fetched:** example.com didn't answer several of the audit's requests" in md, "notice")

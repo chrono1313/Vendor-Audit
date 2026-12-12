@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit_checks as ac  # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from test_more_checks import _fake_ripestat  # noqa: E402
 
 DATA = {"data": {"resource": "192.0.2.0/24", "asns": [{"asn": 64500, "holder": "EXAMPLE-NET"}]}}
@@ -312,7 +313,7 @@ def test_cache_line_in_report():
     r["_scan"] = {"version": "3.5.80", "deep": True, "check_timings": {},
                   "cache": {"dns": {"count": 12, "oldest": 1796688000.0},
                             "starttls": {"count": 2, "oldest": 1796690000.0}}}
-    text = " ".join(atr.render_markdown(atr._ReportData("example.com", "example.com", r, "2026-12-08T01:00:00Z",
+    text = " ".join(atr.render_markdown(Report("example.com", "example.com", r, "2026-12-08T01:00:00Z",
                                                         "3.5.80")).split())
     assert ("From cache: 12 DNS answers for names outside the audited domain; 2 mail server STARTTLS results. "
             "The oldest was looked up 2026-12-08 00:00 UTC.") in text

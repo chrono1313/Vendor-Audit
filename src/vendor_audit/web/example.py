@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 
 from .. import audit_checks as ac
 from .. import audit_txt_report
+from ..report import Report
 
 DOMAIN = "sample-vendor.example"
 PATH = "/learn/example-report"
@@ -283,7 +284,7 @@ MARKDOWN_NOTE = (f"> **Example report:** {DOMAIN} is a fictional vendor and thes
 def markdown(now: datetime | None = None) -> str:
     """The text report (.md) for the example, with a note under the title."""
     env = envelope(now)
-    md = audit_txt_report.markdown_report(DOMAIN, DOMAIN, env["results"], env["timestamp"])
+    md = audit_txt_report.markdown_report(Report(DOMAIN, DOMAIN, env["results"], env["timestamp"]))
     head, sep, rest = md.partition("\n\n")
     first, sep2, rest2 = rest.partition("\n\n")
     return f"{head}{sep}{first}\n\n{MARKDOWN_NOTE}{sep2}{rest2}"

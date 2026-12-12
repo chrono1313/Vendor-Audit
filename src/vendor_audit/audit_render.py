@@ -20,7 +20,8 @@ audit_render.py — Terminal rendering and CSV output for vendor_audit.
 
 Imported by vendor_audit.py; reads results produced by audit_checks.py
 and turns them into either a human-readable terminal report (`render`)
-or a flat dict for csv.DictWriter (`results_to_csv_row`).
+or a flat dict for csv.DictWriter (`results_to_csv_row`). Both take a
+Report (report.py, 3.7.0).
 
 This module never makes network calls and never mutates results; it only
 reads them. All score weights, label maps, and grade colors come from
@@ -32,15 +33,13 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.6.5"
+__version__ = "3.7.0"
 
 import sys
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from .audit_checks import (
-    RUBRIC, classify_server, assess_results, severity_counts,
-)
+from .audit_checks import RUBRIC, classify_server
 
 # ── ANSI colors (disabled when stdout is not a TTY) ───────────────────────────
 
@@ -88,7 +87,9 @@ def _infer_os(server_val, tls_ver):
 
 # ── Main render entry point ───────────────────────────────────────────────────
 
-def render(original_domain, audit_domain, r, dns_server):
+def render(report, dns_server=None):
+    """Print the terminal report for `report` (a Report)."""
+    original_domain, audit_domain, r = report.original_domain, report.audit_domain, report.results
     redirect = r.get("redirect", {})
     redirected = redirect.get("redirected", False)
     www_fallback = redirect.get("www_fallback", False)
@@ -121,9 +122,8 @@ def render(original_domain, audit_domain, r, dns_server):
     # The same sections as the text report: each check is worded once, in
     # audit_txt_report, and printed here in colour without the What / Why /
     # Fix paragraphs. See "Line kinds" in audit_txt_report.
-    from .audit_txt_report import _ReportData as _RD, render_detail_sections
-    _print_detail_sections(render_detail_sections(
-        _RD(original_domain, audit_domain, r, "", (r.get("_scan") or {}).get("version", "?"))))
+    from .audit_txt_report import render_detail_sections
+    _print_detail_sections(render_detail_sections(report))
 
     # ── Summary ───────────────────────────────────────────────────────────────
     summary_domain = audit_domain if redirected else original_domain
@@ -137,10 +137,8 @@ def render(original_domain, audit_domain, r, dns_server):
     # Built from the same finding rows the text and HTML reports use, so all
     # three agree. There are no points: each finding has a severity, and the
     # totals line counts them.
-    from .audit_txt_report import (_ReportData, ISSUE_SEVERITIES,
-                                   SEVERITY_TITLES, severity_summary)
-    data = _ReportData(original_domain, audit_domain, r, "",
-                       (r.get("_scan") or {}).get("version", "?"))
+    from .audit_txt_report import ISSUE_SEVERITIES, SEVERITY_TITLES, severity_summary
+    data = report
     sev_color = {"critical": RED, "high": RED, "medium": YELLOW, "low": YELLOW}
 
     passes = [x for x in data.finding_rows if x["severity"] == "pass"]
@@ -321,7 +319,7 @@ def findings_sort_key(counts):
     return key
 
 
-def _score_csv(results):
+def _score_csv(report):
     """Findings columns for the CSV row.
 
     Sorting columns first, for lists of hundreds of domains:
@@ -334,8 +332,7 @@ def _score_csv(results):
     then the four severity counts, info, the verdict, and for each category
     the number of issues and its worst severity."""
     from .audit_txt_report import ISSUE_SEVERITIES, verdict_for
-    findings = assess_results(results)
-    counts = severity_counts(findings)
+    findings, counts = report.findings, report.counts
     issues = sum(counts[s] for s in ISSUE_SEVERITIES)
     assessed = issues + counts["pass"]
     out = {
@@ -361,11 +358,13 @@ def _score_csv(results):
     return out
 
 
-def results_to_csv_row(original_domain, audit_domain, results, timestamp):
-    """Flatten an audit result dict into an ordered dict for CSV writing.
+def results_to_csv_row(report):
+    """Flatten an audit's Report into an ordered dict for CSV writing.
 
     See module-level CSV section comment for schema overview.
     """
+    original_domain, audit_domain = report.original_domain, report.audit_domain
+    results, timestamp = report.results, report.timestamp
     spf    = results.get("spf",    {})
     dmarc  = results.get("dmarc",  {})
     mx     = results.get("mx",     {})
@@ -773,7 +772,7 @@ def results_to_csv_row(original_domain, audit_domain, results, timestamp):
         **_os_eol_csv(results),
 
         # ── Score ─────────────────────────────────────────────────────────────
-        **_score_csv(results),
+        **_score_csv(report),
     }
     return row
 

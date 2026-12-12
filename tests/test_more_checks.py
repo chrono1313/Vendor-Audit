@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit_checks as ac           # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from vendor_audit import audit_records                # noqa: E402
 from vendor_audit import tls_hello as th              # noqa: E402
 from test_new_checks import everything as sample      # noqa: E402 — every check's data
@@ -290,7 +291,7 @@ def test_dmarc_alignment():
                    dkim=dict(base.get("dkim") or {}, found=[], checked=["selector1"]))
     check("DMARC alignment" not in findings(no_mail), "no mail sent: alignment not listed")
     from vendor_audit import audit_txt_report as atr
-    data = atr._ReportData("example.com", "example.com", no_mail, "2026-11-28T00:00:00Z", "3.5.19")
+    data = Report("example.com", "example.com", no_mail, "2026-11-28T00:00:00Z", "3.5.19")
     check("Relaxed alignment for" not in atr.strip_tags(atr.render_detail_sections(data)),
           "no mail sent: no alignment line in the report")
     signs = dict(no_mail, dkim=dict(no_mail["dkim"], found=["selector1"]))
@@ -486,7 +487,7 @@ def test_cert_covers_other_form():
     check(rated("efjohnson.com", ["other.example.net"])[1] == ("critical", "no_match"), "covers neither: critical")
     from vendor_audit import audit_txt_report as atr
     text = " ".join(atr.strip_tags(atr.render_detail_sections(
-        atr._ReportData("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.22"))).replace("·", " ").split())
+        Report("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.22"))).replace("·", " ").split())
     check("Chrome and Firefox switch to www.efjohnson.com" in text, "the report explains the browsers' workaround")
     check("stops at a certificate warning" not in text, "and no longer says browsers warn")
     what, why, fix = audit_records.explanation_for("Certificate name match", "other_form_only")
@@ -957,7 +958,7 @@ def test_http_redirect_hops():
     from test_findings import sample
     d = sample()
     d["http_redirect"] = {"status": "no_answer", "detail": "x"}
-    txt = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+    txt = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d,
                                                                     "2026-11-28T00:00:00Z", "3.5.32")))
     check("accepted the connection but did not answer in time" in txt and "not reachable" not in txt,
           "the report says it connected but got no answer")
@@ -1034,7 +1035,7 @@ def test_info_promoted_to_low():
         check(seen.get(key) == "low", f"{key} rated low in a report: {seen.get(key)}")
 
     txt = atr.strip_tags(atr.render_detail_sections(
-        atr._ReportData("example.com", "example.com", base, "2026-11-28T00:00:00Z", "3.5.33")))
+        Report("example.com", "example.com", base, "2026-11-28T00:00:00Z", "3.5.33")))
     for phrase in ("No post-quantum key exchange", "Found only at the legacy path", "Expires field missing",
                    "DANE TLSA on 1/2 MX hosts", "has no lang attribute"):
         check(re.search(rf"^\s+LOW\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line says LOW: {phrase}")
@@ -1064,7 +1065,7 @@ def test_no_mail_domain_dmarc():
 
     def txt(d):
         return atr.strip_tags(atr.render_detail_sections(
-            atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.34")))
+            Report("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.34")))
     check("DMARC rua reporting" not in labels(base), f"no rua finding for a no-mail domain: {labels(base)}")
     check(labels(base).get("DMARC policy") == "high", "p=none is still rated")
     t = txt(base)
@@ -1236,7 +1237,7 @@ def test_checks_3_5_35():
     d["page_signals"] = ac.check_page_security_signals(html, "https://example.com/", "example.com")
     d["script_domains"] = sd
     txt = atr.strip_tags(atr.render_detail_sections(
-        atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.35")))
+        Report("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.35")))
     for word, phrase in (("HIGH", "SPF authorizes very wide address ranges"), ("MEDIUM", "DKIM key in testing mode"),
                          ("MEDIUM", "DKIM key allows only SHA-1"), ("LOW", "Denial of existence: NSEC3, 10 extra"),
                          ("MEDIUM", "form sends to an http:// address"), ("LOW", "Your page stops people zooming"),
@@ -1282,7 +1283,7 @@ def test_first_hop_and_downgrade():
 
     def txt(d):
         return atr.strip_tags(atr.render_detail_sections(
-            atr._ReportData("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
+            Report("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
     d = sample()
     d["redirect"] = {"redirected": False, "original": "efjohnson.com", "final": "efjohnson.com"}
     d["http_redirect"] = {"status": "https_only", "start_host": "efjohnson.com",
@@ -1321,7 +1322,7 @@ def test_first_hop_and_downgrade():
     d = sample()
     d["http_redirect"] = {"status": "https_downgrade", "detail": "http:// redirects to HTTPS, which redirects back to plain HTTP (http://example.com/)"}
     check(f(d).get("HTTP→HTTPS redirect") == ("high", "https_downgrade"), f"rated High: {f(d).get('HTTP→HTTPS redirect')}")
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
     check(re.search(r"^\s+HIGH\s+HTTPS redirects back to plain HTTP", t, re.M) is not None, "the report line says so")
     import inspect
     from vendor_audit import audit as audit_mod
@@ -1378,7 +1379,7 @@ def test_spf_ending_guidance():
         d["dkim"] = dkim
         got = next(((x["severity"], x["outcome"]) for x in ac.assess_results(d) if x["label"] == "SPF policy"), None)
         check(got == want, f"{what}: {got}, want {want}")
-        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+        t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d,
                                                                       "2026-11-28T00:00:00Z", "3.5.38")))
         word = {"pass": "PASS", "low": "LOW"}[want[0]]
         check(re.search(rf"^\s+{word}\s+(Soft fail|Hard fail|Sends no mail)", t, re.M) is not None,
@@ -1415,10 +1416,10 @@ def test_spf_ending_guidance():
     check("receivers" not in spf_text, "says what it means for the domain's owner, not for 'receivers'")
     d = sample()
     d["spf"] = {"status": "null_sender", "record": "v=spf1 -all", "lookup_count": 0}
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
     check("Null sender" not in t and "Sends no mail (v=spf1 -all)" in t, "no 'null sender' (that's the empty envelope address)")
     d["spf"] = {"status": "missing", "record": None, "lookup_count": None, "domain": "example.com"}
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.38")))
     check("trivially easy" not in t and "email you send may land in spam or be rejected" in t, "missing SPF wording")
     check("recipients can't tell" not in atr.EXPLANATIONS["spf"]["why"], "why-it-matters no longer overstates SPF")
 
@@ -1436,7 +1437,7 @@ def test_dmarc_review():
         d = sample()
         d["dmarc"] = {"present": True, "rua": ["mailto:d@example.com"], "record_count": 1, "pct": None, **dm}
         got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
-        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+        t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d,
                                                                       "2026-11-28T00:00:00Z", "3.5.41")))
         return got, " ".join(t.split())
     got, t = run(policy="reject", sp="none")
@@ -1480,7 +1481,7 @@ def test_dmarc_multiple_records_discarded():
     for lb in ("DMARC policy", "DMARC pct", "DMARC sp", "DMARC rua reporting", "DMARC alignment"):
         check(lb not in got, f"{lb} not scored when the records are discarded")
     check(got.get("SPF policy") == ("pass", "hardfail"), f"-all with no DMARC in effect: {got.get('SPF policy')}")
-    t = " ".join(atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+    t = " ".join(atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d,
                                 "2026-11-28T00:00:00Z", "3.5.42"))).split())
     check("2 DMARC records published — email systems discard them all" in t, "Critical line")
     check(t.index("2 DMARC records published") < t.index("Policy: reject"), "Critical line comes first")
@@ -1651,13 +1652,13 @@ def test_dmarc_np():
         d["dmarc"] = {**base, **extra}
         got = next(((x["severity"], x["outcome"]) for x in ac.assess_results(d) if x["label"] == "DMARC np"), None)
         check(got == want, f"{what}: {got}, want {want}")
-        t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d,
+        t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d,
                                                                       "2026-11-29T00:00:00Z", "3.5.58")))
         line = re.search(r"^\s+(PASS|MEDIUM|FAIL|HIGH)\s+(np=\S+|No np= tag).*$", t, re.M)
         check((line is not None) == (want is not None), f"{what}: report line {'shown' if want else 'not shown'}")
     d = sample()
     d["dmarc"] = {**base, "np": "none"}
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", d, "2026-11-29T00:00:00Z", "x")))
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "2026-11-29T00:00:00Z", "x")))
     check("np=none — weaker than your p=reject: email from subdomains that don't exist" in t, "the weaker line says what")
     check(ac._parse_dmarc_record("v=DMARC1; p=reject; NP=None")["np"] == "none", "np= parsed, case-insensitive")
     from vendor_audit import audit_records as ar

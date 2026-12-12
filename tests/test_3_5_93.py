@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit_checks as ac, audit_records as ar, audit_txt_report as atr  # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from vendor_audit.web import example                                                    # noqa: E402
 
 _failures = []
@@ -53,7 +54,7 @@ def test_report():
     d["csp_analysis"] = ac.analyze_csp(GMAIL)
     check(found(d, "CSP script-src safety") == ("pass", "nonce_or_hash"), f"{found(d, 'CSP script-src safety')}")
     check(found(d, "CSP Trusted Types") == ("pass", "set"), "Trusted Types pass")
-    data = atr._ReportData("sample-vendor.example", "sample-vendor.example", d, "2026-12-10T00:00:00Z", "3.5.93")
+    data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-10T00:00:00Z", "3.5.93")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
     check("2 policies in the Content-Security-Policy header" in text, "says there are two")
     check("PASS Your CSP requires Trusted Types" in text, "Trusted Types line")

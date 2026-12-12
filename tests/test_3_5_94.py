@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit_checks as ac, audit_records as ar, audit_txt_report as atr  # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from vendor_audit.web import example                                                    # noqa: E402
 
 _failures = []
@@ -66,7 +67,7 @@ def test_challenge():
     d = example.results()
     d["http_redirect"] = _probe(200, {"server": "ESF"}, RECAPTCHA)
     check(found(d, "HTTP→HTTPS redirect") == ("info", "challenge"), f"{found(d, 'HTTP→HTTPS redirect')}")
-    data = atr._ReportData("linkedin.example", "linkedin.example", d, "2026-12-12T00:00:00Z", "3.5.94")
+    data = Report("linkedin.example", "linkedin.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
     check("INFO Not checked — port 80 answered with a bot check (Google reCAPTCHA), not your site" in text,
           "report line")
@@ -81,14 +82,14 @@ def test_preload_note():
                           "status_code": 200, "detail": "Page is accessible over plain HTTP"}
     d["hsts"]["preload_status"] = "preloaded"
     check(found(d, "HTTP→HTTPS redirect") == ("high", "http_available"), "rating unchanged")
-    data = atr._ReportData("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
+    data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
     check("Your domain is on the HSTS preload list, so Chrome, Firefox, Safari and Edge switch to https://" in text,
           "preload note")
     ev = dict(ar.evidence_for("HTTP→HTTPS redirect", d)[0][1])
     check(ev.get("HSTS preload list", "").startswith("yes"), f"evidence: {ev}")
     d["hsts"]["preload_status"] = "unknown"
-    data = atr._ReportData("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
+    data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     check("HSTS preload list, so" not in atr.strip_tags(atr.render_detail_sections(data)), "no note when not preloaded")
 
 

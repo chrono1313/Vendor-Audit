@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from vendor_audit import audit_checks as ac          # noqa: E402
 from vendor_audit import audit_txt_report as atr     # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 
 _failures = []
 
@@ -149,7 +150,7 @@ def test_sample_counts():
     check(key({"medium": 50}) < key({"high": 1}), "fifty mediums must still sort ahead of one high")
     check(key({"high": 900, "medium": 900, "low": 900}) < key({"critical": 1}), "nothing below outweighs a critical")
     check(key({}) == 0 and key({"low": 5000}) == 999, "clean is 0; counts cap at 999")
-    row = audit_render._score_csv(sample())
+    row = audit_render._score_csv(Report("x.example", "x.example", sample(), "2026-12-12T00:00:00Z"))
     check(row["findings_issues"] == "29" and row["findings_critical_high"] == "6",
           f"issues / critical+high columns wrong: {row['findings_issues']}, {row['findings_critical_high']}")
     check(row["findings_passed_pct"] == str(round(100 * counts["pass"] / (counts["pass"] + 29))),
@@ -197,7 +198,7 @@ def test_one_cause_one_finding():
           "3.5.8: good HSTS passes; not being preloaded is low")
     d["hsts"]["preload_status"] = "pending"
     d["hsts"]["preloaded"] = False
-    md = atr.render_markdown(atr._ReportData("example.com", "example.com", sample() | {"hsts": {
+    md = atr.render_markdown(Report("example.com", "example.com", sample() | {"hsts": {
         "present": True, "includes_subdomains": True, "preloaded": False, "max_age": 63072000}},
         "2026-11-20T00:00:00Z", "3.5.8"))
     check("- **LOW** Not on the HSTS preload list — a browser's first visit to your site isn't protected\n    - Before submitting at hstspreload.org" in md,
@@ -362,19 +363,19 @@ def test_bot_challenge():
     dt = dict(d, page_signals={**(d.get("page_signals") or {}), "parsed": True,
                                "a11y": {**((d.get("page_signals") or {}).get("a11y") or {}),
                                         "title_set": True, "title": "Attention Required! | Cloudflare"}})
-    t = atr.strip_tags(atr.render_detail_sections(atr._ReportData("example.com", "example.com", dt, "2026-11-19T04:55:32Z", "x")))
+    t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", dt, "2026-11-19T04:55:32Z", "x")))
     import re as _re
     check(not _re.search(r"^\s+PASS\s+Page title", t, _re.M) and _re.search(r"^\s+INFO\s+Page title", t, _re.M),
           "the report line for a challenge page's <title> says INFO, not PASS")
     check(any(f["category"] != "Website" and f["label"] != "HSTS" and f["severity"] in ac.ISSUE_SEVERITIES
               for f in rated.values()), "sample should keep a rated non-Website finding")
 
-    data = atr._ReportData("example.com", "example.com", d, "2026-11-19T04:55:32Z", "2.1.0")
+    data = Report("example.com", "example.com", d, "2026-11-19T04:55:32Z", "2.1.0")
     txt = atr.render_markdown(data)
     check("Bot challenge:" in txt and "shown as Informational and not counted, whether they passed or failed" in txt,
           "text report should carry the challenge note")
     d2 = dict(d, server_header=dict(d["server_header"], bot_challenge_kind="block"))
-    txt2 = atr.render_markdown(atr._ReportData("example.com", "example.com", d2, "2026-11-19T04:55:32Z", "2.1.0"))
+    txt2 = atr.render_markdown(Report("example.com", "example.com", d2, "2026-11-19T04:55:32Z", "2.1.0"))
     check("**Blocked:** Cloudflare answered this audit with its block page (HTTP 403)." in txt2, "text report should name the block page")
     try:
         from vendor_audit.web import render_html
@@ -515,7 +516,7 @@ def test_records():
     """Every check becomes one record with something to say about it."""
     from vendor_audit import audit_records as ar
     d = sample(); d["_scan"] = {"deep": True, "version": "3.4.4"}
-    data = atr._ReportData("example.com", "example.com", d, "2026-11-19T04:55:32Z", "2.1.0")
+    data = Report("example.com", "example.com", d, "2026-11-19T04:55:32Z", "2.1.0")
     recs = ar.build_records(data)
     check(len(recs) == len(data.finding_rows), "one record per finding row")
     check(len({r["id"] for r in recs}) == len(recs), "record ids must be unique")

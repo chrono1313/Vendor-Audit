@@ -22,13 +22,20 @@ what a working session needs.
    texts come from `rubric.json` (`findings[label][outcome] = [severity, text]`),
    which `tools/build_rubric.py` writes from the check declarations
    (`checks/`, below).
-4. **Presentation.** Every output reads the results dict and the findings:
+4. **The Report** (`report.py`, 3.7.0). `Report(original_domain,
+   audit_domain, results, timestamp)` rates the results once and holds the
+   findings, the severity counts, the verdict, the rows the reports show,
+   the per-category totals and the results page's records. Build one per
+   audit and pass it to every output; none of them rates anything again.
+5. **Presentation.** Every output takes the Report:
    - `audit_records.py`: per check, its topic, standard, what/why/fix texts,
      outcome texts and evidence rows (`evidence_for`).
-   - `audit_txt_report.py`: the Markdown report, its status lines, ranks and
-     topic texts.
-   - `web/render_html.py`: the results page. `web/learn.py`: the learn pages.
-   - `audit_render.py`: terminal output and the CSV row.
+   - `audit_txt_report.py`: the Markdown report (`markdown_report(report)`),
+     its status lines, ranks and topic texts.
+   - `web/render_html.py`: the results page (`render_result(envelope,
+     report)`). `web/learn.py`: the learn pages.
+   - `audit_render.py`: terminal output (`render(report)`) and the CSV row
+     (`results_to_csv_row(report)`).
    - `compare.py`: the difference between two `--json` audits.
    - `progress.py`: the waiting page's live progress.
 
@@ -85,7 +92,9 @@ how they are defined and run:
 - **Typed results** (standard-library dataclasses) with a schema number.
   4.0 doesn't read 3.x result files.
 - **One Report object** that every output reads; nothing downstream
-  re-derives a rating.
+  re-derives a rating. Built once per audit since 3.7.0; the report
+  sections still branch on the raw results in places, and move to reading
+  the findings in the rest of phase 2.
 
 The migration ships in phases, each a normal release. Within a phase, code
 is moved or changed, never both in one step, and old code is deleted only
@@ -105,6 +114,7 @@ records:
 | `csv` | the CSV row |
 | `md` | the Markdown report, line by line |
 | `html` | the results page body, one tag per line |
+| `terminal` | the command line's report (from 3.7.0; not in the golden files) |
 
 Every input is rendered with the clock stopped (`frozen_clock`): test cases
 at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that

@@ -9,9 +9,9 @@ The audit produces one results dict. Three renderers consume it:
 
 The page is built from two structured sources and nothing else:
 
-  1. _ReportData (audit_txt_report) — the findings, the counts by severity,
-     the per-category rows and the verdict.
-  2. audit_records.build_records — one record per check: severity,
+  1. report.Report — the findings, the counts by severity, the
+     per-category rows and the verdict.
+  2. Report.records (audit_records.build_records) — one record per check: severity,
      category, standard, the one-line explanation, and the evidence that
      was observed.
 
@@ -56,7 +56,8 @@ from datetime import datetime
 
 from .. import audit_txt_report
 from .. import audit_records
-from ..audit_txt_report import _ReportData, bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
+from ..report import Report
+from ..audit_txt_report import bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
 from . import learn, theme
 
 
@@ -111,29 +112,31 @@ _CATEGORY_ORDER = ["Email", "DNS", "Routing", "TLS", "HTTP", "Website"]
 
 # ── Public entry point ───────────────────────────────────────────────────────
 
-def render_result(envelope: dict) -> str:
+def report_for(envelope: dict) -> Report:
+    """3.7.0: the Report for an audit envelope (safe_run_audit() with
+    ok=True), for the results page and the Markdown download alike."""
+    results = envelope["results"]
+    return Report(envelope.get("original_input") or envelope["domain"], envelope["audit_domain"], results,
+                  envelope["timestamp"], results.get("_scan", {}).get("version", "?"))
+
+
+def render_result(envelope: dict, report: Report | None = None) -> str:
     """Render the audit-result envelope as a complete HTML document.
 
-    `envelope` is the structure returned by safe_run_audit() with ok=True.
-    The web layer routes ok=False to the error template.
+    `envelope` is the structure returned by safe_run_audit() with ok=True;
+    `report` its Report (report_for(envelope) when not given). The web
+    layer routes ok=False to the error template.
     """
     if not envelope.get("ok"):
         return _render_unexpected(envelope)
 
     domain       = envelope["domain"]
     audit_domain = envelope["audit_domain"]
-    results      = envelope["results"]
     timestamp    = envelope["timestamp"]
     duration_ms  = envelope["duration_ms"]
 
-    data = _ReportData(
-        original_domain=envelope.get("original_input") or domain,
-        audit_domain=audit_domain,
-        results=results,
-        timestamp=timestamp,
-        report_version=results.get("_scan", {}).get("version", "?"),
-    )
-    records = audit_records.build_records(data)
+    data = report or report_for(envelope)
+    records = data.records
     example = bool(envelope.get("example"))
 
     if example:

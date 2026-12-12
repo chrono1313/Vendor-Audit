@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit, audit_checks as ac, audit_records as ar, audit_txt_report as atr  # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from test_findings import sample                                                    # noqa: E402
 from test_new_checks import _make_cert                                              # noqa: E402
 
@@ -26,7 +27,7 @@ def check(cond, msg):
 
 
 def detail(results, original="example.com", audited=None):
-    data = atr._ReportData(original, audited or original, results, "2026-12-08T00:00:00Z", "3.5.86")
+    data = Report(original, audited or original, results, "2026-12-08T00:00:00Z", "3.5.86")
     return atr.strip_tags(atr.render_detail_sections(data))
 
 

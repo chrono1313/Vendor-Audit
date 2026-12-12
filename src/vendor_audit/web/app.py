@@ -72,6 +72,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from .. import audit, audit_checks, audit_txt_report, netguard
 from .. import progress as audit_progress
+from ..report import Report
 from markupsafe import Markup
 
 from . import example, learn, render_html, theme
@@ -1686,10 +1687,10 @@ _MD_TYPE = "text/markdown"
 def _render_report(validated, envelope):
     """(report, headers): the Markdown text report for one audit, and the
     Content-Disposition that names it <domain>_<ISO time>.md."""
-    md = audit_txt_report.markdown_report(
+    md = audit_txt_report.markdown_report(Report(
         validated.original, envelope["audit_domain"],
         envelope["results"], envelope["timestamp"],
-    )
+    ))
     headers = {
         "Content-Disposition": (
             f'attachment; filename="{validated.domain}_'

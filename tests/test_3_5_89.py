@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit_txt_report as atr  # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from vendor_audit.web import render_html            # noqa: E402
 from test_findings import sample                    # noqa: E402
 
@@ -35,7 +36,7 @@ def _down():
 
 
 def _md(d):
-    data = atr._ReportData("down.example", "down.example", d, "2026-12-10T00:00:00Z", "3.5.89")
+    data = Report("down.example", "down.example", d, "2026-12-10T00:00:00Z", "3.5.89")
     return atr.render_markdown(data)
 
 

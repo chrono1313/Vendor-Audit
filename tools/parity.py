@@ -37,6 +37,7 @@ import contextlib
 import difflib
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -49,7 +50,7 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GOLDEN_DIR = os.path.join(ROOT, "tests", "golden")
 GOLDEN_NOW = datetime(2026, 12, 12, 0, 0, 0, tzinfo=timezone.utc)
-FIELDS = ("findings", "evidence", "summary", "csv", "md", "html")
+FIELDS = ("findings", "evidence", "summary", "csv", "md", "html", "terminal")
 _TAG_BREAK = re.compile(r">\s*<")
 _H1 = re.compile(r'<h1 class="headline">(.*?)</h1>', re.S)
 
@@ -146,14 +147,31 @@ def outputs(domain, audit_domain, results, timestamp, now):
     from vendor_audit import audit_checks, audit_records, audit_render, audit_txt_report
     from vendor_audit.web import render_html
 
+    try:                                    # 3.7.0: every output takes a Report
+        from vendor_audit.report import Report
+    except ImportError:
+        Report = None
+    envelope = {"ok": True, "domain": domain, "audit_domain": audit_domain,
+                "results": results, "timestamp": timestamp, "duration_ms": 0}
     with frozen_clock(now), pinned_version():
-        findings = audit_checks.assess_results(results)
-        counts = audit_checks.severity_counts(findings)
+        if Report:
+            report = Report(domain, audit_domain, results, timestamp)
+            findings, counts = report.findings, report.counts
+            md = audit_txt_report.markdown_report(report)
+            row = audit_render.results_to_csv_row(report)
+        else:
+            findings = audit_checks.assess_results(results)
+            counts = audit_checks.severity_counts(findings)
+            md = audit_txt_report.markdown_report(domain, audit_domain, results, timestamp)
+            row = audit_render.results_to_csv_row(domain, audit_domain, results, timestamp)
         evidence = {f["label"]: audit_records.evidence_for(f["label"], results) for f in findings}
-        md = audit_txt_report.markdown_report(domain, audit_domain, results, timestamp)
-        page = render_html.render_result({"ok": True, "domain": domain, "audit_domain": audit_domain,
-                                          "results": results, "timestamp": timestamp, "duration_ms": 0})
-        row = audit_render.results_to_csv_row(domain, audit_domain, results, timestamp)
+        page = render_html.render_result(envelope)
+        out = io.StringIO()                 # 3.7.0: the terminal report too
+        with contextlib.redirect_stdout(out):
+            if Report:
+                audit_render.render(report, None)
+            else:
+                audit_render.render(domain, audit_domain, results, None)
     body = page[page.find("<body>"):]                     # the head is the same on every page
     h1 = _H1.search(body)
     return {
@@ -165,6 +183,7 @@ def outputs(domain, audit_domain, results, timestamp, now):
         "csv": {k: str(v) for k, v in row.items()},
         "md": md.split("\n"),
         "html": _TAG_BREAK.sub(">\n<", body).split("\n"),
+        "terminal": out.getvalue().split("\n"),
     }
 
 
@@ -259,9 +278,9 @@ def diff_entry(a, b):
     for col in sorted(set(a["csv"]) | set(b["csv"])):
         if a["csv"].get(col) != b["csv"].get(col):
             out.append(f"  csv {col}: {a['csv'].get(col)!r} -> {b['csv'].get(col)!r}")
-    for field in ("md", "html"):
-        if a[field] != b[field]:
-            lines = list(difflib.unified_diff(a[field], b[field], lineterm="", n=0))[2:]
+    for field in ("md", "html", "terminal"):
+        if a.get(field) != b.get(field):
+            lines = list(difflib.unified_diff(a.get(field) or [], b.get(field) or [], lineterm="", n=0))[2:]
             out.append(f"  {field}: {sum(1 for x in lines if x[:1] in '+-')} lines differ")
             out += [f"    {x}" for x in lines[:40]]
     return out
@@ -352,6 +371,7 @@ def golden_build():
     snap = snapshot(cases=True)
     base = snap["entries"].pop("case:base")
     cases = {eid[len("case:"):]: _delta(base, e) for eid, e in snap["entries"].items()}
+    base = {k: v for k, v in base.items() if k != "terminal"}
     return {**base, "html": _page_digest(base["html"])}, cases
 
 

@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vendor_audit import audit_checks as ac          # noqa: E402
+from vendor_audit.report import Report  # noqa: E402
 from vendor_audit import audit_render                # noqa: E402
 from vendor_audit import audit_txt_report as atr     # noqa: E402
 from test_findings import sample                     # noqa: E402
@@ -49,7 +50,7 @@ def check(cond, msg):
 
 def _data(d, domain="example.com", audit=None):
     d.setdefault("_scan", {"deep": True, "version": atr.__version__})
-    return atr._ReportData(domain, audit or domain, d, TS, atr.__version__)
+    return Report(domain, audit or domain, d, TS, atr.__version__)
 
 
 def _redirected():
@@ -65,7 +66,7 @@ def _redirected():
 def _terminal(d, domain="example.com", audit=None):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        audit_render.render(domain, audit or domain, d, None)
+        audit_render.render(Report(domain, audit or domain, d, TS), None)
     return buf.getvalue()
 
 

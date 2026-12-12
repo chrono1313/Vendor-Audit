@@ -30,7 +30,8 @@ import json
 import textwrap
 
 from .audit_checks import ISSUE_SEVERITIES
-from .audit_txt_report import SEVERITY_ORDER, WIDTH, _ReportData, passed_pct, severity_summary
+from .audit_txt_report import SEVERITY_ORDER, WIDTH, passed_pct, severity_summary
+from .report import Report
 
 _RANK = {s: i for i, s in enumerate(SEVERITY_ORDER)}     # critical 0 … pass 5
 _WORD = {"critical": "CRITICAL", "high": "HIGH", "medium": "MEDIUM", "low": "LOW",
@@ -76,7 +77,7 @@ def load_scan(path):
 
 def _rows(scan):
     original, audit, results, ts = scan
-    data = _ReportData(original, audit, results, ts, "")
+    data = Report(original, audit, results, ts)
     return data, {r["label"]: r for r in data.finding_rows}
 
 
