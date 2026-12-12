@@ -195,13 +195,44 @@ use only `sample-vendor.example` test data.
 four at a time). All 158 rate the same when re-rated from their stored
 results.
 
-**Timing**, from the same corpus. The audits ran four at a time and shared
-the nameserver and routing caches, so treat these as a rough guide:
+**Timing**, `tools/time_audits.py` on the server with 3.7.6, 30 of the
+corpus domains one at a time (2026-12-12):
 
 | | Median | 90th percentile | Slowest |
 |---|---|---|---|
-| Whole audit | 2.5 s | 8.3 s | 20.7 s |
+| Normal audit | 1.5 s | 2.8 s | 9.3 s |
+| Deep check | 1.7 s | 3.0 s | 7.5 s |
 
-Before phase 3 (the scheduler), record a proper baseline on the server with
-`tools/time_audits.py`, which runs audits one at a time the way the web
-service does, and compare the new scheduler against it.
+In Deep checks the follow-ups (page analysis, source maps, the redirect
+target's mail servers) added 0.9 s on average, waiting for every other
+check to finish.
+
+## The scheduler (from 3.8.0)
+
+`scheduler.py` declares every data-gathering job once (`COLLECTORS`): what
+it runs, which results it needs, whether it runs for this audit (`when`),
+whether only Deep checks run it, and what its failure records. One
+scheduler starts each job the moment what it needs is in: a mail-server
+probe when MX answers, the page analysis when the home page is in. The
+home page fetch still runs first on the calling thread, with the jobs
+that only ask about the typed domain beside it, and the deadlines are the
+old ones: 15 s for the checks from the end of the fetch, then half that
+for the follow-ups.
+
+It runs only with `VENDOR_AUDIT_ENGINE=4`; the old pool in
+`audit.run_audit` stays the default until the server's timings show no
+audit is slower. `tests/test_scheduler.py` runs eight scenarios on both
+engines with fake network answers and checks the results, the partial-
+audit banner and the waiting page's notes match.
+
+To time it on the server, with the same 30 domains as the baseline:
+
+    cd /opt/vendor-audit
+    VENDOR_AUDIT_ENGINE=4 .venv/bin/python tools/time_audits.py --file ~/va-corpus/domains.txt --count 30
+
+To run the web service on it: `sudo systemctl edit vendor-audit`, add
+
+    [Service]
+    Environment=VENDOR_AUDIT_ENGINE=4
+
+and restart. Remove those lines to go back.

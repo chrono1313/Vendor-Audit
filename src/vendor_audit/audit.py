@@ -34,6 +34,7 @@ versioning policy.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 import traceback
@@ -114,7 +115,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.7.6"
+__version__ = "3.8.0"
 
 log = logging.getLogger(__name__)
 
@@ -267,6 +268,11 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     rate-limit / sequencing rules that don't fit the per-domain check
     pipeline.
     """
+    # 3.8.0: VENDOR_AUDIT_ENGINE=4 runs the declared collectors on one
+    # scheduler (scheduler.py) instead of the pool below.
+    if os.environ.get("VENDOR_AUDIT_ENGINE", "3").strip() == "4":
+        from . import scheduler
+        return scheduler.run_audit(domain, ssl_active=ssl_active)
     domain = normalize_domain(domain)
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     deep = audit_checks.is_deep()
