@@ -48,12 +48,12 @@ def test_every_output_shows_it():
     assert f'<span class="grade-letter grade-{r.grade_severity}">{r.grade}</span>' in page      # 4.1.1: under the ring
 
 
-def test_reason_names_the_checks():
+def test_reason_is_the_count():
     d = fx.base()
     r = _report(d)
     assert r.grade_reason.split()[1] == r.grade_severity
-    assert r.grade_checks and len(r.grade_checks) == int(r.grade_reason.split()[0])
-    assert not any(c.startswith("EOL ") for c in r.grade_checks), "end-of-life findings named by product"
+    assert r.grade_reason == f"{r.counts[r.grade_severity]} {r.grade_severity} finding" + \
+        ("s" if r.counts[r.grade_severity] != 1 else ""), "4.1.2: the reason is the count, not the findings"
 
 
 def test_compare_shows_both_grades():
@@ -70,6 +70,7 @@ def test_overview_layout_4_1_1():
     from vendor_audit.web import example, render_html
     page = render_html.render_result(example.envelope())
     assert 'class="verdict' not in page and '<span class="stat-title">Findings</span>' not in page
-    order = [page.index(x) for x in ('class="ring-total"', 'class="grade"', 'aria-label="Findings by severity"',
+    assert 'class="sev-row"' not in page, "4.1.2: no severity bars"
+    order = [page.index(x) for x in ('class="ring-total"', 'class="grade"', 'class="tiles"', 'class="sev-key"',
                                      'class="stat-cards stat-cards-after"')]
     assert order == sorted(order), order

@@ -552,14 +552,13 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
                f'<span class="ring-total">{data.issue_count}</span><span class="ring-total-sub">{sub}</span></div>')
     g_sev = data.grade_severity or "pass"
     deep_tag = ' <span class="flag">deep</span>' if deep else ""
-    why = _h(data.grade_reason) + (f' · {_h(data.grade_checks_text())}' if data.grade_checks else "")
     out.append('      <div class="ring-col">')
     out.append('        ' + _ring_html(counts))
     out.append(f'        <a class="grade" href="#checks-{"issues" if data.grade_severity else "pass"}" '
                f'aria-label="Grade {_h(data.grade)}: {_h(data.grade_reason)}">'
                f'<span class="grade-title">Grade{deep_tag}</span>'
                f'<span class="grade-letter grade-{g_sev}">{_h(data.grade)}</span>'
-               f'<span class="grade-why">{why}</span></a>')
+               f'<span class="grade-why">{_h(data.grade_reason)}</span></a>')
     out.append('      </div>')
     out.append('      <div class="tiles">')
     for sev in ("pass",) + tuple(ISSUE_SEVERITIES) + ("info",):
@@ -569,25 +568,16 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
                    f'<span class="tile-label"><span class="dot seg-{sev}" aria-hidden="true"></span>'
                    f'{"Info" if sev == "info" else _SEV_WORD[sev]}</span></a>')
     out.append('      </div>')
-    out.append('    </section>')
-
-    out.append('    <section class="panel" aria-label="Findings by severity">')
-    out.append('      <div class="panel-head"><h2 class="panel-title">Findings by severity</h2>'
-               '<a href="#checks-issues">All findings →</a></div>')
-    biggest = max((counts[s] for s in ISSUE_SEVERITIES), default=0) or 1
-    out.append('      <div class="sev-rows">')
-    for sev in ISSUE_SEVERITIES:
-        n = counts[sev]
-        out.append(f'        <a class="sev-row" href="#checks-issues">{_badge(sev)}'
-                   f'<svg class="sev-track" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">'
-                   f'<rect class="seg-{sev}" width="{n * 100.0 / biggest:.1f}" height="1"/></svg>'
-                   f'<span class="sev-n">{n}</span></a>')
-    out.append('      </div>')
+    # 4.1.2: what the ratings mean, on the right of the same box (the
+    # severity bars repeated the tiles and are gone).
+    out.append('      <div class="sev-key">')
+    out.append('      <h3 class="sev-key-title">What the ratings mean</h3>')
     out.append('      <dl class="sev-defs">')
     for sev in ISSUE_SEVERITIES:
         out.append(f'        <div><dt>{_SEV_WORD[sev]}</dt><dd>{_h(_SEV_MEANING[sev])}</dd></div>')
     out.append('        <div><dt>Informational</dt><dd>Optional or undetermined. Listed, never counted.</dd></div>')
     out.append('      </dl>')
+    out.append('      </div>')
     out.append('    </section>')
     out.append('  </div>')
 
@@ -1428,7 +1418,7 @@ h1, h2, h3 { text-wrap: balance; }
   display: flex; flex-direction: column; gap: 0.3rem; min-width: 0;
   padding: 0.95rem 1rem; color: var(--fg); text-decoration: none;
 }
-.stat-card:hover, .cat-card:hover, .tile:hover, .sev-row:hover { background: var(--surface-hover); color: var(--fg); }
+.stat-card:hover, .cat-card:hover, .tile:hover { background: var(--surface-hover); color: var(--fg); }
 .stat-title { color: var(--muted); font-size: 0.86rem; }
 .stat-value { font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat-value-text { font-size: 1.25rem; line-height: 1.3; padding: 0.25rem 0; }
@@ -1441,7 +1431,7 @@ h1, h2, h3 { text-wrap: balance; }
 .stat-line { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; }
 .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.4rem; flex: none; }
 
-.panels { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0.75rem; }
+.panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 .panel { min-width: 0; padding: 1.2rem 1.3rem; }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.9rem; }
 .panel-head a { font-size: 0.88rem; text-decoration: none; white-space: nowrap; }
@@ -1451,7 +1441,10 @@ h1, h2, h3 { text-wrap: balance; }
 .ring-total { font-size: 2rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .ring-total-sub { color: var(--muted); font-size: 0.86rem; }
 .ring-col { flex: none; width: 190px; display: flex; flex-direction: column; align-items: center; gap: 0.7rem; }
-.panel-ring .tiles { align-self: center; }
+.panel-ring .tiles { align-self: center; flex: 0 1 330px; }
+.sev-key { flex: 1 1 280px; align-self: center; border-left: 1px solid var(--border-soft); padding-left: 1.3rem; }
+.sev-key-title { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.sev-key .sev-defs { margin: 0; }
 .grade { width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.1rem;
   border-top: 1px solid var(--border-soft); padding-top: 0.6rem; color: inherit; text-decoration: none; }
 .grade:hover .grade-letter { text-decoration: underline; }
@@ -1493,14 +1486,6 @@ rect.seg-low      { fill: var(--low); }
 rect.seg-info     { fill: var(--info); }
 rect.seg-pass     { fill: var(--pass); }
 
-.sev-rows { display: flex; flex-direction: column; gap: 0.15rem; }
-.sev-row {
-  display: grid; grid-template-columns: 5.2rem 1fr 2rem; align-items: center; gap: 0.9rem;
-  padding: 0.3rem 0.4rem; margin: 0 -0.4rem; border-radius: 7px; color: var(--fg); text-decoration: none;
-}
-.sev-row .sev-badge { text-align: left; }
-.sev-track { display: block; width: 100%; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
-.sev-n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sev-defs { margin: 1rem 0 0; display: grid; gap: 0.25rem; font-size: 0.86rem; }
 .sev-defs div { display: grid; grid-template-columns: 6.6rem 1fr; gap: 0.6rem; }
 .sev-defs dt { font-weight: 600; }
@@ -1672,6 +1657,7 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   .panels { grid-template-columns: minmax(0, 1fr); }
   .cat-cards { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   .panel-ring { justify-content: center; }
+  .sev-key { border-left: 0; padding-left: 0; border-top: 1px solid var(--border-soft); padding-top: 0.9rem; }
   .col-cat, .col-std { display: none; }
   .checks-table td:first-child, .checks-table th:first-child { width: 6.4rem; }
   .checks-table td, .checks-table th { padding-left: 0.7rem; padding-right: 0.7rem; }

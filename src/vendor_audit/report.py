@@ -86,29 +86,11 @@ class Report:
         self._build_grade()
 
     def _build_grade(self):
-        """4.1.0: grade, grade_severity, grade_reason ("1 high finding") and
-        grade_checks (the checks behind it, in report order)."""
+        """4.1.0: grade, grade_severity and grade_reason ("1 high finding").
+        4.1.2: the reason says why, by count; it doesn't name the findings."""
         self.grade, self.grade_severity, n = grade_for(self.counts)
-        if self.grade_severity is None:
-            self.grade_reason, self.grade_checks = "No findings", []
-            return
-        self.grade_reason = f"{n} {self.grade_severity} finding{'s' if n != 1 else ''}"
-        rows = sorted((r for r in self.finding_rows if r["severity"] == self.grade_severity),
-                      key=lambda r: _criticality_rank(r["label"]))
-        # An end-of-life finding's label is internal ("EOL tech: php 7.4.33");
-        # its sentence names the product ("End-of-life server software: PHP 7.4.33").
-        self.grade_checks = [r["display"].split(" (")[0] if r["label"].startswith("EOL ") else r["label"]
-                             for r in rows]
-
-    def grade_checks_text(self, most=2):
-        """The checks behind the grade, for one line: "HSTS, CAA records and 3 more"."""
-        names = self.grade_checks[:most]
-        more = len(self.grade_checks) - len(names)
-        if not names:
-            return ""
-        if more:
-            return f"{', '.join(names)} and {more} more"
-        return " and ".join(names) if len(names) == 2 else names[0]
+        self.grade_reason = (f"{n} {self.grade_severity} finding{'s' if n != 1 else ''}"
+                             if self.grade_severity else "No findings")
 
     def _build_category_rows(self):
         """Per-category severity counts, in report order."""

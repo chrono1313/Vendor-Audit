@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.1"
+__version__ = "4.1.2"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -1397,8 +1397,7 @@ def _render_score_panel(data):
     """
     out = ["## Findings", ""]
     if getattr(data, "grade", None):            # 4.1.0
-        why = data.grade_reason + (f" ({data.grade_checks_text()})" if data.grade_checks else "")
-        out += [f"**Grade: {data.grade}** — {why}", ""]
+        out += [f"**Grade: {data.grade}** — {data.grade_reason}", ""]
     out.append(f"**{severity_summary(data.counts)}** — {data.verdict}")
     cat_rows = data.category_rows or []
     if cat_rows:

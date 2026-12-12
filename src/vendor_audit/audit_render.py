@@ -33,7 +33,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.1"
+__version__ = "4.1.2"
 
 import sys
 from datetime import datetime, timezone
@@ -169,9 +169,8 @@ def render(report, dns_server=None):
         print(f"\n  {c(GREEN, '✔')} No issues found")
 
     head_color = sev_color.get(data.worst_severity, GREEN)
-    # 4.1.0: the grade, and the findings that set it.
-    why = data.grade_reason + (f": {data.grade_checks_text()}" if data.grade_checks else "")
-    print(f"\n  {c(BOLD, 'Grade:')}     {c(head_color+BOLD, data.grade)}  {c(GREY, '(' + why + ')')}")
+    # 4.1.0: the grade, and why (4.1.2: by count only).
+    print(f"\n  {c(BOLD, 'Grade:')}     {c(head_color+BOLD, data.grade)}  {c(GREY, '(' + data.grade_reason + ')')}")
     print(f"  {c(BOLD, 'Findings:')}  "
           f"{c(head_color+BOLD, severity_summary(data.counts))}  "
           f"{c(GREY, '(' + data.verdict + ')')}")
