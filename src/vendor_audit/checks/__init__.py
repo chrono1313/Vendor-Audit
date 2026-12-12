@@ -26,8 +26,8 @@ that outcome.
 
 How a check rates (audit_checks._collect_outcomes) and what its evidence
 shows (audit_records._EVIDENCE) move into the declarations in later steps.
-Only the Email checks are declared so far; the other categories' checks
-are still in the hand-kept tables.
+Declared so far: Email (3.6.0) and DNS (3.6.1). The other categories'
+checks are still in the hand-kept tables.
 
 This package imports nothing from the rest of Vendor Audit, so any module
 can import it.
@@ -170,6 +170,6 @@ def build_rubric(rubric):
     return out
 
 
-from . import email  # noqa: E402  (declares the Email checks)
+from . import email, dns  # noqa: E402  (each declares its category's checks)
 
-DECLARED_MODULES = (email,)
+DECLARED_MODULES = (email, dns)

@@ -33,10 +33,14 @@ def test_rubric_built_from_declarations():
         check(label in ac.RUBRIC["categories"][c.category], f"{label}: listed under {c.category}")
 
 
-def test_email_fully_declared():
-    email = ac.RUBRIC["categories"]["Email"]
-    check([c.label for c in checks.REGISTRY.values() if c.category == "Email"] == email,
-          "every Email check is declared, in rubric order")
+DECLARED = ("Email", "DNS")      # categories whose checks are all declared
+
+
+def test_categories_fully_declared():
+    for cat in DECLARED:
+        check([c.label for c in checks.REGISTRY.values() if c.category == cat] == ac.RUBRIC["categories"][cat],
+              f"every {cat} check is declared, in rubric order")
+    check({c.category for c in checks.REGISTRY.values()} == set(DECLARED), "no other category is declared yet")
 
 
 def test_tables_read_declarations():
@@ -97,7 +101,7 @@ def test_declarations_are_checked():
 
 
 def run():
-    tests = (test_rubric_built_from_declarations, test_email_fully_declared, test_tables_read_declarations,
+    tests = (test_rubric_built_from_declarations, test_categories_fully_declared, test_tables_read_declarations,
              test_hand_kept_tables_dont_repeat_declarations, test_declarations_are_checked)
     for fn in tests:
         before = len(_failures)

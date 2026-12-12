@@ -41,24 +41,19 @@ _REDIRECT_PREFIX = "redirect target: "
 # ── Label → explanation topic ────────────────────────────────────────────────
 
 _TOPIC = {
-    "DNSSEC": "dnssec", "DNSSEC TLD signed": "dnssec",
-    "CAA records": "caa", "CAA account binding": "caa",
     # 3.5.67
     "Encrypted Client Hello": "http_version", "Secure renegotiation": "tls",
     "Password form method": "page_analysis", "Global Privacy Control": "page_analysis",
     "Link names": "page_analysis", "Button names": "page_analysis", "Frame titles": "page_analysis",
     "Page heading": "page_analysis",
-    "Nameserver count": "nameservers", "Authoritative delegation": "nameservers",
-    "NS not open resolver": "nameservers",
     "IPv6": "ipv6",
     "IPv4 RPKI": "rpki", "IPv6 RPKI": "rpki",
     "ROA maxLength": "rpki",                                # 3.5.87
     # 3.5.90
-    "Unregistered domains in records": "dangling_dns", "Certificate trusted by Chrome": "tls",
+    "Certificate trusted by Chrome": "tls",
     "Wildcard certificate": "tls", "DHE key exchange": "tls",
     "CSP form-action": "csp", "CSP delivery": "csp",
     "Password paste allowed": "page_analysis", "Source maps": "page_analysis",
-    "DNSSEC zone listing": "dnssec", "CAA wildcard rule": "caa",
     "IPv4 IRR/RIS": "routing", "IPv6 IRR/RIS": "routing",
     "TLS connection": "tls", "TLS 1.3": "tls", "Certificate lifetime": "tls",
     "Certificate renewal": "tls", "Certificate name match": "tls",
@@ -89,24 +84,14 @@ _TOPIC = {
     "Known exploited vulnerabilities": "kev",                                     # 3.5.70
     "Image alt text": "page_analysis", "Form labels": "page_analysis",
     # 3.5.35
-    "NSEC3 parameters": "dnssec", "Forms submit over HTTPS": "page_analysis",
+    "Forms submit over HTTPS": "page_analysis",
     "Script source domains": "page_analysis", "Page zoom allowed": "page_analysis",
     "Page title": "page_analysis",
     "Compression": "http_version",
     "Connection reliability": "http",   # 3.5.73
-    "NS targets not CNAMEs": "nameservers",
-    "Private addresses in DNS": "dangling_dns", "HTTPS redirect permanent": "http_redirect",
+    "HTTPS redirect permanent": "http_redirect",
     "Debug headers": "server_disclosure", "Character encoding": "security_headers", "Cookie Domain scope": "cookies",
     "Privacy policy link": "page_analysis", "Change-password URL": "security_txt",
-    "Dangling CNAME": "dangling_dns", "Wildcard DNS": "dangling_dns",
-    "CAA allows current CA": "caa",
-    "DNSSEC algorithm": "dnssec", "DNSSEC DS digest": "dnssec",
-    "DNSSEC signature expiry": "dnssec", "DNSSEC RSA key size": "dnssec", "DNSSEC CDS/CDNSKEY": "dnssec",
-    "Nameservers over TCP": "nameservers", "Nameserver EDNS": "nameservers",
-    "Nameserver delegation match": "nameservers", "Nameserver SOA serials": "nameservers",
-    "SOA timers": "nameservers",
-    "Nameservers on IPv6": "ipv6",
-    "Nameserver networks": "nameservers",
     "Nameserver RPKI": "rpki",
     "Mail servers on IPv6": "ipv6",
     "Mail server RPKI": "rpki",
@@ -147,26 +132,20 @@ TOPIC_TITLES = {
 # ── Label → standard ─────────────────────────────────────────────────────────
 
 _STANDARD = {
-    "DNSSEC": "RFC 4033", "DNSSEC TLD signed": "RFC 4033",
-    "CAA records": "RFC 8659",
     # 3.5.67
-    "CAA account binding": "RFC 8657 §3", "Encrypted Client Hello": "RFC 9849; RFC 9848",
+    "Encrypted Client Hello": "RFC 9849; RFC 9848",
     "Secure renegotiation": "RFC 5746", "Password form method": "CWE-598; OWASP ASVS V8.3.1",
     "Global Privacy Control": "W3C Global Privacy Control §4", "Link names": "WCAG 2.2 SC 2.4.4, 4.1.2",
     "Button names": "WCAG 2.2 SC 4.1.2", "Frame titles": "WCAG 2.2 SC 4.1.2", "Page heading": "WCAG 2.2 SC 1.3.1, 2.4.1",
-    "Nameserver count": "RFC 1034 §4.1; RFC 2182", "Authoritative delegation": "RFC 1034 §4.2",
-    "NS not open resolver": "RFC 5358",
     "IPv6": "RFC 8200",
     "IPv4 RPKI": "RFC 6480", "IPv6 RPKI": "RFC 6480",
     "ROA maxLength": "RFC 9319 (BCP 185)",                  # 3.5.87
     # 3.5.90
-    "Unregistered domains in records": "RFC 7208 §5; RFC 9989 §4.7; RFC 8460 §3",
     "Certificate trusted by Chrome": "Chrome Root Program Policy",
     "Wildcard certificate": "NSA, Avoid Dangers of Wildcard TLS Certificates (2021)",
     "DHE key exchange": "RFC 9325 §4.5; RFC 7919",
     "CSP form-action": "CSP Level 3", "CSP delivery": "CSP Level 3",
     "Password paste allowed": "NIST SP 800-63B §3.1.1.2", "Source maps": "OWASP WSTG-INFO-05",
-    "DNSSEC zone listing": "RFC 5155; RFC 9276", "CAA wildcard rule": "RFC 8659 §4.3",
     "IPv4 IRR/RIS": "RFC 7454", "IPv6 IRR/RIS": "RFC 7454",
     "TLS connection": "RFC 8446", "TLS 1.3": "RFC 8446",
     "Certificate lifetime": "CA/B Forum BR", "Certificate renewal": "CA/B Forum BR",
@@ -199,28 +178,13 @@ _STANDARD = {
     "Third-party scripts": "W3C SRI; OWASP Third-Party JavaScript Management",
     "Image alt text": "WCAG 2.2 SC 1.1.1", "Form labels": "WCAG 2.2 SC 1.3.1, 4.1.2",
     # 3.5.35
-    "NSEC3 parameters": "RFC 9276",
     "Forms submit over HTTPS": "OWASP ASVS V9.1.1", "Script source domains": "OWASP Third-Party JavaScript Management",
     "Page zoom allowed": "WCAG 2.2 SC 1.4.4", "Page title": "WCAG 2.2 SC 2.4.2",
-    "NS targets not CNAMEs": "RFC 2181 §10.3",
-    "Private addresses in DNS": "RFC 6890; RFC 1918", "HTTPS redirect permanent": "RFC 9110 §15.4",
+    "HTTPS redirect permanent": "RFC 9110 §15.4",
     "Debug headers": "Symfony, Laravel Debugbar and ASP.NET documentation", "Character encoding": "WHATWG HTML §4.2.5.4",
     "Cookie Domain scope": "RFC 6265 §4.1.2.3; OWASP Session Management Cheat Sheet",
     "Compression": "RFC 9110 §8.4", "Privacy policy link": "Cal. Bus. & Prof. Code §22577 (CalOPPA)",
     "Change-password URL": "W3C A Well-Known URL for Changing Passwords",
-    "Dangling CNAME": "RFC 1034; OWASP WSTG-CONF-10",
-    "Wildcard DNS": "RFC 4592",
-    "CAA allows current CA": "RFC 8659 §4.2; CCADB CAA identifiers",
-    "DNSSEC algorithm": "RFC 9904; RFC 9905 §2",
-    "DNSSEC DS digest": "RFC 9904; RFC 9905",
-    "Nameserver delegation match": "RFC 1034 §4.2.2",
-    "Nameserver SOA serials": "RFC 1996; IANA name server requirements",
-    "DNSSEC signature expiry": "RFC 4034 §3.1.5", "DNSSEC RSA key size": "NIST SP 800-131A Rev. 2",
-    "DNSSEC CDS/CDNSKEY": "RFC 7344, 8078", "Nameservers over TCP": "RFC 7766 §5",
-    "Nameserver EDNS": "RFC 6891",
-    "SOA timers": "RFC 1912 §2.2; RFC 2308 §5",
-    "Nameservers on IPv6": "RFC 3901",
-    "Nameserver networks": "RFC 2182 §3.1",
     "Nameserver RPKI": "RFC 6480; RFC 6811",
     "Mail servers on IPv6": "RFC 8200",
     "Mail server RPKI": "RFC 6480; RFC 6811",
@@ -250,19 +214,6 @@ _STANDARD = {
 # sentences here: what it is, why it matters, how to fix it.
 
 _CHECK_TEXT = {
-    # 3.5.48
-    "Nameserver count": (
-        "How many authoritative nameservers your domain lists. RFC 1034 §4.1: \"we require every zone to be available on at least two servers\".",
-        "With one nameserver, any outage of that server, its network or its provider makes your domain disappear: your website, email and everything else stop working until it's back.",
-        "Add a second nameserver, ideally on a different network. Managed DNS providers give you several; list them all at your registrar."),
-    "Authoritative delegation": (
-        "Each nameserver listed for your domain at the registry must answer authoritatively for it (RFC 1034 §4.2).",
-        "Resolvers pick among your listed nameservers, so lookups that reach one that doesn't answer for your domain fail or are delayed, and some visitors can't reach your website or send you email. This usually happens after a move to a new DNS provider, when the old servers stay listed at the registrar.",
-        "At your registrar, list only the nameservers that serve your zone now, or set up the zone again on the server that's missing it."),
-    "NS not open resolver": (
-        "An authoritative nameserver should answer only for your own domains. One that also looks up any domain for anyone is an open resolver (RFC 5358, BCP 140).",
-        "Attackers send it small lookups with a forged source address, and it sends much larger answers to their victim (DNS amplification), so your server takes part in attacks on others and its network may block or limit it. An open resolver is also a target for cache poisoning.",
-        "Turn off recursion on the nameserver, or limit it to your own network (in BIND, recursion no; or allow-recursion { your networks; };). Managed DNS providers don't offer recursion on their authoritative servers."),
     # 3.5.49
     "IPv6": (
         "Your website's domain should have an IPv6 address (an AAAA record) that is routed on the internet, as well as an IPv4 one.",
@@ -443,14 +394,6 @@ _CHECK_TEXT = {
         "A script runs with your page's full access: it can read what visitors type and change what they see. Each site listed is part of your supply chain, and a compromise there reaches every visitor to your site.",
         "Remove scripts you don't need, host the rest on your own domain where possible, and pin what stays external with Subresource Integrity and a Content-Security-Policy."),
     # 3.5.67
-    "CAA account binding": (
-        "CAA records can name the ACME account a CA may issue for, with accounturi= (RFC 8657).",
-        "Without it, anyone who controls your DNS or your web server for a few minutes can get a certificate "
-        "from a CA your records allow, using their own account, and then impersonate your site. With it, the CA "
-        "refuses every account but yours. It's optional, and works only with CAs that support RFC 8657.",
-        "Only if you get certificates yourself through ACME: add accounturi=<your account URL> to each issue "
-        "record, for example 0 issue \"letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/"
-        "12345\". Leave it out where a CDN or hosting provider gets your certificates, or their renewals fail."),
     "Encrypted Client Hello": (
         "Encrypted Client Hello (ECH, RFC 9849) encrypts the start of a TLS connection, including the site's name. "
         "Browsers find its key in the HTTPS DNS record (RFC 9848).",
@@ -521,23 +464,6 @@ _CHECK_TEXT = {
         "Change the http:// addresses to https://, or host the resource on the site itself."),
     # 3.5.58
     # 3.5.62
-    "NS targets not CNAMEs": (
-        "Each NS record names a nameserver for your domain. RFC 2181 §10.3: \"The domain name used as the value "
-        "of a NS resource record ... must not be an alias.\"",
-        "A nameserver name that is a CNAME breaks that rule, and DNS resolvers handle it inconsistently: some "
-        "follow the alias, some don't, and some fail the lookup. Lookups for your domain can then fail or be slow "
-        "for some visitors, which affects your website, email and everything else on the domain.",
-        "List each nameserver by its real name (the target of the CNAME) at your registrar and in your zone's NS "
-        "records."),
-    "Private addresses in DNS": (
-        "Your website's public DNS records (A and AAAA for the domain and www) should point only to addresses "
-        "reachable on the internet.",
-        "Private-use (10.x, 172.16-31.x, 192.168.x, fc00::/7), loopback and link-local addresses aren't routed on "
-        "the internet (RFC 6890 lists them as not global). A public record pointing at one reveals part of your "
-        "internal network to anyone who looks, and visitors who get that address can't reach your site. It "
-        "usually means an internal record was copied to public DNS by mistake.",
-        "Remove the private address from your public DNS, and keep internal names in an internal DNS zone "
-        "(split DNS)."),
     "HTTPS redirect permanent": (
         "How http:// sends visitors to HTTPS: a permanent redirect (301 or 308) or a temporary one (302, 303 or "
         "307; RFC 9110 §15.4).",
@@ -625,16 +551,6 @@ _CHECK_TEXT = {
         "announces more-specific prefixes during an attack is the usual exception; RFC 9319 describes how to "
         "cover it."),
     # 3.5.90
-    "Unregistered domains in records": (
-        "The domains your SPF record names (include:, a:, mx:, exists:, redirect=) and the domains of the report "
-        "addresses in your DMARC, TLS-RPT and CAA records. This looks up whether each one exists. Your MX hosts "
-        "and nameservers are checked the same way, under their own checks.",
-        "A domain that doesn't exist was never registered, or has expired, and anyone can register it. Whoever "
-        "registers a domain your SPF record names can list their own servers in it, and their email then passes "
-        "SPF, and DMARC, as yours. Whoever registers a report address's domain receives your reports, which list "
-        "the servers that send email in your name.",
-        "Remove the name from the record, or correct a mistyped one. If it belongs to a service you still use, "
-        "ask the service for its current name."),
     "Certificate trusted by Chrome": (
         "Chrome trusts a certificate only when its chain ends at a root in the Chrome Root Store, and for some "
         "roots only when the certificate was issued before a set date (by its earliest Certificate "
@@ -692,22 +608,6 @@ _CHECK_TEXT = {
         "why this is Info.",
         "Don't publish source maps for production builds, or serve them only to your own network or your error "
         "tracking service."),
-    "DNSSEC zone listing": (
-        "A DNSSEC-signed zone proves that a name doesn't exist with NSEC or NSEC3 records. NSEC names the next "
-        "name in the zone; NSEC3 names a hash of it.",
-        "Anyone can follow NSEC records from name to name and list every name in your zone, including hosts you "
-        "don't link to. RFC 9276 still prefers NSEC unless hiding names matters, and NSEC3 hashes can often be "
-        "guessed, so this is Info.",
-        "If listing your names matters to you, switch the zone to NSEC3 with 0 iterations and no salt "
-        "(RFC 9276); most DNS providers have a setting for it."),
-    "CAA wildcard rule": (
-        "A CAA issuewild record sets which CAs may issue wildcard certificates (*.example.com) for your domain. "
-        "Without one, your issue records apply to wildcards too (RFC 8659 §4.3).",
-        "The CAs you allow can then issue a wildcard certificate for your domain, which is valid for every name "
-        "under it. If you don't use wildcards, ruling them out narrows what someone who briefly controls your "
-        "DNS or website could get issued.",
-        "If you don't use wildcard certificates, add 0 issuewild \";\". If you do, add an issuewild record "
-        "for the CA that issues them."),
     "HTTP→HTTPS on www and apex": (
         "Whether the other form of your domain, with or without www, also sends visitors who use plain http:// "
         "to HTTPS.",
@@ -716,34 +616,6 @@ _CHECK_TEXT = {
         "until it has been reached over HTTPS once.",
         "Set the other form to answer http:// with a 301 redirect to https://, on the same host first "
         "(RFC 6797 §7.2), then to your main form."),
-    "CAA allows current CA": (
-        "Whether the domain's CAA records name the CA that issued the certificate the site serves now. The CA is identified from the certificate itself (its Authority Key Identifier) and CCADB's list of the names each CA recognizes in CAA.",
-        "A CA must check CAA before every issuance (RFC 8659 §4.2), so when your records no longer name the current CA, often after a move to a new CDN or CA, the next renewal is refused and visitors get certificate errors once the current certificate expires.",
-        "Add an issue record for the current CA (for example 0 issue \"letsencrypt.org\"), or finish moving the site to a CA the records already allow."),
-    "Wildcard DNS": (
-        "A wildcard record (*.example.com) answers for every name under the domain that has no record of its own. This looks up one random name.",
-        "Every mistyped or made-up name then reaches a server, and a wildcard that points at a service the domain no longer controls hands every name to whoever claims it. Some hosting platforms rely on wildcards on purpose.",
-        "Remove the wildcard record unless something needs it, and publish records only for the names in use."),
-    "Dangling CNAME": (
-        "A CNAME on the domain or its www form should point at a name that still exists.",
-        "When the target was a deleted cloud resource (a storage bucket, app or CDN endpoint), anyone who re-creates it at the provider can serve their own content on your domain, often with a valid certificate: phishing pages, malware, or pages that read your site's cookies.",
-        "Delete the CNAME, or re-create the resource it points at."),
-    "DNSSEC algorithm": (
-        "The algorithm your zone's DNSSEC keys sign with. Since RFC 9904 (2025), the recommended algorithms are listed in IANA's DNS Security Algorithm Numbers registry.",
-        "RFC 9905 §2 says the SHA-1 algorithms, RSASHA1 (5) and RSASHA1-NSEC3-SHA1 (7), \"MUST NOT be used\" for signing, and that validating resolvers must treat them \"as unsupported, rendering responses insecure\". A zone signed only with one gets no DNSSEC protection, so forged answers for your domain can't be detected. RSASHA512 (10) still works but is \"NOT RECOMMENDED\" for signing.",
-        "Roll the keys over to ECDSAP384SHA384 (algorithm 14), or RSASHA256 (8) with a key of 3072 bits or more. Most DNS providers do this with a setting change; if your registrar holds a DS record, it changes with the keys."),
-    "SOA timers": (
-        "The SOA record's timers tell secondary nameservers how often to refresh the zone, when to give up on the primary, and how long resolvers keep a 'does not exist' answer.",
-        "An expire under a week means secondary nameservers stop answering for your domain if the primary is down that long, and a long negative TTL (the minimum field) keeps a name you just added \"not found\" for a day or more for resolvers that looked it up before.",
-        "Keep retry shorter than refresh, expire at two weeks or more, and the minimum (negative TTL) at one to three hours."),
-    "Nameservers on IPv6": (
-        "Nameservers should have IPv6 addresses, at least two of them.",
-        "Resolvers that only have IPv6 can't look up your domain if no nameserver has an IPv6 address, and with only one, that server is a single point of failure for them.",
-        "Ask the DNS provider for IPv6 on its nameservers, or move to a provider that offers it."),
-    "Nameserver networks": (
-        "The networks (ASNs) the nameservers' addresses sit in.",
-        "Nameservers in one network (ASN) share its outages and routing problems, so one failure there can make your domain unresolvable. RFC 2182 §3.1 asks for diversity, though a large anycast network is resilient in practice, which is why this is Info.",
-        "Add a secondary DNS provider on a different network, or accept the risk of a well-run anycast provider."),
     "Nameserver RPKI": (
         "RPKI lets the holder of an IP address range publish a Route Origin Authorization (ROA) saying which network may announce it (RFC 6480). This checks the routes to your nameservers' addresses against those ROAs (RFC 6811).",
         "Whoever answers DNS for your domain controls where your website, email and certificate checks go. Without a ROA, a network that announces your nameservers' addresses can answer those lookups itself, and other networks have no way to reject the false route; it could even get a valid certificate issued for your domain, since CAs check domain control through DNS. With a ROA, networks that check RPKI drop routes from any other origin.",
@@ -826,73 +698,7 @@ _CHECK_TEXT = {
         "Expect-CT asked browsers to require Certificate Transparency. Browsers now require it anyway and ignore the header.",
         "It's harmless, but does nothing.",
         "Remove the Expect-CT header."),
-    "DNSSEC DS digest": (
-        "The DS record at your registrar holds a hash of your zone's signing key and names the hash algorithm used (the digest type). It links your domain into the DNSSEC chain of trust.",
-        "SHA-1 is no longer considered safe, and RFC 9905 lists it as \"MUST NOT\" for DS records. Resolvers still accept SHA-1 DS records today; replacing them now means your domain doesn't drop out of DNSSEC when they stop, which would leave forged answers undetected.",
-        "Publish a SHA-256 (digest type 2) DS record through the registrar, then remove the SHA-1 one."),
-    "Nameserver delegation match": (
-        "The parent zone (for most domains, the registry) and the zone itself each list the domain's nameservers, and the two lists should match.",
-        "When they differ, resolvers use whichever list they saw, so a server on only one list gets some of the lookups or none of them. One left on a list after a move to a new DNS provider can keep answering with old records, so some visitors get out-of-date answers.",
-        "Change the nameservers at the registrar, or the NS records in the zone, so both list the same servers."),
-    # 3.5.59
-    "DNSSEC signature expiry": (
-        "Every DNSSEC signature has an expiry date (RFC 4034 §3.1.5), so the zone has to be signed again before "
-        "the signatures run out. Vendor Audit reads the signature each of your nameservers serves.",
-        "An expired signature \"MUST NOT be used for authentication\" (RFC 4034 §3.1.5), so DNS resolvers that "
-        "check DNSSEC treat your answers as forged and return an error instead. Your website, email and anything "
-        "else on your domain stop working for their users, which includes most mobile and ISP networks. A "
-        "signature this close to expiring means the re-signing that should have happened hasn't, often because "
-        "a signing job stopped or a secondary nameserver stopped updating.",
-        "Check that your DNS provider or signing software is re-signing the zone, and that every nameserver "
-        "serves the current copy. If you can't fix it before the signatures expire, turn DNSSEC off at your "
-        "registrar first (remove the DS record), and wait for it to take effect."),
-    "DNSSEC RSA key size": (
-        "DNSSEC signs your records with RSA or elliptic-curve keys. An RSA key's strength depends on its length.",
-        "NIST SP 800-131A Rev. 2 (Table 2) lists RSA keys under 2048 bits as \"Disallowed\" for creating "
-        "signatures, because breaking them is within reach of a well-funded attacker. Someone who breaks your "
-        "key can sign forged DNS answers for your domain that every DNSSEC-checking resolver accepts.",
-        "Roll to a new key of 3072 bits or more, or move to ECDSA P-384 (algorithm 14), which is shorter "
-        "and faster. Most DNS providers do this with one setting."),
-    "DNSSEC CDS/CDNSKEY": (
-        "CDS and CDNSKEY records (RFC 7344, RFC 8078) let your zone tell your registry which DS record it should "
-        "publish, so DS updates can happen automatically.",
-        "When your DNSSEC keys change, the DS record at your registry has to change with them. Done by hand, a "
-        "missed or mistyped update breaks the chain of trust, and DNS resolvers that check DNSSEC stop "
-        "answering for your domain. With CDS/CDNSKEY, registries that support them make the change for you. "
-        "Not every registry does, so this is optional.",
-        "Turn on CDS/CDNSKEY publishing with your DNS provider (many do it automatically), and check whether "
-        "your registry or registrar reads them."),
-    "Nameservers over TCP": (
-        "DNS answers normally travel over UDP, and an answer too large for one packet is sent over TCP instead. "
-        "RFC 7766 §5: \"Authoritative server implementations MUST support TCP\".",
-        "DNSSEC-signed answers, large TXT records and long lists of records often don't fit in one UDP packet. "
-        "A nameserver that doesn't answer over TCP can't deliver them, so lookups for your domain slow down "
-        "while resolvers try another server, or fail. A firewall that blocks TCP port 53 is the usual cause.",
-        "Allow TCP port 53 to your nameservers alongside UDP, and check that the DNS software listens on TCP. "
-        "Managed DNS providers support TCP already."),
-    "Nameserver EDNS": (
-        "EDNS (RFC 6891) extends DNS with larger answers and the flag that asks for DNSSEC records. Vendor "
-        "Audit sends each nameserver an EDNS query, which must get an EDNS answer (§6.1.1), and one for an "
-        "unknown EDNS version, which must get the error BADVERS (§6.1.3).",
-        "Since DNS Flag Day 2019, major DNS resolvers no longer work around nameservers that mishandle EDNS. "
-        "One that ignores EDNS or doesn't answer EDNS queries may be treated as down, and DNSSEC and larger "
-        "answers fail through it. One that mishandles the version test works today, but will fail when DNS "
-        "software starts using a new EDNS version.",
-        "Update the nameserver software, or check that a firewall or load balancer in front of it doesn't drop "
-        "or rewrite EDNS queries. Managed DNS providers handle EDNS correctly."),
-    "Nameserver SOA serials": (
-        "The SOA serial is the zone's version number, and every nameserver should serve the same one.",
-        "A server with a different serial is serving a different copy of your zone, so some visitors get out-of-date records, for example an old address for your website or mail server. A difference can be momentary while an update spreads.",
-        "Check that zone transfers (or the provider's sync) reach every server, and that no secondary is failing to refresh."),
     # 3.5.35
-    "NSEC3 parameters": (
-        "A DNSSEC-signed zone proves that a name doesn't exist with NSEC or NSEC3 records; NSEC3 hashes the names, "
-        "with an iteration count and a salt.",
-        "RFC 9276: iterations \"MUST\" be 0 and operators \"SHOULD NOT\" use a salt, since neither hides names much "
-        "and extra iterations cost resolvers work. Validating resolvers may treat a zone with many iterations as unsigned (RFC 9276 gives 100 as an example), so forged answers go undetected, or return an error (SERVFAIL) in place of its \"no such name\" answers (500), which breaks lookups that expect one. Plain NSEC is preferred "
-        "when NSEC3's features aren't needed.",
-        "Set NSEC3PARAM to 1 0 0 - (SHA-1, no opt-out, 0 iterations, no salt), or switch the zone to NSEC; most DNS "
-        "providers have a setting for it."),
     "Forms submit over HTTPS": (
         "A form's action is the address what's typed into it is sent to.",
         "A form on an https page that sends to an http:// address sends logins, card numbers and contact details "
@@ -940,21 +746,6 @@ _P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 
              "isn't known.")
 _OUTCOME_TEXT = {
     # 3.5.90
-    ("Authoritative delegation", "unregistered"): (
-        "A nameserver listed for your domain has a name under a domain that doesn't exist.",
-        "Anyone can register that domain and run a nameserver with that name. Resolvers that ask it get "
-        "whatever answers they set, so they can send your visitors and your email to their own servers, and get "
-        "certificates issued for your domain. This is how many expired-nameserver hijacks happen.",
-        "Remove the nameserver from your domain's NS records at your registrar, or correct its name. If it "
-        "belongs to a DNS provider you still use, ask for its current name."),
-    ("Authoritative delegation", "claimable"): (
-        "A nameserver listed for your domain doesn't answer for it (a lame delegation), and it belongs to a DNS "
-        "provider where anyone can create a zone for any domain.",
-        "Someone can open an account at that provider and create your domain's zone, and the nameserver then "
-        "answers for your domain with their records: your website, your email, and certificates issued in your "
-        "name. Attacks like this (\"Sitting Ducks\") have taken over many thousands of domains since 2019.",
-        "Remove the provider's nameservers from your domain's NS records at your registrar, or create the zone "
-        "at the provider again if you still use it."),
     ("HSTS", "missing_login"): (
         "This page has a password field, and your site doesn't send HSTS.",
         "A visitor's first request often goes over plain HTTP, from a typed address or an old link. An attacker "
@@ -979,13 +770,6 @@ _OUTCOME_TEXT = {
         "your site. " + _P256_WHY,
         "Request your next certificate with a P-384 or RSA 3072-bit key. If a provider manages your "
         "certificate, check its key setting."),
-    ("DNSSEC algorithm", "p256"): (
-        "Your zone's DNSSEC keys sign with ECDSAP256SHA256 (algorithm 13), which uses the P-256 elliptic curve.",
-        "If P-256's newly reported weakness lets someone recover your signing key, they can forge DNS answers "
-        "for your domain, and DNS resolvers that check DNSSEC will accept them. " + _P256_WHY,
-        "Roll your keys to ECDSAP384SHA384 (algorithm 14), or RSASHA256 (algorithm 8) with a 3072-bit key. If "
-        "your registrar holds a DS record, it changes with the keys. If your DNS provider doesn't offer "
-        "algorithm 14, ask when it will."),
     ("Post-quantum key exchange", "not_offered_p256"): (
         "Your server doesn't offer hybrid post-quantum key exchange, and when offered P-384, X25519 and P-256, "
         "in the order Firefox now uses, it picks P-256.",
@@ -998,11 +782,6 @@ _OUTCOME_TEXT = {
         "Your site sends Content-Security-Policy-Report-Only and no enforcing Content-Security-Policy.",
         "In report-only mode browsers check every page against the policy and report what it would have blocked, but block nothing, so a script injected into your page still runs in your visitors' browsers.",
         "Once the reports show your own scripts pass, send the same policy as Content-Security-Policy. You can keep a Report-Only header alongside it to try out a stricter version."),
-    # 3.5.49
-    ("CAA records", "no_issue"): (
-        "Your CAA records have no issue tag: only iodef= (a reporting address) or issuewild= (which covers only wildcard certificates such as *.yourdomain.com).",
-        "Without an issue tag, CAA puts no limit on ordinary certificates (RFC 8659 §4.2), so any of the hundreds of publicly trusted CAs can still issue one for your domain, and one CA that is fooled or compromised is enough for an attacker to impersonate your website. The records look like protection but give none.",
-        "Add an issue record for each CA you use, for example 0 issue \"letsencrypt.org\", or 0 issue \";\" on a domain that needs no certificates. Keep the issuewild and iodef records you have."),
     # 3.5.57: the IPv6 check's own text covers both failures; each has its own.
     ("IPv6", "missing"): (
         "Your website has an IPv4 address but no IPv6 address (AAAA record).",

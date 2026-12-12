@@ -67,7 +67,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.6.0"
+__version__ = "3.6.1"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -436,7 +436,6 @@ _CRITICALITY_RANK_TABLE = {
     # ── Tier 1: domain takeover / direct compromise ─────────────────────
     # EOL OS is handled separately (rank 5) by the prefix check in
     # _criticality_rank, since the label embeds the OS name.
-    "Dangling CNAME":               12,   # subdomain takeover
     "TLS connection":               15,   # TLS broken = users can't reach site safely
     "Certificate name match":       16,
 
@@ -445,8 +444,6 @@ _CRITICALITY_RANK_TABLE = {
     "Known exploited vulnerabilities": 20,   # 3.5.70: attacked now (CISA KEV)
     "Known-vulnerable libraries":   21,   # public exploits against visitors
     "Obsolete ciphers":             22,   # RC4 / 3DES
-    "NS targets not CNAMEs":        47,
-    "Private addresses in DNS":     88,
     "HTTPS redirect permanent":     59,
     "Debug headers":                30,
     "Character encoding":           96,
@@ -461,8 +458,6 @@ _CRITICALITY_RANK_TABLE = {
     "HSTS preload":                 34,
     "HSTS on www and apex":         34,   # 3.5.86
     "Forward secrecy":              40,
-    "CAA records":                  42,   # any CA can issue for the domain
-    "CAA allows current CA":        42,   # next renewal will be refused
     # 3.5.67
     "Password form method":         40,
     "Secure renegotiation":         60,
@@ -470,17 +465,8 @@ _CRITICALITY_RANK_TABLE = {
     "Button names":                110,
     "Frame titles":                110,
     "Page heading":                112,
-    "CAA account binding":         112,
     "Encrypted Client Hello":      112,
     "Global Privacy Control":      112,
-    "DNSSEC TLD signed":            43,
-    "DNSSEC":                       44,
-    "DNSSEC algorithm":             44,
-    "DNSSEC DS digest":             44,
-    "NSEC3 parameters":             44,
-    "DNSSEC signature expiry":      12,
-    "DNSSEC RSA key size":          44,
-    "DNSSEC CDS/CDNSKEY":           90,
     "Cert chain completeness":      45,
     "Certificate key size":         45,
     "Certificate signature":        45,
@@ -488,9 +474,6 @@ _CRITICALITY_RANK_TABLE = {
     "Cert covers www variant":      46,
     "Certificate lifetime":         47,
     "Certificate renewal":          47,   # about to lapse — same tier as lifetime
-    "Authoritative delegation":     49,   # lame NS = some users get NODATA/SERVFAIL
-    "Nameserver delegation match":  49,
-    "NS not open resolver":         50,   # DDoS-amp risk; not a takeover but real
 
     # ── Tier 3: defence-in-depth / hardening ────────────────────────────
     "SSL Labs grade":               54,
@@ -531,7 +514,6 @@ _CRITICALITY_RANK_TABLE = {
     "IPv6 IRR/RIS":                 83,
     "ROA maxLength":                83,   # 3.5.87
     # 3.5.90
-    "Unregistered domains in records": 12,
     "Certificate trusted by Chrome": 15,
     "Wildcard certificate":         112,
     "DHE key exchange":             41,
@@ -540,20 +522,10 @@ _CRITICALITY_RANK_TABLE = {
     "CSP delivery":                 61,
     "Password paste allowed":      100,
     "Source maps":                 72,
-    "DNSSEC zone listing":         112,
-    "CAA wildcard rule":            112,
     "IPv6":                         84,
-    "Nameservers on IPv6":          85,
     "Mail servers on IPv6":         85,
-    "Nameserver count":             86,
-    "Nameserver networks":          86,
-    "Nameserver SOA serials":       87,
-    "Nameservers over TCP":         45,
-    "Nameserver EDNS":              46,
-    "SOA timers":                   88,
     "HTTP version":                 89,
     "Redirect first-hop hygiene":   90,
-    "Wildcard DNS":                 91,
 
     # ── Tier 5: optional headers and best-practice signals ──────────────
     "Referrer-Policy":             100,

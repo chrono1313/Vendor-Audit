@@ -53,7 +53,7 @@ code reads the declarations: `audit_records` (topic, standard,
 explanations), `audit_txt_report` (rank), `audit_checks` (Deep-only), and
 `rubric.json` through `tools/build_rubric.py`.
 
-Declared so far: **Email** (3.6.0). The other categories' checks are still
+Declared so far: **Email** (3.6.0) and **DNS** (3.6.1). The other categories' checks are still
 in the hand-kept tables, and move one category per release. How a check
 rates (`audit_checks._collect_outcomes`) and its evidence
 (`audit_records._EVIDENCE`) move into the declarations in a later phase.
