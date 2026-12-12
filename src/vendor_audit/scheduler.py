@@ -7,11 +7,10 @@ starts every job the moment what it needs is in, so a mail-server probe
 starts as soon as MX answers and the page analysis as soon as the home page
 is fetched, instead of waiting for every other check.
 
-It replaces the hand-wired pool in audit.run_audit: since 3.8.1 it runs
-every audit, and VENDOR_AUDIT_ENGINE=3 brings the old pool back for one
-release (ARCHITECTURE.md, "The scheduler"). The results it returns have the
-same keys and values as the old pool's for the same answers; only the
-timings differ.
+It replaced the hand-wired pool in audit.run_audit, which 3.8.2 removed
+(ARCHITECTURE.md, "The scheduler"). The results it returns have the same
+keys and values as the old pool's for the same answers; only the timings
+differ. tests/golden/scheduler.json holds what the old pool returned.
 
 The home page fetch ("redirect") is not a collector: it runs on the
 calling thread, as before, because what it finds decides where the website
@@ -462,7 +461,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     scan_elapsed = round(time.monotonic() - scan_t0, 3)
     results["_scan"] = {
         "elapsed_s": scan_elapsed, "check_timings": check_timings, "deep": deep, "version": _a.__version__,
-        "auditor_ipv6": _a.auditor_has_ipv6(), "cache": audit_checks.cache_use(), "engine": 4,
+        "auditor_ipv6": _a.auditor_has_ipv6(), "cache": audit_checks.cache_use(),
     }
     log.info("done %s (%.1fs)", domain, scan_elapsed)
     if partial is not None:

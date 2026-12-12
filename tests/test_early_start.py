@@ -77,8 +77,10 @@ def test_early_checks_start_with_the_fetch_3_5_81():
     for name in ("check_tls", "check_hsts", "check_server_header", "check_caa", "check_dnssec", "check_ns_soa",
                  "check_ip_routing", "check_security_txt", "check_www_apex_unification", "check_error_page"):
         assert seen[name][0][0] >= fetch_end - 0.01, f"{name} must wait for the home page fetch"
-    # The early-start list holds no check that fetches the website.
-    assert "www_apex_unified" not in audit._EARLY_WEB
+    # The checks that start with the fetch hold none that fetches the website.
+    from vendor_audit import scheduler
+    early = {c.key for c in scheduler.COLLECTORS if not c.needs}
+    assert early >= EARLY and "www_apex_unified" not in early
 
 
 def test_redirect_target_checks_wait_and_typed_domain_kept_3_5_81():

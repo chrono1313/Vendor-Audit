@@ -10,8 +10,9 @@ what a working session needs.
 1. **Input.** The command line (`cli.py`) or the web service (`web/app.py`)
    takes a domain. The web service checks it first (`web/validate.py`) and
    guards every connection an audit makes (`netguard.py`).
-2. **Collectors.** `audit.run_audit()` follows the domain's redirect, then
-   runs about 46 jobs on a thread pool. Each job calls a `check_*` function
+2. **Collectors.** `audit.run_audit()` hands the domain to `scheduler.py`
+   (3.8.x, below), which follows the domain's redirect and runs about 46
+   declared jobs, each as soon as what it needs is in. Each job calls a `check_*` function
    in `audit_checks.py` and stores what it returns under a key of one
    results dict (`results["spf"]`, `results["tls"]`, …). Keys that start
    with `_` are internal (`_scan`, `_audit_domain`, `_deep_mode`,
@@ -232,14 +233,11 @@ by up to 3 s between runs). Deep checks were 0.3 s faster at the median;
 the 90th percentile rose on three domains whose mail servers answered
 slowly, probes that start when MX answers in both engines.
 
-Since 3.8.1 the scheduler runs every audit. For one release
-`VENDOR_AUDIT_ENGINE=3` brings back the old pool in `audit.run_audit`:
-`sudo systemctl edit vendor-audit`, add
-
-    [Service]
-    Environment=VENDOR_AUDIT_ENGINE=3
-
-and restart; remove those lines to return to the scheduler. 3.8.2 deletes
-the old pool. `tests/test_scheduler.py` runs eight scenarios on both
-engines with fake network answers and checks the results, the partial-
-audit banner and the waiting page's notes match.
+Since 3.8.1 the scheduler runs every audit, and 3.8.2 removed the old
+pool. Before removing it, its results for eight scenarios with fake
+network answers went into `tests/golden/scheduler.json`;
+`tests/test_scheduler.py` runs the same scenarios on the scheduler and
+checks the results, the partial-audit banner, which checks were timed
+and the waiting page's notes still match. A change meant to alter them
+rewrites the file (`python3 tests/test_scheduler.py --write`) and its
+diff is reviewed before committing.

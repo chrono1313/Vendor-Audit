@@ -897,7 +897,8 @@ def test_slow_site_limit():
           {"example.com", "www.example.com", "shop.example.net", "www.shop.example.net"},
           f"the limit covers each host, bare and www: {audit_mod._site_hosts('example.com', 'shop.example.net')}")
     import inspect
-    src = inspect.getsource(audit_mod.run_audit)
+    from vendor_audit import scheduler    # 3.8.2: runs every audit
+    src = inspect.getsource(scheduler.run_audit)
     check("clear_slow_site()" in src and "SLOW_SITE_AFTER_MS" in src and "set_slow_site(" in src,
           "run_audit clears the limit, then sets it for a slow homepage")
 
@@ -1325,8 +1326,8 @@ def test_first_hop_and_downgrade():
     t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
     check(re.search(r"^\s+HIGH\s+HTTPS redirects back to plain HTTP", t, re.M) is not None, "the report line says so")
     import inspect
-    from vendor_audit import audit as audit_mod
-    check("note_https_downgrade(results)" in inspect.getsource(audit_mod.run_audit), "run_audit applies it")
+    from vendor_audit import scheduler    # 3.8.2: runs every audit
+    check("note_https_downgrade(au.results)" in inspect.getsource(scheduler), "run_audit applies it")
 
 
 

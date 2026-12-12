@@ -1,20 +1,34 @@
-"""3.8.0: the declared collectors on one scheduler (VENDOR_AUDIT_ENGINE=4)
-return the same results as the old pool for the same answers.
+"""3.8.0: the declared collectors on one scheduler return the same results
+as the old pool for the same answers.
 
 Every network check is replaced by a fake that answers from the scenario;
 the steps on results already in (CSP analysis, clock, certificate variant,
-end of life, library versions) run for real. Each scenario runs on both
-engines, and everything but the timings must match: results, the partial-
-audit banner, and what the waiting page was told."""
+end of life, library versions) run for real, with the clock stopped.
+Until 3.8.1 each scenario ran on both engines. 3.8.2 removed the old pool,
+so tests/golden/scheduler.json holds what it returned, and everything but
+the timings must still match: results, the partial-audit banner, which
+checks were timed, and what the waiting page was told. When a change to
+the results is meant, rewrite the file and review its diff:
+
+    python3 tests/test_scheduler.py --write
+"""
+import json
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "src"))
+sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 
 from vendor_audit import audit, audit_checks                             # noqa: E402
+import parity                                                            # noqa: E402
+
+GOLDEN = os.path.join(HERE, "golden", "scheduler.json")
+NOW = datetime(2026, 12, 12, 0, 0, 0, tzinfo=timezone.utc)
 
 _failures = []
 HTML = (b'<html><head><title>Acme</title><script src="/js/jquery-1.12.4.min.js"></script></head>'
@@ -121,14 +135,34 @@ def _world(sc):
         audit_checks.set_deep(False)
 
 
-def _run(sc, engine):
+def _run(sc):
     prog = _Progress()
-    with _world(sc), mock.patch.dict(os.environ, {"VENDOR_AUDIT_ENGINE": engine}), \
-            mock.patch.object(audit, "_progress", prog):
+    with _world(sc), mock.patch.object(audit, "_progress", prog):
         out = audit.run_audit(sc["domain"])
     results = dict(out["results"])
     scan = results.pop("_scan")
     return out, results, scan, prog
+
+
+def _plain(x):
+    """Lists for tuples and sets, as JSON stores them."""
+    return json.loads(json.dumps(x, sort_keys=True, default=lambda v: sorted(v) if isinstance(v, (set, frozenset)) else str(v)))
+
+
+def _skipped(v):
+    return isinstance(v, dict) and str(v.get("error", "")).startswith("Skipped:")
+
+
+def _record(sc):
+    """What one scenario returns, without the timings."""
+    with parity.frozen_clock(NOW), parity.pinned_version():
+        out, results, scan, prog = _run(sc)
+    if isinstance(results.get("clock"), dict):    # measured against the time it ran
+        results["clock"] = {**results["clock"], "skew_seconds": None}
+    cut = sorted(k for k, v in results.items() if _skipped(v))
+    return _plain({"audit_domain": out["audit_domain"], "results": results, "cut": cut,
+                   "timed": sorted(scan["check_timings"]), "planned": sorted(prog.planned),
+                   "finished": sorted(prog.finished - set(cut))})
 
 
 SCENARIOS = [
@@ -146,34 +180,28 @@ SCENARIOS = [
 ]
 
 
-def test_same_results_on_both_engines():
+def test_same_results_as_the_old_pool():
+    with open(GOLDEN, encoding="utf-8") as f:
+        want = json.load(f)
     for sc in SCENARIOS:
-        old, r3, s3, p3 = _run(sc, "3")
-        new, r4, s4, p4 = _run(sc, "4")
         name = sc["name"]
-        check(s4.get("engine") == 4 and "engine" not in s3, f"{name}: the engines ran as asked")
-        check(old["audit_domain"] == new["audit_domain"], f"{name}: audit domain")
+        got, old = _record(sc), want[name]
+        check(got["audit_domain"] == old["audit_domain"], f"{name}: audit domain")
         # A check cut off by a deadline finishes in the background, whenever it does.
-        # On a busy machine a quick check can miss a 1-second deadline on one
-        # engine and not the other, so a key cut on either is left out; the
-        # checks made slow on purpose must be cut on both.
-        cut = {k for r in (r3, r4) for k, v in r.items()
-               if isinstance(v, dict) and str(v.get("error", "")).startswith("Skipped:")}
+        # On a busy machine a quick check can miss a 1-second deadline, so a key
+        # cut in either run is left out; the checks made slow on purpose must be cut.
+        cut = set(got["cut"]) | set(old["cut"])
         slow = {k.removeprefix("check_") for k, t in sc.get("sleep", {}).items() if t > sc.get("deadline", 99)}
         for k in sorted(slow):
-            check(all(str((r.get(k) or {}).get("error", "")).startswith("Skipped:") for r in (r3, r4)),
-                  f"{name}: {k} cut off on both engines")
-        for k in sorted((set(r3) | set(r4)) - cut):
-            a, b = r3.get(k), r4.get(k)
-            if k == "clock":            # measured against the time it ran
-                a, b = ({**x, "skew_seconds": None} if isinstance(x, dict) else x for x in (a, b))
+            check(k in got["cut"], f"{name}: {k} cut off by the deadline")
+        for k in sorted((set(got["results"]) | set(old["results"])) - cut):
+            a, b = old["results"].get(k), got["results"].get(k)
             if a != b:
-                check(False, f"{name}: {k}: {str(r3.get(k))[:160]} != {str(r4.get(k))[:160]}")
-        check(set(s3["check_timings"]) == set(s4["check_timings"]),
-              f"{name}: timed checks {sorted(set(s3['check_timings']) ^ set(s4['check_timings']))}")
-        check(p3.planned == p4.planned, f"{name}: waiting page told {sorted(p3.planned ^ p4.planned)}")
-        check(p3.finished - cut == p4.finished - cut,
-              f"{name}: waiting page done {sorted((p3.finished ^ p4.finished) - cut)}")
+                check(False, f"{name}: {k}: {str(a)[:160]} != {str(b)[:160]}")
+        for part in ("timed", "planned"):
+            check(got[part] == old[part], f"{name}: {part} {sorted(set(got[part]) ^ set(old[part]))}")
+        diff = (set(got["finished"]) ^ set(old["finished"])) - cut
+        check(not diff, f"{name}: waiting page done {sorted(diff)}")
 
 
 def test_follow_ups_start_early():
@@ -181,14 +209,14 @@ def test_follow_ups_start_early():
     sc = {"name": "early", "domain": "acme.com", "deep": True, "mx": {"acme.com": ["mx.acme.com"]},
           "sleep": {"check_gpc": 1.5}}
     t0 = time.monotonic()
-    _out, r, scan, _p = _run(sc, "4")
+    _out, r, scan, _p = _run(sc)
     took = time.monotonic() - t0
     check(r.get("page_signals", {}).get("fake") == "check_page_security_signals", "page analysis ran")
     check(took < 2.5, f"the follow-ups ran beside the slow check, not after it: {took:.1f}s")
 
 
 def run():
-    for fn in (test_same_results_on_both_engines, test_follow_ups_start_early):
+    for fn in (test_same_results_as_the_old_pool, test_follow_ups_start_early):
         before = len(_failures)
         fn()
         print(f"  {'ok  ' if len(_failures) == before else 'FAIL'} {fn.__name__}")
@@ -199,5 +227,13 @@ def run():
     return 0
 
 
+def write():
+    data = {sc["name"]: _record(sc) for sc in SCENARIOS}
+    with open(GOLDEN, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, sort_keys=True, ensure_ascii=False)
+        f.write("\n")
+    print(f"wrote {GOLDEN}")
+
+
 if __name__ == "__main__":
-    sys.exit(run())
+    sys.exit(write() if "--write" in sys.argv else run())

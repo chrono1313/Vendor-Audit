@@ -1,0 +1,4338 @@
+{
+ "deadlines": {
+  "audit_domain": "acme.com",
+  "cut": [
+   "gpc",
+   "script_domains"
+  ],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "acme.com",
+   "_deep_mode": true,
+   "_partial": true,
+   "_partial_reason": "1 of 35 checks did not complete within 1s: gpc. The host may be unreachable (packets dropped rather than refused). Checks that did not finish are not rated.",
+   "bimi": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "outcome": "no_redirect"
+   },
+   "change_password": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dane": {
+    "args": [
+     "acme.com",
+     "list"
+    ],
+    "fake": "check_dane"
+   },
+   "dangling_cname": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "error": "Skipped: audit deadline (1s) reached"
+   },
+   "hsts": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://acme.com/",
+    "start_url": "http://acme.com/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "address": "192.0.2.10",
+     "prefix": "192.0.2.0/24"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mta_sts_policy": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts_policy"
+   },
+   "mx": {
+    "entries": [
+     {
+      "host": "mx.acme.com",
+      "preference": 10
+     }
+    ]
+   },
+   "mx_weak_tls": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_mx_weak_tls"
+   },
+   "ns_health": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "page_signals": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>"
+    ],
+    "fake": "check_page_security_signals"
+   },
+   "private_addrs": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 5242880,
+    "body_looks_like_html": true,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "acme.com",
+    "first_hop_url": null,
+    "redirected": false
+   },
+   "script_domains": {
+    "error": "Skipped: post-pool deadline (3s) reached"
+   },
+   "security_txt": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "source_maps": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "https://acme.com/"
+    ],
+    "fake": "check_source_maps"
+   },
+   "spf": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_spf"
+   },
+   "starttls_mx": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_starttls_mx"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "acme.com",
+     "www.acme.com"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "unregistered_domains": {
+    "args": [
+     "dict",
+     "acme.com"
+    ],
+    "fake": "check_unregistered_domains"
+   },
+   "versioned_libs": {
+    "any_eol": true,
+    "libraries": [
+     {
+      "eol_last_release": "2016-05-20",
+      "eol_last_version": "1.12.4",
+      "eol_message": "1.x end of life; last release 1.12.4, 2016-05-20",
+      "eol_source": "https://endoflife.date/jquery",
+      "eol_status": "eol",
+      "library": "jquery",
+      "name": "jQuery",
+      "version": "1.12.4"
+     }
+    ],
+    "vulnerable": {
+     "libraries": [
+      {
+       "library": "jquery",
+       "version": "1.12.4",
+       "vulnerabilities": [
+        {
+         "cve": [],
+         "id": "11974",
+         "severity": "medium",
+         "summary": "parseHTML() executes scripts in event handlers",
+         "url": "http://research.insecurelabs.org/jquery/test/"
+        },
+        {
+         "cve": [
+          "CVE-2015-9251"
+         ],
+         "id": "GHSA-rmxg-73gg-4p98",
+         "severity": "medium",
+         "summary": "3rd party CORS request may execute",
+         "url": "http://blog.jquery.com/2016/01/08/jquery-2-2-and-1-12-released/"
+        },
+        {
+         "cve": [
+          "CVE-2019-11358"
+         ],
+         "id": "GHSA-6c3j-c64m-qhgq",
+         "severity": "medium",
+         "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution",
+         "url": "https://blog.jquery.com/2019/04/10/jquery-3-4-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11023"
+         ],
+         "id": "GHSA-jpcq-cgw6-v4j6",
+         "severity": "medium",
+         "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code.",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11022"
+         ],
+         "id": "GHSA-gxr4-xjj5-5px2",
+         "severity": "medium",
+         "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [],
+         "id": "162",
+         "severity": "low",
+         "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates",
+         "url": "https://github.com/jquery/jquery.com/issues/162"
+        }
+       ],
+       "worst": "medium"
+      }
+     ],
+     "worst": "medium"
+    }
+   },
+   "wildcard_dns": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ },
+ "deep": {
+  "audit_domain": "acme.example.com",
+  "cut": [],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "acme.example.com",
+   "_deep_mode": true,
+   "bimi": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "outcome": "no_redirect"
+   },
+   "change_password": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dane": {
+    "args": [
+     "acme.example.com",
+     "list"
+    ],
+    "fake": "check_dane"
+   },
+   "dangling_cname": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_gpc"
+   },
+   "hsts": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://acme.example.com/",
+    "start_url": "http://acme.example.com/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "address": "192.0.2.10",
+     "prefix": "192.0.2.0/24"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mta_sts_policy": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mta_sts_policy"
+   },
+   "mx": {
+    "entries": [
+     {
+      "host": "mx1.mailhost.com",
+      "preference": 10
+     }
+    ]
+   },
+   "mx_weak_tls": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_mx_weak_tls"
+   },
+   "ns_health": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "page_signals": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>"
+    ],
+    "fake": "check_page_security_signals"
+   },
+   "private_addrs": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 5242880,
+    "body_looks_like_html": true,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "acme.example.com",
+    "first_hop_url": null,
+    "redirected": false
+   },
+   "script_domains": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "acme.example.com"
+    ],
+    "fake": "check_script_domains"
+   },
+   "security_txt": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "source_maps": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "https://acme.example.com/"
+    ],
+    "fake": "check_source_maps"
+   },
+   "spf": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_spf"
+   },
+   "starttls_mx": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_starttls_mx"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "acme.example.com",
+     "www.acme.example.com"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "unregistered_domains": {
+    "args": [
+     "dict",
+     "acme.example.com"
+    ],
+    "fake": "check_unregistered_domains"
+   },
+   "versioned_libs": {
+    "any_eol": true,
+    "libraries": [
+     {
+      "eol_last_release": "2016-05-20",
+      "eol_last_version": "1.12.4",
+      "eol_message": "1.x end of life; last release 1.12.4, 2016-05-20",
+      "eol_source": "https://endoflife.date/jquery",
+      "eol_status": "eol",
+      "library": "jquery",
+      "name": "jQuery",
+      "version": "1.12.4"
+     }
+    ],
+    "vulnerable": {
+     "libraries": [
+      {
+       "library": "jquery",
+       "version": "1.12.4",
+       "vulnerabilities": [
+        {
+         "cve": [],
+         "id": "11974",
+         "severity": "medium",
+         "summary": "parseHTML() executes scripts in event handlers",
+         "url": "http://research.insecurelabs.org/jquery/test/"
+        },
+        {
+         "cve": [
+          "CVE-2015-9251"
+         ],
+         "id": "GHSA-rmxg-73gg-4p98",
+         "severity": "medium",
+         "summary": "3rd party CORS request may execute",
+         "url": "http://blog.jquery.com/2016/01/08/jquery-2-2-and-1-12-released/"
+        },
+        {
+         "cve": [
+          "CVE-2019-11358"
+         ],
+         "id": "GHSA-6c3j-c64m-qhgq",
+         "severity": "medium",
+         "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution",
+         "url": "https://blog.jquery.com/2019/04/10/jquery-3-4-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11023"
+         ],
+         "id": "GHSA-jpcq-cgw6-v4j6",
+         "severity": "medium",
+         "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code.",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11022"
+         ],
+         "id": "GHSA-gxr4-xjj5-5px2",
+         "severity": "medium",
+         "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [],
+         "id": "162",
+         "severity": "low",
+         "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates",
+         "url": "https://github.com/jquery/jquery.com/issues/162"
+        }
+       ],
+       "worst": "medium"
+      }
+     ],
+     "worst": "medium"
+    }
+   },
+   "wildcard_dns": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ },
+ "no mail": {
+  "audit_domain": "acme.example.com",
+  "cut": [],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "acme.example.com",
+   "_deep_mode": true,
+   "bimi": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "outcome": "no_redirect"
+   },
+   "change_password": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dangling_cname": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_gpc"
+   },
+   "hsts": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://acme.example.com/",
+    "start_url": "http://acme.example.com/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "address": "192.0.2.10",
+     "prefix": "192.0.2.0/24"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mx": {
+    "entries": []
+   },
+   "ns_health": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "page_signals": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>"
+    ],
+    "fake": "check_page_security_signals"
+   },
+   "private_addrs": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 5242880,
+    "body_looks_like_html": true,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "acme.example.com",
+    "first_hop_url": null,
+    "redirected": false
+   },
+   "script_domains": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "acme.example.com"
+    ],
+    "fake": "check_script_domains"
+   },
+   "security_txt": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "source_maps": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "https://acme.example.com/"
+    ],
+    "fake": "check_source_maps"
+   },
+   "spf": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_spf"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "acme.example.com",
+     "www.acme.example.com"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "unregistered_domains": {
+    "args": [
+     "dict",
+     "acme.example.com"
+    ],
+    "fake": "check_unregistered_domains"
+   },
+   "versioned_libs": {
+    "any_eol": true,
+    "libraries": [
+     {
+      "eol_last_release": "2016-05-20",
+      "eol_last_version": "1.12.4",
+      "eol_message": "1.x end of life; last release 1.12.4, 2016-05-20",
+      "eol_source": "https://endoflife.date/jquery",
+      "eol_status": "eol",
+      "library": "jquery",
+      "name": "jQuery",
+      "version": "1.12.4"
+     }
+    ],
+    "vulnerable": {
+     "libraries": [
+      {
+       "library": "jquery",
+       "version": "1.12.4",
+       "vulnerabilities": [
+        {
+         "cve": [],
+         "id": "11974",
+         "severity": "medium",
+         "summary": "parseHTML() executes scripts in event handlers",
+         "url": "http://research.insecurelabs.org/jquery/test/"
+        },
+        {
+         "cve": [
+          "CVE-2015-9251"
+         ],
+         "id": "GHSA-rmxg-73gg-4p98",
+         "severity": "medium",
+         "summary": "3rd party CORS request may execute",
+         "url": "http://blog.jquery.com/2016/01/08/jquery-2-2-and-1-12-released/"
+        },
+        {
+         "cve": [
+          "CVE-2019-11358"
+         ],
+         "id": "GHSA-6c3j-c64m-qhgq",
+         "severity": "medium",
+         "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution",
+         "url": "https://blog.jquery.com/2019/04/10/jquery-3-4-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11023"
+         ],
+         "id": "GHSA-jpcq-cgw6-v4j6",
+         "severity": "medium",
+         "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code.",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11022"
+         ],
+         "id": "GHSA-gxr4-xjj5-5px2",
+         "severity": "medium",
+         "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [],
+         "id": "162",
+         "severity": "low",
+         "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates",
+         "url": "https://github.com/jquery/jquery.com/issues/162"
+        }
+       ],
+       "worst": "medium"
+      }
+     ],
+     "worst": "medium"
+    }
+   },
+   "wildcard_dns": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ },
+ "nothing to audit": {
+  "audit_domain": "gone.acme.com",
+  "cut": [],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "private_addrs",
+   "redirect",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "private_addrs",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "gone.acme.com",
+   "_deep_mode": true,
+   "_no_web_note": "This domain has no A or AAAA record — there is no web server to audit. DNS-level checks were run; website checks (TLS, HTTP, security headers) were skipped as not applicable.",
+   "_unresolvable": true,
+   "bimi": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "outcome": "no_redirect"
+   },
+   "change_password": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dangling_cname": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_gpc"
+   },
+   "hsts": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://gone.acme.com/",
+    "start_url": "http://gone.acme.com/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "error": "no A record"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mx": {
+    "entries": []
+   },
+   "ns_health": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "private_addrs": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 5242880,
+    "body_looks_like_html": false,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "gone.acme.com",
+    "first_hop_url": null,
+    "redirected": false
+   },
+   "security_txt": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "spf": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_spf"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "gone.acme.com",
+     "www.gone.acme.com"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "wildcard_dns": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "private_addrs",
+   "redirect",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ },
+ "plain": {
+  "audit_domain": "acme.example.com",
+  "cut": [],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "private_addrs",
+   "redirect",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "private_addrs",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "acme.example.com",
+   "_deep_mode": false,
+   "bimi": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "outcome": "no_redirect"
+   },
+   "change_password": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dangling_cname": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_gpc"
+   },
+   "hsts": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://acme.example.com/",
+    "start_url": "http://acme.example.com/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "address": "192.0.2.10",
+     "prefix": "192.0.2.0/24"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mta_sts_policy": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_mta_sts_policy"
+   },
+   "mx": {
+    "entries": [
+     {
+      "host": "mx1.mailhost.com",
+      "preference": 10
+     }
+    ]
+   },
+   "ns_health": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "private_addrs": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 262144,
+    "body_looks_like_html": true,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "acme.example.com",
+    "first_hop_url": null,
+    "redirected": false
+   },
+   "security_txt": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "spf": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_spf"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "acme.example.com",
+     "www.acme.example.com"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "unregistered_domains": {
+    "args": [
+     "dict",
+     "acme.example.com"
+    ],
+    "fake": "check_unregistered_domains"
+   },
+   "versioned_libs": {
+    "any_eol": true,
+    "libraries": [
+     {
+      "eol_last_release": "2016-05-20",
+      "eol_last_version": "1.12.4",
+      "eol_message": "1.x end of life; last release 1.12.4, 2016-05-20",
+      "eol_source": "https://endoflife.date/jquery",
+      "eol_status": "eol",
+      "library": "jquery",
+      "name": "jQuery",
+      "version": "1.12.4"
+     }
+    ],
+    "vulnerable": {
+     "libraries": [
+      {
+       "library": "jquery",
+       "version": "1.12.4",
+       "vulnerabilities": [
+        {
+         "cve": [],
+         "id": "11974",
+         "severity": "medium",
+         "summary": "parseHTML() executes scripts in event handlers",
+         "url": "http://research.insecurelabs.org/jquery/test/"
+        },
+        {
+         "cve": [
+          "CVE-2015-9251"
+         ],
+         "id": "GHSA-rmxg-73gg-4p98",
+         "severity": "medium",
+         "summary": "3rd party CORS request may execute",
+         "url": "http://blog.jquery.com/2016/01/08/jquery-2-2-and-1-12-released/"
+        },
+        {
+         "cve": [
+          "CVE-2019-11358"
+         ],
+         "id": "GHSA-6c3j-c64m-qhgq",
+         "severity": "medium",
+         "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution",
+         "url": "https://blog.jquery.com/2019/04/10/jquery-3-4-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11023"
+         ],
+         "id": "GHSA-jpcq-cgw6-v4j6",
+         "severity": "medium",
+         "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code.",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11022"
+         ],
+         "id": "GHSA-gxr4-xjj5-5px2",
+         "severity": "medium",
+         "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [],
+         "id": "162",
+         "severity": "low",
+         "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates",
+         "url": "https://github.com/jquery/jquery.com/issues/162"
+        }
+       ],
+       "worst": "medium"
+      }
+     ],
+     "worst": "medium"
+    }
+   },
+   "wildcard_dns": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "private_addrs",
+   "redirect",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ },
+ "redirect, another domain": {
+  "audit_domain": "acme-corp.net",
+  "cut": [],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "redirect_target_dane",
+   "redirect_target_dkim",
+   "redirect_target_dmarc",
+   "redirect_target_infra_routing",
+   "redirect_target_mta_sts",
+   "redirect_target_mta_sts_policy",
+   "redirect_target_mx",
+   "redirect_target_ns_health",
+   "redirect_target_spf",
+   "redirect_target_starttls_mx",
+   "redirect_target_tls_rpt",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "redirect_target_dane",
+   "redirect_target_dkim",
+   "redirect_target_dmarc",
+   "redirect_target_infra_routing",
+   "redirect_target_mta_sts",
+   "redirect_target_mta_sts_policy",
+   "redirect_target_mx",
+   "redirect_target_ns_health",
+   "redirect_target_spf",
+   "redirect_target_starttls_mx",
+   "redirect_target_tls_rpt",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "acme-corp.net",
+   "_deep_mode": true,
+   "bimi": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "missing": [
+     "acme.com"
+    ],
+    "needed": [
+     "acme-corp.net",
+     "acme.com"
+    ],
+    "outcome": "missing_variant"
+   },
+   "change_password": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dane": {
+    "args": [
+     "acme.com",
+     "list"
+    ],
+    "fake": "check_dane"
+   },
+   "dangling_cname": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_gpc"
+   },
+   "hsts": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://acme-corp.net/",
+    "start_url": "http://acme-corp.net/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "address": "192.0.2.10",
+     "prefix": "192.0.2.0/24"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mta_sts_policy": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts_policy"
+   },
+   "mx": {
+    "entries": [
+     {
+      "host": "mx.acme.com",
+      "preference": 10
+     }
+    ]
+   },
+   "mx_weak_tls": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_mx_weak_tls"
+   },
+   "ns_health": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "page_signals": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>"
+    ],
+    "fake": "check_page_security_signals"
+   },
+   "private_addrs": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 5242880,
+    "body_looks_like_html": true,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "acme-corp.net",
+    "first_hop_url": "https://acme-corp.net/",
+    "redirected": true
+   },
+   "redirect_target_dane": {
+    "args": [
+     "acme-corp.net",
+     "list"
+    ],
+    "fake": "check_dane"
+   },
+   "redirect_target_dkim": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "redirect_target_dmarc": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_dmarc"
+   },
+   "redirect_target_infra_routing": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "redirect_target_mta_sts": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "redirect_target_mta_sts_policy": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_mta_sts_policy"
+   },
+   "redirect_target_mx": {
+    "entries": [
+     {
+      "host": "mx.acme-corp.net",
+      "preference": 10
+     }
+    ]
+   },
+   "redirect_target_ns_health": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_ns_health"
+   },
+   "redirect_target_spf": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_spf"
+   },
+   "redirect_target_starttls_mx": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_starttls_mx"
+   },
+   "redirect_target_tls_rpt": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "script_domains": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "acme-corp.net"
+    ],
+    "fake": "check_script_domains"
+   },
+   "security_txt": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "source_maps": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "https://acme-corp.net/"
+    ],
+    "fake": "check_source_maps"
+   },
+   "spf": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_spf"
+   },
+   "starttls_mx": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_starttls_mx"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "acme-corp.net",
+     "www.acme-corp.net"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "acme-corp.net"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "unregistered_domains": {
+    "args": [
+     "dict",
+     "acme.com"
+    ],
+    "fake": "check_unregistered_domains"
+   },
+   "versioned_libs": {
+    "any_eol": true,
+    "libraries": [
+     {
+      "eol_last_release": "2016-05-20",
+      "eol_last_version": "1.12.4",
+      "eol_message": "1.x end of life; last release 1.12.4, 2016-05-20",
+      "eol_source": "https://endoflife.date/jquery",
+      "eol_status": "eol",
+      "library": "jquery",
+      "name": "jQuery",
+      "version": "1.12.4"
+     }
+    ],
+    "vulnerable": {
+     "libraries": [
+      {
+       "library": "jquery",
+       "version": "1.12.4",
+       "vulnerabilities": [
+        {
+         "cve": [],
+         "id": "11974",
+         "severity": "medium",
+         "summary": "parseHTML() executes scripts in event handlers",
+         "url": "http://research.insecurelabs.org/jquery/test/"
+        },
+        {
+         "cve": [
+          "CVE-2015-9251"
+         ],
+         "id": "GHSA-rmxg-73gg-4p98",
+         "severity": "medium",
+         "summary": "3rd party CORS request may execute",
+         "url": "http://blog.jquery.com/2016/01/08/jquery-2-2-and-1-12-released/"
+        },
+        {
+         "cve": [
+          "CVE-2019-11358"
+         ],
+         "id": "GHSA-6c3j-c64m-qhgq",
+         "severity": "medium",
+         "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution",
+         "url": "https://blog.jquery.com/2019/04/10/jquery-3-4-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11023"
+         ],
+         "id": "GHSA-jpcq-cgw6-v4j6",
+         "severity": "medium",
+         "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code.",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11022"
+         ],
+         "id": "GHSA-gxr4-xjj5-5px2",
+         "severity": "medium",
+         "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [],
+         "id": "162",
+         "severity": "low",
+         "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates",
+         "url": "https://github.com/jquery/jquery.com/issues/162"
+        }
+       ],
+       "worst": "medium"
+      }
+     ],
+     "worst": "medium"
+    }
+   },
+   "wildcard_dns": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "redirect_target_dane",
+   "redirect_target_dkim",
+   "redirect_target_dmarc",
+   "redirect_target_infra_routing",
+   "redirect_target_mta_sts",
+   "redirect_target_mta_sts_policy",
+   "redirect_target_mx",
+   "redirect_target_ns_health",
+   "redirect_target_spf",
+   "redirect_target_starttls_mx",
+   "redirect_target_tls_rpt",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ },
+ "redirect, same domain": {
+  "audit_domain": "www.acme.com",
+  "cut": [],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "redirect_target_dkim",
+   "redirect_target_dmarc",
+   "redirect_target_mta_sts",
+   "redirect_target_mx",
+   "redirect_target_spf",
+   "redirect_target_tls_rpt",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "page_signals",
+   "private_addrs",
+   "redirect_target_dkim",
+   "redirect_target_dmarc",
+   "redirect_target_mta_sts",
+   "redirect_target_mx",
+   "redirect_target_spf",
+   "redirect_target_tls_rpt",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "www.acme.com",
+   "_deep_mode": true,
+   "bimi": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "missing": [
+     "acme.com"
+    ],
+    "needed": [
+     "acme.com",
+     "www.acme.com"
+    ],
+    "outcome": "missing_variant"
+   },
+   "change_password": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dane": {
+    "args": [
+     "acme.com",
+     "list"
+    ],
+    "fake": "check_dane"
+   },
+   "dangling_cname": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_gpc"
+   },
+   "hsts": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://www.acme.com/",
+    "start_url": "http://www.acme.com/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "address": "192.0.2.10",
+     "prefix": "192.0.2.0/24"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mta_sts_policy": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts_policy"
+   },
+   "mx": {
+    "entries": [
+     {
+      "host": "mx.acme.com",
+      "preference": 10
+     }
+    ]
+   },
+   "mx_weak_tls": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_mx_weak_tls"
+   },
+   "ns_health": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "page_signals": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>"
+    ],
+    "fake": "check_page_security_signals"
+   },
+   "private_addrs": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 5242880,
+    "body_looks_like_html": true,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "www.acme.com",
+    "first_hop_url": "https://www.acme.com/",
+    "redirected": true
+   },
+   "redirect_target_dkim": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "redirect_target_dmarc": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "redirect_target_mta_sts": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "redirect_target_mx": {
+    "entries": []
+   },
+   "redirect_target_spf": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_spf"
+   },
+   "redirect_target_tls_rpt": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "script_domains": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "www.acme.com"
+    ],
+    "fake": "check_script_domains"
+   },
+   "security_txt": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "source_maps": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
+     "https://www.acme.com/"
+    ],
+    "fake": "check_source_maps"
+   },
+   "spf": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_spf"
+   },
+   "starttls_mx": {
+    "args": [
+     "list"
+    ],
+    "fake": "check_starttls_mx"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "www.acme.com",
+     "www.www.acme.com"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "unregistered_domains": {
+    "args": [
+     "dict",
+     "acme.com"
+    ],
+    "fake": "check_unregistered_domains"
+   },
+   "versioned_libs": {
+    "any_eol": true,
+    "libraries": [
+     {
+      "eol_last_release": "2016-05-20",
+      "eol_last_version": "1.12.4",
+      "eol_message": "1.x end of life; last release 1.12.4, 2016-05-20",
+      "eol_source": "https://endoflife.date/jquery",
+      "eol_status": "eol",
+      "library": "jquery",
+      "name": "jQuery",
+      "version": "1.12.4"
+     }
+    ],
+    "vulnerable": {
+     "libraries": [
+      {
+       "library": "jquery",
+       "version": "1.12.4",
+       "vulnerabilities": [
+        {
+         "cve": [],
+         "id": "11974",
+         "severity": "medium",
+         "summary": "parseHTML() executes scripts in event handlers",
+         "url": "http://research.insecurelabs.org/jquery/test/"
+        },
+        {
+         "cve": [
+          "CVE-2015-9251"
+         ],
+         "id": "GHSA-rmxg-73gg-4p98",
+         "severity": "medium",
+         "summary": "3rd party CORS request may execute",
+         "url": "http://blog.jquery.com/2016/01/08/jquery-2-2-and-1-12-released/"
+        },
+        {
+         "cve": [
+          "CVE-2019-11358"
+         ],
+         "id": "GHSA-6c3j-c64m-qhgq",
+         "severity": "medium",
+         "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution",
+         "url": "https://blog.jquery.com/2019/04/10/jquery-3-4-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11023"
+         ],
+         "id": "GHSA-jpcq-cgw6-v4j6",
+         "severity": "medium",
+         "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code.",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11022"
+         ],
+         "id": "GHSA-gxr4-xjj5-5px2",
+         "severity": "medium",
+         "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [],
+         "id": "162",
+         "severity": "low",
+         "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates",
+         "url": "https://github.com/jquery/jquery.com/issues/162"
+        }
+       ],
+       "worst": "medium"
+      }
+     ],
+     "worst": "medium"
+    }
+   },
+   "wildcard_dns": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dane",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "mx_weak_tls",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "page_signals",
+   "private_addrs",
+   "redirect",
+   "redirect_target_dkim",
+   "redirect_target_dmarc",
+   "redirect_target_mta_sts",
+   "redirect_target_mx",
+   "redirect_target_spf",
+   "redirect_target_tls_rpt",
+   "script_domains",
+   "security_txt",
+   "server_header",
+   "source_maps",
+   "spf",
+   "starttls_mx",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ },
+ "www only": {
+  "audit_domain": "www.acme.com",
+  "cut": [],
+  "finished": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "private_addrs",
+   "redirect",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "planned": [
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "private_addrs",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ],
+  "results": {
+   "_audit_domain": "www.acme.com",
+   "_deep_mode": false,
+   "bimi": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_bimi"
+   },
+   "caa": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_caa"
+   },
+   "cert_variant": {
+    "missing": [
+     "acme.com"
+    ],
+    "needed": [
+     "acme.com",
+     "www.acme.com"
+    ],
+    "outcome": "missing_variant"
+   },
+   "change_password": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_change_password"
+   },
+   "clock": {
+    "outcome": "in_sync",
+    "server_time": "2026-12-12 00:00:00 UTC",
+    "skew_seconds": null
+   },
+   "connection_reliability": {
+    "dropped": 0,
+    "failed": [],
+    "failed_by_label": [],
+    "hosts": [],
+    "requests": 0,
+    "status": "unreachable"
+   },
+   "cors": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_cors"
+   },
+   "csp_analysis": {
+    "base_uri_outcome": "missing",
+    "directives": {
+     "default-src": [
+      "'self'"
+     ],
+     "script-src": [
+      "'self'",
+      "'unsafe-inline'"
+     ]
+    },
+    "enforcement_outcome": "enforced",
+    "findings": [
+     [
+      "high",
+      "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"
+     ],
+     [
+      "medium",
+      "CSP missing base-uri — <base> tag injection can hijack relative URLs"
+     ]
+    ],
+    "form_action_outcome": "missing",
+    "frame_ancestors_outcome": "missing",
+    "object_src_outcome": "none_or_self",
+    "present": true,
+    "script_src_outcome": "unsafe_inline",
+    "trusted_types_outcome": "missing"
+   },
+   "dangling_cname": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dangling_cname"
+   },
+   "dkim": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dkim_common"
+   },
+   "dmarc": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_dmarc"
+   },
+   "dnssec": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_dnssec"
+   },
+   "error_page": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_error_page"
+   },
+   "gpc": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_gpc"
+   },
+   "hsts": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_hsts"
+   },
+   "http_redirect": {
+    "final_url": "https://www.acme.com/",
+    "start_url": "http://www.acme.com/",
+    "status": "https_only"
+   },
+   "http_redirect_other": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_http_redirect_other"
+   },
+   "http_version": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_http_version"
+   },
+   "https_rr": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_https_rr"
+   },
+   "infra_routing": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_infra_routing"
+   },
+   "ip_routing": {
+    "v4": {
+     "address": "192.0.2.10",
+     "prefix": "192.0.2.0/24"
+    },
+    "v6": {
+     "error": "no AAAA record"
+    }
+   },
+   "mail_srv": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mail_srv"
+   },
+   "mta_sts": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts"
+   },
+   "mta_sts_policy": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_mta_sts_policy"
+   },
+   "mx": {
+    "entries": [
+     {
+      "host": "mx.acme.com",
+      "preference": 10
+     }
+    ]
+   },
+   "ns_health": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_ns_health"
+   },
+   "ns_soa": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_ns_soa"
+   },
+   "os_eol": {
+    "any_eol": true,
+    "os_findings": [
+     {
+      "eol_last_release": "2020-11-30",
+      "eol_message": "CentOS Linux 6 — 6.x end of life since 2020-11-30",
+      "eol_source": "https://endoflife.date/centos",
+      "eol_status": "eol",
+      "name": "CentOS Linux",
+      "notes": [
+       "Release inferred from the Apache 2.2.15 package version"
+      ],
+      "os": "centos",
+      "source": "server_header",
+      "version": "6"
+     }
+    ],
+    "tls_old_stack": false,
+    "tls_signals": []
+   },
+   "private_addrs": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_private_addresses"
+   },
+   "redirect": {
+    "body_cap_used": 262144,
+    "body_looks_like_html": true,
+    "body_truncated": false,
+    "elapsed_ms": 40.0,
+    "final": "www.acme.com",
+    "first_hop_url": null,
+    "redirected": false,
+    "www_fallback": true,
+    "www_fallback_host": "www.acme.com"
+   },
+   "security_txt": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_security_txt"
+   },
+   "server_header": {
+    "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "date": "Sat, 12 Dec 2026 00:00:00 GMT",
+    "server": "Apache/2.2.15 (CentOS)",
+    "x_powered_by": "PHP/5.4.16"
+   },
+   "spf": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_spf"
+   },
+   "tech_eol": {
+    "any_eol": true,
+    "techs": [
+     {
+      "eol_last_release": "2017-07-11",
+      "eol_last_version": "2.2.34",
+      "eol_message": "2.2 end of life since 2017-07-11",
+      "eol_source": "https://endoflife.date/apache-http-server",
+      "eol_status": "eol",
+      "name": "Apache HTTP Server",
+      "source": "server_header",
+      "tech": "apache",
+      "version": "2.2.15"
+     },
+     {
+      "eol_last_release": "2015-09-14",
+      "eol_last_version": "5.4.45",
+      "eol_message": "5.4 end of life since 2015-09-14",
+      "eol_source": "https://endoflife.date/php",
+      "eol_status": "eol",
+      "name": "PHP",
+      "source": "x_powered_by",
+      "tech": "php",
+      "version": "5.4.16"
+     }
+    ]
+   },
+   "tls": {
+    "cert_san_names": [
+     "www.acme.com",
+     "www.www.acme.com"
+    ],
+    "version": "TLSv1.3"
+   },
+   "tls_legacy": {
+    "args": [
+     "www.acme.com"
+    ],
+    "fake": "check_tls_legacy"
+   },
+   "tls_rpt": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_tls_rpt"
+   },
+   "unregistered_domains": {
+    "args": [
+     "dict",
+     "acme.com"
+    ],
+    "fake": "check_unregistered_domains"
+   },
+   "versioned_libs": {
+    "any_eol": true,
+    "libraries": [
+     {
+      "eol_last_release": "2016-05-20",
+      "eol_last_version": "1.12.4",
+      "eol_message": "1.x end of life; last release 1.12.4, 2016-05-20",
+      "eol_source": "https://endoflife.date/jquery",
+      "eol_status": "eol",
+      "library": "jquery",
+      "name": "jQuery",
+      "version": "1.12.4"
+     }
+    ],
+    "vulnerable": {
+     "libraries": [
+      {
+       "library": "jquery",
+       "version": "1.12.4",
+       "vulnerabilities": [
+        {
+         "cve": [],
+         "id": "11974",
+         "severity": "medium",
+         "summary": "parseHTML() executes scripts in event handlers",
+         "url": "http://research.insecurelabs.org/jquery/test/"
+        },
+        {
+         "cve": [
+          "CVE-2015-9251"
+         ],
+         "id": "GHSA-rmxg-73gg-4p98",
+         "severity": "medium",
+         "summary": "3rd party CORS request may execute",
+         "url": "http://blog.jquery.com/2016/01/08/jquery-2-2-and-1-12-released/"
+        },
+        {
+         "cve": [
+          "CVE-2019-11358"
+         ],
+         "id": "GHSA-6c3j-c64m-qhgq",
+         "severity": "medium",
+         "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution",
+         "url": "https://blog.jquery.com/2019/04/10/jquery-3-4-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11023"
+         ],
+         "id": "GHSA-jpcq-cgw6-v4j6",
+         "severity": "medium",
+         "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code.",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [
+          "CVE-2020-11022"
+         ],
+         "id": "GHSA-gxr4-xjj5-5px2",
+         "severity": "medium",
+         "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS",
+         "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/"
+        },
+        {
+         "cve": [],
+         "id": "162",
+         "severity": "low",
+         "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates",
+         "url": "https://github.com/jquery/jquery.com/issues/162"
+        }
+       ],
+       "worst": "medium"
+      }
+     ],
+     "worst": "medium"
+    }
+   },
+   "wildcard_dns": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_wildcard_dns"
+   },
+   "www_apex_unified": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_www_apex_unification"
+   }
+  },
+  "timed": [
+   "_pool_wall",
+   "bimi",
+   "caa",
+   "change_password",
+   "cors",
+   "dangling_cname",
+   "dkim",
+   "dmarc",
+   "dnssec",
+   "error_page",
+   "gpc",
+   "hsts",
+   "http_redirect",
+   "http_redirect_other",
+   "http_version",
+   "https_rr",
+   "infra_routing",
+   "ip_routing",
+   "mail_srv",
+   "mta_sts",
+   "mta_sts_policy",
+   "mx",
+   "ns_health",
+   "ns_soa",
+   "os_eol",
+   "private_addrs",
+   "redirect",
+   "security_txt",
+   "server_header",
+   "spf",
+   "tech_eol",
+   "tls",
+   "tls_legacy",
+   "tls_rpt",
+   "unregistered_domains",
+   "versioned_libs",
+   "wildcard_dns",
+   "www_apex_unified"
+  ]
+ }
+}
