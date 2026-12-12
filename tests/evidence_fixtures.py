@@ -51,6 +51,12 @@ def _merge_mx(host, **fields):
     return f
 
 
+def _cookie(name, **fields):
+    """3.5.96: one cookie as check_server_header reports it."""
+    return {"name": name, "secure": True, "httponly": True, "samesite": "Lax", "path": "/",
+            "domain": None, "infra": False, "issues": [], **fields}
+
+
 def _all(*fns):
     def f(r):
         for fn in fns:
@@ -227,11 +233,11 @@ FIXTURES = {
     ("Character encoding", "not_utf8"): _merge("server_header", status_code=200, content_type="text/html",
                                                charset="iso-8859-1", charset_source="header"),
     **{(f"Cookie {k}", o): _merge("server_header", cookies=[ck]) for k, o, ck in (
-        ("Secure", "some_insecure", {"name": "sid", "secure": False, "httponly": True, "samesite": "Lax"}),
-        ("HttpOnly", "some_not", {"name": "sid", "secure": True, "httponly": False, "samesite": "Lax"}),
-        ("SameSite", "none_with_secure", {"name": "sid", "secure": True, "httponly": True, "samesite": "None"}))},
+        ("Secure", "some_insecure", _cookie("sid", secure=False, issues=["missing_secure"])),
+        ("HttpOnly", "some_not", _cookie("sid", httponly=False, issues=["missing_httponly"])),
+        ("SameSite", "none_with_secure", _cookie("sid", samesite="None")))},
     ("Cookie name prefixes", "invalid_prefix"): _merge("server_header", cookies=[
-        {"name": "__Host-sid", "secure": True, "httponly": True, "samesite": "Lax", "path": "/app"}]),
+        _cookie("__Host-sid", path="/app", issues=["invalid_host_prefix"])]),
     ("Cross-Origin-Opener-Policy", "same_origin"): _merge("server_header", coop="same-origin"),
     ("Cross-Origin-Opener-Policy", "same_origin_allow_popups"): _merge("server_header", coop="same-origin-allow-popups"),
     ("Cross-Origin-Resource-Policy", "cross_origin"): _merge("server_header", corp="cross-origin"),
@@ -248,7 +254,7 @@ FIXTURES = {
            ("default_no_version", 404, "https://sample-vendor.example/va-probe-1", "nginx", None, "nginx", None),
            ("spa_or_2xx", 200, "https://sample-vendor.example/va-probe-1", None, None, None, None),
            ("error", None, "https://sample-vendor.example/va-probe-1", None, None, None, "timed out"))},
-    ("Link names", "all"): _set(("page_signals", "a11y", "empty_links"), []),
+    ("Link names", "all"): _set(("page_signals", "a11y", "empty_links"), 0),
     ("Frame titles", "all"): _all(_set(("page_signals", "a11y", "iframes_shown"), 1),
                                   _set(("page_signals", "a11y", "iframes_untitled"), [])),
     ("Mixed content (in-page)", "passive_only"): _merge("page_signals", mixed_outcome="passive_only",
@@ -272,8 +278,9 @@ FIXTURES = {
                                                           missing_side="apex", apex_host="sample-vendor.example",
                                                           www_host="www.sample-vendor.example"),
     **{("Known-vulnerable libraries", w): _set(("versioned_libs", "vulnerable"), {
-        "worst": w, "libraries": [{"library": "jquery", "name": "jQuery", "version": "1.12.4", "severity": w,
-                                   "cves": ["CVE-2020-11022"], "fixed_in": "3.5.0"}]})
+        "worst": w, "libraries": [{"library": "jquery", "name": "jQuery", "version": "1.12.4", "worst": w,
+                                   "vulnerabilities": [{"severity": w, "cve": ["CVE-2020-11022"],
+                                                        "summary": "XSS in htmlPrefilter"}]}]})
        for w in ("high", "low")},
     **{("SSL Labs grade", g): _set(("ssl_labs",), {"worst_grade": g, "grades": [g], "findings": [],
                                                    "criteria_version": "2009q"})

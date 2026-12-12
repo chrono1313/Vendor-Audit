@@ -1,0 +1,153 @@
+# Vendor Audit architecture
+
+How the code is put together today (3.5), where it is going (4.0), and how
+to prove a change didn't alter what an audit finds. The 4.0 plan itself,
+with its reasons and decisions, is kept outside the repo; this file records
+what a working session needs.
+
+## How an audit runs (3.5)
+
+1. **Input.** The command line (`cli.py`) or the web service (`web/app.py`)
+   takes a domain. The web service checks it first (`web/validate.py`) and
+   guards every connection an audit makes (`netguard.py`).
+2. **Collectors.** `audit.run_audit()` follows the domain's redirect, then
+   runs about 46 jobs on a thread pool. Each job calls a `check_*` function
+   in `audit_checks.py` and stores what it returns under a key of one
+   results dict (`results["spf"]`, `results["tls"]`, …). Keys that start
+   with `_` are internal (`_scan`, `_audit_domain`, `_deep_mode`,
+   `_partial`, `_no_web_note`). `tls_hello.py` builds the TLS hellos that
+   Python's `ssl` module can't send.
+3. **Rating.** `audit_checks.assess_results(results)` turns the results
+   into findings: label, outcome, severity, text, category. Severities and
+   texts come from `rubric.json` (`findings[label][outcome] = [severity, text]`).
+4. **Presentation.** Every output reads the results dict and the findings:
+   - `audit_records.py`: per check, its topic, standard, what/why/fix texts,
+     outcome texts and evidence rows (`evidence_for`).
+   - `audit_txt_report.py`: the Markdown report, its status lines, ranks and
+     topic texts.
+   - `web/render_html.py`: the results page. `web/learn.py`: the learn pages.
+   - `audit_render.py`: terminal output and the CSV row.
+   - `compare.py`: the difference between two `--json` audits.
+   - `progress.py`: the waiting page's live progress.
+
+Adding a check today touches `rubric.json`, the rating code, `audit_records.py`,
+`audit_txt_report.py` (report line and rank), `DEEP_ONLY_CHECKS` if it is
+deep-only, the example report (`web/example.py`), a test case in
+`tests/evidence_fixtures.py`, and the README counts.
+
+## Where 4.0 is going
+
+The plan keeps every check, rating, text and page as they are, and changes
+how they are defined and run:
+
+- **One declaration per check** in a `checks/` package, one module per
+  category: the data it reads, its outcomes with severities and texts, its
+  explanation, how it rates, and its evidence and report line.
+  `rubric.json`, ranks, the deep-only list and the README counts are
+  generated from the declarations.
+- **Declared collectors on one scheduler.** Each collector states what it
+  needs, its time budget, its scan mode and whether it also runs on a
+  redirect target. Shared inputs (the page, its headers, the CSP, the
+  certificate chain) are parsed once.
+- **Typed results** (standard-library dataclasses) with a schema number.
+  4.0 doesn't read 3.x result files.
+- **One Report object** that every output reads; nothing downstream
+  re-derives a rating.
+
+The migration ships in phases, each a normal release. Within a phase, code
+is moved or changed, never both in one step, and old code is deleted only
+after the parity harness shows no differences.
+
+## Proving nothing changed: the parity harness
+
+`tools/parity.py` records what one version of the code produces for a set
+of inputs, and diffs two such records field by field. For each input it
+records:
+
+| Field | What |
+|---|---|
+| `findings` | label, outcome, severity, text — in order |
+| `evidence` | each finding's evidence rows |
+| `summary` | severity counts, verdict, pass rate, the page headline |
+| `csv` | the CSV row |
+| `md` | the Markdown report, line by line |
+| `html` | the results page body, one tag per line |
+
+Every input is rendered with the clock stopped (`frozen_clock`): test cases
+at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that
+depend on the date (end of life, certificate expiry, Chrome's P-256 date)
+and dates in reports then don't drift. The version number is replaced by
+`<version>`, so a version bump alone isn't a difference.
+
+`outputs()` in `tools/parity.py` is the only place the harness calls into
+Vendor Audit. When 4.0 moves an entry point, that function learns the new
+one and the snapshot keeps its shape, so old and new snapshots still diff.
+
+### Inputs
+
+- **Test cases.** The example results (`web/example.py`) and each entry in
+  `tests/evidence_fixtures.py` applied on top of them: one per rated
+  outcome, about 330.
+- **The corpus.** Stored real audits, made on the server:
+
+      mkdir -p ~/va-corpus/json && cd ~/va-corpus
+      # domains.txt: one domain per line
+      /opt/vendor-audit/.venv/bin/vendor-audit --version > version.txt
+      xargs -P 4 -I{} sh -c "/opt/vendor-audit/.venv/bin/vendor-audit {} --deep --json \
+          > json/{}.json 2> json/{}.err" < domains.txt
+
+  `--json` drops the results' internal keys. The harness puts back the
+  ones it can (`_scan`, `_deep_mode`, `_audit_domain`). `_partial` and
+  `_no_web_note` are lost, so those paths are covered by the test cases
+  only. **The corpus holds real vendor data. Keep it, and every snapshot
+  made from it, out of the repo.**
+
+### Commands
+
+    # This checkout against another version, test cases and corpus:
+    python3 tools/parity.py compare --base-ref origin/main --corpus ~/va-corpus
+
+    # Two steps, keeping the snapshots (gzip JSON, ~16 MB for 158 audits):
+    python3 tools/parity.py snapshot --src /path/to/old/src --corpus ~/va-corpus --out /tmp/old.json.gz
+    python3 tools/parity.py snapshot --corpus ~/va-corpus --out /tmp/new.json.gz
+    python3 tools/parity.py diff /tmp/old.json.gz /tmp/new.json.gz
+
+    # Audit and collector times recorded in a corpus:
+    python3 tools/parity.py timing --corpus ~/va-corpus
+
+`compare` and `diff` exit 1 when anything differs and print each differing
+input's changes. Compare snapshots made with the same Python version:
+Python 3.12 adds floats more exactly than 3.11, which moves a bar on the
+results page by 0.01 in rare cases.
+
+### Golden files
+
+`tests/golden/` keeps the test cases' outputs in the repo, so every test
+run checks them (`tests/test_golden.py`). `base.json` holds the example's
+outputs. `cases.jsonl` holds each test case as its differences from the
+example, plus a digest of its results page. A wording or severity change
+shows in the git diff of these files as the lines it changes.
+
+When a change is meant to alter output:
+
+    python3 tools/parity.py golden --write
+
+then review the diff of `tests/golden/` before committing. The golden files
+use only `sample-vendor.example` test data.
+
+## Baselines
+
+**Corpus.** 158 domains, audited with 3.5.94 on 2026-12-12 (`--deep`,
+four at a time). All 158 rate the same when re-rated from their stored
+results.
+
+**Timing**, from the same corpus. The audits ran four at a time and shared
+the nameserver and routing caches, so treat these as a rough guide:
+
+| | Median | 90th percentile | Slowest |
+|---|---|---|---|
+| Whole audit | 2.5 s | 8.3 s | 20.7 s |
+
+Before phase 3 (the scheduler), record a proper baseline on the server with
+`tools/time_audits.py`, which runs audits one at a time the way the web
+service does, and compare the new scheduler against it.

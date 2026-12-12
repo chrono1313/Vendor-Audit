@@ -1,0 +1,4100 @@
+{
+ "findings": [
+  [
+   "SPF policy",
+   "softfail",
+   "pass",
+   "SPF ends in ~all, and DMARC at quarantine or reject blocks email that pretends to be from you"
+  ],
+  [
+   "SPF lookup count",
+   "within_limit",
+   "pass",
+   "SPF lookup count within limit"
+  ],
+  [
+   "SPF single record",
+   "single",
+   "pass",
+   "One SPF record published"
+  ],
+  [
+   "SPF mechanisms",
+   "clean",
+   "pass",
+   "Every SPF lookup returns an answer, and the record doesn't use ptr"
+  ],
+  [
+   "SPF address ranges",
+   "narrow",
+   "pass",
+   "SPF authorizes no very wide address ranges"
+  ],
+  [
+   "SPF record size",
+   "fits",
+   "pass",
+   "Your SPF answer fits in one DNS packet"
+  ],
+  [
+   "SPF syntax",
+   "valid",
+   "pass",
+   "Every term in your SPF record is valid"
+  ],
+  [
+   "DMARC policy",
+   "quarantine",
+   "low",
+   "DMARC sends email that pretends to be from you to spam instead of rejecting it (p=quarantine)"
+  ],
+  [
+   "DMARC pct",
+   "absent",
+   "pass",
+   "DMARC doesn't use the obsolete pct= tag, so your policy applies to all email that fails DMARC"
+  ],
+  [
+   "DMARC testing mode",
+   "off",
+   "pass",
+   "DMARC isn't in testing mode (t=y), so email systems apply your policy as published"
+  ],
+  [
+   "DMARC sp",
+   "none",
+   "high",
+   "DMARC doesn't protect your subdomains (sp=none) — email that pretends to come from invoices.yourdomain.com or any other subdomain is still delivered"
+  ],
+  [
+   "DMARC rua reporting",
+   "present",
+   "pass",
+   "You get DMARC reports on who sends email in your name (rua=)"
+  ],
+  [
+   "DMARC tags",
+   "valid",
+   "pass",
+   "Every DMARC tag is valid"
+  ],
+  [
+   "DMARC alignment",
+   "relaxed",
+   "info",
+   "Relaxed alignment, the default — email authenticated for any of your subdomains passes DMARC for your domain"
+  ],
+  [
+   "DMARC single record",
+   "single",
+   "pass",
+   "One DMARC record published"
+  ],
+  [
+   "MX targets not CNAMEs",
+   "clean",
+   "pass",
+   "No MX record points to a CNAME"
+  ],
+  [
+   "MX targets are hostnames",
+   "clean",
+   "pass",
+   "Every MX record names a host, not an IP address"
+  ],
+  [
+   "MX hosts resolve",
+   "all",
+   "pass",
+   "Every MX host has an address"
+  ],
+  [
+   "MX reverse DNS",
+   "all_present",
+   "pass",
+   "Every mail server address has reverse DNS (a PTR record)"
+  ],
+  [
+   "MX reverse DNS matches",
+   "all_confirmed",
+   "pass",
+   "Every mail server's reverse DNS name leads back to its address"
+  ],
+  [
+   "Unregistered domains in records",
+   "none",
+   "pass",
+   "Every domain your SPF record and report addresses name exists"
+  ],
+  [
+   "IPv6",
+   "routed",
+   "pass",
+   "Your website has an IPv6 address, and it's routed"
+  ],
+  [
+   "HTTPS DNS record",
+   "missing",
+   "info",
+   "No HTTPS DNS record (optional) — browsers learn your site's HTTPS and HTTP/3 support only after connecting"
+  ],
+  [
+   "IPv4 RPKI",
+   "valid",
+   "pass",
+   "Your website's IPv4 (legacy IP) route is RPKI-valid"
+  ],
+  [
+   "IPv4 IRR/RIS",
+   "in_ris",
+   "pass",
+   "Your website's IPv4 (legacy IP) route is seen in global routing, announced by the network that holds it (RIPE RIS)"
+  ],
+  [
+   "IPv6 RPKI",
+   "not-found",
+   "medium",
+   "Your website's IPv6 route has no RPKI ROA — networks can't tell a hijacked route from the real one, so visitors could be sent elsewhere"
+  ],
+  [
+   "IPv6 IRR/RIS",
+   "in_ris",
+   "pass",
+   "Your website's IPv6 route is seen in global routing, announced by the network that holds it (RIPE RIS)"
+  ],
+  [
+   "ROA maxLength",
+   "minimal",
+   "pass",
+   "Your website's route authorization (ROA) covers only the prefix announced"
+  ],
+  [
+   "DNSSEC",
+   "not_enabled",
+   "medium",
+   "DNSSEC is off (no DNSKEY published) — forged DNS answers for your domain can't be detected"
+  ],
+  [
+   "TLS connection",
+   "ok",
+   "pass",
+   "HTTPS connection works, with a valid certificate"
+  ],
+  [
+   "TLS 1.3",
+   "negotiated",
+   "pass",
+   "TLS 1.3 negotiated"
+  ],
+  [
+   "Legacy TLS disabled",
+   "disabled",
+   "pass",
+   "TLS 1.0 and 1.1 refused"
+  ],
+  [
+   "Forward secrecy",
+   "required",
+   "pass",
+   "Forward secrecy required for every connection"
+  ],
+  [
+   "Obsolete ciphers",
+   "refused",
+   "pass",
+   "RC4 and 3DES cipher suites refused"
+  ],
+  [
+   "TLS 1.2 CBC ciphers",
+   "cbc",
+   "low",
+   "Your site accepts CBC cipher suites — open to padding-oracle attacks; RFC 9325 §4.2 says not to use them without encrypt-then-MAC"
+  ],
+  [
+   "Post-quantum key exchange",
+   "not_offered_x25519",
+   "low",
+   "No post-quantum key exchange, and your server picks X25519 over P-384 — the NSA's December 2026 advisory leaves X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available"
+  ],
+  [
+   "Secure renegotiation",
+   "secure",
+   "pass",
+   "Your server supports secure renegotiation in TLS 1.2"
+  ],
+  [
+   "Certificate key size",
+   "p256",
+   "low",
+   "Your certificate key uses P-256, which has a newly reported weakness — request a P-384 or RSA 3072-bit key at your next renewal"
+  ],
+  [
+   "Certificate signature",
+   "strong",
+   "pass",
+   "Certificate signature uses a current hash (not SHA-1 or MD5)"
+  ],
+  [
+   "Certificate CA key",
+   "ok",
+   "pass",
+   "No certificate authority in your chain uses a P-256 key"
+  ],
+  [
+   "Certificate trusted by Chrome",
+   "trusted",
+   "pass",
+   "Your certificate chains to a root Chrome trusts for it"
+  ],
+  [
+   "Wildcard certificate",
+   "names",
+   "pass",
+   "Your certificate lists its host names, with no wildcard"
+  ],
+  [
+   "DHE key exchange",
+   "none",
+   "pass",
+   "DHE key exchange not offered (ECDHE only)"
+  ],
+  [
+   "Certificate lifetime",
+   "short_lived",
+   "pass",
+   "Certificate auto-renewed (short-lived)"
+  ],
+  [
+   "Certificate renewal",
+   "on_schedule",
+   "pass",
+   "Certificate renewed on schedule"
+  ],
+  [
+   "Certificate name match",
+   "match",
+   "pass",
+   "Certificate name matches your domain"
+  ],
+  [
+   "Cert chain completeness",
+   "complete",
+   "pass",
+   "Server sends the complete certificate chain"
+  ],
+  [
+   "HTTP version",
+   "http2",
+   "low",
+   "Your site offers HTTP/2 but not HTTP/3 — visitors on mobile and high-latency connections miss the faster version"
+  ],
+  [
+   "Compression",
+   "uncompressed",
+   "low",
+   "Your home page is sent without compression — it downloads more slowly, especially on mobile connections"
+  ],
+  [
+   "Connection reliability",
+   "ok",
+   "pass",
+   "Your site answered all 14 of the audit's HTTPS requests"
+  ],
+  [
+   "HTTP→HTTPS redirect",
+   "https_only",
+   "pass",
+   "Plain HTTP doesn't serve your site"
+  ],
+  [
+   "HTTP→HTTPS on www and apex",
+   "https_only",
+   "pass",
+   "The other form of your domain (with or without www) also redirects plain HTTP to HTTPS"
+  ],
+  [
+   "HSTS",
+   "ok",
+   "pass",
+   "HSTS set"
+  ],
+  [
+   "HSTS max-age",
+   "long",
+   "pass",
+   "HSTS max-age is 180 days or longer"
+  ],
+  [
+   "HSTS includeSubDomains",
+   "unset",
+   "low",
+   "HSTS doesn't include subdomains — an attacker can use a plain-HTTP subdomain to plant cookies for your site, and you can't join the preload list"
+  ],
+  [
+   "HSTS preload",
+   "not_ready",
+   "info",
+   "Not on the HSTS preload list; your HSTS header needs fixing first"
+  ],
+  [
+   "HSTS on www and apex",
+   "sent",
+   "pass",
+   "The other form of your domain (with or without www) sends HSTS too"
+  ],
+  [
+   "Server header",
+   "origin_no_version",
+   "info",
+   "Your Server header names your web server software (no version)"
+  ],
+  [
+   "X-Powered-By absent",
+   "present",
+   "low",
+   "Your X-Powered-By header reveals the technology behind your site — attackers can match it to known vulnerabilities"
+  ],
+  [
+   "Clickjacking protection",
+   "set",
+   "pass",
+   "Clickjacking protection set (X-Frame-Options or CSP frame-ancestors)"
+  ],
+  [
+   "X-Content-Type-Options",
+   "nosniff",
+   "pass",
+   "X-Content-Type-Options: nosniff"
+  ],
+  [
+   "Referrer-Policy",
+   "missing",
+   "low",
+   "Referrer-Policy not set — older browsers may send the full addresses of your pages to other sites"
+  ],
+  [
+   "Permissions-Policy",
+   "missing",
+   "low",
+   "Permissions-Policy not set — any script or embedded frame on your pages can ask visitors for camera, microphone or location access"
+  ],
+  [
+   "Cookie Secure",
+   "all_secure",
+   "pass",
+   "All cookies set the Secure flag"
+  ],
+  [
+   "Cookie HttpOnly",
+   "all_httponly",
+   "pass",
+   "All cookies set HttpOnly"
+  ],
+  [
+   "Cookie SameSite",
+   "missing_or_bad",
+   "low",
+   "Some cookies have no usable SameSite attribute — other sites may be able to make visitors' browsers send them in forged requests (CSRF)"
+  ],
+  [
+   "Private addresses in DNS",
+   "public",
+   "pass",
+   "Your website's DNS records point only to public addresses"
+  ],
+  [
+   "HTTPS redirect permanent",
+   "temporary",
+   "low",
+   "http:// redirects to HTTPS with a temporary redirect (302, 303 or 307) — browsers and search engines keep going to http:// first instead of remembering HTTPS"
+  ],
+  [
+   "Debug headers",
+   "none",
+   "pass",
+   "Your home page sends no debugging headers"
+  ],
+  [
+   "Character encoding",
+   "utf8",
+   "pass",
+   "Your page declares UTF-8"
+  ],
+  [
+   "Cookie Domain scope",
+   "host_only",
+   "pass",
+   "Your cookies are sent only to the host that set them"
+  ],
+  [
+   "Change-password URL",
+   "missing",
+   "info",
+   "No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password"
+  ],
+  [
+   "Global Privacy Control",
+   "missing",
+   "info",
+   "No /.well-known/gpc.json (optional) — your site doesn't state whether it honors Global Privacy Control opt-out signals"
+  ],
+  [
+   "security.txt",
+   "present_with_expiry",
+   "pass",
+   "Security contact published (security.txt, RFC 9116)"
+  ],
+  [
+   "security.txt location",
+   "well_known",
+   "pass",
+   "security.txt is at /.well-known/security.txt"
+  ],
+  [
+   "security.txt Canonical",
+   "match",
+   "pass",
+   "security.txt Canonical lists where the file was found"
+  ],
+  [
+   "Default error page",
+   "custom_404",
+   "pass",
+   "Your error page doesn't reveal your server software"
+  ],
+  [
+   "CORS configuration",
+   "no_cors",
+   "pass",
+   "No CORS headers — other sites can't read your responses (the secure default)"
+  ],
+  [
+   "CAA records",
+   "present",
+   "pass",
+   "CAA records limit which CAs can issue certificates for your domain (no iodef= contact for CAs to report problems to)"
+  ],
+  [
+   "CAA account binding",
+   "not_bound",
+   "info",
+   "Your CAA records don't name your ACME account (accounturi, optional) — someone who briefly controls your DNS or web server could get a certificate from an allowed CA with their own account"
+  ],
+  [
+   "CAA wildcard rule",
+   "missing",
+   "low",
+   "Your CAA records don't restrict wildcard certificates — the CAs you allow can also issue *. certificates for your domain"
+  ],
+  [
+   "CAA allows current CA",
+   "allowed",
+   "pass",
+   "The CAA records allow the CA that issued the current certificate"
+  ],
+  [
+   "Nameserver count",
+   "two_or_more",
+   "pass",
+   "Two or more authoritative nameservers"
+  ],
+  [
+   "Authoritative delegation",
+   "all_authoritative",
+   "pass",
+   "Every nameserver answers authoritatively for your domain"
+  ],
+  [
+   "NS not open resolver",
+   "all_closed",
+   "pass",
+   "Your nameservers don't answer lookups for other domains (no open recursion)"
+  ],
+  [
+   "Nameserver delegation match",
+   "match",
+   "pass",
+   "The nameservers delegated at the parent zone match the zone's own NS records"
+  ],
+  [
+   "Nameserver SOA serials",
+   "same",
+   "pass",
+   "Every nameserver serves the same SOA serial"
+  ],
+  [
+   "NS targets not CNAMEs",
+   "clean",
+   "pass",
+   "No nameserver name is a CNAME"
+  ],
+  [
+   "Nameservers over TCP",
+   "all",
+   "pass",
+   "Every nameserver answers over TCP"
+  ],
+  [
+   "Nameserver EDNS",
+   "compliant",
+   "pass",
+   "Your nameservers handle EDNS correctly"
+  ],
+  [
+   "SOA timers",
+   "within_guidance",
+   "pass",
+   "SOA timers within RFC guidance"
+  ],
+  [
+   "Dangling CNAME",
+   "none",
+   "pass",
+   "No CNAME on the domain or its www form points at a missing name"
+  ],
+  [
+   "Wildcard DNS",
+   "none",
+   "pass",
+   "No wildcard record — names that don't exist under the domain don't resolve"
+  ],
+  [
+   "Nameservers on IPv6",
+   "two_or_more",
+   "pass",
+   "At least two nameservers have IPv6 addresses"
+  ],
+  [
+   "Nameserver networks",
+   "diverse",
+   "pass",
+   "Nameservers spread over more than one network"
+  ],
+  [
+   "Nameserver RPKI",
+   "valid",
+   "pass",
+   "Routes to your nameservers are RPKI-valid"
+  ],
+  [
+   "Mail servers on IPv6",
+   "all",
+   "pass",
+   "Every mail server checked has an IPv6 address"
+  ],
+  [
+   "Mail server RPKI",
+   "valid",
+   "pass",
+   "Routes to your mail servers are RPKI-valid"
+  ],
+  [
+   "MTA-STS",
+   "missing",
+   "medium",
+   "No MTA-STS policy — email sent to you can be forced onto an unencrypted connection and read or changed in transit"
+  ],
+  [
+   "Mail client settings",
+   "implicit_tls",
+   "pass",
+   "Your DNS points email apps at connections encrypted from the start (Implicit TLS)"
+  ],
+  [
+   "TLS-RPT",
+   "missing",
+   "low",
+   "No TLS-RPT reporting address — you won't hear when email sent to you can't be encrypted, or is refused under your MTA-STS policy"
+  ],
+  [
+   "BIMI",
+   "missing",
+   "info",
+   "No BIMI record (optional) — no brand logo displays beside email you send"
+  ],
+  [
+   "DANE TLSA on MX",
+   "no_mx",
+   "info",
+   "No DANE TLSA records on your MX hosts (optional; needs DNSSEC)"
+  ],
+  [
+   "STARTTLS-MX",
+   "tls_1_3",
+   "pass",
+   "Every MX host offers STARTTLS with TLS 1.3"
+  ],
+  [
+   "Mail server certificates",
+   "valid",
+   "pass",
+   "Every mail server presented a valid certificate"
+  ],
+  [
+   "Mail server password login",
+   "none",
+   "pass",
+   "No mail server offers password login before encryption"
+  ],
+  [
+   "Mail server certificate key",
+   "strong",
+   "pass",
+   "Your mail servers' certificate keys and signatures are strong"
+  ],
+  [
+   "Mail server version shown",
+   "hidden",
+   "pass",
+   "Your mail servers' greetings don't name a software version"
+  ],
+  [
+   "Mail server legacy TLS",
+   "refused",
+   "pass",
+   "Your mail servers refuse TLS 1.0 and 1.1, RC4 and 3DES"
+  ],
+  [
+   "DKIM (common selectors)",
+   "found",
+   "pass",
+   "DKIM key found at a common selector"
+  ],
+  [
+   "DKIM key strength",
+   "good",
+   "pass",
+   "Every DKIM key is strong enough (RSA 2048-bit or more, or Ed25519)"
+  ],
+  [
+   "DKIM testing mode",
+   "off",
+   "pass",
+   "No DKIM key is in testing mode"
+  ],
+  [
+   "DKIM hash algorithm",
+   "sha256",
+   "pass",
+   "DKIM keys allow SHA-256"
+  ],
+  [
+   "Server clock accuracy",
+   "in_sync",
+   "pass",
+   "Server clock in sync with UTC"
+  ],
+  [
+   "CSP script-src safety",
+   "missing",
+   "medium",
+   "No Content-Security-Policy restricting scripts — a script injected into your page runs with full access to your visitors' sessions"
+  ],
+  [
+   "Cross-Origin-Opener-Policy",
+   "missing",
+   "low",
+   "Cross-Origin-Opener-Policy not set — a site that opens yours keeps a handle to its window, which cross-site leak attacks use"
+  ],
+  [
+   "Cross-Origin-Resource-Policy",
+   "missing",
+   "low",
+   "Cross-Origin-Resource-Policy not set — any site can load your resources, which side-channel attacks such as Spectre use"
+  ],
+  [
+   "X-XSS-Protection deprecated",
+   "absent_or_zero",
+   "pass",
+   "X-XSS-Protection absent or 0 (the header is obsolete)"
+  ],
+  [
+   "HPKP absent",
+   "none",
+   "pass",
+   "No Public-Key-Pins (HPKP) header"
+  ],
+  [
+   "Expect-CT absent",
+   "none",
+   "pass",
+   "No Expect-CT header"
+  ],
+  [
+   "Cookie name prefixes",
+   "valid",
+   "pass",
+   "Cookies use __Host-/__Secure- prefixes correctly"
+  ],
+  [
+   "Cache-Control on cookie responses",
+   "not_shared",
+   "pass",
+   "The response that sets your cookies can't be stored by shared caches"
+  ],
+  [
+   "Redirect first-hop hygiene",
+   "https_same_host",
+   "pass",
+   "First redirect from http:// goes to HTTPS on the same host"
+  ],
+  [
+   "www and apex resolve",
+   "both",
+   "pass",
+   "Both your bare and www names have DNS records"
+  ],
+  [
+   "www and apex unified",
+   "unified",
+   "pass",
+   "Your bare and www names lead to the same site (one redirects to the other)"
+  ],
+  [
+   "Cert covers www variant",
+   "covers",
+   "pass",
+   "Certificate covers both your bare and www names"
+  ],
+  [
+   "Subresource Integrity",
+   "external_without_sri",
+   "medium",
+   "External scripts or stylesheets load without Subresource Integrity — whoever can change those files on the other site can run code on yours"
+  ],
+  [
+   "Mixed content (in-page)",
+   "none",
+   "pass",
+   "No mixed content on your page"
+  ],
+  [
+   "Page language declared",
+   "set",
+   "pass",
+   "Your page declares its language (<html lang>)"
+  ],
+  [
+   "Image alt text",
+   "missing",
+   "low",
+   "Some images have no alt text — visitors using screen readers hear the file name or nothing (WCAG 2.2 SC 1.1.1)"
+  ],
+  [
+   "Form labels",
+   "all",
+   "pass",
+   "Every form field on your page has a label"
+  ],
+  [
+   "Third-party scripts",
+   "listed",
+   "info",
+   "Your page runs scripts from other sites — each can read what visitors type and change what they see"
+  ],
+  [
+   "Forms submit over HTTPS",
+   "https",
+   "pass",
+   "Every form on your page submits over HTTPS"
+  ],
+  [
+   "Page zoom allowed",
+   "blocked",
+   "low",
+   "Your page stops people zooming (user-scalable=no or maximum-scale under 2) — visitors who need larger text can't read it"
+  ],
+  [
+   "Page title",
+   "set",
+   "pass",
+   "Your page has a <title>"
+  ],
+  [
+   "Privacy policy link",
+   "found",
+   "pass",
+   "Your home page links to a privacy policy"
+  ],
+  [
+   "Link names",
+   "missing",
+   "low",
+   "Some links have no text — visitors using screen readers hear only \"link\" and can't tell where it goes (WCAG 2.2 SC 2.4.4, 4.1.2)"
+  ],
+  [
+   "Button names",
+   "all",
+   "pass",
+   "Every button on your page has a name"
+  ],
+  [
+   "Frame titles",
+   "missing",
+   "low",
+   "Some frames have no title — visitors using screen readers can't tell what's in them (WCAG 2.2 SC 4.1.2)"
+  ],
+  [
+   "Page heading",
+   "set",
+   "pass",
+   "Your page has a top-level heading (<h1>)"
+  ],
+  [
+   "Password form method",
+   "post",
+   "pass",
+   "Your page's password forms submit with POST"
+  ],
+  [
+   "Password paste allowed",
+   "allowed",
+   "pass",
+   "Your password fields allow pasting"
+  ],
+  [
+   "Source maps",
+   "none",
+   "pass",
+   "Your page's scripts don't point to source maps"
+  ],
+  [
+   "Script source domains",
+   "ok",
+   "pass",
+   "Every site your page loads scripts from exists, and none is a known-untrusted CDN"
+  ],
+  [
+   "Known-vulnerable libraries",
+   "none",
+   "pass",
+   "No library version with a known vulnerability found in your page's scripts"
+  ],
+  [
+   "Known exploited vulnerabilities",
+   "none",
+   "pass",
+   "No software version we found has a vulnerability on CISA's list of those attackers are known to exploit"
+  ],
+  [
+   "EOL tech: php 7.4.33",
+   "eol",
+   "critical",
+   "EOL tech: php 7.4.33"
+  ]
+ ],
+ "evidence": {
+  "SPF policy": [
+   [
+    "kv",
+    [
+     [
+      "Ends with",
+      "~all (soft fail)"
+     ],
+     [
+      "DNS lookups",
+      "6 of 10 allowed"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "SPF record published",
+    "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all"
+   ]
+  ],
+  "SPF lookup count": [
+   [
+    "kv",
+    [
+     [
+      "Ends with",
+      "~all (soft fail)"
+     ],
+     [
+      "DNS lookups",
+      "6 of 10 allowed"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "SPF record published",
+    "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all"
+   ]
+  ],
+  "SPF single record": [
+   [
+    "kv",
+    [
+     [
+      "SPF records published",
+      "1"
+     ],
+     [
+      "Lookups that return nothing",
+      "0 (2 allowed)"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "SPF record published",
+    "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all"
+   ]
+  ],
+  "SPF mechanisms": [
+   [
+    "kv",
+    [
+     [
+      "SPF records published",
+      "1"
+     ],
+     [
+      "Lookups that return nothing",
+      "0 (2 allowed)"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "SPF record published",
+    "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all"
+   ]
+  ],
+  "SPF address ranges": [
+   [
+    "code",
+    "SPF record published",
+    "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all"
+   ]
+  ],
+  "SPF record size": [
+   [
+    "kv",
+    [
+     [
+      "TXT answer size",
+      "236 octets (fits in one packet up to 512)"
+     ]
+    ]
+   ]
+  ],
+  "SPF syntax": [
+   [
+    "code",
+    "SPF record checked",
+    "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all"
+   ]
+  ],
+  "DMARC policy": [
+   [
+    "kv",
+    [
+     [
+      "Policy",
+      "p=quarantine"
+     ],
+     [
+      "Subdomain policy",
+      "sp=none"
+     ],
+     [
+      "Policy for subdomains that don't exist",
+      "not set (they follow sp=, or p=)"
+     ],
+     [
+      "Aggregate reports",
+      "mailto:dmarc@sample-vendor.example"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "DMARC record published",
+    "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+   ]
+  ],
+  "DMARC pct": [
+   [
+    "kv",
+    [
+     [
+      "Policy",
+      "p=quarantine"
+     ],
+     [
+      "Subdomain policy",
+      "sp=none"
+     ],
+     [
+      "Policy for subdomains that don't exist",
+      "not set (they follow sp=, or p=)"
+     ],
+     [
+      "Aggregate reports",
+      "mailto:dmarc@sample-vendor.example"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "DMARC record published",
+    "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+   ]
+  ],
+  "DMARC testing mode": [
+   [
+    "kv",
+    [
+     [
+      "Policy",
+      "p=quarantine"
+     ],
+     [
+      "Subdomain policy",
+      "sp=none"
+     ],
+     [
+      "Policy for subdomains that don't exist",
+      "not set (they follow sp=, or p=)"
+     ],
+     [
+      "Aggregate reports",
+      "mailto:dmarc@sample-vendor.example"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "DMARC record published",
+    "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+   ]
+  ],
+  "DMARC sp": [
+   [
+    "kv",
+    [
+     [
+      "Policy",
+      "p=quarantine"
+     ],
+     [
+      "Subdomain policy",
+      "sp=none"
+     ],
+     [
+      "Policy for subdomains that don't exist",
+      "not set (they follow sp=, or p=)"
+     ],
+     [
+      "Aggregate reports",
+      "mailto:dmarc@sample-vendor.example"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "DMARC record published",
+    "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+   ]
+  ],
+  "DMARC rua reporting": [
+   [
+    "kv",
+    [
+     [
+      "Policy",
+      "p=quarantine"
+     ],
+     [
+      "Subdomain policy",
+      "sp=none"
+     ],
+     [
+      "Policy for subdomains that don't exist",
+      "not set (they follow sp=, or p=)"
+     ],
+     [
+      "Aggregate reports",
+      "mailto:dmarc@sample-vendor.example"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "DMARC record published",
+    "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+   ]
+  ],
+  "DMARC tags": [
+   [
+    "code",
+    "DMARC record checked",
+    "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+   ]
+  ],
+  "DMARC alignment": [
+   [
+    "kv",
+    [
+     [
+      "DKIM alignment (adkim)",
+      "relaxed"
+     ],
+     [
+      "SPF alignment (aspf)",
+      "relaxed"
+     ],
+     [
+      "Record",
+      "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+     ]
+    ]
+   ]
+  ],
+  "DMARC single record": [
+   [
+    "kv",
+    [
+     [
+      "DMARC records published",
+      "1"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "DMARC record published",
+    "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example"
+   ]
+  ],
+  "MX targets not CNAMEs": [
+   [
+    "list",
+    "MX records (priority, host)",
+    [
+     "10  mx1.mailhost.example",
+     "10  mx2.mailhost.example"
+    ]
+   ]
+  ],
+  "MX targets are hostnames": [
+   [
+    "list",
+    "MX records (priority, host)",
+    [
+     "10  mx1.mailhost.example",
+     "10  mx2.mailhost.example"
+    ]
+   ]
+  ],
+  "MX hosts resolve": [
+   [
+    "list",
+    "MX hosts and their addresses",
+    [
+     "mx1.mailhost.example: 198.51.100.25, 2001:db8:25::1",
+     "mx2.mailhost.example: 198.51.100.26, 2001:db8:25::2"
+    ]
+   ],
+   [
+    "list",
+    "Reverse DNS",
+    [
+     "198.51.100.25 → mx1.mailhost.example (maps back)",
+     "198.51.100.26 → mx2.mailhost.example (maps back)"
+    ]
+   ]
+  ],
+  "MX reverse DNS": [
+   [
+    "list",
+    "MX hosts and their addresses",
+    [
+     "mx1.mailhost.example: 198.51.100.25, 2001:db8:25::1",
+     "mx2.mailhost.example: 198.51.100.26, 2001:db8:25::2"
+    ]
+   ],
+   [
+    "list",
+    "Reverse DNS",
+    [
+     "198.51.100.25 → mx1.mailhost.example (maps back)",
+     "198.51.100.26 → mx2.mailhost.example (maps back)"
+    ]
+   ]
+  ],
+  "MX reverse DNS matches": [
+   [
+    "list",
+    "MX hosts and their addresses",
+    [
+     "mx1.mailhost.example: 198.51.100.25, 2001:db8:25::1",
+     "mx2.mailhost.example: 198.51.100.26, 2001:db8:25::2"
+    ]
+   ],
+   [
+    "list",
+    "Reverse DNS",
+    [
+     "198.51.100.25 → mx1.mailhost.example (maps back)",
+     "198.51.100.26 → mx2.mailhost.example (maps back)"
+    ]
+   ]
+  ],
+  "Unregistered domains in records": [
+   [
+    "list",
+    "Domains checked",
+    [
+     "mailhost.example",
+     "dnshost.example"
+    ]
+   ]
+  ],
+  "IPv6": [
+   [
+    "kv",
+    [
+     [
+      "Address",
+      "2001:db8:80::10"
+     ],
+     [
+      "Announced prefix",
+      "2001:db8::/32"
+     ],
+     [
+      "Origin network",
+      "AS64496 (SAMPLE-HOSTING)"
+     ],
+     [
+      "RPKI status",
+      "not-found"
+     ],
+     [
+      "Seen in the RIS routing table",
+      "yes"
+     ],
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ]
+  ],
+  "HTTPS DNS record": [
+   [
+    "kv",
+    [
+     [
+      "HTTPS record",
+      "none"
+     ]
+    ]
+   ]
+  ],
+  "IPv4 RPKI": [
+   [
+    "kv",
+    [
+     [
+      "Address",
+      "192.0.2.80"
+     ],
+     [
+      "Announced prefix",
+      "192.0.2.0/24"
+     ],
+     [
+      "Origin network",
+      "AS64496 (SAMPLE-HOSTING)"
+     ],
+     [
+      "RPKI status",
+      "valid"
+     ],
+     [
+      "Seen in the RIS routing table",
+      "yes"
+     ],
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ]
+  ],
+  "IPv4 IRR/RIS": [
+   [
+    "kv",
+    [
+     [
+      "Address",
+      "192.0.2.80"
+     ],
+     [
+      "Announced prefix",
+      "192.0.2.0/24"
+     ],
+     [
+      "Origin network",
+      "AS64496 (SAMPLE-HOSTING)"
+     ],
+     [
+      "RPKI status",
+      "valid"
+     ],
+     [
+      "Seen in the RIS routing table",
+      "yes"
+     ],
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ]
+  ],
+  "IPv6 RPKI": [
+   [
+    "kv",
+    [
+     [
+      "Address",
+      "2001:db8:80::10"
+     ],
+     [
+      "Announced prefix",
+      "2001:db8::/32"
+     ],
+     [
+      "Origin network",
+      "AS64496 (SAMPLE-HOSTING)"
+     ],
+     [
+      "RPKI status",
+      "not-found"
+     ],
+     [
+      "Seen in the RIS routing table",
+      "yes"
+     ],
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ]
+  ],
+  "IPv6 IRR/RIS": [
+   [
+    "kv",
+    [
+     [
+      "Address",
+      "2001:db8:80::10"
+     ],
+     [
+      "Announced prefix",
+      "2001:db8::/32"
+     ],
+     [
+      "Origin network",
+      "AS64496 (SAMPLE-HOSTING)"
+     ],
+     [
+      "RPKI status",
+      "not-found"
+     ],
+     [
+      "Seen in the RIS routing table",
+      "yes"
+     ],
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ]
+  ],
+  "ROA maxLength": [
+   [
+    "kv",
+    [
+     [
+      "IPv4 route announced",
+      "192.0.2.0/24 by AS64496"
+     ],
+     [
+      "IPv4 ROA",
+      "192.0.2.0/24, prefixes down to /24 (maxLength), AS64496"
+     ]
+    ]
+   ]
+  ],
+  "DNSSEC": [
+   [
+    "kv",
+    [
+     [
+      "Parent zone",
+      ".example is signed"
+     ],
+     [
+      "DNSKEY published",
+      "no"
+     ],
+     [
+      "Answers validate (AD flag)",
+      "no"
+     ]
+    ]
+   ]
+  ],
+  "TLS connection": [
+   [
+    "kv",
+    [
+     [
+      "Negotiated",
+      "TLSv1.3"
+     ],
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ]
+    ]
+   ]
+  ],
+  "TLS 1.3": [
+   [
+    "kv",
+    [
+     [
+      "Negotiated",
+      "TLSv1.3"
+     ],
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ]
+    ]
+   ]
+  ],
+  "Legacy TLS disabled": [
+   [
+    "kv",
+    [
+     [
+      "TLS 1.0",
+      "refused"
+     ],
+     [
+      "TLS 1.1",
+      "refused"
+     ]
+    ]
+   ]
+  ],
+  "Forward secrecy": [
+   [
+    "kv",
+    [
+     [
+      "Static RSA key exchange",
+      "refused"
+     ],
+     [
+      "NULL ciphers",
+      "refused"
+     ]
+    ]
+   ]
+  ],
+  "Obsolete ciphers": [
+   [
+    "kv",
+    [
+     [
+      "RC4 ciphers",
+      "refused"
+     ],
+     [
+      "3DES ciphers",
+      "refused"
+     ]
+    ]
+   ]
+  ],
+  "TLS 1.2 CBC ciphers": [
+   [
+    "kv",
+    [
+     [
+      "CBC ciphers in TLS 1.2",
+      "accepted (TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA)"
+     ]
+    ]
+   ]
+  ],
+  "Post-quantum key exchange": [
+   [
+    "kv",
+    [
+     [
+      "Post-quantum key exchange",
+      "not offered"
+     ],
+     [
+      "Classic group picked (P-384, X25519, P-256 offered)",
+      "X25519"
+     ]
+    ]
+   ]
+  ],
+  "Secure renegotiation": [
+   [
+    "kv",
+    [
+     [
+      "Secure renegotiation in TLS 1.2",
+      "confirmed (renegotiation_info in the ServerHello)"
+     ]
+    ]
+   ]
+  ],
+  "Certificate key size": [
+   [
+    "kv",
+    [
+     [
+      "Key",
+      "EC 256-bit (P-256)"
+     ],
+     [
+      "Signature",
+      "ecdsa-with-SHA384"
+     ]
+    ]
+   ]
+  ],
+  "Certificate signature": [
+   [
+    "kv",
+    [
+     [
+      "Key",
+      "EC 256-bit (P-256)"
+     ],
+     [
+      "Signature",
+      "ecdsa-with-SHA384"
+     ]
+    ]
+   ]
+  ],
+  "Certificate CA key": [
+   [
+    "list",
+    "CA certificates in the chain",
+    [
+     "R12: RSA 2048-bit",
+     "ISRG Root X1: RSA 4096-bit"
+    ]
+   ]
+  ],
+  "Certificate trusted by Chrome": [
+   [
+    "kv",
+    [
+     [
+      "Chain ends at",
+      "ISRG Root X1"
+     ],
+     [
+      "Chrome root used",
+      "ISRG Root X1"
+     ],
+     [
+      "Certificate's earliest SCT",
+      "2026-11-12T00:00:00Z"
+     ]
+    ]
+   ]
+  ],
+  "Wildcard certificate": [
+   [
+    "list",
+    "Names on the certificate",
+    [
+     "sample-vendor.example",
+     "www.sample-vendor.example"
+    ]
+   ]
+  ],
+  "DHE key exchange": [
+   [
+    "kv",
+    [
+     [
+      "DHE key exchange",
+      "refused"
+     ]
+    ]
+   ]
+  ],
+  "Certificate lifetime": [
+   [
+    "kv",
+    [
+     [
+      "Issuer",
+      "R12 (Let's Encrypt)"
+     ],
+     [
+      "Issued",
+      "2026-11-12"
+     ],
+     [
+      "Expires",
+      "2027-02-10"
+     ],
+     [
+      "Lifetime",
+      "90 days"
+     ],
+     [
+      "Time left",
+      "60 days (66.7% of its lifetime)"
+     ]
+    ]
+   ]
+  ],
+  "Certificate renewal": [
+   [
+    "kv",
+    [
+     [
+      "Issuer",
+      "R12 (Let's Encrypt)"
+     ],
+     [
+      "Issued",
+      "2026-11-12"
+     ],
+     [
+      "Expires",
+      "2027-02-10"
+     ],
+     [
+      "Lifetime",
+      "90 days"
+     ],
+     [
+      "Time left",
+      "60 days (66.7% of its lifetime)"
+     ]
+    ]
+   ]
+  ],
+  "Certificate name match": [
+   [
+    "kv",
+    [
+     [
+      "Name matches",
+      "yes"
+     ],
+     [
+      "www / apex coverage",
+      "both names are on the certificate"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Names on the certificate",
+    [
+     "sample-vendor.example",
+     "www.sample-vendor.example"
+    ]
+   ]
+  ],
+  "Cert chain completeness": [
+   [
+    "kv",
+    [
+     [
+      "Chain status",
+      "complete"
+     ]
+    ]
+   ]
+  ],
+  "HTTP version": [
+   [
+    "kv",
+    [
+     [
+      "Negotiated",
+      "HTTP/2"
+     ],
+     [
+      "HTTP/3 advertised",
+      "no"
+     ]
+    ]
+   ]
+  ],
+  "Compression": [
+   [
+    "kv",
+    [
+     [
+      "Content-Encoding",
+      "none"
+     ],
+     [
+      "Content-Type",
+      "text/html; charset=UTF-8"
+     ],
+     [
+      "Page size (uncompressed)",
+      "61,234 bytes"
+     ]
+    ]
+   ]
+  ],
+  "Connection reliability": [
+   [
+    "kv",
+    [
+     [
+      "Answered",
+      "14 of 14"
+     ]
+    ]
+   ]
+  ],
+  "HTTP→HTTPS redirect": [
+   [
+    "kv",
+    [
+     [
+      "Redirects to",
+      "https://sample-vendor.example/"
+     ],
+     [
+      "First redirect status",
+      "302"
+     ]
+    ]
+   ]
+  ],
+  "HTTP→HTTPS on www and apex": [
+   [
+    "kv",
+    [
+     [
+      "Asked for",
+      "http://www.sample-vendor.example"
+     ],
+     [
+      "Result",
+      "http:// redirects to HTTPS (https://www.sample-vendor.example/)"
+     ],
+     [
+      "Redirects to",
+      "https://www.sample-vendor.example/"
+     ],
+     [
+      "Final status",
+      "301"
+     ]
+    ]
+   ]
+  ],
+  "HSTS": [
+   [
+    "kv",
+    [
+     [
+      "max-age",
+      "31536000 seconds (365 days)"
+     ],
+     [
+      "includeSubDomains",
+      "no"
+     ],
+     [
+      "preload directive",
+      "no"
+     ]
+    ]
+   ]
+  ],
+  "HSTS max-age": [
+   [
+    "kv",
+    [
+     [
+      "max-age",
+      "31536000 seconds (365 days)"
+     ],
+     [
+      "includeSubDomains",
+      "no"
+     ],
+     [
+      "preload directive",
+      "no"
+     ]
+    ]
+   ]
+  ],
+  "HSTS includeSubDomains": [
+   [
+    "kv",
+    [
+     [
+      "max-age",
+      "31536000 seconds (365 days)"
+     ],
+     [
+      "includeSubDomains",
+      "no"
+     ],
+     [
+      "preload directive",
+      "no"
+     ]
+    ]
+   ]
+  ],
+  "HSTS preload": [
+   [
+    "kv",
+    [
+     [
+      "max-age",
+      "31536000 seconds (365 days)"
+     ],
+     [
+      "includeSubDomains",
+      "no"
+     ],
+     [
+      "preload directive",
+      "no"
+     ]
+    ]
+   ]
+  ],
+  "HSTS on www and apex": [
+   [
+    "kv",
+    [
+     [
+      "sample-vendor.example sends",
+      "max-age=31536000"
+     ],
+     [
+      "www.sample-vendor.example sends",
+      "max-age=31536000"
+     ]
+    ]
+   ]
+  ],
+  "Server header": [
+   [
+    "kv",
+    [
+     [
+      "Server header",
+      "Apache"
+     ]
+    ]
+   ]
+  ],
+  "X-Powered-By absent": [
+   [
+    "kv",
+    [
+     [
+      "X-Powered-By header",
+      "PHP/7.4.33"
+     ]
+    ]
+   ]
+  ],
+  "Clickjacking protection": [
+   [
+    "kv",
+    [
+     [
+      "X-Frame-Options header",
+      "SAMEORIGIN"
+     ],
+     [
+      "CSP frame-ancestors",
+      "not set"
+     ]
+    ]
+   ]
+  ],
+  "X-Content-Type-Options": [
+   [
+    "kv",
+    [
+     [
+      "X-Content-Type-Options header",
+      "nosniff"
+     ]
+    ]
+   ]
+  ],
+  "Referrer-Policy": [
+   [
+    "kv",
+    [
+     [
+      "Referrer-Policy header",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "Permissions-Policy": [
+   [
+    "kv",
+    [
+     [
+      "Permissions-Policy header",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "Cookie Secure": [
+   [
+    "kv",
+    [
+     [
+      "PHPSESSID",
+      "Secure"
+     ],
+     [
+      "__Host-csrf",
+      "Secure"
+     ]
+    ]
+   ]
+  ],
+  "Cookie HttpOnly": [
+   [
+    "kv",
+    [
+     [
+      "PHPSESSID",
+      "HttpOnly"
+     ],
+     [
+      "__Host-csrf",
+      "HttpOnly"
+     ]
+    ]
+   ]
+  ],
+  "Cookie SameSite": [
+   [
+    "kv",
+    [
+     [
+      "PHPSESSID",
+      "no SameSite"
+     ],
+     [
+      "__Host-csrf",
+      "SameSite=Lax"
+     ]
+    ]
+   ]
+  ],
+  "Private addresses in DNS": [
+   [
+    "list",
+    "Addresses",
+    [
+     "sample-vendor.example: 198.51.100.20",
+     "www.sample-vendor.example: 198.51.100.20"
+    ]
+   ]
+  ],
+  "HTTPS redirect permanent": [
+   [
+    "list",
+    "Redirects (status: from → to)",
+    [
+     "302: http://sample-vendor.example → https://sample-vendor.example/"
+    ]
+   ]
+  ],
+  "Debug headers": [
+   [
+    "kv",
+    [
+     [
+      "Debugging headers sent",
+      "none"
+     ],
+     [
+      "Looked for",
+      "X-Debug-Token, X-Debug-Token-Link, phpdebugbar-id, X-SourceFiles"
+     ]
+    ]
+   ]
+  ],
+  "Character encoding": [
+   [
+    "kv",
+    [
+     [
+      "Encoding",
+      "utf-8"
+     ],
+     [
+      "Declared in",
+      "Content-Type header"
+     ],
+     [
+      "Content-Type",
+      "text/html; charset=UTF-8"
+     ]
+    ]
+   ]
+  ],
+  "Cookie Domain scope": [
+   [
+    "kv",
+    [
+     [
+      "Cookies with a Domain attribute",
+      "none of 2"
+     ]
+    ]
+   ]
+  ],
+  "Change-password URL": [
+   [
+    "kv",
+    [
+     [
+      "/.well-known/change-password",
+      "404"
+     ],
+     [
+      "A made-up /.well-known/ address answered",
+      "404"
+     ]
+    ]
+   ]
+  ],
+  "Global Privacy Control": [
+   [
+    "kv",
+    [
+     [
+      "/.well-known/gpc.json",
+      "404"
+     ]
+    ]
+   ]
+  ],
+  "security.txt": [
+   [
+    "kv",
+    [
+     [
+      "Found at",
+      "https://sample-vendor.example/.well-known/security.txt"
+     ],
+     [
+      "Contact",
+      "mailto:security@sample-vendor.example"
+     ],
+     [
+      "Expires",
+      "2027-06-30T00:00:00Z"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Canonical",
+    [
+     "https://sample-vendor.example/.well-known/security.txt"
+    ]
+   ]
+  ],
+  "security.txt location": [
+   [
+    "kv",
+    [
+     [
+      "Found at",
+      "https://sample-vendor.example/.well-known/security.txt"
+     ],
+     [
+      "Contact",
+      "mailto:security@sample-vendor.example"
+     ],
+     [
+      "Expires",
+      "2027-06-30T00:00:00Z"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Canonical",
+    [
+     "https://sample-vendor.example/.well-known/security.txt"
+    ]
+   ]
+  ],
+  "security.txt Canonical": [
+   [
+    "kv",
+    [
+     [
+      "Found at",
+      "https://sample-vendor.example/.well-known/security.txt"
+     ],
+     [
+      "Contact",
+      "mailto:security@sample-vendor.example"
+     ],
+     [
+      "Expires",
+      "2027-06-30T00:00:00Z"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Canonical",
+    [
+     "https://sample-vendor.example/.well-known/security.txt"
+    ]
+   ]
+  ],
+  "Default error page": [
+   [
+    "kv",
+    [
+     [
+      "Address probed",
+      "https://sample-vendor.example/vendor-audit-probe-3f9c2a71b0d44e1e"
+     ],
+     [
+      "Probe status",
+      "404"
+     ]
+    ]
+   ]
+  ],
+  "CORS configuration": [
+   [
+    "kv",
+    [
+     [
+      "Access-Control-Allow-Origin (same-origin request)",
+      "not sent"
+     ],
+     [
+      "Access-Control-Allow-Origin (foreign-origin request)",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "CAA records": [
+   [
+    "list",
+    "CAA records published",
+    [
+     "0 issue \"letsencrypt.org\""
+    ]
+   ]
+  ],
+  "CAA account binding": [
+   [
+    "list",
+    "CAA records published",
+    [
+     "0 issue \"letsencrypt.org\""
+    ]
+   ]
+  ],
+  "CAA wildcard rule": [
+   [
+    "kv",
+    [
+     [
+      "issue",
+      "letsencrypt.org"
+     ],
+     [
+      "issuewild",
+      "none"
+     ]
+    ]
+   ]
+  ],
+  "CAA allows current CA": [
+   [
+    "kv",
+    [
+     [
+      "Certificate issued by",
+      "R12 (Let's Encrypt)"
+     ],
+     [
+      "Matched by",
+      "the certificate's Authority Key Identifier"
+     ],
+     [
+      "CAA names that CA uses",
+      "letsencrypt.org"
+     ],
+     [
+      "CAA records allow",
+      "letsencrypt.org"
+     ]
+    ]
+   ]
+  ],
+  "Nameserver count": [
+   [
+    "kv",
+    [
+     [
+      "Nameservers found",
+      "3"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Authoritative nameservers",
+    [
+     "ns1.dnshost.example",
+     "ns2.dnshost.example",
+     "ns3.dnshost.example"
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "SOA primary",
+      "ns1.dnshost.example"
+     ],
+     [
+      "SOA serial",
+      "2026113001"
+     ]
+    ]
+   ]
+  ],
+  "Authoritative delegation": [
+   [
+    "list",
+    "By nameserver",
+    [
+     "ns1.dnshost.example: answers authoritatively",
+     "ns2.dnshost.example: answers authoritatively",
+     "ns3.dnshost.example: answers authoritatively"
+    ]
+   ]
+  ],
+  "NS not open resolver": [
+   [
+    "list",
+    "By nameserver",
+    [
+     "ns1.dnshost.example: refuses recursive queries",
+     "ns2.dnshost.example: refuses recursive queries",
+     "ns3.dnshost.example: refuses recursive queries"
+    ]
+   ]
+  ],
+  "Nameserver delegation match": [
+   [
+    "kv",
+    [
+     [
+      "Parent zone",
+      "example"
+     ],
+     [
+      "Asked",
+      "a.nic.example"
+     ],
+     [
+      "Delegated at the parent",
+      "ns1.dnshost.example, ns2.dnshost.example, ns3.dnshost.example"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "NS records in the zone",
+      "ns1.dnshost.example, ns2.dnshost.example, ns3.dnshost.example"
+     ]
+    ]
+   ]
+  ],
+  "Nameserver SOA serials": [
+   [
+    "list",
+    "SOA serial by nameserver",
+    [
+     "ns1.dnshost.example: 2026113001",
+     "ns2.dnshost.example: 2026113001",
+     "ns3.dnshost.example: 2026113001"
+    ]
+   ]
+  ],
+  "NS targets not CNAMEs": [
+   [
+    "list",
+    "Nameserver names checked (none is a CNAME)",
+    [
+     "ns1.dnshost.example",
+     "ns2.dnshost.example",
+     "ns3.dnshost.example"
+    ]
+   ]
+  ],
+  "Nameservers over TCP": [
+   [
+    "list",
+    "Answers over TCP, by nameserver",
+    [
+     "ns1.dnshost.example: yes",
+     "ns2.dnshost.example: yes",
+     "ns3.dnshost.example: yes"
+    ]
+   ]
+  ],
+  "Nameserver EDNS": [
+   [
+    "list",
+    "EDNS, by nameserver",
+    [
+     "ns1.dnshost.example: correct",
+     "ns2.dnshost.example: correct",
+     "ns3.dnshost.example: correct"
+    ]
+   ]
+  ],
+  "SOA timers": [
+   [
+    "kv",
+    [
+     [
+      "Refresh",
+      "7200"
+     ],
+     [
+      "Retry",
+      "3600"
+     ],
+     [
+      "Expire",
+      "1209600"
+     ],
+     [
+      "Minimum (negative TTL)",
+      "3600"
+     ]
+    ]
+   ]
+  ],
+  "Dangling CNAME": [
+   [
+    "list",
+    "CNAME chains checked",
+    [
+     "sample-vendor.example  (target exists)",
+     "www.sample-vendor.example  (target exists)"
+    ]
+   ]
+  ],
+  "Wildcard DNS": [
+   [
+    "kv",
+    [
+     [
+      "Name looked up",
+      "va-3f9c2a71b0d4.sample-vendor.example"
+     ],
+     [
+      "Answer",
+      "no such name"
+     ]
+    ]
+   ]
+  ],
+  "Nameservers on IPv6": [
+   [
+    "kv",
+    [
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Hosts and addresses",
+    [
+     "ns1.dnshost.example: 203.0.113.1, 2001:db8:53::1",
+     "ns2.dnshost.example: 203.0.113.2, 2001:db8:53::2",
+     "ns3.dnshost.example: 203.0.113.3, 2001:db8:53::3"
+    ]
+   ],
+   [
+    "list",
+    "Routing (RIPEstat)",
+    [
+     "ns1.dnshost.example 203.0.113.1: AS64500 203.0.113.0/24, RPKI valid",
+     "ns2.dnshost.example 203.0.113.2: AS64501 203.0.113.0/24, RPKI valid",
+     "ns3.dnshost.example 203.0.113.3: AS64502 203.0.113.0/24, RPKI valid"
+    ]
+   ]
+  ],
+  "Nameserver networks": [
+   [
+    "kv",
+    [
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Hosts and addresses",
+    [
+     "ns1.dnshost.example: 203.0.113.1, 2001:db8:53::1",
+     "ns2.dnshost.example: 203.0.113.2, 2001:db8:53::2",
+     "ns3.dnshost.example: 203.0.113.3, 2001:db8:53::3"
+    ]
+   ],
+   [
+    "list",
+    "Routing (RIPEstat)",
+    [
+     "ns1.dnshost.example 203.0.113.1: AS64500 203.0.113.0/24, RPKI valid",
+     "ns2.dnshost.example 203.0.113.2: AS64501 203.0.113.0/24, RPKI valid",
+     "ns3.dnshost.example 203.0.113.3: AS64502 203.0.113.0/24, RPKI valid"
+    ]
+   ]
+  ],
+  "Nameserver RPKI": [
+   [
+    "kv",
+    [
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Hosts and addresses",
+    [
+     "ns1.dnshost.example: 203.0.113.1, 2001:db8:53::1",
+     "ns2.dnshost.example: 203.0.113.2, 2001:db8:53::2",
+     "ns3.dnshost.example: 203.0.113.3, 2001:db8:53::3"
+    ]
+   ],
+   [
+    "list",
+    "Routing (RIPEstat)",
+    [
+     "ns1.dnshost.example 203.0.113.1: AS64500 203.0.113.0/24, RPKI valid",
+     "ns2.dnshost.example 203.0.113.2: AS64501 203.0.113.0/24, RPKI valid",
+     "ns3.dnshost.example 203.0.113.3: AS64502 203.0.113.0/24, RPKI valid"
+    ]
+   ]
+  ],
+  "Mail servers on IPv6": [
+   [
+    "kv",
+    [
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Hosts and addresses",
+    [
+     "mx1.mailhost.example: 198.51.100.25, 2001:db8:25::1",
+     "mx2.mailhost.example: 198.51.100.26, 2001:db8:25::2"
+    ]
+   ],
+   [
+    "list",
+    "Routing (RIPEstat)",
+    [
+     "mx1.mailhost.example 198.51.100.25: AS64510 198.51.100.0/24, RPKI valid",
+     "mx2.mailhost.example 198.51.100.26: AS64510 198.51.100.0/24, RPKI valid"
+    ]
+   ]
+  ],
+  "Mail server RPKI": [
+   [
+    "kv",
+    [
+     [
+      "Routing data",
+      "RIPEstat, looked up live during this audit"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Hosts and addresses",
+    [
+     "mx1.mailhost.example: 198.51.100.25, 2001:db8:25::1",
+     "mx2.mailhost.example: 198.51.100.26, 2001:db8:25::2"
+    ]
+   ],
+   [
+    "list",
+    "Routing (RIPEstat)",
+    [
+     "mx1.mailhost.example 198.51.100.25: AS64510 198.51.100.0/24, RPKI valid",
+     "mx2.mailhost.example 198.51.100.26: AS64510 198.51.100.0/24, RPKI valid"
+    ]
+   ]
+  ],
+  "MTA-STS": [
+   [
+    "kv",
+    [
+     [
+      "TXT record at _mta-sts",
+      "none published"
+     ]
+    ]
+   ]
+  ],
+  "Mail client settings": [
+   [
+    "kv",
+    [
+     [
+      "_submissions._tcp",
+      "smtp.mailhost.example:465 (encrypted from the start)"
+     ],
+     [
+      "_imaps._tcp",
+      "imap.mailhost.example:993 (encrypted from the start)"
+     ]
+    ]
+   ]
+  ],
+  "TLS-RPT": [
+   [
+    "kv",
+    [
+     [
+      "TXT record at _smtp._tls",
+      "none published"
+     ]
+    ]
+   ]
+  ],
+  "BIMI": [
+   [
+    "kv",
+    [
+     [
+      "TXT record at default._bimi",
+      "none published"
+     ]
+    ]
+   ]
+  ],
+  "DANE TLSA on MX": [
+   [
+    "kv",
+    [
+     [
+      "MX hosts checked",
+      "2"
+     ]
+    ]
+   ]
+  ],
+  "STARTTLS-MX": [
+   [
+    "kv",
+    [
+     [
+      "mx1.mailhost.example",
+      "TLSv1.3 · Example CA R3 · certificate expires 2027-01-22"
+     ],
+     [
+      "mx2.mailhost.example",
+      "TLSv1.3 · Example CA R3 · certificate expires 2027-01-22"
+     ]
+    ]
+   ]
+  ],
+  "Mail server certificates": [
+   [
+    "kv",
+    [
+     [
+      "mx1.mailhost.example",
+      "valid · Example CA R3 · expires 2027-01-22"
+     ],
+     [
+      "mx2.mailhost.example",
+      "valid · Example CA R3 · expires 2027-01-22"
+     ]
+    ]
+   ]
+  ],
+  "Mail server password login": [
+   [
+    "kv",
+    [
+     [
+      "mx1.mailhost.example, before STARTTLS",
+      "no login offered"
+     ],
+     [
+      "mx2.mailhost.example, before STARTTLS",
+      "no login offered"
+     ]
+    ]
+   ],
+   [
+    "note",
+    "PLAIN and LOGIN send the password itself; methods such as CRAM-MD5, NTLM or XOAUTH2 don't."
+   ]
+  ],
+  "Mail server certificate key": [
+   [
+    "kv",
+    [
+     [
+      "mx1.mailhost.example",
+      "RSA 2048-bit, signed sha256WithRSAEncryption"
+     ],
+     [
+      "mx2.mailhost.example",
+      "RSA 2048-bit, signed sha256WithRSAEncryption"
+     ]
+    ]
+   ]
+  ],
+  "Mail server version shown": [
+   [
+    "kv",
+    [
+     [
+      "mx1.mailhost.example greeting",
+      "220 mx1.mailhost.example ESMTP Postfix"
+     ],
+     [
+      "mx2.mailhost.example greeting",
+      "220 mx2.mailhost.example ESMTP Postfix"
+     ]
+    ]
+   ]
+  ],
+  "Mail server legacy TLS": [
+   [
+    "kv",
+    [
+     [
+      "mx1.mailhost.example, TLS 1.0 or 1.1",
+      "refused"
+     ],
+     [
+      "mx1.mailhost.example, RC4 or 3DES",
+      "refused"
+     ],
+     [
+      "mx2.mailhost.example, TLS 1.0 or 1.1",
+      "refused"
+     ],
+     [
+      "mx2.mailhost.example, RC4 or 3DES",
+      "refused"
+     ]
+    ]
+   ]
+  ],
+  "DKIM (common selectors)": [
+   [
+    "kv",
+    [
+     [
+      "Selectors checked",
+      "selector1, selector2, google, default"
+     ],
+     [
+      "Keys found at",
+      "selector1"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Key at selector1",
+      "RSA-2048"
+     ]
+    ]
+   ]
+  ],
+  "DKIM key strength": [
+   [
+    "kv",
+    [
+     [
+      "Selectors checked",
+      "selector1, selector2, google, default"
+     ],
+     [
+      "Keys found at",
+      "selector1"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Key at selector1",
+      "RSA-2048"
+     ]
+    ]
+   ]
+  ],
+  "DKIM testing mode": [
+   [
+    "kv",
+    [
+     [
+      "selector1",
+      "not testing, hashes: any (no h=)"
+     ]
+    ]
+   ]
+  ],
+  "DKIM hash algorithm": [
+   [
+    "kv",
+    [
+     [
+      "selector1",
+      "not testing, hashes: any (no h=)"
+     ]
+    ]
+   ]
+  ],
+  "Server clock accuracy": [
+   [
+    "kv",
+    [
+     [
+      "Server time",
+      "2026-12-12 00:00:00 UTC"
+     ],
+     [
+      "Difference from UTC",
+      "+0 seconds"
+     ]
+    ]
+   ]
+  ],
+  "CSP script-src safety": [
+   [
+    "kv",
+    [
+     [
+      "Content-Security-Policy header",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "Cross-Origin-Opener-Policy": [
+   [
+    "kv",
+    [
+     [
+      "Cross-Origin-Opener-Policy",
+      "not sent"
+     ],
+     [
+      "Cross-Origin-Resource-Policy",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "Cross-Origin-Resource-Policy": [
+   [
+    "kv",
+    [
+     [
+      "Cross-Origin-Opener-Policy",
+      "not sent"
+     ],
+     [
+      "Cross-Origin-Resource-Policy",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "X-XSS-Protection deprecated": [
+   [
+    "kv",
+    [
+     [
+      "X-XSS-Protection header",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "HPKP absent": [
+   [
+    "kv",
+    [
+     [
+      "Public-Key-Pins",
+      "not sent"
+     ],
+     [
+      "Expect-CT",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "Expect-CT absent": [
+   [
+    "kv",
+    [
+     [
+      "Public-Key-Pins",
+      "not sent"
+     ],
+     [
+      "Expect-CT",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
+  "Cookie name prefixes": [
+   [
+    "kv",
+    [
+     [
+      "PHPSESSID",
+      "no prefix"
+     ],
+     [
+      "__Host-csrf",
+      "__Host- prefix"
+     ]
+    ]
+   ]
+  ],
+  "Cache-Control on cookie responses": [
+   [
+    "kv",
+    [
+     [
+      "Cookies set",
+      "PHPSESSID, __Host-csrf"
+     ],
+     [
+      "Cache-Control",
+      "no-store, no-cache, must-revalidate"
+     ],
+     [
+      "Expires",
+      "Thu, 19 Nov 1981 08:52:00 GMT"
+     ]
+    ]
+   ]
+  ],
+  "Redirect first-hop hygiene": [
+   [
+    "kv",
+    [
+     [
+      "Asked for",
+      "http://sample-vendor.example"
+     ],
+     [
+      "First redirect goes to",
+      "https://sample-vendor.example/"
+     ],
+     [
+      "First hop uses HTTPS",
+      "yes"
+     ],
+     [
+      "First hop stays on the same host",
+      "yes"
+     ]
+    ]
+   ]
+  ],
+  "www and apex resolve": [
+   [
+    "kv",
+    [
+     [
+      "sample-vendor.example",
+      "ends at sample-vendor.example"
+     ],
+     [
+      "www.sample-vendor.example",
+      "ends at sample-vendor.example"
+     ]
+    ]
+   ]
+  ],
+  "www and apex unified": [
+   [
+    "kv",
+    [
+     [
+      "sample-vendor.example",
+      "ends at sample-vendor.example"
+     ],
+     [
+      "www.sample-vendor.example",
+      "ends at sample-vendor.example"
+     ]
+    ]
+   ]
+  ],
+  "Cert covers www variant": [
+   [
+    "kv",
+    [
+     [
+      "Name matches",
+      "yes"
+     ],
+     [
+      "www / apex coverage",
+      "both names are on the certificate"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Names on the certificate",
+    [
+     "sample-vendor.example",
+     "www.sample-vendor.example"
+    ]
+   ]
+  ],
+  "Subresource Integrity": [
+   [
+    "kv",
+    [
+     [
+      "External scripts",
+      "2"
+     ],
+     [
+      "External stylesheets",
+      "0"
+     ],
+     [
+      "With an integrity attribute",
+      "0 of 2"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Without an integrity attribute",
+    [
+     "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
+     "https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"
+    ]
+   ]
+  ],
+  "Mixed content (in-page)": [
+   [
+    "kv",
+    [
+     [
+      "HTTP resources on the HTTPS page",
+      "0"
+     ]
+    ]
+   ]
+  ],
+  "Page language declared": [
+   [
+    "kv",
+    [
+     [
+      "<html lang>",
+      "en"
+     ]
+    ]
+   ]
+  ],
+  "Image alt text": [
+   [
+    "kv",
+    [
+     [
+      "Images without alt text",
+      "2 of 12"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Images without alt text (up to 5)",
+    [
+     "/img/team-photo.jpg",
+     "/img/office.jpg"
+    ]
+   ]
+  ],
+  "Form labels": [
+   [
+    "kv",
+    [
+     [
+      "Form fields without a label",
+      "0 of 3"
+     ]
+    ]
+   ]
+  ],
+  "Third-party scripts": [
+   [
+    "kv",
+    [
+     [
+      "From other sites",
+      "2"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Sites the page runs scripts from",
+    [
+     "cdn.jsdelivr.net",
+     "www.googletagmanager.com"
+    ]
+   ]
+  ],
+  "Forms submit over HTTPS": [
+   [
+    "kv",
+    [
+     [
+      "Forms on the page",
+      "1"
+     ]
+    ]
+   ]
+  ],
+  "Page zoom allowed": [
+   [
+    "kv",
+    [
+     [
+      "Viewport",
+      "width=device-width, initial-scale=1, maximum-scale=1"
+     ]
+    ]
+   ]
+  ],
+  "Page title": [
+   [
+    "kv",
+    [
+     [
+      "Title",
+      "Sample Vendor — Payroll for small teams"
+     ]
+    ]
+   ]
+  ],
+  "Privacy policy link": [
+   [
+    "kv",
+    [
+     [
+      "Privacy policy link",
+      "/privacy-policy/"
+     ]
+    ]
+   ]
+  ],
+  "Link names": [
+   [
+    "kv",
+    [
+     [
+      "Links without a name",
+      "1 of 34"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Links without a name (up to 5)",
+    [
+     "https://twitter.com/samplevendor"
+    ]
+   ]
+  ],
+  "Button names": [
+   [
+    "kv",
+    [
+     [
+      "Buttons without a name",
+      "0 of 5"
+     ]
+    ]
+   ]
+  ],
+  "Frame titles": [
+   [
+    "kv",
+    [
+     [
+      "Frames without a title",
+      "1 of 1"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Frames without a title (up to 5)",
+    [
+     "https://www.youtube.com/embed/abc123"
+    ]
+   ]
+  ],
+  "Page heading": [
+   [
+    "kv",
+    [
+     [
+      "<h1> headings",
+      "1"
+     ]
+    ]
+   ]
+  ],
+  "Password form method": [
+   [
+    "list",
+    "Forms with a password field",
+    [
+     "method=post, action=/login"
+    ]
+   ]
+  ],
+  "Password paste allowed": [
+   [
+    "kv",
+    [
+     [
+      "Password fields",
+      "1"
+     ]
+    ]
+   ]
+  ],
+  "Source maps": [
+   [
+    "list",
+    "Scripts read",
+    [
+     "https://sample-vendor.example/assets/app.min.js"
+    ]
+   ]
+  ],
+  "Script source domains": [
+   [
+    "list",
+    "Script domains checked",
+    [
+     "googletagmanager.com",
+     "jsdelivr.net"
+    ]
+   ]
+  ],
+  "Known-vulnerable libraries": [
+   [
+    "note",
+    "Versions are read from script addresses and the page itself. A library bundled into the site's own files is not seen."
+   ],
+   [
+    "note",
+    "Vulnerability data: retire.js (github.com/RetireJS/retire.js)."
+   ]
+  ],
+  "Known exploited vulnerabilities": [
+   [
+    "list",
+    "Versions checked",
+    [
+     "jQuery 3.7.1"
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "KEV catalog version",
+      "2026.12.04"
+     ]
+    ]
+   ]
+  ],
+  "EOL tech: php 7.4.33": [
+   [
+    "kv",
+    [
+     [
+      "Detected",
+      "PHP 7.4.33"
+     ],
+     [
+      "Seen in",
+      "x powered by"
+     ],
+     [
+      "Status",
+      "7.4 end of life since 2022-11-28"
+     ],
+     [
+      "End of life since",
+      "2022-11-28"
+     ],
+     [
+      "Source",
+      "https://endoflife.date/php"
+     ]
+    ]
+   ]
+  ]
+ },
+ "summary": {
+  "counts": {
+   "critical": 1,
+   "high": 1,
+   "medium": 5,
+   "low": 20,
+   "info": 10,
+   "pass": 110
+  },
+  "verdict": "Critical issues found",
+  "passed_pct": 80,
+  "headline": "sample-vendor.example has 1 critical and 1 high findings"
+ },
+ "csv": {
+  "meta_timestamp": "2026-12-12T00:00:00Z",
+  "meta_rubric_version": "<version>",
+  "meta_schema_version": "2.0",
+  "meta_scan_version": "<version>",
+  "meta_deep_mode": "",
+  "meta_domain_input": "sample-vendor.example",
+  "meta_domain_audited": "sample-vendor.example",
+  "meta_redirected": "no",
+  "email_spf_status": "softfail",
+  "email_spf_lookup_count": "6",
+  "email_spf_redirect_target": "",
+  "email_spf_record": "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
+  "email_dmarc_status": "quarantine",
+  "email_dmarc_policy": "quarantine",
+  "email_dmarc_pct": "",
+  "email_dmarc_subdomain_policy": "none",
+  "email_dmarc_rua_count": "1",
+  "email_dmarc_rua_destinations": "mailto:dmarc@sample-vendor.example",
+  "email_dmarc_inherited_from": "",
+  "email_dmarc_record": "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example",
+  "email_mx_status": "present",
+  "email_mx_is_null_mx": "no",
+  "email_mx_hosts": "mx1.mailhost.example; mx2.mailhost.example",
+  "email_mx_targets_ip": "",
+  "email_mx_targets_cname": "",
+  "email_mta_sts_present": "no",
+  "email_mta_sts_mode": "",
+  "email_mta_sts_id": "",
+  "email_tls_rpt_present": "no",
+  "email_tls_rpt_rua": "",
+  "email_dane_mx_total": "2",
+  "email_dane_mx_with_tlsa": "0",
+  "email_dkim_selectors_checked": "selector1; selector2; google; default",
+  "email_dkim_selectors_found": "selector1",
+  "email_dkim_worst_strength": "good",
+  "email_redirect_target_spf_status": "",
+  "email_redirect_target_spf_record": "",
+  "email_redirect_target_dmarc_policy": "",
+  "email_redirect_target_dmarc_record": "",
+  "email_redirect_target_dmarc_rua_count": "",
+  "email_redirect_target_mx_hosts": "",
+  "email_redirect_target_mx_is_null_mx": "",
+  "email_redirect_target_mta_sts_present": "",
+  "email_redirect_target_mta_sts_mode": "",
+  "email_redirect_target_tls_rpt_present": "",
+  "email_redirect_target_dane_mx_with_tlsa": "",
+  "email_starttls_mx_count": "2",
+  "email_starttls_mx_tls13": "2",
+  "email_starttls_mx_tls12": "0",
+  "email_starttls_mx_errors": "0",
+  "dns_dnssec_status": "unconfigured",
+  "dns_dnssec_tld_signed": "yes",
+  "dns_dnssec_dnskey_present": "no",
+  "dns_dnssec_chain_validated": "no",
+  "dns_caa_present": "yes",
+  "dns_caa_authorised_cas": "letsencrypt.org",
+  "dns_caa_iodef_contacts": "",
+  "dns_caa_inherited_from": "",
+  "dns_nameserver_count": "3",
+  "dns_nameservers": "ns1.dnshost.example; ns2.dnshost.example; ns3.dnshost.example",
+  "dns_soa_serial": "2026113001",
+  "dns_soa_primary": "ns1.dnshost.example",
+  "dns_lame_ns": "",
+  "dns_open_resolver_ns": "",
+  "dns_ns_health_probed": "3",
+  "routing_ipv4_address": "192.0.2.80",
+  "routing_ipv4_asn": "64496",
+  "routing_ipv4_asn_name": "SAMPLE-HOSTING",
+  "routing_ipv4_prefix": "192.0.2.0/24",
+  "routing_ipv4_rpki_status": "valid",
+  "routing_ipv4_in_irr": "yes",
+  "routing_ipv6_status": "present",
+  "routing_ipv6_addresses": "2001:db8:80::10",
+  "routing_ipv6_asn": "64496",
+  "routing_ipv6_asn_name": "SAMPLE-HOSTING",
+  "routing_ipv6_prefix": "2001:db8::/32",
+  "routing_ipv6_rpki_status": "not-found",
+  "routing_ipv6_in_irr": "yes",
+  "routing_rpki_worst": "not-found",
+  "tls_status": "tls13",
+  "tls_version": "TLSv1.3",
+  "tls_cert_issuer": "R12",
+  "tls_cert_issued": "2026-11-12",
+  "tls_cert_expires": "2027-02-10",
+  "tls_cert_lifetime_days": "90",
+  "tls_cert_name_match": "yes",
+  "tls_cert_san_names": "sample-vendor.example; www.sample-vendor.example",
+  "tls_cert_covers_variant": "covers",
+  "tls_chain_status": "complete",
+  "tls_chain_sent_count": "",
+  "tls_chain_verified_count": "",
+  "tls_hsts_status": "present",
+  "tls_hsts_max_age_seconds": "31536000",
+  "tls_hsts_includes_subdomains": "no",
+  "tls_hsts_preload_directive": "no",
+  "tls_hsts_preloaded": "no",
+  "tls_hsts_preload_status": "",
+  "tls_ssl_labs_grade": "",
+  "tls_ssl_labs_assessed_utc": "",
+  "http_version": "HTTP/2",
+  "http_h3_advertised": "no",
+  "http_alt_svc": "",
+  "http_redirect_status": "https_only",
+  "http_redirect_detail": "",
+  "http_first_hop_status": "https_same_host",
+  "http_first_hop_url": "https://sample-vendor.example/",
+  "http_response_elapsed_ms": "",
+  "http_www_apex_outcome": "unified",
+  "http_www_apex_missing_side": "",
+  "http_www_fallback": "no",
+  "web_server_header_kind": "origin_no_version",
+  "web_server_header": "Apache",
+  "web_x_powered_by": "PHP/7.4.33",
+  "web_inferred_os": "",
+  "web_tech_stack": "PHP; WordPress",
+  "web_csp_quality": "missing",
+  "web_csp_enforcement": "",
+  "web_csp_script_src_outcome": "missing",
+  "web_csp_object_src_outcome": "",
+  "web_csp_base_uri_outcome": "",
+  "web_csp_frame_ancestors_outcome": "missing",
+  "web_csp_findings_count": "0",
+  "web_x_frame_options": "SAMEORIGIN",
+  "web_x_content_type_options": "nosniff",
+  "web_referrer_policy": "missing",
+  "web_permissions_policy_set": "no",
+  "web_coop": "",
+  "web_coep": "",
+  "web_corp": "",
+  "web_origin_agent_cluster": "",
+  "web_x_xss_protection": "",
+  "web_cache_control": "no-store, no-cache, must-revalidate",
+  "web_expires_header": "Thu, 19 Nov 1981 08:52:00 GMT",
+  "web_cookie_count": "2",
+  "web_cookies_missing_secure": "0",
+  "web_cookies_missing_httponly": "0",
+  "web_cookies_missing_samesite": "1",
+  "web_cookies_with_valid_prefix": "1",
+  "web_cookies_with_invalid_prefix": "0",
+  "web_cookie_detail": "PHPSESSID[SH-]; __Host-csrf[SHs]",
+  "web_security_txt_present": "yes",
+  "web_security_txt_contacts": "mailto:security@sample-vendor.example",
+  "web_security_txt_policy": "",
+  "web_security_txt_expires": "2027-06-30T00:00:00Z",
+  "web_security_txt_expired": "no",
+  "web_error_page_outcome": "custom_404",
+  "web_error_page_detected": "",
+  "web_error_page_version": "",
+  "web_error_page_status": "404",
+  "web_cors_outcome": "no_cors",
+  "web_clock_skew_seconds": "0.4",
+  "web_clock_outcome": "in_sync",
+  "web_page_parsed": "yes",
+  "web_page_third_party_origins": "",
+  "web_page_third_party_count": "0",
+  "web_page_external_resources": "2",
+  "web_page_sri_protected": "0",
+  "web_page_sri_outcome": "external_without_sri",
+  "web_page_mixed_active_count": "",
+  "web_page_mixed_outcome": "none",
+  "web_page_iframe_count": "",
+  "web_page_meta_csp": "no",
+  "web_page_a11y_html_lang": "en",
+  "web_page_a11y_images_total": "12",
+  "web_page_a11y_images_missing_alt": "2",
+  "web_page_a11y_inputs_total": "3",
+  "web_page_a11y_inputs_unlabeled": "0",
+  "web_page_a11y_empty_buttons": "0",
+  "web_page_a11y_empty_links": "1",
+  "tech_libs_detected": "jquery 3.7.1",
+  "tech_libs_eol": "",
+  "tech_libs_eol_count": "0",
+  "tech_os_detected": "",
+  "tech_os_eol": "",
+  "tech_os_eol_count": "0",
+  "tech_os_tls_old_stack": "no",
+  "findings_sort_key": "1001005020",
+  "findings_issues": "27",
+  "findings_critical_high": "2",
+  "findings_passed_pct": "80",
+  "findings_critical": "1",
+  "findings_high": "1",
+  "findings_medium": "5",
+  "findings_low": "20",
+  "findings_info": "10",
+  "findings_passed": "110",
+  "findings_verdict": "Critical issues found",
+  "findings_email_issues": "4",
+  "findings_email_worst": "high",
+  "findings_dns_issues": "2",
+  "findings_dns_worst": "medium",
+  "findings_routing_issues": "1",
+  "findings_routing_worst": "medium",
+  "findings_tls_issues": "4",
+  "findings_tls_worst": "low",
+  "findings_http_issues": "3",
+  "findings_http_worst": "low",
+  "findings_website_issues": "13",
+  "findings_website_worst": "critical"
+ },
+ "md": [
+  "# Vendor Audit — sample-vendor.example",
+  "",
+  "December 12, 2026 at 00:00:00 UTC · v<version> · [vendoraudit.org](https://vendoraudit.org) · [GitHub](https://github.com/chrono1313/Vendor-Audit)",
+  "",
+  "## Findings",
+  "",
+  "**1 critical · 1 high · 5 medium · 20 low** — Critical issues found",
+  "",
+  "| Category | Findings | Passed |",
+  "| --- | --- | --- |",
+  "| Email | 1 high · 1 medium · 2 low | 28 |",
+  "| DNS | 1 medium · 1 low | 17 |",
+  "| Routing | 1 medium | 8 |",
+  "| TLS | 4 low | 19 |",
+  "| HTTP | 3 low | 6 |",
+  "| Website | 1 critical · 2 medium · 10 low | 32 |",
+  "",
+  "## Executive summary",
+  "",
+  "### Critical (1)",
+  "",
+  "- **CRITICAL** Website — End-of-life server software: PHP 7.4.33 (7.4 end of life since 2022-11-28)",
+  "",
+  "### High (1)",
+  "",
+  "- **HIGH** Email — DMARC doesn't protect your subdomains (sp=none) — email that pretends to come from invoices.yourdomain.com or any other subdomain is still delivered",
+  "",
+  "### Medium (5)",
+  "",
+  "- **MEDIUM** Email — No MTA-STS policy — email sent to you can be forced onto an unencrypted connection and read or changed in transit",
+  "- **MEDIUM** DNS — DNSSEC is off (no DNSKEY published) — forged DNS answers for your domain can't be detected",
+  "- **MEDIUM** Website — No Content-Security-Policy restricting scripts — a script injected into your page runs with full access to your visitors' sessions",
+  "- **MEDIUM** Website — External scripts or stylesheets load without Subresource Integrity — whoever can change those files on the other site can run code on yours",
+  "- **MEDIUM** Routing — Your website's IPv6 route has no RPKI ROA — networks can't tell a hijacked route from the real one, so visitors could be sent elsewhere",
+  "",
+  "### Low (20)",
+  "",
+  "- **LOW** Email — DMARC sends email that pretends to be from you to spam instead of rejecting it (p=quarantine)",
+  "- **LOW** TLS — HSTS doesn't include subdomains — an attacker can use a plain-HTTP subdomain to plant cookies for your site, and you can't join the preload list",
+  "- **LOW** Email — No TLS-RPT reporting address — you won't hear when email sent to you can't be encrypted, or is refused under your MTA-STS policy",
+  "- **LOW** TLS — Your certificate key uses P-256, which has a newly reported weakness — request a P-384 or RSA 3072-bit key at your next renewal",
+  "- **LOW** HTTP — http:// redirects to HTTPS with a temporary redirect (302, 303 or 307) — browsers and search engines keep going to http:// first instead of remembering HTTPS",
+  "- **LOW** HTTP — Your home page is sent without compression — it downloads more slowly, especially on mobile connections",
+  "- **LOW** TLS — Your site accepts CBC cipher suites — open to padding-oracle attacks; RFC 9325 §4.2 says not to use them without encrypt-then-MAC",
+  "- **LOW** Website — Your X-Powered-By header reveals the technology behind your site — attackers can match it to known vulnerabilities",
+  "- **LOW** Website — Some cookies have no usable SameSite attribute — other sites may be able to make visitors' browsers send them in forged requests (CSRF)",
+  "- **LOW** HTTP — Your site offers HTTP/2 but not HTTP/3 — visitors on mobile and high-latency connections miss the faster version",
+  "- **LOW** Website — Referrer-Policy not set — older browsers may send the full addresses of your pages to other sites",
+  "- **LOW** Website — Permissions-Policy not set — any script or embedded frame on your pages can ask visitors for camera, microphone or location access",
+  "- **LOW** Website — Cross-Origin-Opener-Policy not set — a site that opens yours keeps a handle to its window, which cross-site leak attacks use",
+  "- **LOW** Website — Cross-Origin-Resource-Policy not set — any site can load your resources, which side-channel attacks such as Spectre use",
+  "- **LOW** Website — Some images have no alt text — visitors using screen readers hear the file name or nothing (WCAG 2.2 SC 1.1.1)",
+  "- **LOW** Website — Your page stops people zooming (user-scalable=no or maximum-scale under 2) — visitors who need larger text can't read it",
+  "- **LOW** Website — Some links have no text — visitors using screen readers hear only \"link\" and can't tell where it goes (WCAG 2.2 SC 2.4.4, 4.1.2)",
+  "- **LOW** Website — Some frames have no title — visitors using screen readers can't tell what's in them (WCAG 2.2 SC 4.1.2)",
+  "- **LOW** DNS — Your CAA records don't restrict wildcard certificates — the CAs you allow can also issue \\*. certificates for your domain",
+  "- **LOW** TLS — No post-quantum key exchange, and your server picks X25519 over P-384 — the NSA's December 2026 advisory leaves X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available",
+  "",
+  "### Informational (10)",
+  "",
+  "- **INFO** Email — Relaxed alignment, the default — email authenticated for any of your subdomains passes DMARC for your domain",
+  "- **INFO** HTTP — No HTTPS DNS record (optional) — browsers learn your site's HTTPS and HTTP/3 support only after connecting",
+  "- **INFO** TLS — Not on the HSTS preload list; your HSTS header needs fixing first",
+  "- **INFO** Website — Your Server header names your web server software (no version)",
+  "- **INFO** Website — No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password",
+  "- **INFO** Website — No /.well-known/gpc.json (optional) — your site doesn't state whether it honors Global Privacy Control opt-out signals",
+  "- **INFO** DNS — Your CAA records don't name your ACME account (accounturi, optional) — someone who briefly controls your DNS or web server could get a certificate from an allowed CA with their own account",
+  "- **INFO** Email — No BIMI record (optional) — no brand logo displays beside email you send",
+  "- **INFO** Email — No DANE TLSA records on your MX hosts (optional; needs DNSSEC)",
+  "- **INFO** Website — Your page runs scripts from other sites — each can read what visitors type and change what they see",
+  "",
+  "## Email",
+  "",
+  "### SPF — sample-vendor.example (RFC 7208)",
+  "",
+  "**What:** SPF is a DNS record that lists which mail servers are allowed to send email using your domain.",
+  "",
+  "**Why:** SPF tells email systems which servers may send email for your domain. Without a working SPF record, email you send is more likely to land in spam or be rejected, and others can more easily send email that looks like it came from you, to your customers, partners and staff. SPF (RFC 7208) checks the sending server against the domain in the envelope sender (Return-Path); DMARC (RFC 9989) then requires SPF or DKIM to pass for the domain in the visible From address.",
+  "",
+  "**Fix:** Publish a v=spf1 record that lists your senders. End it with -all until you sign your email with DKIM and DMARC is at quarantine or reject, then switch to ~all.",
+  "",
+  "A domain that sends no mail needs \"v=spf1 -all\".",
+  "",
+  "- **PASS** Soft fail (~all) — DMARC at quarantine or reject blocks email that pretends to be from you",
+  "- **PASS** SPF lookup count: 6",
+  "- **PASS** One SPF record published",
+  "- **PASS** Your SPF answer fits in one DNS packet (236 of 512 octets)",
+  "- **PASS** Every term in your SPF record is valid",
+  "- **PASS** Every SPF lookup returns an answer, and the record doesn't use ptr",
+  "- **PASS** SPF authorizes no very wide address ranges",
+  "",
+  "Record published:",
+  "",
+  "```",
+  "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
+  "```",
+  "",
+  "### DMARC — sample-vendor.example (RFC 9989)",
+  "",
+  "**What:** DMARC tells email systems what to do with email that claims to be from your domain but fails SPF and DKIM: deliver it, send it to spam, or reject it.",
+  "",
+  "**Why:** Without DMARC at p=reject, email that pretends to be from you (spoofing), such as fake invoices, password-reset links or messages from your CEO, can reach your customers, partners and staff. DMARC (RFC 9989) checks that SPF or DKIM passes for the domain in the visible From address; p= says what to do with email where neither does: none (deliver it), quarantine (send it to spam), reject (refuse it).",
+  "",
+  "**Fix:** Publish a DMARC record with p=reject and a rua= reporting address, so you also see who sends email in your name. Most domains start at p=none, read the reports for a few weeks, then move to quarantine and reject.",
+  "",
+  "A domain that sends no mail needs \"v=DMARC1; p=reject\".",
+  "",
+  "- **LOW** Policy: quarantine — email that pretends to be from you goes to spam, not rejected (RFC 9989 §4.7)",
+  "- **PASS** No pct= tag — your policy applies to all email that fails DMARC",
+  "- **PASS** No testing mode (t=y) — email systems apply your policy as published",
+  "- **HIGH** sp=none — email that pretends to come from your subdomains is still delivered, even with p=quarantine (RFC 9989 §4.7)",
+  "- **PASS** rua= reports go to mailto:dmarc@sample-vendor.example",
+  "- **INFO** Relaxed alignment for DKIM and SPF (adkim=r, aspf=r) — the default: email authenticated for any of your subdomains passes DMARC for your domain (RFC 9989 §4.4)",
+  "- **PASS** One DMARC record published",
+  "- **PASS** Every DMARC tag is valid",
+  "",
+  "Record published:",
+  "",
+  "```",
+  "v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example",
+  "```",
+  "",
+  "### MX records — sample-vendor.example (RFC 5321, 7505)",
+  "",
+  "**What:** MX (Mail Exchanger) records in DNS list the servers that receive email for your domain (RFC 5321 §5.1).",
+  "",
+  "**Why:** If your MX records are wrong, email sent to you is delayed, bounced back to the sender, or lost, and you usually don't find out, because the bounce goes to the sender, not to you. A domain that receives no email should say so with a Null MX (RFC 7505): email sent to it then bounces at once, instead of senders trying your web server and retrying for days.",
+  "",
+  "**Fix:** Point your MX records at the host names your email provider gives you. If the domain receives no email, publish a Null MX: a single MX record with priority 0 and the target \".\" (RFC 7505).",
+  "",
+  "| Priority | Host |",
+  "| --- | --- |",
+  "| 10 | mx1.mailhost.example |",
+  "| 10 | mx2.mailhost.example |",
+  "",
+  "Lower priority value = preferred.",
+  "",
+  "- **PASS** Every MX host has an address",
+  "- **PASS** Reverse DNS confirmed for 2 mail server addresses",
+  "",
+  "### Mail transport hardening — sample-vendor.example (RFC 8461, 8460, 6376, 7672)",
+  "",
+  "**What:** STARTTLS, DANE and MTA-STS protect email in transit between mail servers, and TLS-RPT reports when that protection fails.",
+  "",
+  "**Why:** Without them, email sent to you can be read or changed in transit, and an attacker can force a connection back to unencrypted without anyone noticing.",
+  "",
+  "**Fix:** Offer STARTTLS with a valid certificate on every MX, publish MTA-STS in enforce mode and a TLS-RPT reporting address, and use DANE if your DNS is signed with DNSSEC.",
+  "",
+  "- **MEDIUM** No MTA-STS — email sent to you can be forced onto an unencrypted connection and read or changed in transit (RFC 8461)",
+  "- **LOW** No TLS-RPT — you won't hear when email sent to you can't be encrypted, or is refused under your MTA-STS policy (RFC 8460)",
+  "- **PASS** Your DNS points email apps at connections encrypted from the start (Implicit TLS)",
+  "    - _submissions._tcp → smtp.mailhost.example:465 (encrypted from the start)",
+  "    - _imaps._tcp → imap.mailhost.example:993 (encrypted from the start)",
+  "- **INFO** No DANE TLSA on any MX host — optional, as DANE needs DNSSEC; MTA-STS covers the same risk (RFC 7672)",
+  "- **PASS** DKIM key found at selector: selector1",
+  "    - Checked: selector1, selector2, google, default",
+  "- **PASS** DKIM key strength acceptable (RSA 2048-bit or more, or Ed25519): selector1: RSA-2048",
+  "- **PASS** No DKIM key in testing mode",
+  "- **PASS** DKIM keys allow SHA-256",
+  "",
+  "### BIMI brand indicator — sample-vendor.example",
+  "",
+  "**What:** BIMI (Brand Indicators for Message Identification) lets mailbox providers display your brand's logo beside your authenticated messages in the inbox.",
+  "",
+  "**Why:** BIMI shows your logo beside email you send, which helps recipients recognize real email from you. It only works with DMARC at enforcement: p=quarantine or p=reject, no sp=none, and with quarantine, no pct below 100 (BIMI draft §7.1). Publishing BIMI without that does nothing.",
+  "",
+  "**Fix:** Publish a TXT record at default._bimi.`<domain>` with v=BIMI1; l=`<https logo URL>`; a=`<https VMC URL>`, and ensure your DMARC policy is at quarantine or reject.",
+  "",
+  "- **INFO** No BIMI record — no brand logo will display beside email you send",
+  "    - Publish default._bimi.`<domain>` with v=BIMI1; l=`<logo URL>`; requires DMARC at quarantine or reject to render.",
+  "",
+  "## DNS",
+  "",
+  "### DNSSEC (RFC 4033)",
+  "",
+  "**What:** DNSSEC (RFC 4033) signs your DNS records, so resolvers can check that the answers they get for your domain really came from you.",
+  "",
+  "**Why:** Without it, an attacker who can tamper with DNS answers (on public Wi-Fi, at a compromised internet provider, or by poisoning a resolver's cache) can send people looking up your domain to their own server. HTTPS catches this for your website, but email delivery and many other services have no second check. A broken DNSSEC setup can be worse: resolvers that check it may stop answering for your domain.",
+  "",
+  "**Fix:** Turn on DNSSEC with your DNS provider, then publish the DS record it gives you at your registrar (many do both for you when they're the same company). Keep the DS record in step when keys change.",
+  "",
+  "- .EXAMPLE is signed — DNSSEC chain possible",
+  "- **MEDIUM** DNSSEC is off (no DNSKEY) — forged DNS answers for your domain can't be detected (RFC 4033)",
+  "",
+  "### Nameservers (RFC 1034)",
+  "",
+  "**What:** Authoritative nameservers hold your domain's DNS records and answer every lookup for it. There should be at least two, each should answer for your domain, and none should look up other domains for anyone who asks (open recursion).",
+  "",
+  "**Why:** If your nameservers fail, everything on your domain stops working: your website, your email, your logins. A single nameserver is a single point of failure, one that doesn't answer for your domain (lame delegation) sends errors to some visitors, and one that answers for anyone can be used to flood others with traffic (DNS amplification).",
+  "",
+  "**Fix:** Use a managed DNS provider, or run authoritative-only nameserver software that refuses recursion from outside your network. List at least two nameservers at your registrar, and keep that list in step with your zone's NS records.",
+  "",
+  "- **PASS** 3 authoritative nameservers",
+  "    - ns1.dnshost.example",
+  "    - ns2.dnshost.example",
+  "    - ns3.dnshost.example",
+  "- SOA primary: ns1.dnshost.example",
+  "- SOA serial: 2026113001",
+  "- SOA timers: refresh 7200 · retry 3600 · expire 1209600 · minimum 3600",
+  "- **PASS** SOA timers within RFC 1912 / RFC 2308 guidance",
+  "- **PASS** Every nameserver answers authoritatively for your domain",
+  "- **PASS** Your nameservers don't look up other domains for anyone who asks (no open recursion)",
+  "- **PASS** The parent zone (example) delegates to the same nameservers the zone lists",
+  "- **PASS** Every nameserver serves SOA serial 2026113001",
+  "- **PASS** Every nameserver answers over TCP",
+  "- **PASS** No nameserver name is a CNAME",
+  "- **PASS** Your nameservers handle EDNS correctly",
+  "- **PASS** 3 of 3 nameservers have an IPv6 address",
+  "- **PASS** Nameservers spread over 3 networks",
+  "    - AS64500: ns1.dnshost.example",
+  "    - AS64501: ns2.dnshost.example",
+  "    - AS64502: ns3.dnshost.example",
+  "",
+  "### Certification Authority Authorization (CAA) (RFC 8659)",
+  "",
+  "**What:** CAA records (RFC 8659) tell certificate authorities (CAs) which of them may issue certificates for your domain.",
+  "",
+  "**Why:** Without CAA, any of the hundreds of publicly trusted CAs can issue a certificate for your domain, so one CA that is fooled or compromised is enough for an attacker to impersonate your website with a valid certificate. CAs must check CAA before every issuance (CA/Browser Forum Baseline Requirements).",
+  "",
+  "**Fix:** Publish CAA records listing the CAs you use, for example 0 issue \"letsencrypt.org\" and 0 issuewild \"letsencrypt.org\". On a domain that needs no certificates, publish 0 issue \";\".",
+  "",
+  "- **PASS** CAA records published — 1 authorized CA",
+  "    - letsencrypt.org",
+  "- **PASS** The current certificate's CA (R12 (Let's Encrypt)) is allowed",
+  "- **INFO** CAA records don't name your ACME account (accounturi, RFC 8657) — optional; only for certificates you get yourself through ACME",
+  "- **LOW** Your CAA records don't restrict wildcard certificates — the CAs you allow can also issue \\*. certificates for your domain",
+  "    - If you don't use wildcard certificates: 0 issuewild \";\"",
+  "- **NOTE** No iodef= contact — CAs have no address to report certificate requests that break your CAA policy",
+  "",
+  "### Dangling CNAMEs",
+  "",
+  "**What:** A CNAME record points one name at another. A dangling CNAME points at a name that no longer exists, usually a cloud bucket, app or CDN endpoint that was deleted.",
+  "",
+  "**Why:** At many providers anyone can create a resource with the freed name. Whoever does then serves their own content on this domain, with a valid certificate (subdomain takeover).",
+  "",
+  "**Fix:** Delete CNAME records for services that are no longer used, or re-create the resource at the provider before the name is claimed.",
+  "",
+  "- **PASS** No CNAMEs on the domain or its www form",
+  "",
+  "### Domains your records name",
+  "",
+  "- **PASS** Every domain your SPF record and report addresses name exists",
+  "    - 2 domains checked",
+  "",
+  "### Wildcard records (RFC 4592)",
+  "",
+  "- **PASS** A random name under the domain does not resolve — no wildcard record",
+  "",
+  "### Private addresses (RFC 6890)",
+  "",
+  "- **PASS** Your website's DNS records point only to public addresses",
+  "",
+  "## IP / ASN / RPKI (RFC 6480)",
+  "",
+  "**What:** Whether the internet's routing tables show your website's IPv4 and IPv6 addresses announced by the network that holds them, as seen by RIPE's route collectors (RIS).",
+  "",
+  "**Why:** A prefix that the global routing table doesn't show as announced by its own network is either badly announced, so parts of the internet can't reach your site, or announced by someone else, so traffic for your site can go astray.",
+  "",
+  "**Fix:** Ask the hosting provider to check the announcement of the prefix; if it is yours, check your BGP configuration and route objects.",
+  "",
+  "Routing data: RIPEstat, looked up live during this audit.",
+  "",
+  "### IPv4 (legacy IP, RFC 791)",
+  "",
+  "- Address: 192.0.2.80",
+  "- ASN: AS64496 — SAMPLE-HOSTING",
+  "- Prefix: 192.0.2.0/24",
+  "- **PASS** RPKI: valid — the network announcing your route is the one its ROA authorizes",
+  "- **PASS** RIS: prefix seen announced by its own network",
+  "",
+  "### IPv6 (RFC 8200)",
+  "",
+  "- Address: 2001:db8:80::10",
+  "- ASN: AS64496 — SAMPLE-HOSTING",
+  "- Prefix: 2001:db8::/32",
+  "- **MEDIUM** RPKI: not-found — no ROA for this prefix, so networks can't tell a hijacked route from the real one (RFC 6480)",
+  "- **PASS** RIS: prefix seen announced by its own network",
+  "- **PASS** Your website's route authorization (ROA) covers only the prefix announced",
+  "",
+  "### Nameserver and mail server addresses",
+  "",
+  "**What:** The addresses of the domain's nameservers and mail servers: whether they are on IPv6, which networks they sit in, and whether their routes are protected by RPKI.",
+  "",
+  "**Why:** A route hijack of the nameservers or mail servers redirects the whole domain's DNS or mail, not just its website. Nameservers on one network share every outage of that network, and servers without IPv6 cannot be reached by IPv6-only clients.",
+  "",
+  "**Fix:** Ask the DNS and mail providers to publish ROAs for their prefixes and to offer IPv6, or move to providers that do. Spread nameservers over more than one network.",
+  "",
+  "Routing data: RIPEstat, looked up live during this audit.",
+  "",
+  "- **PASS** Nameserver RPKI valid: ns1.dnshost.example 203.0.113.1 (203.0.113.0/24, AS64500)",
+  "- **PASS** Nameserver RPKI valid: ns2.dnshost.example 203.0.113.2 (203.0.113.0/24, AS64501)",
+  "- **PASS** Nameserver RPKI valid: ns3.dnshost.example 203.0.113.3 (203.0.113.0/24, AS64502)",
+  "- **PASS** All 2 mail servers have an IPv6 address",
+  "- **PASS** Mail server RPKI valid: mx1.mailhost.example 198.51.100.25 (198.51.100.0/24, AS64510)",
+  "- **PASS** Mail server RPKI valid: mx2.mailhost.example 198.51.100.26 (198.51.100.0/24, AS64510)",
+  "",
+  "## TLS (RFC 8446)",
+  "",
+  "**What:** TLS (RFC 8446) is the encryption under HTTPS. It protects everything between your visitors and your website, and its certificate proves to them that they've reached your real site.",
+  "",
+  "**Why:** Old TLS versions and weak ciphers let someone on the network path (public Wi-Fi, a compromised router or internet provider) read or change what your visitors send and receive: passwords, session cookies, payment details. A certificate problem makes browsers block your site, or lets an impostor pass as you.",
+  "",
+  "**Fix:** Use TLS 1.3 and 1.2 only, with the cipher suites in Mozilla's intermediate configuration, and a certificate from a public CA that renews automatically.",
+  "",
+  "- **PASS** Negotiated TLSv1.3",
+  "- **PASS** TLS 1.0 and 1.1 refused",
+  "- **PASS** Forward secrecy required (static RSA and NULL ciphers refused)",
+  "- **PASS** RC4 and 3DES cipher suites refused",
+  "- **LOW** CBC cipher suites accepted in TLS 1.2 (TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA) — open to padding-oracle attacks",
+  "    - RFC 9325 §4.2: not without encrypt-then-MAC; offer AES-GCM / ChaCha20-Poly1305 only",
+  "- **LOW** No post-quantum key exchange (X25519MLKEM768, RFC 10024), and your server picks X25519 over P-384, which the NSA's December 2026 advisory leaves out",
+  "    - Offered P-384, X25519 and P-256, in the order Firefox now uses",
+  "- **PASS** Secure renegotiation confirmed in TLS 1.2 (RFC 5746)",
+  "- **LOW** Certificate key EC 256-bit (P-256) — P-256 has a newly reported weakness; request a P-384 or RSA 3072-bit key at your next renewal",
+  "- **PASS** Certificate signed with ecdsa-with-SHA384",
+  "- **PASS** No P-256 key among the certificate authorities in your chain",
+  "- **PASS** Your certificate chains to a root Chrome trusts for it",
+  "    - Chain ends at ISRG Root X1",
+  "- **PASS** Your certificate lists its host names, with no wildcard",
+  "- **PASS** DHE key exchange not offered (ECDHE only)",
+  "- **PASS** Certificate name matches your domain",
+  "    - Matched by: sample-vendor.example",
+  "- **PASS** Certificate lifetime: 90 days — automated issuance likely",
+  "    - Issued: 2026-11-12",
+  "    - Expires: 2027-02-10",
+  "- **PASS** Certificate renewal on schedule — 67% of its lifetime left (expires in 60 days)",
+  "- **PASS** Certificate covers both your bare and www names",
+  "- **PASS** Server sends complete certificate chain (sent None, verified None)",
+  "",
+  "### Certificate (CA/Browser Forum Baseline Requirements)",
+  "",
+  "- Issuer: R12 (Let's Encrypt)",
+  "- Issued: 2026-11-12",
+  "- Expires: 2027-02-10",
+  "- Lifetime: 90 days",
+  "",
+  "SAN names (2):",
+  "",
+  "```",
+  "sample-vendor.example",
+  "www.sample-vendor.example",
+  "```",
+  "",
+  "## HTTP (RFC 9113, 9114)",
+  "",
+  "**What:** How your site's addresses lead visitors to it: the first redirect from http://, and whether the bare domain and its www form both work and lead to one site.",
+  "",
+  "**Why:** A first redirect to a different host leaves the name the visitor typed without HSTS; a form with no DNS records gives visitors who type it an error; two separate copies of your site split visitors, logins and search results.",
+  "",
+  "**Fix:** Redirect http://`<domain>` to https://`<domain>` on the same host first; publish DNS records for both the apex and www, and 301-redirect one form to the other.",
+  "",
+  "- **PASS** http:// redirects to HTTPS (ends at https://sample-vendor.example/)",
+  "- **PASS** The first redirect goes to HTTPS on the same host (https://sample-vendor.example/)",
+  "- **LOW** http:// redirects to HTTPS with a temporary redirect (302) — browsers and search engines keep going to http:// first instead of remembering HTTPS (RFC 9110 §15.4)",
+  "- **PASS** sample-vendor.example and www.sample-vendor.example both have DNS records",
+  "- **PASS** Your bare and www names lead to the same site (both land on sample-vendor.example)",
+  "- **LOW** HTTP/2 supported, HTTP/3 not advertised — visitors on mobile and high-latency connections miss the faster version (RFC 9114)",
+  "- **LOW** Your home page (59 KB) is sent without compression — it downloads more slowly, especially on mobile connections",
+  "- **PASS** Your site answered all 14 of the audit's HTTPS requests",
+  "- **INFO** No HTTPS DNS record (RFC 9460) — optional; browsers learn your site's HTTPS and HTTP/3 support only after connecting",
+  "- **PASS** http://www.sample-vendor.example redirects to HTTPS too (https://www.sample-vendor.example/)",
+  "",
+  "## HSTS (RFC 6797)",
+  "",
+  "**What:** HTTP Strict Transport Security (RFC 6797) tells browsers to connect to your site only over HTTPS, even when someone types http:// or follows an old link.",
+  "",
+  "**Why:** Without it, a visitor's first plain-HTTP request can be intercepted on the network (public Wi-Fi, for example), and the attacker can keep them on an unencrypted copy of your site and read what they type, logins included (SSL stripping).",
+  "",
+  "**Fix:** Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses (63072000, two years, is common). Once every subdomain works over HTTPS, add preload and submit your domain at hstspreload.org.",
+  "",
+  "- **PASS** Strict-Transport-Security header present",
+  "- **PASS** max-age=31,536,000 (365 days)",
+  "- **LOW** includeSubDomains not set — a plain-HTTP subdomain can be used to plant cookies for your site (RFC 6797 §6.1.2)",
+  "- **INFO** Not on the HSTS preload list (fix your HSTS header first)",
+  "- **PASS** www.sample-vendor.example sends HSTS too",
+  "    - max-age=31536000",
+  "",
+  "## Server & technology disclosure (OWASP information leakage)",
+  "",
+  "**What:** The Server and X-Powered-By headers can reveal the exact software and version running on your server.",
+  "",
+  "**Why:** Disclosure helps attackers match your server to known vulnerabilities and saves them time when targeting your stack specifically.",
+  "",
+  "**Fix:** Configure your web server to remove these headers or make them generic (ServerTokens Prod in Apache, server_tokens off in nginx).",
+  "",
+  "- **INFO** Server: Apache — names your web server software (no version)",
+  "- **LOW** X-Powered-By: PHP/7.4.33 — reveals the technology behind your site, so attackers can match it to known vulnerabilities",
+  "- **PASS** No debugging headers",
+  "- **PASS** Server clock in sync with UTC (skew: +0s)",
+  "",
+  "### End-of-life server software",
+  "",
+  "**What:** End-of-life server software (web server, runtime, TLS library, application platform) disclosed in your HTTP headers no longer receives security patches.",
+  "",
+  "**Why:** Fixes for newly found flaws are no longer released for this version, and the headers state exactly which version is running. Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life versions for them, so it usually isn't even listed as affected.",
+  "",
+  "**Fix:** Upgrade to a release that is still supported, then stop advertising versions (ServerTokens Prod, server_tokens off, expose_php = Off).",
+  "",
+  "- **CRITICAL** PHP 7.4.33 — EOL 2022-11-28 — no longer receives security patches",
+  "    - Disclosed in X-Powered-By",
+  "",
+  "### Technology stack",
+  "",
+  "- PHP",
+  "- WordPress",
+  "",
+  "## Versioned libraries (OWASP A06:2021 — vulnerable & outdated components)",
+  "",
+  "**What:** An end-of-life client-side library (jQuery, Bootstrap, Angular, etc.) no longer receives security or compatibility updates.",
+  "",
+  "**Why:** Browser environments evolve constantly; an unmaintained library is increasingly likely to break or harbour known XSS vulnerabilities. Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life versions for them, so it usually isn't even listed as affected.",
+  "",
+  "**Fix:** Upgrade to the current major version of the library, or migrate to a supported alternative.",
+  "",
+  "1 client-side library detected in static HTML.",
+  "",
+  "| Library | Version | Status | Notes |",
+  "| --- | --- | --- | --- |",
+  "| jQuery | 3.7.1 | in support |  |",
+  "",
+  "- **PASS** No library version with a known vulnerability in the page's scripts",
+  "",
+  "## Known exploited vulnerabilities (CISA KEV)",
+  "",
+  "**What:** CISA's Known Exploited Vulnerabilities (KEV) catalog lists the vulnerabilities attackers are known to be exploiting.",
+  "",
+  "**Why:** A vulnerability on it isn't a risk in theory: it is being used to break into real systems now.",
+  "",
+  "**Fix:** Update to the fixed version the vendor names for each listed vulnerability. Until you can, take the service off the internet or put it behind a VPN.",
+  "",
+  "- **PASS** No version on CISA's Known Exploited Vulnerabilities list (1 checked)",
+  "    - jQuery 3.7.1",
+  "",
+  "## Browser security headers (W3C / OWASP secure-headers)",
+  "",
+  "**What:** X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy tell browsers to block common attacks on your visitors.",
+  "",
+  "**Why:** Each closes a specific attack: clickjacking (another site framing yours to trick clicks), file-type guessing (MIME sniffing), your page addresses leaking to other sites, and scripts asking for camera or location access you don't use.",
+  "",
+  "**Fix:** Add all four headers in your web server config; sensible defaults are DENY, nosniff, strict-origin-when-cross-origin, and a Permissions-Policy that turns off features you don't use (camera=(), microphone=(), geolocation=()).",
+  "",
+  "- **MEDIUM** Content-Security-Policy not set — a script injected into your page runs with full access to your visitors' sessions",
+  "- **PASS** X-Frame-Options: SAMEORIGIN",
+  "- **PASS** X-Content-Type-Options: nosniff",
+  "- **PASS** Character encoding: UTF-8 (from the Content-Type header)",
+  "- **LOW** Referrer-Policy not set — older browsers may send the full addresses of your pages to other sites",
+  "- **LOW** Permissions-Policy not set — any script or embedded frame on your pages can ask visitors for camera, microphone or location access",
+  "- **LOW** Cross-Origin-Opener-Policy not set — a site that opens yours keeps a handle to its window, which cross-site leak attacks use",
+  "- **LOW** Cross-Origin-Resource-Policy not set — any site can load your resources, which side-channel attacks such as Spectre use",
+  "- **PASS** No deprecated HPKP or Expect-CT headers",
+  "",
+  "### Cookies (on homepage response) (RFC 6265)",
+  "",
+  "- **PASS** Shared caches may not store this cookie-setting response (Cache-Control: no-store, no-cache, must-revalidate)",
+  "- **PASS** Your cookies are sent only to the host that set them",
+  "- `PHPSESSID` — ✓ Secure · ✓ HttpOnly · ✗ SameSite missing",
+  "    - Issues: missing_samesite",
+  "- `__Host-csrf` — ✓ Secure · ✓ HttpOnly · ✓ SameSite=Lax",
+  "",
+  "## Security contact (RFC 9116)",
+  "",
+  "**What:** A security.txt file at /.well-known/security.txt tells researchers how to report vulnerabilities they find on your site (RFC 9116).",
+  "",
+  "**Why:** Without one, researchers who find a vulnerability on your site struggle to reach you and may give up, so the problem stays unreported and unfixed.",
+  "",
+  "**Fix:** Publish a security.txt file with at least Contact: and Expires: fields; see securitytxt.org for a generator.",
+  "",
+  "- **PASS** Found at https://sample-vendor.example/.well-known/security.txt",
+  "- **PASS** Contact: mailto:security@sample-vendor.example",
+  "- **PASS** Expires: 2027-06-30T00:00:00Z",
+  "- **PASS** Canonical: matches where the file was found",
+  "- **INFO** No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password",
+  "- **INFO** No /.well-known/gpc.json (optional) — your site doesn't state whether it honors Global Privacy Control opt-out signals",
+  "",
+  "## Default error page",
+  "",
+  "- **PASS** Custom error page (status 404) — it doesn't reveal your server software",
+  "",
+  "## CORS configuration",
+  "",
+  "- **PASS** No CORS headers — secure default (browsers refuse cross-origin reads)",
+  "",
+  "## Page analysis (deep scan) (W3C SRI, W3C Mixed Content, WCAG 2.1)",
+  "",
+  "**What:** A passive read of the homepage HTML for known-vulnerable library versions, Subresource Integrity, mixed content, the other sites it runs scripts from, and basic accessibility signals.",
+  "",
+  "**Why:** Without SRI on third-party scripts, a compromise at the other site runs code on yours; mixed content lets anyone on the network tamper with your HTTPS pages; a vulnerable library gives attackers a known way to run code in your visitors' browsers.",
+  "",
+  "**Fix:** Add integrity= attributes to all `<script>` and `<link>` tags loading from third-party origins; never include http:// resources in HTTPS pages.",
+  "",
+  "### Parser inventory",
+  "",
+  "| Item | Count |",
+  "| --- | --- |",
+  "| HTML inspected | 0 KB |",
+  "| `<script>` | 0 |",
+  "| `<link rel=stylesheet>` | 0 |",
+  "| `<img>` | 12 |",
+  "| `<input>` | 3 |",
+  "| `<iframe>` | 0 |",
+  "",
+  "- **MEDIUM** No Subresource Integrity on any of the 2 external resources — whoever can change them on the other site can run code on yours",
+  "- **PASS** No mixed content detected",
+  "- **INFO** Scripts from 2 other sites — each can read what visitors type and change what they see",
+  "    - cdn.jsdelivr.net",
+  "    - www.googletagmanager.com",
+  "- **PASS** Every site your page loads scripts from exists (2 checked)",
+  "- **PASS** The form on the page submits over HTTPS",
+  "- **PASS** Password forms submit with POST",
+  "- **PASS** Your password fields allow pasting",
+  "- **PASS** Your page's scripts don't point to source maps",
+  "- **PASS** Privacy policy link: /privacy-policy/",
+  "- No third-party origins detected on the homepage",
+  "",
+  "### Accessibility signals (indicative — not a WAVE/Axe substitute)",
+  "",
+  "- **PASS** `<html lang=\"en\">`",
+  "- **LOW** 2/12 `<img>` tag(s) have no alt attribute — screen readers read the file name or nothing (decorative images take alt=\"\")",
+  "- **PASS** All 3 form input(s) have a label",
+  "- **LOW** Your page stops people zooming — visitors who need larger text can't read it (WCAG 2.2 SC 1.4.4)",
+  "    - `<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1\">`",
+  "- **PASS** Page title: Sample Vendor — Payroll for small teams",
+  "- **LOW** 1 of 34 links have no name — screen readers can't say what it is",
+  "- **PASS** All 5 buttons have a name",
+  "- **LOW** 1 of 1 frames have no title — screen readers can't say what it is",
+  "- **PASS** Top-level heading (`<h1>`) present",
+  "",
+  "This is a quick read of one page, not an accessibility audit: for that use WebAIM WAVE, Axe DevTools, or pa11y.",
+  "",
+  "## MX STARTTLS probe (deep scan) (RFC 3207)",
+  "",
+  "Probing port 25 → EHLO → STARTTLS on each MX host. Many networks block port 25 egress; partial results are normal.",
+  "",
+  "| MX host | TLS | Issuer | Expires |",
+  "| --- | --- | --- | --- |",
+  "| mx1.mailhost.example | TLSv1.3 (strong) | Example CA R3 | 2027-01-22 |",
+  "| mx2.mailhost.example | TLSv1.3 (strong) | Example CA R3 | 2027-01-22 |",
+  "",
+  "- **PASS** Every mail server presented a valid certificate",
+  "- **PASS** No mail server offers password login before encryption",
+  "- **PASS** Your mail servers' certificate keys and signatures are strong",
+  "- **PASS** Your mail servers refuse TLS 1.0 and 1.1, RC4 and 3DES",
+  "- **PASS** Your mail servers' greetings don't name a software version",
+  "",
+  "## Scan",
+  "",
+  "- Version: v<version>",
+  "- Options: --deep",
+  "",
+  "---",
+  "",
+  "Generated by vendor_audit <version> · [vendoraudit.org](https://vendoraudit.org) · [GitHub](https://github.com/chrono1313/Vendor-Audit)",
+  ""
+ ],
+ "html": "e9132179c4649497"
+}

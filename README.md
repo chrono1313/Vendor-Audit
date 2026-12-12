@@ -330,6 +330,13 @@ every dependency, and with each at the minimum `pyproject.toml` allows
 Thursday, so a dependency release that breaks something shows up before
 the VM is upgraded.
 
+`tests/golden/` holds what each test case produces: findings, evidence,
+the Markdown report and the CSV row. A change that alters any of them fails
+`tests/test_golden.py`. When the change is meant, run
+`python3 tools/parity.py golden --write` and review the diff.
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the code fits together and
+how to compare two versions on stored audits.
+
 ## Usage
 
 ### Single domain
