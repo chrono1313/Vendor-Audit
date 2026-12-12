@@ -1,20 +1,21 @@
 # Vendor Audit architecture
 
-How the code is put together today (3.5), where it is going (4.0), and how
-to prove a change didn't alter what an audit finds. The 4.0 plan itself,
-with its reasons and decisions, is kept outside the repo; this file records
-what a working session needs.
+How the code is put together (4.0), what 4.0 changed, and how to prove a
+change didn't alter what an audit finds. The 4.0 plan itself, with its
+reasons and decisions, is kept outside the repo; this file records what a
+working session needs.
 
-## How an audit runs (3.5)
+## How an audit runs (4.0)
 
 1. **Input.** The command line (`cli.py`) or the web service (`web/app.py`)
    takes a domain. The web service checks it first (`web/validate.py`) and
    guards every connection an audit makes (`netguard.py`).
 2. **Collectors.** `audit.run_audit()` hands the domain to `scheduler.py`
-   (3.8.x, below), which follows the domain's redirect and runs about 46
-   declared jobs, each as soon as what it needs is in. Each job calls a `check_*` function
-   in `audit_checks.py` and stores what it returns under a key of one
-   results dict (`results["spf"]`, `results["tls"]`, …). Keys that start
+   (below), which follows the domain's redirect and runs about 46
+   declared jobs, each as soon as what it needs is in. Each job calls a
+   `check_*` function in `audit_checks.py` and stores what it returns
+   under a key of one results dict (`results["spf"]`, `results["tls"]`,
+   …), in the shape `schema.py` declares for that key. Keys that start
    with `_` are internal (`_scan`, `_audit_domain`, `_deep_mode`,
    `_partial`, `_no_web_note`). `tls_hello.py` builds the TLS hellos that
    Python's `ssl` module can't send.
@@ -63,53 +64,54 @@ explanations), `audit_txt_report` (rank), `audit_checks` (Deep-only), and
 
 Every check is declared (3.6.0 to 3.6.5, one category a release). How a
 check rates (`audit_checks._collect_outcomes`) and its evidence
-(`audit_records._EVIDENCE`) move into the declarations in a later phase.
+(`audit_records._EVIDENCE`) aren't in the declarations yet ("After 4.0").
 
 To change a check's wording or severity: edit its declaration, run
 `python3 tools/build_rubric.py` and `python3 tools/parity.py golden
 --write`, and review both diffs. `tests/test_checks.py` fails while
 `rubric.json` is out of date.
 
-Adding a check today means its declaration, plus its rating code
+Adding a check means its declaration, plus its rating code
 (`_collect_outcomes`), its evidence builder in `audit_records.py`, its
 report line in `audit_txt_report.py`, the example report
-(`web/example.py`), a test case in `tests/evidence_fixtures.py`, and the
-README counts.
+(`web/example.py`), a test case in `tests/evidence_fixtures.py`, the
+README counts, and any new result field in `schema.py`.
 
-## Where 4.0 is going
+## What 4.0 changed
 
-The plan keeps every check, rating, text and page as they are, and changes
-how they are defined and run:
+4.0 kept every check, rating, text and page, and changed how they are
+defined and run. It shipped in phases, each a normal release, with the
+parity harness (below) showing what each one changed:
 
-- **One declaration per check** in a `checks/` package, one module per
-  category: the data it reads, its outcomes with severities and texts, its
-  explanation, how it rates, and its evidence and report line.
-  `rubric.json`, ranks, the deep-only list and the README counts are
-  generated from the declarations.
-- **Declared collectors on one scheduler.** Each collector states what it
-  needs, its time budget, its scan mode and whether it also runs on a
-  redirect target. Shared inputs (the page, its headers, the CSP, the
-  certificate chain) are parsed once.
-- **Typed results** with a schema number (3.9.0, "Result shapes" below).
-  4.0 doesn't read 3.x result files.
-- **One Report object** that every output reads; nothing downstream
-  re-derives a rating. Built once per audit since 3.7.0. Since 3.7.1 a
-  section can read the rating directly (`_outcome(label)`,
-  `_rated(label)` in `audit_txt_report`), and a test fails when any
-  report line contradicts its check's rating (`render_detail_sections(report,
-  disagreements)`). A section picks its line with `_decided(label,
-  fallback)`: the rating's outcome, or the fallback's when the check
-  wasn't rated. Converted: Email (3.7.2), DNS and Routing (3.7.3), TLS, HTTP and HSTS (3.7.4),
-  Website (3.7.5). Since 3.7.6 every issue the summary lists has a line
-  in the detail: where no section line names it, the section adds the
-  finding's own text (`_default_lines`), and anything unplaced goes under
-  OTHER FINDINGS; the disagreements list reports an issue with no line. Lines that only show data, and checks whose section
-  computes the same thing from the same collector field, still read the
-  results directly.
+- **Phase 0 (3.5.96).** The corpus, the parity harness, the golden files
+  and this file.
+- **Phase 1 (3.6.0 to 3.6.5).** Every check declared in `checks/`, one
+  category a release; `rubric.json`, ranks, topics, standards, texts and
+  the Deep-only list come from the declarations.
+- **Phase 2 (3.7.0 to 3.7.6).** One Report per audit that every output
+  reads. A section reads the rating (`_outcome(label)`, `_rated(label)`
+  and `_decided(label, fallback)` in `audit_txt_report`; the fallback
+  describes the data only when the check wasn't rated), a test fails
+  when a report line contradicts its check's rating, and every issue the
+  summary lists has a line in the detail (`_default_lines`, or OTHER
+  FINDINGS). Lines that only show data still read the results.
+- **Phase 3 (3.8.0 to 3.8.4).** Declared collectors on one scheduler
+  (below); the old job pool removed in 3.8.2; the home page parsed once;
+  Python 3.14 the minimum.
+- **Phase 4 (3.9.0).** Result shapes declared in `schema.py`, checked in
+  every test (below).
+- **4.0.0.** Compatibility code removed: `--compare` reads only scans with
+  a `schema` number, so 3.x scans are refused; the HTTP helpers take
+  httpx's own arguments; and readers of fields from 3.x results, and
+  settings 3.x retired, are gone.
 
-The migration ships in phases, each a normal release. Within a phase, code
-is moved or changed, never both in one step, and old code is deleted only
-after the parity harness shows no differences.
+### After 4.0
+
+Not yet in the declarations: how a check rates
+(`audit_checks._collect_outcomes`), its evidence builder
+(`audit_records._EVIDENCE`) and its report line (`audit_txt_report`).
+Moving them is a later job, one category at a time like phase 1. 4.1
+adds the probes Python can't do (HTTP/3, ECH).
 
 ## Proving nothing changed: the parity harness
 

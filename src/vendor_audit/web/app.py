@@ -159,20 +159,6 @@ TRUST_PROXY_HEADERS = os.environ.get("VENDOR_AUDIT_TRUST_PROXY", "1") == "1"
 # the canonical file. Self-hosters should set this to their own URL.
 SERVICE_URL = os.environ.get("VENDOR_AUDIT_SERVICE_URL", "https://vendoraudit.org")
 
-# Deprecated env vars (TXT cache merged into the unified result cache).
-# Warn at startup if an operator still has these set so they discover
-# the deprecation without it silently being a no-op.
-for _deprecated in ("VENDOR_AUDIT_TXT_CACHE_TTL_S", "VENDOR_AUDIT_TXT_CACHE_MAX"):
-    if os.environ.get(_deprecated) is not None:
-        # Use plain logging since our logger isn't configured yet at
-        # module import time. Goes to stderr; systemd captures it.
-        import sys
-        print(
-            f"[vendor-audit] warning: {_deprecated} is deprecated and ignored. "
-            f"The TXT cache is now merged with the HTML cache; configure via "
-            f"VENDOR_AUDIT_HTML_CACHE_TTL_S / VENDOR_AUDIT_HTML_CACHE_MAX.",
-            file=sys.stderr,
-        )
 
 # ── HTML result-page cache ────────────────────────────────────────────────────
 #

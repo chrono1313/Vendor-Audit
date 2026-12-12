@@ -16,69 +16,45 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """
-vendor_audit.py — Lightweight DNS / email / TLS / HTTP security health check.
+vendor_audit.cli — the vendor-audit command: arguments, single and bulk
+runs, SSL Labs, and the terminal, CSV, Markdown and JSON outputs.
 
-The project is split into seven files:
-    vendor_audit.py        — CLI, runner, SSL Labs integration  (this file)
-    audit_checks.py        — network primitives, all check_* functions, scoring
-    audit_render.py        — terminal report and CSV output
-    audit_txt_report.py    — detailed text report (Markdown)
-    rubric.json    — severity per check outcome, wording, thresholds
-    library_eol.json       — end-of-life data for client-side libraries
-    os_eol.json            — end-of-life data for server operating systems
+ARCHITECTURE.md describes how the modules fit together.
 
-VERSIONING POLICY
------------------
-The four .py files (vendor_audit, audit_checks, audit_render, audit_txt_report)
-and rubric.json SHARE a single MAJOR.MINOR.BUGFIX version number,
-displayed by --version and enforced at startup (mismatched versions refuse
-to run). Every change to ANY of these five components bumps the version in
-ALL of them, so __version__ stays identical across the codebase. Choose the
-bump level according to the change:
+VERSIONING
+----------
+One MAJOR.MINOR.BUGFIX number, shown by --version. It appears as
+__version__ in __init__.py, audit.py, audit_checks.py, audit_render.py,
+audit_txt_report.py and this file, and as rubric_version in rubric.json;
+mismatched numbers refuse to run. Bump them together:
 
-    BUGFIX (1.0.0 → 1.0.1)   bug fixes, doc/help-text edits, no behaviour
-                             change beyond fixing the bug.
-    MINOR  (1.0.0 → 1.1.0)   new features, new checks, new flags. Existing
-                             functionality unchanged.
-    MAJOR  (1.0.0 → 2.0.0)   breaking changes: rubric weight changes that
-                             move scores, CSV schema changes, removed flags,
-                             changed CLI semantics.
+    BUGFIX   bug fixes, doc and help-text edits, wording.
+    MINOR    new checks, flags or features; rating fixes.
+    MAJOR    breaking changes: a changed result schema (schema.py), CSV
+             columns, removed flags or changed CLI meaning.
 
-Always update __version__ in all four .py files and rubric_version in
-rubric.json in the same commit.
-
-The two EOL data files (library_eol.json, os_eol.json) are versioned by
-their own _verified_on date field and updated independently of the code
-version.
+The EOL data files (library_eol.json, os_eol.json) carry their own
+_verified_on dates and are updated separately.
 
 Usage:
-    python3 vendor_audit.py example.com
-    python3 vendor_audit.py example.com --json
-    python3 vendor_audit.py example.com --dns-server 1.1.1.1
-    python3 vendor_audit.py example.com --deep      # adds DANE + STARTTLS-MX + Page Analysis
-    python3 vendor_audit.py example.com --outcsv           # auto-named CSV in cwd
-    python3 vendor_audit.py example.com --outcsv out.csv   # explicit path
-    python3 vendor_audit.py --file domains.txt --outcsv results.csv
-    python3 vendor_audit.py --file domains.txt --outcsv results.csv --dns-server 1.1.1.1
-    python3 vendor_audit.py example.com --ssl you@yourorg.com
-    python3 vendor_audit.py example.com --report            # text report
-    python3 vendor_audit.py example.com --report report.md   # explicit path
-    python3 vendor_audit.py --file domains.txt --outcsv out.csv --report   # one report per domain in cwd
-    python3 vendor_audit.py --file domains.txt --outcsv out.csv --report reports/  # in named directory
+    vendor-audit example.com
+    vendor-audit example.com --json
+    vendor-audit example.com --deep
+    vendor-audit example.com --report
+    vendor-audit example.com --outcsv out.csv
+    vendor-audit --file domains.txt --outcsv results.csv --report reports/
+    vendor-audit example.com --ssl you@yourorg.com
+    vendor-audit --compare before.json after.json
 
 Exit codes:
-    0 — script ran successfully (domain findings do not affect exit code)
-    1 — hard failure: bad arguments, missing file, unrecoverable startup error
+    0 — ran (what the domain's checks found doesn't change it)
+    1 — hard failure: bad arguments, missing file, startup error
 
-Dependencies:
-    pip install dnspython requests 'httpx[http2]' tldextract idna
-
-Minimum Python version: 3.8+
-
+Needs Python 3.14 or later; dependencies are in pyproject.toml.
 """
 from __future__ import annotations
 
-__version__ = "3.9.0"
+__version__ = "4.0.0"
 
 import os
 import sys
@@ -172,7 +148,7 @@ from . import audit_txt_report  # for version check
 from .report import Report  # 3.7.0: one Report per audit, for every output
 _RUBRIC_VERSION = audit_checks.RUBRIC.get("rubric_version", "?")
 _VERSIONS = {
-    "vendor_audit.py":      __version__,
+    "cli.py":               __version__,
     "audit.py":             audit.__version__,
     "audit_checks.py":      audit_checks.__version__,
     "audit_render.py":      audit_render.__version__,
@@ -513,7 +489,7 @@ def cmd_sslregistration():
             print(f"  {c(GREY, reg_message)}")
         print()
         print(c(BOLD, "  Next step:"))
-        print(f"    python3 vendor_audit.py example.com {c(CYAN, f'--ssl {email}')}")
+        print(f"    vendor-audit example.com {c(CYAN, f'--ssl {email}')}")
         print()
     except RuntimeError as exc:
         print(c(RED, f"\n  ✘ Registration failed: {exc}"))
@@ -956,7 +932,7 @@ def cmd_ssl_scan(domain, email, publish=False, from_cache=True, max_age=24):
         _tprint(c(YELLOW, "  ⚠ SSL Labs: no endpoints returned"))
         return None
 
-    # Use the rubric's grade order so vendor_audit.py and audit_checks.py agree.
+    # Use the rubric's grade order so cli.py and audit_checks.py agree.
     grade_order = audit_checks.SSL_GRADE_ORDER
     all_grades  = []
     unknown_grades = []
@@ -1155,7 +1131,7 @@ def run_bulk(domains, outcsv_path, ssl_args=None, concurrency=None, report_dir=N
             if existing_fields != CSV_FIELDS:
                 raise SystemExit(
                     f"[!] CSV schema mismatch: {outcsv_path!r} was created with a "
-                    f"different version of vendor_audit.py.\n"
+                    f"different version of vendor-audit.\n"
                     f"    Rename or remove the existing file before appending new results."
                 )
         except (OSError, StopIteration):
@@ -1341,18 +1317,18 @@ SWITCHES
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   domain         Positional. The domain to audit. May be passed with or
                  without a scheme (https:// is stripped automatically).
-                   python3 vendor_audit.py example.com
+                   vendor-audit example.com
 
   --domain DOMAIN
                  Named alternative to the positional argument. Useful when
                  calling from scripts where positional args are awkward.
-                   python3 vendor_audit.py --domain example.com
+                   vendor-audit --domain example.com
 
   --file FILE    Path to a plain-text file with one domain per line.
                  Lines starting with # are treated as comments and skipped.
                  Domains are audited concurrently (10 at a time).
                  Requires --outcsv.
-                   python3 vendor_audit.py --file domains.txt --outcsv out.csv
+                   vendor-audit --file domains.txt --outcsv out.csv
 
   --outcsv CSV   Path to the CSV output file.
                  - Required when --file is used.
@@ -1361,12 +1337,12 @@ SWITCHES
                  - If the file already exists, rows are appended and the
                    header is not repeated, so you can accumulate results
                    across multiple runs.
-                   python3 vendor_audit.py example.com --outcsv results.csv
+                   vendor-audit example.com --outcsv results.csv
 
   --json         Print raw JSON to stdout instead of the formatted report.
                  Single-domain mode only. Useful for piping into jq or
                  other tooling. --outcsv can be combined with --json.
-                   python3 vendor_audit.py example.com --json | jq .spf
+                   vendor-audit example.com --json | jq .spf
                  The banner lines go to stderr, so > scan.json saves pure JSON.
 
   --compare BEFORE AFTER
@@ -1374,15 +1350,15 @@ SWITCHES
                  got worse, what is new and what is still open. Both scans
                  are rated with this version's rules, so differences are
                  changes on the site. Runs no new audit.
-                   python3 vendor_audit.py --compare before.json after.json
+                   vendor-audit --compare before.json after.json
 
   --dns-server IP
                  Use a specific DNS resolver for all queries instead of
                  the system default. Useful for testing against authoritative
                  nameservers or comparing results between resolvers.
                  Accepts any valid IPv4 address.
-                   python3 vendor_audit.py example.com --dns-server 1.1.1.1
-                   python3 vendor_audit.py example.com --dns-server 8.8.8.8
+                   vendor-audit example.com --dns-server 1.1.1.1
+                   vendor-audit example.com --dns-server 8.8.8.8
 
   --http-timeout SECONDS
                  Per-operation socket timeout in seconds (default: 5). Applies
@@ -1390,15 +1366,15 @@ SWITCHES
                  responds may still take 2-3x this value before the script moves
                  on, due to https->http fallback retries within each check.
                  Lower for faster bulk scans; raise for legitimately slow servers.
-                   python3 vendor_audit.py example.com --http-timeout 5
-                   python3 vendor_audit.py --file domains.txt --outcsv out.csv --http-timeout 5
+                   vendor-audit example.com --http-timeout 5
+                   vendor-audit --file domains.txt --outcsv out.csv --http-timeout 5
 
   --sslregistration
                  Interactive one-time registration with the Qualys SSL Labs API.
                  Required before --ssl can be used. Prompts for name, email,
                  and organisation, then submits to the SSL Labs /register endpoint.
                  Use a non-free-email-service address (no Gmail, Yahoo, etc.).
-                   python3 vendor_audit.py --sslregistration
+                   vendor-audit --sslregistration
 
   --ssl EMAIL    Run a Qualys SSL Labs assessment for the domain using the given
                  registered email address. The grade becomes a finding with its
@@ -1407,65 +1383,65 @@ SWITCHES
                  protocols, missing forward secrecy, chain issues, etc.).
                  Cached reports up to 24 hours old are accepted by default;
                  Qualys may evict sooner.
-                   python3 vendor_audit.py example.com --ssl you@yourorg.com
+                   vendor-audit example.com --ssl you@yourorg.com
 
   --ssl-no-cache
                  Force a fresh SSL Labs assessment, switching from
                  fromCache=on to startNew=on (the two are mutually exclusive).
                  Note: a fresh scan can also be triggered automatically
                  without this flag if Qualys has evicted the cached result.
-                   python3 vendor_audit.py example.com --ssl you@yourorg.com --ssl-no-cache
+                   vendor-audit example.com --ssl you@yourorg.com --ssl-no-cache
 
   --ssl-max-age HOURS
                  Client-side filter on cached SSL Labs reports — older than
                  this is treated as a miss (default: 24 hours, matching
                  the SSL Labs reference clients). Does not extend Qualys's
                  retention. Ignored when --ssl-no-cache.
-                   python3 vendor_audit.py example.com --ssl you@yourorg.com --ssl-max-age 168
+                   vendor-audit example.com --ssl you@yourorg.com --ssl-max-age 168
 
   --ssl-publish  Publish the SSL Labs results to the public scoreboard at
                  ssllabs.com. Default is private. Use with caution on sensitive
                  or internal domains.
-                   python3 vendor_audit.py example.com --ssl you@yourorg.com --ssl-publish
+                   vendor-audit example.com --ssl you@yourorg.com --ssl-publish
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 COMMON RECIPES
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   Single domain, terminal output only:
-    python3 vendor_audit.py example.com
+    vendor-audit example.com
 
   Single domain, save to CSV:
-    python3 vendor_audit.py example.com --outcsv results.csv
+    vendor-audit example.com --outcsv results.csv
 
   Single domain, raw JSON:
-    python3 vendor_audit.py example.com --json
+    vendor-audit example.com --json
 
   See what changed since an earlier scan:
-    python3 vendor_audit.py example.com --json > before.json
-    python3 vendor_audit.py example.com --json > after.json     (later)
-    python3 vendor_audit.py --compare before.json after.json
+    vendor-audit example.com --json > before.json
+    vendor-audit example.com --json > after.json     (later)
+    vendor-audit --compare before.json after.json
 
   Bulk audit from a file, results to CSV:
-    python3 vendor_audit.py --file domains.txt --outcsv results.csv
+    vendor-audit --file domains.txt --outcsv results.csv
 
   Bulk audit using Cloudflare DNS:
-    python3 vendor_audit.py --file domains.txt --outcsv results.csv --dns-server 1.1.1.1
+    vendor-audit --file domains.txt --outcsv results.csv --dns-server 1.1.1.1
 
   Bulk audit with one text report (.md) per domain (in cwd):
-    python3 vendor_audit.py --file domains.txt --outcsv results.csv --report
+    vendor-audit --file domains.txt --outcsv results.csv --report
 
   Bulk audit with reports written to a named directory:
-    python3 vendor_audit.py --file domains.txt --outcsv results.csv --report reports/
+    vendor-audit --file domains.txt --outcsv results.csv --report reports/
 
   Single domain with SSL Labs assessment:
-    python3 vendor_audit.py example.com --ssl you@yourorg.com
+    vendor-audit example.com --ssl you@yourorg.com
 
   Force a fresh SSL Labs scan (bypass cache):
-    python3 vendor_audit.py example.com --ssl you@yourorg.com --ssl-no-cache
+    vendor-audit example.com --ssl you@yourorg.com --ssl-no-cache
 
   Accumulate results across multiple runs (CSV is appended, not overwritten):
-    python3 vendor_audit.py batch1.txt --outcsv master.csv
-    python3 vendor_audit.py batch2.txt --outcsv master.csv
+    vendor-audit batch1.txt --outcsv master.csv
+    vendor-audit batch2.txt --outcsv master.csv
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 EXIT CODES
@@ -1543,7 +1519,7 @@ PROJECT
     parser.add_argument("--ssl", metavar="EMAIL",
                         help="Run a Qualys SSL Labs assessment for the domain using this registered email. "
                              "The email is sent to Qualys as an HTTP header on every API call (plaintext over TLS). "
-                             "Example: python3 vendor_audit.py example.com --ssl you@yourorg.com")
+                             "Example: vendor-audit example.com --ssl you@yourorg.com")
     parser.add_argument("--sslregistration", action="store_true",
                         help="Interactively register an email address with the SSL Labs API (one-time). "
                              "Required before --ssl can be used.")
@@ -1618,7 +1594,7 @@ PROJECT
     # With --json the banner goes to stderr, so `--json > scan.json` saves
     # a file that is JSON and nothing else.
     banner_to = sys.stderr if args.json else sys.stdout
-    print(f"vendor_audit.py  v{__version__}{flag_str}", file=banner_to)
+    print(f"vendor-audit  v{__version__}{flag_str}", file=banner_to)
     print(f"{c(GREY, 'Free software, GNU GPL v3 — no warranty. See LICENSE.')}", file=banner_to)
     print(f"{c(GREY, 'https://github.com/chrono1313/Vendor-Audit')}", file=banner_to)
     print(file=banner_to)
@@ -1748,7 +1724,7 @@ PROJECT
                     if existing_fields != CSV_FIELDS:
                         raise SystemExit(
                             f"[!] CSV schema mismatch: {outcsv_path!r} was created with a "
-                            f"different version of vendor_audit.py.\n"
+                            f"different version of vendor-audit.\n"
                             f"    Rename or remove the existing file before appending new results."
                         )
                 except (OSError, StopIteration):

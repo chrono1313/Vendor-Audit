@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """--compare: what changed between two saved scans.
 
-  - files saved with --json load, with or without the banner lines older
-    versions printed before the JSON
+  - files saved with --json load; a 3.x scan (no "schema") or one from a
+    newer schema is refused
   - each check lands in the right group: fixed, worse, better, new, no
     longer reported, still open
   - the output is plain text with severity words, and notes a reversed
@@ -31,14 +31,13 @@ def check(cond, msg):
         _failures.append("  FAIL " + msg)
 
 
-def _save(results, ts, banner=False):
+def _save(results, ts):
+    from vendor_audit.schema import SCHEMA
     d = {k: v for k, v in results.items() if not k.startswith("_")}
     d.setdefault("redirect", {"redirected": False, "original": "example.com", "final": "example.com"})
-    body = json.dumps({"timestamp": ts, **d, "scan": {"version": "3.2.0", "deep": True}})
+    body = json.dumps({"schema": SCHEMA, "timestamp": ts, **d, "scan": {"version": "4.0.0", "deep": True}})
     fd, path = tempfile.mkstemp(suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        if banner:
-            fh.write("vendor_audit.py  v3.2.0   [--deep]\nFree software\nhttps://example\n\n")
         fh.write(body + "\n")
     return path
 
@@ -58,7 +57,7 @@ def _groups(result):
 
 def test_groups():
     before, after = _pair()
-    paths = [_save(before, "2026-11-01T10:00:00Z", banner=True), _save(after, "2026-11-20T10:00:00Z")]
+    paths = [_save(before, "2026-11-01T10:00:00Z"), _save(after, "2026-11-20T10:00:00Z")]
     try:
         res = cmp.compare(*(cmp.load_scan(p) for p in paths))
     finally:
@@ -101,7 +100,8 @@ def test_fixed_and_reversed():
 def test_bad_files():
     fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
-    for content, word in (("", "no JSON"), ("{not json", "not valid JSON"), ('{"a": 1}', "not a Vendor Audit scan")):
+    for content, word in (("", "no JSON"), ("{not json", "not valid JSON"), ('{"a": 1}', "not a Vendor Audit scan"),
+                          ('{"timestamp": "2026-11-01T10:00:00Z", "redirect": {}}', "3.x")):
         with open(path, "w") as fh:
             fh.write(content)
         try:

@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.9.0"
+__version__ = "4.0.0"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -696,18 +696,8 @@ def _stream_in_slot(slots, url, kwargs):
 def _http_get(url, max_bytes=_FETCH_MAX_BYTES, **kwargs):
     """HTTP GET via the thread-local httpx client, with the body read under
     the fetch limits above (max_bytes; _API_MAX_BYTES for API calls).
-
-    Compatibility shims:
-      - allow_redirects= → follow_redirects= (renamed in httpx)
-      - verify= silently dropped (httpx requires verify on the Client,
-        not per-request; we set it at Client construction)
-      - stream= silently dropped (use _http_stream() for streaming)
-    """
-    # Compatibility shim: translate the old requests kwarg names.
-    if "allow_redirects" in kwargs:
-        kwargs["follow_redirects"] = kwargs.pop("allow_redirects")
-    kwargs.pop("verify", None)
-    kwargs.pop("stream", None)
+    Takes httpx's keyword arguments; certificates aren't verified (the
+    client is built with verify=False), and _http_stream() streams."""
     slots = _site_slots(url)
     if slots is None:
         return _request_capped(_get_client(), "GET", url, max_bytes=max_bytes, **kwargs)
@@ -727,9 +717,6 @@ def _http_stream(url, **kwargs):
     chunks and breaking out early (check_redirect, check_server_header,
     check_mta_sts_policy).
     """
-    if "allow_redirects" in kwargs:
-        kwargs["follow_redirects"] = kwargs.pop("allow_redirects")
-    kwargs.pop("verify", None)
     slots = _site_slots(url)
     if slots is not None:
         return _stream_in_slot(slots, url, kwargs)
@@ -744,9 +731,7 @@ def resolve(name, rtype, lifetime=None, canonical=None):
     quoted-chunk artifacts from to_text().
 
     Errors are returned as a single-element list with the prefix 'ERROR:' so
-    callers must check via resolve_error() before iterating. (Kept for backward
-    compatibility with the original API; a future v3 should switch to a
-    (records, error) tuple return.)
+    callers must check via resolve_error() before iterating.
 
     `lifetime` (seconds) overrides dnspython's default 5.0s lifetime for this
     one query. Useful for absence-likely probes (TLSA, DKIM common selectors)
@@ -5354,7 +5339,7 @@ def check_change_password(domain):
 
     def get(path):
         try:
-            r = _http_get(f"https://{domain}{path}", verify=False, allow_redirects=False, timeout=timeout)
+            r = _http_get(f"https://{domain}{path}", follow_redirects=False, timeout=timeout)
             return r.status_code, r.headers.get("location"), None
         except Exception as e:                  # noqa: BLE001 — any failure: no outcome
             return None, None, str(e) or type(e).__name__
@@ -5389,7 +5374,7 @@ def check_gpc(domain):
     timeout = httpx.Timeout(wait, connect=_http_connect_timeout)
     out = {"outcome": None, "status": None, "gpc": None, "error": None}
     try:
-        r = _http_get(f"https://{domain}/.well-known/gpc.json", verify=False, allow_redirects=True, timeout=timeout)
+        r = _http_get(f"https://{domain}/.well-known/gpc.json", follow_redirects=True, timeout=timeout)
     except Exception as e:                      # noqa: BLE001 — any failure: no outcome
         out["error"] = str(e) or type(e).__name__
         return out
@@ -8263,8 +8248,6 @@ _DISTRO_TOKENS = [
     ("suse",                     "suse",             None),
     ("fedora",                   "fedora",           None),
 ]
-# Backwards-compatible view of the table above (token → OS key).
-_DISTRO_NAME_TO_KEY = {tok: key for tok, key, _fam in _DISTRO_TOKENS}
 
 _OS_FALLBACK_NAMES = {"suse": "SUSE Linux", "fedora": "Fedora Linux"}
 
@@ -12044,8 +12027,6 @@ def other_form_works(results, elsewhere=True):
         if host and (w.get(f"{side}_host") or "").lower() == host:
             final = w.get(f"{other}_final") or ""
             https = w.get(f"{other}_final_https")
-            if https is None:           # a result saved before 3.5.85
-                https = final.lower().startswith("https://")
             if elsewhere and final.lower().rstrip(".") == host:
                 return None
             return w.get(f"{other}_host") if final and https else None
@@ -12152,7 +12133,7 @@ def mail_login_hosts(starttls_mx):
     bad, seen = {}, 0
     for host, res in ((starttls_mx or {}).get("results") or {}).items():
         mechs = (res or {}).get("auth_before_tls")
-        if mechs is None:               # not reached, or kept before 3.5.86
+        if mechs is None:               # not reached
             continue
         seen += 1
         plain = sorted(set(mechs) & _PLAINTEXT_AUTH)

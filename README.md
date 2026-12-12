@@ -311,7 +311,7 @@ On Linux, if `pip install` is blocked by PEP 668 and you'd rather not use a
 venv, the dependencies are also packaged by Debian/Ubuntu:
 
 ```bash
-sudo apt install python3-dnspython python3-requests python3-httpx python3-tldextract
+sudo apt install python3-dnspython python3-httpx python3-h2 python3-tldextract python3-idna
 ```
 
 ### Running the tests
@@ -541,7 +541,7 @@ Two rules keep the findings defensible:
 
   If you run the site, you can let Vendor Audit through. Every request it
   sends to a site has a User-Agent that starts with `vendor-audit/`, for
-  example `vendor-audit/3.5.87 (+https://vendoraudit.org)`. In Cloudflare,
+  example `vendor-audit/4.0.0 (+https://vendoraudit.org)`. In Cloudflare,
   add a custom rule (Security → WAF → Custom rules) with this expression and
   the action **Skip**, choosing what to skip (Super Bot Fight Mode, Browser
   Integrity Check, rate limiting rules, managed rules):

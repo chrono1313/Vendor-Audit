@@ -47,30 +47,30 @@ class CompareError(ValueError):
 
 
 def load_scan(path):
-    """(original domain, audit domain, results, timestamp) from a --json file.
-
-    The file may start with the banner lines older versions printed to
-    stdout before the JSON; everything from the first '{' is decoded, and
-    anything after the JSON object is ignored.
-    """
+    """(original domain, audit domain, results, timestamp) from a --json file
+    saved by 4.0 or later (one with a "schema" number). Anything after the
+    JSON object is ignored."""
     try:
         with open(path, encoding="utf-8") as fh:
             raw = fh.read()
     except OSError as e:
         raise CompareError(f"{path}: {e.strerror or e}") from None
-    start = raw.find("{")
-    if start < 0:
+    if not raw.strip():
         raise CompareError(f"{path}: no JSON found (save a scan with --json)")
     try:
-        data, _end = json.JSONDecoder().raw_decode(raw[start:])
+        data, _end = json.JSONDecoder().raw_decode(raw.lstrip())
     except ValueError as e:
         raise CompareError(f"{path}: not valid JSON ({e})") from None
     if not isinstance(data, dict) or "redirect" not in data:
         raise CompareError(f"{path}: not a Vendor Audit scan (save one with --json)")
-    # 3.9.0: scans carry the schema their results follow; one from a newer
-    # version may hold fields this one doesn't know.
+    # 3.9.0: scans carry the schema their results follow. 4.0 reads only
+    # its own: a 3.x scan has none, and a newer one may hold fields this
+    # version doesn't know.
     from .schema import SCHEMA
-    if isinstance(data.get("schema"), int) and data["schema"] > SCHEMA:
+    if not isinstance(data.get("schema"), int):
+        raise CompareError(f"{path}: saved by Vendor Audit 3.x, which this version can't compare; "
+                           "scan the domain again and save it with --json")
+    if data["schema"] > SCHEMA:
         raise CompareError(f"{path}: saved by a newer Vendor Audit (result schema {data['schema']}); "
                            "upgrade to compare it")
     results = {k: v for k, v in data.items() if k not in ("findings", "summary", "timestamp", "scan", "schema")}
