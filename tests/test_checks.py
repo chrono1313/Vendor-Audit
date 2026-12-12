@@ -33,14 +33,14 @@ def test_rubric_built_from_declarations():
         check(label in ac.RUBRIC["categories"][c.category], f"{label}: listed under {c.category}")
 
 
-DECLARED = ("Email", "DNS", "Routing", "TLS", "HTTP")      # categories whose checks are all declared
+DECLARED = checks.CATEGORIES      # 3.6.5: every category is declared
 
 
 def test_categories_fully_declared():
     for cat in DECLARED:
         check([c.label for c in checks.REGISTRY.values() if c.category == cat] == ac.RUBRIC["categories"][cat],
               f"every {cat} check is declared, in rubric order")
-    check({c.category for c in checks.REGISTRY.values()} == set(DECLARED), "no other category is declared yet")
+    check(set(checks.REGISTRY) == set(ac.RUBRIC["findings"]), "every check in rubric.json is declared, and no other")
 
 
 def test_tables_read_declarations():
@@ -55,27 +55,24 @@ def test_tables_read_declarations():
             check(ar._OUTCOME_TEXT.get((label, name)) == o.explanation, f"{label}/{name}: outcome explanation")
 
 
-def _literal_keys(path, names):
+def _assignments(path, names):
     tree = ast.parse(open(path, encoding="utf-8").read())
-    keys = set()
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in names:
-            v = node.value
-            for k in (v.keys if isinstance(v, ast.Dict) else v.elts):
-                if isinstance(k, ast.Constant):
-                    keys.add(k.value)
-                elif isinstance(k, ast.Tuple) and isinstance(k.elts[0], ast.Constant):
-                    keys.add(k.elts[0].value)
-    return keys
+    return {n.targets[0].id: n.value for n in tree.body
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id in names}
 
 
-def test_hand_kept_tables_dont_repeat_declarations():
-    declared = set(checks.REGISTRY)
+def test_tables_come_only_from_declarations():
+    """3.6.5: each table is built from the declarations alone, never a
+    hand-kept literal beside them."""
     for path, names in (("audit_records.py", ("_TOPIC", "_STANDARD", "_CHECK_TEXT", "_OUTCOME_TEXT")),
                         ("audit_txt_report.py", ("_CRITICALITY_RANK_TABLE",)),
                         ("audit_checks.py", ("DEEP_ONLY_CHECKS",))):
-        both = _literal_keys(os.path.join(SRC, path), names) & declared
-        check(not both, f"{path} still lists declared checks: {sorted(both)}")
+        found = _assignments(os.path.join(SRC, path), names)
+        for name in names:
+            v = found.get(name)
+            check(isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute)
+                  and getattr(v.func.value, "id", None) == "_checks",
+                  f"{path}: {name} is assigned once, from checks/")
 
 
 def test_declarations_are_checked():
@@ -102,7 +99,7 @@ def test_declarations_are_checked():
 
 def run():
     tests = (test_rubric_built_from_declarations, test_categories_fully_declared, test_tables_read_declarations,
-             test_hand_kept_tables_dont_repeat_declarations, test_declarations_are_checked)
+             test_tables_come_only_from_declarations, test_declarations_are_checked)
     for fn in tests:
         before = len(_failures)
         fn()

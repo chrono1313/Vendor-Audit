@@ -67,7 +67,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "3.6.4"
+__version__ = "3.6.5"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -426,76 +426,12 @@ _CERT_ISSUER_EXPANSIONS = {
 # key — see _criticality_rank() below.
 #
 # Lower number = higher priority. Spread out so future inserts have room.
-_CRITICALITY_RANK_TABLE = {
-    # Every finding label in rubric.json has a rank here, and nothing else
-    # (3.5.5; tests/test_reports.py checks both). Raw checks that are
-    # merged into one finding (HSTS present → HSTS) are ranked under the
-    # finding's label. Ranks need not be unique: equal ranks keep the
-    # order the checks run in.
-
-    # ── Tier 2: enables phishing / MITM / takeover ──────────────────────
-    "Known exploited vulnerabilities": 20,   # 3.5.70: attacked now (CISA KEV)
-    "Known-vulnerable libraries":   21,   # public exploits against visitors
-    "Debug headers":                30,
-    "Character encoding":           96,
-    "Cookie Domain scope":          79,
-    "Privacy policy link":         111,
-    "Change-password URL":          95,
-    # 3.5.67
-    "Password form method":         40,
-    "Link names":                  110,
-    "Button names":                110,
-    "Frame titles":                110,
-    "Page heading":                112,
-    "Global Privacy Control":      112,
-
-    # ── Tier 3: defence-in-depth / hardening ────────────────────────────
-    "CSP script-src safety":        59,
-    "CSP object-src":               60,
-    "CSP base-uri":                 61,
-    "Clickjacking protection":      62,
-    "X-Content-Type-Options":       66,
-    "Subresource Integrity":        67,
-    "Mixed content (in-page)":      68,
-    "Forms submit over HTTPS":      68,
-    "Script source domains":        21,
-    "CORS configuration":           70,
-    "Default error page":           71,
-    "Server header":                72,
-    "X-Powered-By absent":          73,
-    "Server clock accuracy":        74,
-    "Cookie Secure":                75,
-    "Cookie HttpOnly":              76,
-    "Cookie SameSite":              77,
-    "Cookie name prefixes":         78,
-    "Cache-Control on cookie responses": 79,
-
-    # 3.5.90
-    "CSP form-action":              61,
-    "CSP Trusted Types":           112,   # 3.5.93
-    "CSP delivery":                 61,
-    "Password paste allowed":      100,
-    "Source maps":                 72,
-
-    # ── Tier 5: optional headers and best-practice signals ──────────────
-    "Referrer-Policy":             100,
-    "Permissions-Policy":          101,
-    "Cross-Origin-Opener-Policy":  102,
-    "Cross-Origin-Resource-Policy": 103,
-    "X-XSS-Protection deprecated": 104,
-    "HPKP absent":                 104,
-    "Expect-CT absent":            104,
-    "security.txt":                106,
-    "security.txt location":       106,
-    "security.txt Canonical":      106,
-    "Page language declared":      110,
-    "Image alt text":              110,
-    "Form labels":                 110,
-    "Page zoom allowed":           110,
-    "Page title":                  110,
-    "Third-party scripts":         112,
-}
-_CRITICALITY_RANK_TABLE.update(_checks.ranks())       # 3.6.0: the declared checks' ranks (checks/)
+# Every finding label in rubric.json has a rank, its declaration's (3.6.5,
+# checks/), and nothing else (tests/test_reports.py checks both). Raw checks
+# that are merged into one finding (HSTS present → HSTS) are ranked under the
+# finding's label. Ranks need not be unique: equal ranks keep the order the
+# checks run in.
+_CRITICALITY_RANK_TABLE = _checks.ranks()
 
 # Default rank for a label not in the table — sorts after everything named.
 # Every rubric label has a rank (tests/test_reports.py), so this only

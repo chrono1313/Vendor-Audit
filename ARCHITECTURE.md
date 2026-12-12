@@ -21,7 +21,7 @@ what a working session needs.
    into findings: label, outcome, severity, text, category. Severities and
    texts come from `rubric.json` (`findings[label][outcome] = [severity, text]`),
    which `tools/build_rubric.py` writes from the check declarations
-   (`checks/`, below) for the checks declared so far.
+   (`checks/`, below).
 4. **Presentation.** Every output reads the results dict and the findings:
    - `audit_records.py`: per check, its topic, standard, what/why/fix texts,
      outcome texts and evidence rows (`evidence_for`).
@@ -53,23 +53,20 @@ code reads the declarations: `audit_records` (topic, standard,
 explanations), `audit_txt_report` (rank), `audit_checks` (Deep-only), and
 `rubric.json` through `tools/build_rubric.py`.
 
-Declared so far: **Email** (3.6.0), **DNS** (3.6.1), **Routing** (3.6.2),
-**TLS** (3.6.3) and **HTTP** (3.6.4). The Website checks are still in the
-hand-kept tables, and move in 3.6.5. How a check
-rates (`audit_checks._collect_outcomes`) and its evidence
+Every check is declared (3.6.0 to 3.6.5, one category a release). How a
+check rates (`audit_checks._collect_outcomes`) and its evidence
 (`audit_records._EVIDENCE`) move into the declarations in a later phase.
 
-To change a declared check's wording or severity: edit its declaration,
-run `python3 tools/build_rubric.py` and `python3 tools/parity.py golden
+To change a check's wording or severity: edit its declaration, run
+`python3 tools/build_rubric.py` and `python3 tools/parity.py golden
 --write`, and review both diffs. `tests/test_checks.py` fails while
-`rubric.json` is out of date, or when a hand-kept table lists a declared
-check again.
+`rubric.json` is out of date.
 
-Adding a check today still touches the rating code (`_collect_outcomes`),
-its evidence builder in `audit_records.py`, its report line in
-`audit_txt_report.py`, the example report (`web/example.py`), a test case
-in `tests/evidence_fixtures.py`, and the README counts, as well as its
-declaration (or, outside Email, `rubric.json` and the hand-kept tables).
+Adding a check today means its declaration, plus its rating code
+(`_collect_outcomes`), its evidence builder in `audit_records.py`, its
+report line in `audit_txt_report.py`, the example report
+(`web/example.py`), a test case in `tests/evidence_fixtures.py`, and the
+README counts.
 
 ## Where 4.0 is going
 

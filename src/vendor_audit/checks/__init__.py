@@ -4,8 +4,9 @@ Each check is declared once, in the module for its category, with
 everything about it that isn't code: its outcomes with their severities and
 texts, its category, explanation topic, standard, rank in the report, and
 whether only Deep checks run it. The rest of Vendor Audit reads these:
-audit_records, audit_txt_report and audit_checks fill their tables from
-REGISTRY, and tools/build_rubric.py writes rubric.json from it.
+audit_records, audit_txt_report and audit_checks build their tables from
+REGISTRY, and tools/build_rubric.py writes rubric.json from it. Every check
+is declared (3.6.5).
 
 A declaration:
 
@@ -26,8 +27,6 @@ that outcome.
 
 How a check rates (audit_checks._collect_outcomes) and what its evidence
 shows (audit_records._EVIDENCE) move into the declarations in later steps.
-Declared so far: Email (3.6.0), DNS (3.6.1), Routing (3.6.2), TLS (3.6.3)
-and HTTP (3.6.4). The Website checks are still in the hand-kept tables.
 
 This package imports nothing from the rest of Vendor Audit, so any module
 can import it.
@@ -170,6 +169,6 @@ def build_rubric(rubric):
     return out
 
 
-from . import email, dns, routing, tls, http  # noqa: E402  (each declares its category's checks)
+from . import email, dns, routing, tls, http, website  # noqa: E402  (each declares its category's checks)
 
-DECLARED_MODULES = (email, dns, routing, tls, http)
+DECLARED_MODULES = (email, dns, routing, tls, http, website)

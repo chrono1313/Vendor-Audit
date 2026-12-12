@@ -1,0 +1,945 @@
+"""The Website checks (3.6.5). See checks/__init__.py for what a declaration holds."""
+from . import Critical, High, Info, Low, Medium, Pass, check
+
+
+@check("Server header", category="Website", topic="server_disclosure", standard="RFC 9110 §10.2.4", rank=72)
+class ServerHeader:
+    outcomes = {
+        "absent_or_proxy": Pass("Server header doesn't reveal your web server software"),
+        "origin_no_version": Info("Your Server header names your web server software (no version)"),
+        "origin_with_version": Low("Your Server header reveals your web server software and version — "
+                                   "attackers can match it to known vulnerabilities"),
+    }
+    what = ("The Server response header names your web server software, and sometimes its version. RFC "
+            "9110 §10.2.4 says servers \"SHOULD NOT generate a Server header field containing needlessly "
+            "fine-grained detail\".")
+    why = ("A version number tells anyone scanning the internet which known vulnerabilities apply to your "
+           "server, so attackers can pick their tools without probing. A CDN or proxy naming itself "
+           "(Server: cloudflare) is fine; your own server's name and version are what help an attacker.")
+    fix = ("Turn off the version: ServerTokens Prod in Apache, server_tokens off in nginx, "
+           "removeServerHeader in IIS 10 or later.")
+
+
+@check("X-Powered-By absent", category="Website", topic="server_disclosure",
+       standard="OWASP Secure Headers", rank=73)
+class XPoweredByAbsent:
+    outcomes = {
+        "absent": Pass("X-Powered-By not sent"),
+        "present": Low("Your X-Powered-By header reveals the technology behind your site — attackers can "
+                       "match it to known vulnerabilities"),
+    }
+    what = ("X-Powered-By names the framework or language behind your site, often with its version, such "
+            "as PHP/8.1.2 or ASP.NET.")
+    why = ("It tells attackers which known vulnerabilities to try, and does nothing for your visitors. "
+           "Most frameworks send it by default.")
+    fix = ("Remove it: expose_php = Off in php.ini, app.disable('x-powered-by') in Express, or remove it "
+           "under HTTP Response Headers in IIS.")
+
+
+@check("Debug headers", category="Website", topic="server_disclosure",
+       standard="Symfony, Laravel Debugbar and ASP.NET documentation", rank=30)
+class DebugHeaders:
+    outcomes = {
+        "none": Pass("Your home page sends no debugging headers"),
+        "exposed": Medium("Your home page sends debugging headers (such as Symfony's X-Debug-Token-Link) "
+                          "— a debugging tool appears to be on in production, which can expose requests, "
+                          "configuration and secrets"),
+    }
+    what = ("Debugging tools add headers to every response: Symfony's profiler sends X-Debug-Token and "
+            "X-Debug-Token-Link, Laravel Debugbar sends phpdebugbar-id, and ASP.NET debug builds send "
+            "X-SourceFiles.")
+    why = ("These tools are for development. Symfony's documentation says: \"Never enable the profiler in "
+           "production environments as it will lead to major security vulnerabilities\". The profiler can "
+           "show the requests it recorded, with their headers, cookies and form data, and details of the "
+           "application's configuration, which can include secrets. X-SourceFiles reveals the path of "
+           "files on your server.")
+    fix = ("Turn off debug mode in production (APP_ENV=prod in Symfony, APP_DEBUG=false in Laravel, a "
+           "Release build for ASP.NET), or restrict the debugging tool to your own network.")
+
+
+@check("Clickjacking protection", category="Website", topic="security_headers",
+       standard="CSP Level 3", rank=62)
+class ClickjackingProtection:
+    outcomes = {
+        "set": Pass("Clickjacking protection set (X-Frame-Options or CSP frame-ancestors)"),
+        "missing": Medium("No clickjacking protection — another site can show yours invisibly in a frame "
+                          "and trick visitors into clicking on it"),
+    }
+    what = ("X-Frame-Options, or the frame-ancestors directive of a Content-Security-Policy, tells "
+            "browsers which sites may show this one inside a frame.")
+    why = ("Without it another site can load yours invisibly over its own page and trick a visitor into "
+           "clicking on it: approving a payment, changing a setting or granting a permission while logged "
+           "in to your site.")
+    fix = ("Send Content-Security-Policy: frame-ancestors 'none' (or 'self'), and X-Frame-Options: DENY "
+           "for older browsers.")
+
+
+@check("X-Content-Type-Options", category="Website", topic="security_headers",
+       standard="WHATWG Fetch", rank=66)
+class XContentTypeOptions:
+    outcomes = {
+        "nosniff": Pass("X-Content-Type-Options: nosniff"),
+        "missing": Medium("X-Content-Type-Options not set — browsers may guess file types, and run a file "
+                          "uploaded to your site as a script"),
+    }
+    what = ("X-Content-Type-Options: nosniff tells browsers to trust the declared content type of a "
+            "response.")
+    why = ("Without it a browser may guess a response's type, and treat a file someone uploaded to your "
+           "site (a profile picture, an attachment) as a script or page, which then runs with your site's "
+           "access.")
+    fix = "Send X-Content-Type-Options: nosniff on every response."
+
+
+@check("Character encoding", category="Website", topic="security_headers",
+       standard="WHATWG HTML §4.2.5.4", rank=96)
+class CharacterEncoding:
+    outcomes = {
+        "utf8": Pass("Your page declares UTF-8"),
+        "missing": Low("Your page doesn't declare its character encoding — browsers have to guess, and "
+                       "text or form input can come out garbled"),
+        "not_utf8": Low("Your page uses a character encoding other than UTF-8, which the HTML standard "
+                        "requires — text or form input can come out garbled"),
+    }
+    what = ("A web page should say which character encoding it uses, in the Content-Type header or a <meta "
+            "charset> tag within its first 1024 bytes, and that encoding must be UTF-8 (WHATWG HTML "
+            "§4.2.5.4).")
+    why = ("Without a declaration, browsers have to guess the encoding, and a wrong guess garbles accented "
+           "letters and other non-ASCII text, including what visitors type into forms. The HTML standard "
+           "requires a declaration \"even when all characters are in the ASCII range\", and requires UTF-8.")
+    fix = ("Add <meta charset=\"utf-8\"> as the first element inside <head>, or send Content-Type: "
+           "text/html; charset=utf-8, and save the page as UTF-8.")
+
+
+@check("Referrer-Policy", category="Website", topic="security_headers",
+       standard="W3C Referrer Policy", rank=100)
+class ReferrerPolicy:
+    outcomes = {
+        "strong": Pass("Referrer-Policy set"),
+        "weak": Low("Referrer-Policy uses a weak value — the full addresses of your pages can leak to "
+                    "other sites"),
+        "missing": Low("Referrer-Policy not set — older browsers may send the full addresses of your "
+                       "pages to other sites"),
+    }
+    what = ("Referrer-Policy controls how much of the current address is sent along when a visitor follows "
+            "a link to another site.")
+    why = ("Full addresses can carry session tokens, password-reset links or search terms; with a weak "
+           "policy, or none in older browsers, they leak to every site your pages link to or load from. "
+           "Current browsers default to strict-origin-when-cross-origin.")
+    fix = "Send Referrer-Policy: strict-origin-when-cross-origin, or no-referrer."
+
+
+@check("Permissions-Policy", category="Website", topic="security_headers",
+       standard="W3C Permissions Policy", rank=101)
+class PermissionsPolicy:
+    outcomes = {
+        "set": Pass("Permissions-Policy set"),
+        "missing": Low("Permissions-Policy not set — any script or embedded frame on your pages can ask "
+                       "visitors for camera, microphone or location access"),
+    }
+    what = ("Permissions-Policy states which browser features, such as camera, microphone and location, "
+            "the page and its frames may use.")
+    why = ("A feature left open can be requested by any script or embedded frame on your pages, so a "
+           "compromised ad or widget can ask your visitors for their camera, microphone or location under "
+           "your site's name.")
+    fix = ("Send a Permissions-Policy that turns off what the site does not use, for example "
+           "geolocation=(), camera=(), microphone=().")
+
+
+@check("CSP script-src safety", category="Website", topic="csp", standard="CSP Level 3", rank=59)
+class CspScriptSrcSafety:
+    outcomes = {
+        "strict": Pass("CSP script-src is strict (nonce/hash, strict-dynamic, or 'none')"),
+        "none": Pass("CSP script-src is strict (nonce/hash, strict-dynamic, or 'none')"),
+        "nonce_or_hash": Pass("CSP script-src uses nonce/hash (strict-dynamic would be stronger)"),
+        "host_allowlist": Low("Your CSP allows scripts from a list of hosts — weaker than nonces or "
+                              "hashes, since any script on those hosts can run"),
+        "unsafe_inline": Medium("Your CSP allows inline scripts ('unsafe-inline') — a script injected "
+                                "into your page can run"),
+        "wildcard_or_scheme": Medium("Your CSP allows scripts from any host, or any https: address — it "
+                                     "gives little protection against injected scripts"),
+        "missing": Medium("No Content-Security-Policy restricting scripts — a script injected into your "
+                          "page runs with full access to your visitors' sessions"),
+        "report_only": Medium("Your Content Security Policy is in report-only mode — browsers report what "
+                              "it would block but block nothing, so it doesn't protect your visitors from "
+                              "injected scripts",
+                              what="Your site sends Content-Security-Policy-Report-Only and no enforcing "
+                                   "Content-Security-Policy.",
+                              why="In report-only mode browsers check every page against the policy and "
+                                  "report what it would have blocked, but block nothing, so a script "
+                                  "injected into your page still runs in your visitors' browsers.",
+                              fix="Once the reports show your own scripts pass, send the same policy as "
+                                  "Content-Security-Policy. You can keep a Report-Only header alongside "
+                                  "it to try out a stricter version."),
+    }
+    what = ("The script-src directive of your Content-Security-Policy (CSP Level 3) lists which scripts "
+            "browsers may run on your pages.")
+    why = ("If an attacker finds a way to inject a script into your page (cross-site scripting), a strict "
+           "script-src stops the browser running it. Without one, the script can steal your visitors' "
+           "sessions, read what they type and act as them. 'unsafe-inline', wildcards and report-only "
+           "policies leave that open. It only matters once a page has an injection bug, which a passive "
+           "audit can't see, so this is Medium.")
+    fix = ("Use a nonce or hash for each script, with 'strict-dynamic', for example script-src "
+           "'nonce-<random per page>' 'strict-dynamic'; object-src 'none'; base-uri 'none'. Test with "
+           "Content-Security-Policy-Report-Only first, then switch to enforcing.")
+
+
+@check("CSP object-src", category="Website", topic="csp", standard="CSP Level 3", rank=60)
+class CspObjectSrc:
+    outcomes = {
+        "none_or_self": Pass("CSP restricts object-src"),
+        "missing": Low("Your CSP doesn't restrict object-src — injected plugin content can get around "
+                       "your script rules"),
+        "unrestricted": Medium("Your CSP lets object-src load from anywhere — injected <object> or "
+                               "<embed> elements can get around your script rules"),
+    }
+    what = "object-src controls what <object> and <embed> elements may load."
+    why = ("Left open, an attacker who can inject HTML can load script through them and get around "
+           "script-src.")
+    fix = "Add object-src 'none' to the policy."
+
+
+@check("CSP base-uri", category="Website", topic="csp", standard="CSP Level 3", rank=61)
+class CspBaseUri:
+    outcomes = {
+        "set": Pass("CSP restricts base-uri"),
+        "missing": Low("Your CSP doesn't restrict base-uri — an injected <base> tag can make your page "
+                       "load its scripts from an attacker's server"),
+    }
+    what = "base-uri controls which <base> element a page may use."
+    why = ("Without it, an injected <base href> makes every relative script and link on the page load from "
+           "the attacker's server, even under a nonce-based script-src.")
+    fix = "Add base-uri 'none' (or 'self' if the site uses a <base> element)."
+
+
+@check("CSP form-action", category="Website", topic="csp", standard="CSP Level 3", rank=61)
+class CspFormAction:
+    outcomes = {
+        "set": Pass("CSP restricts form-action"),
+        "missing": Low("Your CSP doesn't restrict form-action — an injected form can send what visitors "
+                       "type, passwords included, to another site"),
+    }
+    what = ("form-action limits where forms on your pages may send what's typed into them. It doesn't fall "
+            "back to default-src.")
+    why = ("Without it, an attacker who can inject HTML into a page can add a form, or change an existing "
+           "form's address, so that what visitors type, passwords included, goes to the attacker's server, "
+           "even under a strict script-src.")
+    fix = "Add form-action 'self' to the policy, plus any other site your forms send to."
+
+
+@check("CSP Trusted Types", category="Website", topic="csp", standard="W3C Trusted Types", rank=112)
+class CspTrustedTypes:
+    outcomes = {
+        "set": Pass("Your CSP requires Trusted Types — the usual ways your page's own scripts write HTML "
+                    "can't be used to inject a script"),
+        "missing": Info("Your CSP doesn't require Trusted Types (optional) — an injection bug in your "
+                        "page's own scripts isn't blocked"),
+    }
+    what = ("require-trusted-types-for 'script' in a Content-Security-Policy turns on Trusted Types: the "
+            "page's own scripts can no longer pass plain text to the browser features that turn text into "
+            "HTML or script (innerHTML, eval and the like), only values made by a policy the site defines.")
+    why = ("Many injection bugs are in a page's own scripts: a script copies text from the address or a "
+           "message into the page as HTML. A script-src policy doesn't stop those, because the script "
+           "doing it is allowed to run. Trusted Types does, which is why Google requires it on its sign-in "
+           "pages. It takes work to adopt, so it's optional.")
+    fix = ("Add require-trusted-types-for 'script' to a Content-Security-Policy-Report-Only header first, "
+           "fix what the reports show, then move it to the enforcing header.")
+
+
+@check("CSP delivery", category="Website", topic="csp", standard="CSP Level 3", rank=61)
+class CspDelivery:
+    outcomes = {
+        "header": Pass("CSP sent as a header"),
+        "meta_only": Low("Your CSP is set only in a <meta> tag — browsers ignore frame-ancestors there, "
+                         "so it doesn't stop other sites framing yours"),
+    }
+    what = "A Content Security Policy can be sent as a header, or in a <meta http-equiv> tag in the page."
+    why = ("Browsers ignore frame-ancestors, report-uri and sandbox in a <meta> tag, and the policy covers "
+           "only what comes after the tag, so a meta-only CSP doesn't stop other sites framing yours "
+           "(clickjacking).")
+    fix = ("Send the policy in the Content-Security-Policy header. Most web servers and CDNs can add a "
+           "header without changing the page.")
+
+
+@check("Cross-Origin-Opener-Policy", category="Website", topic="security_headers",
+       standard="WHATWG HTML", rank=102)
+class CrossOriginOpenerPolicy:
+    outcomes = {
+        "same_origin": Pass("Cross-Origin-Opener-Policy set"),
+        "same_origin_allow_popups": Pass("Cross-Origin-Opener-Policy set (same-origin-allow-popups)"),
+        "missing": Low("Cross-Origin-Opener-Policy not set — a site that opens yours keeps a handle to "
+                       "its window, which cross-site leak attacks use"),
+    }
+    what = ("Cross-Origin-Opener-Policy separates this page from windows that other sites open or that "
+            "open it.")
+    why = ("Without it a site that opens yours, or that yours opens, keeps a handle to the window, which "
+           "cross-site leak attacks use to learn things about your visitors, such as whether they're "
+           "logged in.")
+    fix = "Send Cross-Origin-Opener-Policy: same-origin."
+
+
+@check("Cross-Origin-Resource-Policy", category="Website", topic="security_headers",
+       standard="WHATWG Fetch", rank=103)
+class CrossOriginResourcePolicy:
+    outcomes = {
+        "same_origin_or_site": Pass("Cross-Origin-Resource-Policy set"),
+        "cross_origin": Low("Cross-Origin-Resource-Policy is cross-origin — any site can load your "
+                            "resources"),
+        "missing": Low("Cross-Origin-Resource-Policy not set — any site can load your resources, which "
+                       "side-channel attacks such as Spectre use"),
+    }
+    what = "Cross-Origin-Resource-Policy states which sites may load this site's resources."
+    why = ("Without it any site can load your pages and files into its own, and side-channel attacks such "
+           "as Spectre can then read data from them in the visitor's browser.")
+    fix = "Send Cross-Origin-Resource-Policy: same-origin, or same-site when subdomains share resources."
+
+
+@check("X-XSS-Protection deprecated", category="Website", topic="security_headers",
+       standard="OWASP Secure Headers", rank=104)
+class XXssProtectionDeprecated:
+    outcomes = {
+        "absent_or_zero": Pass("X-XSS-Protection absent or 0 (the header is obsolete)"),
+        "set_dangerous": Low("X-XSS-Protection turns on a filtering mode — current browsers have dropped "
+                             "the filter, and where it still runs it has been used to attack pages"),
+    }
+    what = ("X-XSS-Protection switched on an old browser filter for cross-site scripting. Browsers have "
+            "since removed that filter.")
+    why = ("Where the header is still honored, its filtering mode has itself been used to attack pages, "
+           "for example to switch off a page's own scripts or leak information from it.")
+    fix = "Remove the header or send X-XSS-Protection: 0, and rely on a Content-Security-Policy instead."
+
+
+@check("HPKP absent", category="Website", topic="security_headers",
+       standard="RFC 7469 (obsolete)", rank=104)
+class HpkpAbsent:
+    outcomes = {
+        "none": Pass("No Public-Key-Pins (HPKP) header"),
+        "hpkp": Low("Your site sends Public-Key-Pins (HPKP) — obsolete, and where a browser still has a "
+                    "pin cached, a key change can lock visitors out"),
+    }
+    what = ("Public-Key-Pins (HPKP) told browsers to accept only certificates with the listed keys. "
+            "Browsers dropped it.")
+    why = ("In browsers that still honor a cached pin, losing or rotating the pinned keys locks visitors "
+           "out of your site for the pin's lifetime.")
+    fix = "Remove the Public-Key-Pins header."
+
+
+@check("Expect-CT absent", category="Website", topic="security_headers", standard="RFC 9163", rank=104)
+class ExpectCtAbsent:
+    outcomes = {
+        "none": Pass("No Expect-CT header"),
+        "expect_ct": Info("Your site sends Expect-CT — obsolete; browsers ignore it"),
+    }
+    what = ("Expect-CT asked browsers to require Certificate Transparency. Browsers now require it anyway "
+            "and ignore the header.")
+    why = "It's harmless, but does nothing."
+    fix = "Remove the Expect-CT header."
+
+
+@check("Cookie Secure", category="Website", topic="cookies", standard="RFC 6265", rank=75)
+class CookieSecure:
+    outcomes = {
+        "all_secure": Pass("All cookies set the Secure flag"),
+        "some_insecure": Medium("Some cookies are missing the Secure flag — browsers can send them over "
+                                "plain HTTP, where anyone on the network can copy them"),
+    }
+    what = "The Secure attribute tells browsers to send a cookie only over HTTPS (RFC 6265 §4.1.2.5)."
+    why = ("Without it, a browser sends the cookie on any plain-HTTP request to your site, for example "
+           "when a visitor types your name before HSTS is cached, and anyone on the network can copy it. A "
+           "copied session cookie lets them use the visitor's account.")
+    fix = ("Add Secure to every Set-Cookie header; most frameworks have a setting for it, such as "
+           "session.cookie_secure in PHP or SESSION_COOKIE_SECURE in Django.")
+
+
+@check("Cookie HttpOnly", category="Website", topic="cookies", standard="RFC 6265", rank=76)
+class CookieHttponly:
+    outcomes = {
+        "all_httponly": Pass("All cookies set HttpOnly"),
+        "some_not": Medium("Some cookies are missing HttpOnly — a script injected into your page can read "
+                           "them and steal visitors' sessions"),
+    }
+    what = "HttpOnly hides a cookie from JavaScript on the page (RFC 6265 §4.1.2.6)."
+    why = ("Without it, a script injected into your page (cross-site scripting) can read the cookie and "
+           "send it to an attacker, who can then use the visitor's session. Session and login cookies "
+           "should always have it; only a cookie your own scripts must read can go without.")
+    fix = ("Add HttpOnly to session and login cookies, for example session.cookie_httponly in PHP; "
+           "Django's SESSION_COOKIE_HTTPONLY is on by default.")
+
+
+@check("Cookie SameSite", category="Website", topic="cookies", standard="RFC 6265bis", rank=77)
+class CookieSamesite:
+    outcomes = {
+        "strict_or_lax": Pass("Cookies set SameSite=Lax or Strict"),
+        "none_with_secure": Info("Some cookies use SameSite=None — sent on requests from other sites, as "
+                                 "some embeds and sign-ins need"),
+        "missing_or_bad": Low("Some cookies have no usable SameSite attribute — other sites may be able "
+                              "to make visitors' browsers send them in forged requests (CSRF)"),
+    }
+    what = ("SameSite tells browsers whether to send a cookie on requests that start on other sites: "
+            "Strict (never), Lax (only when a visitor follows a link) or None (always, and Secure is then "
+            "required) (RFC 6265bis).")
+    why = ("Without a usable value, browsers that don't default to Lax send the cookie with requests "
+           "another site triggers, so a page elsewhere can make a visitor's browser act on your site as "
+           "them (cross-site request forgery).")
+    fix = ("Set SameSite=Lax on session cookies, or Strict where links from other sites never need the "
+           "session; use None, with Secure, only for cookies that must work inside other sites.")
+
+
+@check("Cookie name prefixes", category="Website", topic="cookies", standard="RFC 6265bis", rank=78)
+class CookieNamePrefixes:
+    outcomes = {
+        "valid": Pass("Cookies use __Host-/__Secure- prefixes correctly"),
+        "invalid_prefix": Low("A cookie uses a __Host- or __Secure- prefix without meeting its rules — "
+                              "browsers refuse to set it, so whatever relies on it may not work"),
+    }
+    what = ("A cookie named __Host- must have Secure, Path=/ and no Domain; one named __Secure- must have "
+            "Secure (RFC 6265bis).")
+    why = ("Browsers refuse to set a prefixed cookie that breaks these rules, so whatever relies on it, "
+           "such as a login, may not work. Set correctly, the prefix stops a sibling subdomain or a "
+           "plain-HTTP page from overwriting the cookie.")
+    fix = "Add the missing attributes, or rename the cookie without the prefix."
+
+
+@check("Cookie Domain scope", category="Website", topic="cookies",
+       standard="RFC 6265 §4.1.2.3; OWASP Session Management Cheat Sheet", rank=79)
+class CookieDomainScope:
+    outcomes = {
+        "host_only": Pass("Your cookies are sent only to the host that set them"),
+        "domain_scoped": Low("A cookie is shared with all your subdomains (Domain= attribute) — any "
+                             "subdomain that's compromised or taken over can read or overwrite it"),
+    }
+    what = ("A cookie without a Domain attribute goes only to the host that set it. With "
+            "Domain=yourdomain.com, the browser sends it to every subdomain too (RFC 6265 §4.1.2.3).")
+    why = ("A cookie shared with all subdomains can be read or overwritten by any of them, so one "
+           "compromised or taken-over subdomain (an old marketing site, a forgotten test server) can steal "
+           "or replace your users' sessions. OWASP's Session Management Cheat Sheet: \"the Domain "
+           "attribute should not be set\". Hosting your site at the bare domain is fine: the problem is "
+           "only the Domain attribute.")
+    fix = ("Remove the Domain attribute from your cookies unless they must be shared across subdomains, "
+           "and name session cookies with the __Host- prefix, which browsers only accept without one.")
+
+
+@check("security.txt", category="Website", topic="security_txt", standard="RFC 9116", rank=106)
+class SecurityTxt:
+    outcomes = {
+        "present_with_expiry": Pass("Security contact published (security.txt, RFC 9116)"),
+        "expires_far": Info("Your security.txt expires more than a year from now — RFC 9116 recommends "
+                            "under a year, so the contact details are checked again before they go stale",
+                            what="The Expires field says until when the file's contents may be relied on.",
+                            why="RFC 9116 §2.5.5: \"It is RECOMMENDED that the value of this field be "
+                                "less than a year into the future to avoid staleness.\" A date further "
+                                "out lets the file outlive the people and addresses it names.",
+                            fix="Set Expires to a date less than a year ahead, and renew it before it "
+                                "passes."),
+        "present_no_expiry": Low("Your security.txt has no Expires field (required by RFC 9116) — tools "
+                                 "report it as invalid, and researchers can't tell if the contact is "
+                                 "current",
+                                 what="The Expires field says until when the file's contents may be "
+                                      "relied on.",
+                                 why="RFC 9116 requires it in every security.txt. Without it, researchers "
+                                     "can't tell whether the contact details are still current, and tools "
+                                     "that check the file report it as invalid.",
+                                 fix="Add an Expires line, for example Expires: 2027-11-30T23:59:59Z, "
+                                     "less than a year ahead."),
+        "expired": Low("Your security.txt has expired — RFC 9116 says its contents shouldn't be used, so "
+                       "researchers may treat you as having no security contact",
+                       what="The Expires field says until when the file's contents may be relied on.",
+                       why="RFC 9116 says that after that date the contents are considered stale and "
+                           "should not be used, so researchers may treat the site as having no security "
+                           "contact.",
+                       fix="Update the file and set Expires to a date less than a year ahead; renew it "
+                           "before it passes."),
+        "missing": Low("No security.txt (RFC 9116) — researchers who find a problem on your site have no "
+                       "clear way to tell you"),
+    }
+
+
+@check("security.txt location", category="Website", topic="security_txt", standard="RFC 9116 §3", rank=106)
+class SecurityTxtLocation:
+    outcomes = {
+        "well_known": Pass("security.txt is at /.well-known/security.txt"),
+        "legacy_path": Low("Your security.txt is only at the legacy /security.txt path — tools and "
+                           "researchers that look only in /.well-known/ won't find it"),
+    }
+    what = ("RFC 9116 requires web services to place security.txt at /.well-known/security.txt; "
+            "/security.txt is allowed only as a legacy fallback.")
+    why = ("Tools and researchers look in /.well-known/ first, and some look only there, so a file only at "
+           "/security.txt may never be found and a report may never reach you.")
+    fix = "Serve the file at /.well-known/security.txt; the root copy can stay as a redirect."
+
+
+@check("security.txt Canonical", category="Website", topic="security_txt",
+       standard="RFC 9116 §2.5.2", rank=106)
+class SecurityTxtCanonical:
+    outcomes = {
+        "match": Pass("security.txt Canonical lists where the file was found"),
+        "mismatch": Low("Your security.txt Canonical field doesn't list where the file was found — "
+                        "readers can't tell it's yours, and RFC 9116 says to treat it with caution"),
+    }
+    what = "The Canonical field names the URLs where the file is meant to be found."
+    why = ("When it does not list the URL the file was served from, readers can't tell whether the file is "
+           "the owner's or a stale copy, and RFC 9116 says to treat its contents with caution.")
+    fix = ("Make Canonical list the file's real URL, for example "
+           "https://example.com/.well-known/security.txt.")
+
+
+@check("Change-password URL", category="Website", topic="security_txt",
+       standard="W3C A Well-Known URL for Changing Passwords", rank=95)
+class ChangePasswordUrl:
+    outcomes = {
+        "present": Pass("Password managers can send your users straight to your change-password page"),
+        "missing": Info("No /.well-known/change-password (optional) — password managers can't send your "
+                        "users straight to the page for changing their password"),
+    }
+    what = ("/.well-known/change-password is a standard address that redirects to the page where users "
+            "change their password (W3C, \"A Well-Known URL for Changing Passwords\", an Editor's Draft).")
+    why = ("Password managers, including those built into Safari, Chrome and Firefox, use it to send users "
+           "straight to your change-password page when a password is weak, reused or found in a breach. "
+           "Without it, users have to find the page themselves, and fewer of them change the password. It "
+           "only matters for sites with accounts.")
+    fix = ("Redirect /.well-known/change-password (302 or 303) to your change-password page, or to your "
+           "sign-in page if users must sign in first.")
+
+
+@check("Global Privacy Control", category="Website", topic="page_analysis",
+       standard="W3C Global Privacy Control §4", rank=112)
+class GlobalPrivacyControl:
+    outcomes = {
+        "present": Pass("Your site states that it honors Global Privacy Control opt-out signals"),
+        "missing": Info("No /.well-known/gpc.json (optional) — your site doesn't state whether it honors "
+                        "Global Privacy Control opt-out signals"),
+    }
+    what = ("A site can publish /.well-known/gpc.json with {\"gpc\": true} to state that it honors Global "
+            "Privacy Control, a browser signal asking sites not to sell or share a visitor's personal "
+            "information.")
+    why = ("California's privacy regulations and Colorado's privacy law require businesses they cover to "
+           "honor opt-out signals like GPC. The file is optional: it doesn't make a site honor GPC, but it "
+           "tells visitors and regulators that it does.")
+    fix = ("If your site honors GPC, publish /.well-known/gpc.json containing {\"gpc\": true, "
+           "\"lastUpdate\": \"YYYY-MM-DD\"}.")
+
+
+@check("Default error page", category="Website", topic="error_page", standard="OWASP WSTG", rank=71)
+class DefaultErrorPage:
+    outcomes = {
+        "custom_404": Pass("Your error page doesn't reveal your server software"),
+        "default_no_version": Info("Your site shows the web server's default error page — it names the "
+                                   "server software (no version)"),
+        "default_with_version": Low("Your site shows the web server's default error page with its version "
+                                    "— attackers can match it to known vulnerabilities"),
+        "spa_or_2xx": Info("Error page check didn't run (a made-up address returned a page, not an error)"),
+        "error": Info("Error page check couldn't run (the probe failed)"),
+    }
+    what = "Vendor Audit requests a made-up address on your site to see the error page your server returns."
+    why = ("Web servers' built-in error pages name the software, and often its exact version, so anyone "
+           "can learn which known vulnerabilities apply to your server without sending an attack.")
+    fix = ("Set a custom error page: error_page 404 /404.html in nginx, ErrorDocument 404 /404.html in "
+           "Apache, httpErrors in IIS, <error-page> in Tomcat. Also hide the version in the Server header.")
+
+
+@check("CORS configuration", category="Website", topic="cors", standard="WHATWG Fetch", rank=70)
+class CorsConfiguration:
+    outcomes = {
+        "no_cors": Pass("No CORS headers — other sites can't read your responses (the secure default)"),
+        "public_wildcard": Pass("CORS allows any origin without credentials (ACAO: *) — public responses "
+                                "only, no cookies sent"),
+        "allow_listed": Pass("CORS allows a fixed origin and does not trust arbitrary ones"),
+        "weak_wildcard_with_credentials": High("Your CORS setup combines a wildcard origin with "
+                                               "credentials — browsers refuse it, but it shows your "
+                                               "server is set up to share logged-in responses with other "
+                                               "sites"),
+        "weak_null_origin": High("Your site trusts the 'null' origin in CORS — a page on any site can "
+                                 "read your responses, including what logged-in visitors see if "
+                                 "credentials are allowed"),
+        "weak_reflective": High("Your site echoes back any Origin in CORS — any website can read your "
+                                "responses, including what logged-in visitors see if credentials are "
+                                "allowed"),
+        "error": Info("CORS check couldn't run"),
+    }
+    what = ("CORS headers (Access-Control-Allow-Origin and Access-Control-Allow-Credentials, WHATWG Fetch) "
+            "tell browsers which other sites may read your site's responses.")
+    why = ("If your site trusts any origin, the 'null' origin, or echoes back whatever origin asks, a page "
+           "on an attacker's site can read what your site returns to a visitor, and with credentials "
+           "allowed, what it returns to a logged-in one: account details, messages, tokens. Browsers "
+           "refuse a wildcard with credentials, but sending it shows the server is set up to share "
+           "logged-in data with other sites.")
+    fix = ("List the exact origins that need access, check each request's Origin against that list, and "
+           "send it back only on a match, with Vary: Origin. Never trust null, and never combine * with "
+           "credentials.")
+
+
+@check("Server clock accuracy", category="Website", topic="server_disclosure",
+       standard="RFC 9110 §6.6.1", rank=74)
+class ServerClockAccuracy:
+    outcomes = {
+        "in_sync": Pass("Server clock in sync with UTC"),
+        "minor_skew": Info("Your server's clock is slightly off"),
+        "bad_skew": Medium("Your server's clock is more than 5 minutes off — it can break sign-ins "
+                           "(OAuth, SAML), certificate checks and log matching"),
+    }
+    what = "The Date header shows the server's clock."
+    why = ("A clock that is far off breaks signed tokens such as OAuth and SAML sign-ins, which expire "
+           "within minutes, as well as certificate checks and the matching of logs between systems, so an "
+           "incident is harder to piece together.")
+    fix = "Run a time-synchronization service (NTP or chrony) on the server."
+
+
+@check("Subresource Integrity", category="Website", topic="page_analysis",
+       standard="W3C SRI", rank=67, deep_only=True)
+class SubresourceIntegrity:
+    outcomes = {
+        "all_external_have_sri": Pass("External scripts and stylesheets use Subresource Integrity"),
+        "no_external_scripts": Pass("No external scripts or stylesheets that need Subresource Integrity"),
+        "some_external_have_sri": Low("Some external scripts or stylesheets have Subresource Integrity, "
+                                      "but not all — the rest can be changed on the other site and run on "
+                                      "yours"),
+        "external_without_sri": Medium("External scripts or stylesheets load without Subresource "
+                                       "Integrity — whoever can change those files on the other site can "
+                                       "run code on yours"),
+    }
+    what = ("Subresource Integrity adds a hash to a script or stylesheet tag so the browser can check the "
+            "file it downloads.")
+    why = ("Without it, whoever can change the file on the other host (the provider, or an attacker who "
+           "breaks into it) can run their code on your pages, with access to everything your visitors "
+           "type, card details included. The 2018 Ticketmaster breach came through a modified third-party "
+           "script.")
+    fix = ("Add integrity= and crossorigin= attributes to tags that load from other origins, or host the "
+           "files on the site itself.")
+
+
+@check("Mixed content (in-page)", category="Website", topic="page_analysis",
+       standard="W3C Mixed Content", rank=68, deep_only=True)
+class MixedContentInPage:
+    outcomes = {
+        "none": Pass("No mixed content on your page"),
+        "passive_only": Low("Your page loads images or media over plain HTTP — they can be swapped in "
+                            "transit, and browsers mark the page as not fully secure"),
+        "active": High("Your HTTPS page loads scripts or styles over plain HTTP — browsers block them, or "
+                       "anyone on the network can replace them and take over the page"),
+    }
+    what = "A page served over HTTPS should load every resource over HTTPS."
+    why = ("A resource loaded over plain HTTP can be read or changed in transit: a replaced script takes "
+           "over your page, and a replaced image can mislead or track visitors. Browsers block scripts and "
+           "styles loaded this way, which can break your page, and warn about the rest.")
+    fix = "Change the http:// addresses to https://, or host the resource on the site itself."
+
+
+@check("Forms submit over HTTPS", category="Website", topic="page_analysis",
+       standard="OWASP ASVS V9.1.1", rank=68, deep_only=True)
+class FormsSubmitOverHttps:
+    outcomes = {
+        "https": Pass("Every form on your page submits over HTTPS"),
+        "http": Medium("A form on your page sends what's typed to an http:// address — logins and other "
+                       "details travel unencrypted"),
+    }
+    what = "A form's action is the address what's typed into it is sent to."
+    why = ("A form on an https page that sends to an http:// address sends logins, card numbers and "
+           "contact details unencrypted, where anyone on the network path can read or change them. "
+           "Browsers warn before submitting it.")
+    fix = "Change the form's action to https://, or to a relative address."
+
+
+@check("Password form method", category="Website", topic="page_analysis",
+       standard="CWE-598; OWASP ASVS V8.3.1", rank=40, deep_only=True)
+class PasswordFormMethod:
+    outcomes = {
+        "post": Pass("Your page's password forms submit with POST"),
+        "get": High("A password form on your page submits with GET — passwords end up in the address, "
+                    "where server logs, browser history and other sites can see them"),
+    }
+    what = ("A form's method decides how what's typed is sent: POST sends it in the request body, GET puts "
+            "it in the address. A form with no method attribute uses GET.")
+    why = ("A password sent with GET ends up in server, proxy and CDN logs, in the browser's history, and "
+           "in the Referer header sent to other sites the next page loads. HTTPS doesn't prevent any of "
+           "that.")
+    fix = ("Add method=\"post\" to the form. If a script sends the form, set method=\"post\" anyway, so a "
+           "visitor who submits before the script loads doesn't send the password in the address.")
+
+
+@check("Password paste allowed", category="Website", topic="page_analysis",
+       standard="NIST SP 800-63B §3.1.1.2", rank=100, deep_only=True)
+class PasswordPasteAllowed:
+    outcomes = {
+        "allowed": Pass("Your password fields allow pasting"),
+        "blocked": Low("A password field on your page blocks pasting — people who copy passwords from a "
+                       "password manager can't, which pushes them toward short, reused ones (NIST SP "
+                       "800-63B)"),
+    }
+    what = ("Whether the password fields on your page let visitors paste into them. With a deep scan, "
+            "Vendor Audit looks for an onpaste handler that cancels the paste.")
+    why = ("NIST SP 800-63B §3.1.1.2 asks sites to allow pasting and password managers. Blocking paste "
+           "stops people who copy a long, unique password from a password manager, and pushes them toward "
+           "short, reused ones; it doesn't stop an attacker.")
+    fix = "Remove the onpaste handler (and any script that cancels paste events) from password fields."
+
+
+@check("Page language declared", category="Website", topic="page_analysis",
+       standard="WCAG 2.1 SC 3.1.1", rank=110, deep_only=True)
+class PageLanguageDeclared:
+    outcomes = {
+        "set": Pass("Your page declares its language (<html lang>)"),
+        "missing": Low("Your page doesn't declare its language (<html lang>) — screen readers may read it "
+                       "with the wrong voice and pronunciation"),
+    }
+    what = "The lang attribute on <html> names the page's language."
+    why = ("Screen readers use it to pick a voice and pronunciation, so without it visitors who rely on "
+           "one may hear your page read in the wrong language. Browsers use it to offer translation. WCAG "
+           "2.1 requires it (success criterion 3.1.1).")
+    fix = "Add lang to the <html> element, for example <html lang=\"en\">."
+
+
+@check("Known-vulnerable libraries", category="Website", topic="page_analysis",
+       standard="OWASP Top 10 A06:2021; retire.js", rank=21)  # rank: public exploits against visitors
+class KnownVulnerableLibraries:
+    outcomes = {
+        "none": Pass("No library version with a known vulnerability found in your page's scripts"),
+        "low": Low("Your page loads a library version with a known low-severity vulnerability"),
+        "medium": Medium("Your page loads a library version with a known vulnerability — attackers try "
+                         "these first"),
+        "high": High("Your page loads a library version with a known high-severity vulnerability — "
+                     "attackers try these first"),
+    }
+    what = ("The version of each JavaScript library the page loads, read from the script addresses and the "
+            "page itself, checked against retire.js's list of known vulnerabilities. Scripts are not "
+            "downloaded, so a library bundled into the site's own files is not seen.")
+    why = ("Most of these are cross-site scripting flaws: with the right input, an attacker runs code in "
+           "visitors' browsers on the site. They are public, with fixes, so they are among the first "
+           "things attackers try.")
+    fix = ("Upgrade the library to a version past the listed vulnerabilities, or remove it if nothing uses "
+           "it.")
+
+
+@check("Known exploited vulnerabilities", category="Website", topic="kev",
+       standard="CISA Known Exploited Vulnerabilities catalog", rank=20)  # rank: attacked now (CISA KEV)
+class KnownExploitedVulnerabilities:
+    outcomes = {
+        "none": Pass("No software version we found has a vulnerability on CISA's list of those attackers "
+                     "are known to exploit"),
+        "library": High("Your page loads a library version with a vulnerability attackers are known to "
+                        "exploit (CISA KEV)"),
+        "server": Critical("Your site runs a software version with a vulnerability attackers are known to "
+                           "exploit (CISA KEV) — update it now"),
+    }
+    what = ("Whether a software version the site shows is affected by a vulnerability on CISA's Known "
+            "Exploited Vulnerabilities (KEV) list: flaws attackers are using against real systems, not "
+            "just ones that exist.")
+    why = ("A version on this list is being attacked now, usually by automated scans of the whole "
+           "internet, often within days of the flaw being published. Many are used to break in and install "
+           "ransomware. U.S. federal agencies must patch them by a set date; for anyone else, they're the "
+           "patches to do first.")
+    fix = ("Update to the fixed version the vendor names for each listed CVE. If you can't update right "
+           "away, take the service off the internet or put it behind a VPN until you can.")
+
+
+@check("Third-party scripts", category="Website", topic="page_analysis",
+       standard="W3C SRI; OWASP Third-Party JavaScript Management", rank=112, deep_only=True)
+class ThirdPartyScripts:
+    outcomes = {
+        "none": Pass("Your page runs no scripts from other sites"),
+        "listed": Info("Your page runs scripts from other sites — each can read what visitors type and "
+                       "change what they see"),
+    }
+    what = "The other sites your page runs JavaScript from: analytics, tag managers, chat widgets, CDNs."
+    why = ("A script runs with your page's full access: it can read what visitors type and change what "
+           "they see. Each site listed is part of your supply chain, and a compromise there reaches every "
+           "visitor to your site.")
+    fix = ("Remove scripts you don't need, host the rest on your own domain where possible, and pin what "
+           "stays external with Subresource Integrity and a Content-Security-Policy.")
+
+
+@check("Script source domains", category="Website", topic="page_analysis",
+       standard="OWASP Third-Party JavaScript Management", rank=21, deep_only=True)
+class ScriptSourceDomains:
+    outcomes = {
+        "ok": Pass("Every site your page loads scripts from exists, and none is a known-untrusted CDN"),
+        "missing": High("Your page loads scripts from a domain that no longer exists — whoever registers "
+                        "it can run code on your page"),
+        "untrusted_cdn": High("Your page loads scripts from a CDN run by the operator behind the 2024 "
+                              "polyfill.io attack — it can serve malware to your visitors"),
+    }
+    what = ("The other sites your page loads scripts from, checked in DNS, and against domains run by the "
+            "operator behind the 2024 polyfill.io supply-chain attack.")
+    why = ("A script runs with your page's full power. If its domain no longer exists, whoever registers "
+           "it next can serve their own code to every visitor to your site. polyfill.io did serve malware "
+           "to over 100,000 sites in 2024; its operator's other CDNs (polyfill.com, bootcdn.net, "
+           "bootcss.com, staticfile.net, staticfile.org) shared its account, so they can't be trusted "
+           "either.")
+    fix = ("Remove the script, or serve a copy from your own site (with Subresource Integrity if it stays "
+           "external).")
+
+
+@check("Source maps", category="Website", topic="page_analysis",
+       standard="OWASP WSTG-INFO-05", rank=72, deep_only=True)
+class SourceMaps:
+    outcomes = {
+        "none": Pass("Your page's scripts don't point to source maps"),
+        "referenced": Info("A script on your page points to its source map — anyone can read your "
+                           "original source code and its comments"),
+    }
+    what = ("A source map links a minified script back to its original source. A script that ends with //# "
+            "sourceMappingURL=, or comes with a SourceMap header, tells anyone where its map is. With a "
+            "deep scan, Vendor Audit reads up to five of the page's own scripts, as a browser does; it "
+            "doesn't fetch the maps.")
+    why = ("The map usually holds the original source with its comments, which can show internal "
+           "addresses, endpoints that aren't linked anywhere, and how your code checks input. It's often "
+           "harmless, which is why this is Info.")
+    fix = ("Don't publish source maps for production builds, or serve them only to your own network or "
+           "your error tracking service.")
+
+
+@check("Image alt text", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 1.1.1", rank=110, deep_only=True)
+class ImageAltText:
+    outcomes = {
+        "all": Pass("Every image on your page has alt text"),
+        "missing": Low("Some images have no alt text — visitors using screen readers hear the file name "
+                       "or nothing (WCAG 2.2 SC 1.1.1)"),
+    }
+    what = ("The alt attribute on <img> describes the image for people who can't see it. An image that is "
+            "only decoration takes an empty alt=\"\".")
+    why = ("Screen readers read the file name, or nothing, for an image without one, so visitors who use "
+           "one miss what it shows. WCAG 2.2 requires a text alternative (success criterion 1.1.1), and "
+           "accessibility laws in many places point to WCAG.")
+    fix = "Give each meaningful image an alt describing it, and decorative ones alt=\"\"."
+
+
+@check("Form labels", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 1.3.1, 4.1.2", rank=110, deep_only=True)
+class FormLabels:
+    outcomes = {
+        "all": Pass("Every form field on your page has a label"),
+        "missing": Low("Some form fields have no label — visitors using screen readers can't tell what to "
+                       "enter (WCAG 2.2 SC 1.3.1, 4.1.2)"),
+    }
+    what = "Each form field should have a label: a <label> element, or aria-label or aria-labelledby."
+    why = ("Without one, a screen reader announces only \"edit text\", so visitors who use one can't tell "
+           "what to enter, and voice control can't name the field. WCAG 2.2 requires it (success criteria "
+           "1.3.1 and 4.1.2).")
+    fix = ("Add a <label for=\"…\"> for each field, or an aria-label where a visible label doesn't fit. A "
+           "placeholder is not a label.")
+
+
+@check("Link names", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 2.4.4, 4.1.2", rank=110, deep_only=True)
+class LinkNames:
+    outcomes = {
+        "all": Pass("Every link on your page has text a screen reader can announce"),
+        "missing": Low("Some links have no text — visitors using screen readers hear only \"link\" and "
+                       "can't tell where it goes (WCAG 2.2 SC 2.4.4, 4.1.2)"),
+    }
+    what = ("Each link (<a href>) needs text a screen reader can announce: words inside it, an image with "
+            "alt text, or aria-label.")
+    why = ("A link with none, such as an icon on its own, is announced only as \"link\", so visitors who "
+           "use a screen reader can't tell where it goes. WCAG 2.2 requires a name (success criteria 2.4.4 "
+           "and 4.1.2).")
+    fix = "Add text, alt text on the image inside, or aria-label=\"…\" to each link."
+
+
+@check("Button names", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 4.1.2", rank=110, deep_only=True)
+class ButtonNames:
+    outcomes = {
+        "all": Pass("Every button on your page has a name"),
+        "missing": Low("Some buttons have no name — visitors using screen readers hear only \"button\" "
+                       "and can't tell what it does (WCAG 2.2 SC 4.1.2)"),
+    }
+    what = "Each <button> needs a name: text inside it, an image with alt text, or aria-label."
+    why = ("A button with none, such as an icon on its own, is announced only as \"button\", so visitors "
+           "who use a screen reader can't tell what it does. WCAG 2.2 requires a name (success criterion "
+           "4.1.2).")
+    fix = "Add text, or aria-label=\"…\" for an icon button."
+
+
+@check("Frame titles", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 4.1.2", rank=110, deep_only=True)
+class FrameTitles:
+    outcomes = {
+        "all": Pass("Every frame on your page has a title"),
+        "missing": Low("Some frames have no title — visitors using screen readers can't tell what's in "
+                       "them (WCAG 2.2 SC 4.1.2)"),
+    }
+    what = ("Each <iframe> a visitor can reach needs a title describing what's in it. Hidden frames, such "
+            "as a tag manager's, don't count.")
+    why = ("Screen readers announce a frame by its title; without one, visitors who use one can't tell a "
+           "video from a map or a form before entering it. WCAG 2.2 requires a name (success criterion "
+           "4.1.2).")
+    fix = "Add title=\"…\" to each iframe."
+
+
+@check("Page zoom allowed", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 1.4.4", rank=110, deep_only=True)
+class PageZoomAllowed:
+    outcomes = {
+        "allowed": Pass("Your page lets people zoom"),
+        "blocked": Low("Your page stops people zooming (user-scalable=no or maximum-scale under 2) — "
+                       "visitors who need larger text can't read it"),
+    }
+    what = "The viewport meta tag tells phones how to scale the page."
+    why = ("user-scalable=no, or a maximum-scale under 2, stops people enlarging the text, which many need "
+           "to read it. WCAG 2.2 success criterion 1.4.4 asks for text that can be resized to 200%.")
+    fix = ("Remove user-scalable=no and maximum-scale from the viewport tag, for example <meta "
+           "name=\"viewport\" content=\"width=device-width, initial-scale=1\">.")
+
+
+@check("Page title", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 2.4.2", rank=110, deep_only=True)
+class PageTitle:
+    outcomes = {
+        "set": Pass("Your page has a <title>"),
+        "missing": Low("Your page has no <title> — screen readers have nothing to announce, and tabs and "
+                       "bookmarks show only the address"),
+    }
+    what = "The <title> element names the page."
+    why = ("Screen readers announce it first, and browsers show it in tabs, history and bookmarks. WCAG "
+           "2.2 success criterion 2.4.2 (Level A) requires one that describes the page.")
+    fix = "Add a <title> to the page's <head>, for example <title>Products — Example Inc.</title>."
+
+
+@check("Page heading", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 1.3.1, 2.4.1", rank=112, deep_only=True)
+class PageHeading:
+    outcomes = {
+        "set": Pass("Your page has a top-level heading (<h1>)"),
+        "missing": Info("Your page has no top-level heading (<h1>) — visitors using screen readers can't "
+                        "jump to the main content by heading"),
+    }
+    what = "A top-level heading (<h1>) names the page's main content."
+    why = ("Visitors who use screen readers often move through a page by its headings; without an <h1>, "
+           "there's no heading to jump to the main content. WCAG 2.2 doesn't require one, but it lists "
+           "headings as a way to meet success criteria 1.3.1 and 2.4.1.")
+    fix = "Mark the page's main title as <h1>."
+
+
+@check("Privacy policy link", category="Website", topic="page_analysis",
+       standard="Cal. Bus. & Prof. Code §22577 (CalOPPA)", rank=111, deep_only=True)
+class PrivacyPolicyLink:
+    outcomes = {
+        "found": Pass("Your home page links to a privacy policy"),
+        "missing": Info("No privacy policy link found on your home page — California law (CalOPPA) "
+                        "expects sites that collect personal information to link one from the home page"),
+    }
+    what = ("A link from your home page to your privacy policy, found by the word \"privacy\" (or its "
+            "translation) in the link's text or address.")
+    why = ("California's Online Privacy Protection Act (CalOPPA) requires a commercial website that "
+           "collects personal information from California residents to \"conspicuously post\" a privacy "
+           "policy, which includes a text link on the home page containing the word \"privacy\" (Cal. Bus. "
+           "& Prof. Code §22577(b)). Other privacy laws, such as the GDPR, also expect the policy to be "
+           "easy to find. Vendor Audit reads only your home page, so a policy linked from elsewhere isn't "
+           "seen.")
+    fix = ("Add a link with the word \"Privacy\" to your home page, usually in the footer, pointing to "
+           "your privacy policy.")
+
+
+@check("Cache-Control on cookie responses", category="Website", topic="cookies",
+       standard="RFC 9111 §3, §5.2.2", rank=79)
+class CacheControlOnCookieResponses:
+    outcomes = {
+        "not_shared": Pass("The response that sets your cookies can't be stored by shared caches"),
+        "shared_cacheable": Low("The response that sets your cookies can be stored by shared caches — a "
+                                "CDN or proxy could hand one visitor's session cookie to the next (RFC "
+                                "9111)"),
+    }
+    what = ("Whether the response that sets your site's cookies lets shared caches (CDNs, corporate "
+            "proxies) store it.")
+    why = ("A Set-Cookie header does not stop caching (RFC 9111 §7.3). If a shared cache stores the "
+           "response, it can hand one visitor's session cookie to the next.")
+    fix = "Send Cache-Control: private or no-store on responses that set cookies."

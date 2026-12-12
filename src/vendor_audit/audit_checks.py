@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "3.6.4"
+__version__ = "3.6.5"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -12015,21 +12015,10 @@ def auditor_cannot_reach(results):
 _DNS_BASED_WEB_CHECKS = {"HTTPS DNS record", "www and apex resolve"}
 
 
-# Checks that run only with --deep / Deep checks, and only with --ssl (CLI).
-# Everything else in rubric.json runs on every scan where it applies.
-DEEP_ONLY_CHECKS = {"Subresource Integrity",
-                    # 3.5.67
-                    "Link names", "Button names", "Frame titles", "Page heading", "Password form method",
-                    "Mixed content (in-page)", "Page language declared",
-                    # 3.5.25
-                    "Third-party scripts", "Image alt text", "Form labels",
-                    # 3.5.35
-                    "Forms submit over HTTPS", "Page zoom allowed", "Page title", "Script source domains",
-                    # 3.5.60
-                    "Privacy policy link",
-                    # 3.5.90
-                    "Password paste allowed", "Source maps"}
-DEEP_ONLY_CHECKS |= _checks.deep_only()                 # 3.6.0: declared checks (checks/)
+# Checks that run only with --deep / Deep checks (deep_only=True in their
+# declaration, checks/), and only with --ssl (CLI). Everything else in
+# rubric.json runs on every scan where it applies.
+DEEP_ONLY_CHECKS = _checks.deep_only()
 SSL_ONLY_CHECKS = {"SSL Labs grade"}
 
 
