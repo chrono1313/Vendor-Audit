@@ -54,7 +54,7 @@ TOPIC_TITLES = {
     "http_redirect": "HTTP to HTTPS redirect", "http": "HTTP transport",
     "http_version": "HTTP versions", "server_disclosure": "Server disclosure",
     "csp": "Content Security Policy", "security_headers": "Browser security headers",
-    "cookies": "Cookies", "security_txt": "security.txt",
+    "cookies": "Cookies", "well_known": "Well-known addresses",
     "eol_os": "End-of-life operating systems", "eol_libraries": "End-of-life libraries",
     "eol_tech": "End-of-life server software", "eol_mail": "End-of-life mail server software",
     "eol_dns": "End-of-life DNS server software",
@@ -1413,10 +1413,20 @@ def _ev_change_password(G):
     c = G("change_password")
     # 4.0.1: url is where the answer came from, after redirects that only
     # move the same address to another host (the bare domain to www).
-    return _kv(("Answered at", c.get("url")),
-               ("/.well-known/change-password", c.get("status")), ("Redirects to", c.get("location")),
-               ("A made-up /.well-known/ address answered", c.get("control_status")),
-               ("The made-up address redirects to", c.get("control_location")))
+    return _kv(("Asked for", c.get("url")),
+               ("Answer", _http_answer(c.get("status"), c.get("location"))),
+               ("Made-up address, for comparison", _http_answer(c.get("control_status"), c.get("control_location"))))
+
+
+def _http_answer(status, location):
+    """4.0.3: "302, redirects to https://…", "404, not found", or the status alone."""
+    if status is None:
+        return None
+    if location and 300 <= status < 400:
+        return f"{status}, redirects to {location}"
+    if status in (404, 410):
+        return f"{status}, not found" if status == 404 else f"{status}, gone"
+    return str(status)
 
 
 def _cached_suffix(h, host):

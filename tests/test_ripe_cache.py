@@ -271,9 +271,12 @@ def test_nameserver_behaviour_cache(tmp_path):
             assert first["tcp"] == {"ns1.dnsprovider.example": True} and first["edns"]["ns1.dnsprovider.example"] == "ok"
             assert not first["behaviour_cached"]
             n_tcp = len(sent["tcp"])
+            # 4.0.3: counted, not read from the end of the list: the first call's
+            # queries run in threads and can finish in any order.
+            n_recursion = sent["udp"].count("cloudflare.com.")
             second = ac.check_ns_health("example.com", ns_list=["ns1.dnsprovider.example"])
             assert len(sent["tcp"]) == n_tcp, "TCP not asked again"
-            assert "cloudflare.com." not in sent["udp"][-3:], "recursion not asked again"
+            assert sent["udp"].count("cloudflare.com.") == n_recursion, "recursion not asked again"
             assert second["tcp"] == first["tcp"] and second["edns"] == first["edns"]
             assert "ns1.dnsprovider.example" in second["behaviour_cached"]
             # The domain's own nameserver isn't cached.

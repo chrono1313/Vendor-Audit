@@ -35,6 +35,10 @@ GROUPS = ["Email", "DNS", "TLS", "HTTP", "Website", "Routing", "End of life", "V
 
 # slug → page. "topics" are audit topic keys (audit_records.topic_for);
 # by default the one named like the slug.
+# Pages that moved: old address → new one (4.0.3: security.txt became part
+# of the well-known addresses page). /learn/<old> redirects there.
+MOVED = {"security-txt": "well-known"}
+
 PAGES = {
     # ── Email ──
     "spf": {
@@ -225,13 +229,15 @@ PAGES = {
                         "credentials, null, reflected origins, broad wildcards), and what Vendor Audit checks."),
         "related": ["cookies", "security-headers"],
     },
-    "security-txt": {
-        "group": "Website", "name": "security.txt", "topics": ["security_txt"],
-        "title": "security.txt: telling researchers how to report vulnerabilities",
-        "h1": "security.txt (RFC 9116)",
-        "description": ("What goes in a security.txt file, where to publish it, the Contact, Expires and "
-                        "Canonical fields, and the security.txt checks Vendor Audit runs."),
-        "related": ["security-headers"],
+    "well-known": {
+        "group": "Website", "name": "Well-known addresses", "topics": ["well_known"],
+        "how": "How well-known addresses work", "in_sentence": "well-known address",
+        "lower": "well-known addresses",
+        "title": "Well-known addresses: security.txt, change-password and gpc.json",
+        "h1": "Well-known addresses (/.well-known/, RFC 8615)",
+        "description": ("The files sites publish under /.well-known/: security.txt for vulnerability "
+                        "reports, change-password for password managers, gpc.json for privacy signals."),
+        "related": ["security-headers", "page-content"],
     },
     "page-content": {
         "group": "Website", "name": "Page content", "topics": ["page_analysis"],
@@ -486,6 +492,11 @@ def page(slug):
         "url": f"{SITE}/learn/{slug}",
         "meta": meta,
         "multi": len(topics) > 1,
+        # 4.0.3: how the page's subject reads inside a sentence, when "How
+        # <name> works" and "The 5 <name> checks" don't read right.
+        "how": meta.get("how") or f"How {meta['name']} works",
+        "in_sentence": meta.get("in_sentence") or meta["name"],
+        "lower": meta.get("lower") or meta["name"],
         "what": codeify(first["what"]),
         "why": codeify(first["why"]),
         "fixes": fixes,

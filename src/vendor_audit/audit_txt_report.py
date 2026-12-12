@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.0.2"
+__version__ = "4.0.3"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -716,15 +716,18 @@ EXPLANATIONS = {
             "Vendor Audit observes only the cookies set on the homepage response. Cookies set after authentication or by JavaScript don't appear in this view. A clean homepage cookie audit doesn't guarantee all of your cookies are well-configured — but a flagged homepage cookie is a clear sign the application has at least one misconfigured cookie path.",
         ],
     },
-    "security_txt": {
-        "what": "A security.txt file at /.well-known/security.txt tells researchers how to report vulnerabilities they find on your site (RFC 9116).",
-        "why":  "Without one, researchers who find a vulnerability on your site struggle to reach you and may give up, so the problem stays unreported and unfixed.",
-        "fix":  "Publish a security.txt file with at least Contact: and Expires: fields; see securitytxt.org for a generator.",
+    "well_known": {
+        "what": "Sites publish small files at standard addresses under /.well-known/ (RFC 8615), so tools find them without searching: security.txt for reporting vulnerabilities, change-password for password managers, and gpc.json for privacy signals.",
+        "why":  "A file that isn't at its address is never found: vulnerability reports don't reach you, and your users can't get to your change-password page. Researchers, password managers and browsers look only there.",
+        "fix":  "Publish /.well-known/security.txt with Contact: and Expires: fields. If your site has accounts, redirect /.well-known/change-password to your change-password page. If your site honors Global Privacy Control, publish /.well-known/gpc.json.",
         "details": [
+            "RFC 8615 reserves the /.well-known/ path on every website for files that tools need to find by a fixed address. Vendor Audit asks for three of them: security.txt, change-password and gpc.json.",
             "security.txt (RFC 9116) is a small text file at /.well-known/security.txt that tells security researchers who to contact and how. It's the equivalent of robots.txt for vulnerability reporting — machine- and human-readable, with a small set of standardized fields. Researchers who find a bug in your site or systems can find a contact in seconds rather than rummaging through your website hoping to spot a security@ link.",
             "Required fields are Contact: (an email address, phone number, or URL — multiple are allowed) and Expires: (an ISO 8601 timestamp after which the file should not be trusted). Optional fields include Encryption: (a PGP key URL for encrypted reports), Policy: (a URL to your coordinated-disclosure policy), Acknowledgments: (a hall-of-fame URL), and Canonical: (the URL of the file itself, useful when redirected).",
             "Best practice: keep Expires: less than a year out and rotate it on a recurring basis (so a stale file doesn't go unnoticed indefinitely). Sign the file with PGP (the signature is inline, just the file contents wrapped in a PGP signature block). Place it at /.well-known/security.txt — the legacy /security.txt path still works but is deprecated.",
             "Generator at https://securitytxt.org/ produces a syntactically valid file with sensible defaults. The whole effort is typically 10 minutes of work, including PGP signing, and meaningfully shortens the time-to-fix for issues researchers report.",
+            "The change-password address is for password managers. When a saved password is weak, reused or found in a breach, Safari, Chrome and Firefox ask your site for /.well-known/change-password and follow its redirect, so the user lands on the page for changing it. Vendor Audit asks for it too, and also for a made-up /.well-known/ address. Some sites answer every address the same way, redirecting everything to the home page or showing a \"not found\" page with a 200 status; when the made-up address gets the same answer, the check can't tell, and isn't rated.",
+            "A site can also publish /.well-known/gpc.json with {\"gpc\": true} to state that it honors Global Privacy Control, a browser signal asking sites not to sell or share a visitor's personal information. The file is optional; it states a policy and doesn't change how the site behaves.",
         ],
     },
     "eol_os": {
@@ -4404,15 +4407,15 @@ def _render_browser_security_headers_section(data):
     return "\n".join(parts).rstrip()
 
 
-# ── Detailed sections: security.txt ──────────────────────────────────────────
+# ── Detailed sections: well-known addresses (security.txt, change-password, GPC) ──
 
 def _render_security_txt_section(data):
     sectxt = data.results.get("security_txt", {}) or {}
     if not sectxt:
         return ""
 
-    parts = ["", _heading("SECURITY CONTACT (RFC 9116)"), ""]
-    parts.extend(_section_explanation_lines("security_txt"))
+    parts = ["", _heading("WELL-KNOWN ADDRESSES (RFC 8615)"), ""]
+    parts.extend(_section_explanation_lines("well_known"))
 
     if sectxt.get("error"):
         parts.append(_status("info",

@@ -150,7 +150,7 @@
 {% for part in (p.what ~ " " ~ p.why) | paragraphs %}<p{% if loop.first %} class="lede"{% endif %}>{{ part }}</p>{% endfor %}
 
 <form class="try" method="get" action="/audit">
-  <label for="domain">{% if p.multi %}Check a domain{% else %}Check a domain's {{ p.meta.name }}{% endif %} and everything else Vendor Audit checks:</label>
+  <label for="domain">{% if p.multi %}Check a domain{% else %}Check a domain's {{ p.lower }}{% endif %} and everything else Vendor Audit checks:</label>
   <input id="domain" type="text" name="domain" placeholder="example.com" required
          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
   <button type="submit">Audit</button>
@@ -159,13 +159,13 @@
 
 {% set n = p.checks | length %}
 <ul class="toc">
-  <li><a href="#how-it-works">How {{ p.meta.name }} works</a></li>
+  <li><a href="#how-it-works">{{ p.how }}</a></li>
   <li><a href="#fix">How to fix it</a></li>
   {% if p.lists %}<li><a href="#tracked">What Vendor Audit recognises</a></li>{% endif %}
-  {% if n %}<li><a href="#checks">The {{ n }} {{ p.meta.name }} check{{ "s" if n != 1 }} Vendor Audit runs</a></li>{% endif %}
+  {% if n %}<li><a href="#checks">The {{ n }} {{ p.in_sentence }} check{{ "s" if n != 1 }} Vendor Audit runs</a></li>{% endif %}
 </ul>
 
-<h2 id="how-it-works">How {{ p.meta.name }} works</h2>
+<h2 id="how-it-works">{{ p.how }}</h2>
 {% for heading, text in p.details %}
 {% if heading %}<h3>{{ heading }}</h3>{% endif %}
 {% if text is mapping %}<p>{{ text.lead }}</p>
@@ -191,7 +191,7 @@
 {% endif %}
 
 {% if n %}
-<h2 id="checks">The {{ n }} {{ p.meta.name }} check{{ "s" if n != 1 }} Vendor Audit runs</h2>
+<h2 id="checks">The {{ n }} {{ p.in_sentence }} check{{ "s" if n != 1 }} Vendor Audit runs</h2>
 <p>Each check has a fixed set of results, and each result has one rating. These are the exact words the report uses.</p>
 {% endif %}
 {% for c in p.checks %}

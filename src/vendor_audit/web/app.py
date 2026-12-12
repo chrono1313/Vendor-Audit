@@ -878,6 +878,8 @@ async def example_report_html(request: Request):
 async def learn_page(request: Request, topic: str):
     """An explainer page (web/learn.py). Static text built from the audit's
     own data; it never runs an audit, so crawlers are welcome."""
+    if topic in learn.MOVED:                    # 4.0.3: old links keep working
+        return RedirectResponse(f"/learn/{learn.MOVED[topic]}", status_code=301)
     p = learn.page(topic)
     if p is None:
         raise HTTPException(status_code=404)

@@ -418,7 +418,7 @@ class CookieDomainScope:
            "and name session cookies with the __Host- prefix, which browsers only accept without one.")
 
 
-@check("security.txt", category="Website", topic="security_txt", standard="RFC 9116", rank=106)
+@check("security.txt", category="Website", topic="well_known", standard="RFC 9116", rank=106)
 class SecurityTxt:
     outcomes = {
         "present_with_expiry": Pass("Security contact published (security.txt, RFC 9116)"),
@@ -451,9 +451,15 @@ class SecurityTxt:
         "missing": Low("No security.txt (RFC 9116) — researchers who find a problem on your site have no "
                        "clear way to tell you"),
     }
+    what = ("A security.txt file at /.well-known/security.txt tells researchers how to report "
+            "vulnerabilities they find on your site (RFC 9116).")
+    why = ("Without one, researchers who find a vulnerability on your site struggle to reach you and may "
+           "give up, so the problem stays unreported and unfixed.")
+    fix = ("Publish a security.txt file with at least Contact: and Expires: fields; see securitytxt.org for "
+           "a generator.")
 
 
-@check("security.txt location", category="Website", topic="security_txt", standard="RFC 9116 §3", rank=106)
+@check("security.txt location", category="Website", topic="well_known", standard="RFC 9116 §3", rank=106)
 class SecurityTxtLocation:
     outcomes = {
         "well_known": Pass("security.txt is at /.well-known/security.txt"),
@@ -467,7 +473,7 @@ class SecurityTxtLocation:
     fix = "Serve the file at /.well-known/security.txt; the root copy can stay as a redirect."
 
 
-@check("security.txt Canonical", category="Website", topic="security_txt",
+@check("security.txt Canonical", category="Website", topic="well_known",
        standard="RFC 9116 §2.5.2", rank=106)
 class SecurityTxtCanonical:
     outcomes = {
@@ -482,7 +488,7 @@ class SecurityTxtCanonical:
            "https://example.com/.well-known/security.txt.")
 
 
-@check("Change-password URL", category="Website", topic="security_txt",
+@check("Change-password URL", category="Website", topic="well_known",
        standard="W3C A Well-Known URL for Changing Passwords", rank=95)
 class ChangePasswordUrl:
     outcomes = {
@@ -490,8 +496,10 @@ class ChangePasswordUrl:
         "missing": Info("No /.well-known/change-password (optional) — password managers can't send your "
                         "users straight to the page for changing their password"),
     }
-    what = ("/.well-known/change-password is a standard address that redirects to the page where users "
-            "change their password (W3C, \"A Well-Known URL for Changing Passwords\", an Editor's Draft).")
+    what = ("Password managers ask for /.well-known/change-password and follow its redirect to the page "
+            "where users change their password (W3C, \"A Well-Known URL for Changing Passwords\", an "
+            "Editor's Draft). Vendor Audit asks for it too, along with a made-up /.well-known/ address. If "
+            "both get the same answer, the site answers every address that way, and the check can't tell.")
     why = ("Password managers, including those built into Safari, Chrome and Firefox, use it to send users "
            "straight to your change-password page when a password is weak, reused or found in a breach. "
            "Without it, users have to find the page themselves, and fewer of them change the password. It "
@@ -500,7 +508,7 @@ class ChangePasswordUrl:
            "sign-in page if users must sign in first.")
 
 
-@check("Global Privacy Control", category="Website", topic="page_analysis",
+@check("Global Privacy Control", category="Website", topic="well_known",
        standard="W3C Global Privacy Control §4", rank=112)
 class GlobalPrivacyControl:
     outcomes = {
