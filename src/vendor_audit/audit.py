@@ -115,7 +115,7 @@ from .audit_checks import (
     check_www_apex_unification,
 )
 
-__version__ = "3.8.0"
+__version__ = "3.8.1"
 
 log = logging.getLogger(__name__)
 
@@ -268,11 +268,11 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     rate-limit / sequencing rules that don't fit the per-domain check
     pipeline.
     """
-    # 3.8.0: VENDOR_AUDIT_ENGINE=4 runs the declared collectors on one
-    # scheduler (scheduler.py) instead of the pool below.
-    if os.environ.get("VENDOR_AUDIT_ENGINE", "3").strip() == "4":
-        from . import scheduler
-        return scheduler.run_audit(domain, ssl_active=ssl_active)
+    # 3.8.1: the declared collectors on one scheduler (scheduler.py) run every
+    # audit; VENDOR_AUDIT_ENGINE=3 runs the old pool below instead, for one
+    # release, in case the server needs to go back without a redeploy.
+    if os.environ.get("VENDOR_AUDIT_ENGINE", "4").strip() != "3":
+        return _scheduler.run_audit(domain, ssl_active=ssl_active)
     domain = normalize_domain(domain)
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     deep = audit_checks.is_deep()
@@ -1103,3 +1103,8 @@ def _err_envelope(original, started_iso, started_mono, *, kind, message, detail)
         "audit_domain":   None,
         "error":          {"kind": kind, "message": message, "detail": detail},
     }
+
+
+# 3.8.1: loaded with this module, not on the first audit, so no audit pays
+# for it. Last, as it reads this module's checks when it runs.
+from . import scheduler as _scheduler  # noqa: E402

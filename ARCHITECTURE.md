@@ -195,7 +195,7 @@ use only `sample-vendor.example` test data.
 four at a time). All 158 rate the same when re-rated from their stored
 results.
 
-**Timing**, `tools/time_audits.py` on the server with 3.7.6, 30 of the
+**Timing**, `tools/time_audits.py` on the server with 3.7.6 (the old pool), 30 of the
 corpus domains one at a time (2026-12-12):
 
 | | Median | 90th percentile | Slowest |
@@ -219,20 +219,27 @@ that only ask about the typed domain beside it, and the deadlines are the
 old ones: 15 s for the checks from the end of the fetch, then half that
 for the follow-ups.
 
-It runs only with `VENDOR_AUDIT_ENGINE=4`; the old pool in
-`audit.run_audit` stays the default until the server's timings show no
-audit is slower. `tests/test_scheduler.py` runs eight scenarios on both
-engines with fake network answers and checks the results, the partial-
-audit banner and the waiting page's notes match.
+The same 30 domains on the server with the scheduler (3.8.0, 2026-12-12):
 
-To time it on the server, with the same 30 domains as the baseline:
+| | Median | 90th percentile | Slowest |
+|---|---|---|---|
+| Normal audit | 1.6 s | 2.4 s | 7.3 s |
+| Deep check | 1.4 s | 3.9 s | 6.7 s |
 
-    cd /opt/vendor-audit
-    VENDOR_AUDIT_ENGINE=4 .venv/bin/python tools/time_audits.py --file ~/va-corpus/domains.txt --count 30
+Domain by domain, normal audits were 0.15 s faster at the median (the
+engines run the same jobs at the same moments there; single domains moved
+by up to 3 s between runs). Deep checks were 0.3 s faster at the median;
+the 90th percentile rose on three domains whose mail servers answered
+slowly, probes that start when MX answers in both engines.
 
-To run the web service on it: `sudo systemctl edit vendor-audit`, add
+Since 3.8.1 the scheduler runs every audit. For one release
+`VENDOR_AUDIT_ENGINE=3` brings back the old pool in `audit.run_audit`:
+`sudo systemctl edit vendor-audit`, add
 
     [Service]
-    Environment=VENDOR_AUDIT_ENGINE=4
+    Environment=VENDOR_AUDIT_ENGINE=3
 
-and restart. Remove those lines to go back.
+and restart; remove those lines to return to the scheduler. 3.8.2 deletes
+the old pool. `tests/test_scheduler.py` runs eight scenarios on both
+engines with fake network answers and checks the results, the partial-
+audit banner and the waiting page's notes match.

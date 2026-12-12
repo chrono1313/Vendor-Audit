@@ -7,10 +7,11 @@ starts every job the moment what it needs is in, so a mail-server probe
 starts as soon as MX answers and the page analysis as soon as the home page
 is fetched, instead of waiting for every other check.
 
-It replaces the hand-wired pool in audit.run_audit, and runs only when
-VENDOR_AUDIT_ENGINE=4 until timing on the server shows no audit is slower
-(ARCHITECTURE.md, "Baselines"). The results it returns have the same keys
-and values as the old pool's for the same answers; only the timings differ.
+It replaces the hand-wired pool in audit.run_audit: since 3.8.1 it runs
+every audit, and VENDOR_AUDIT_ENGINE=3 brings the old pool back for one
+release (ARCHITECTURE.md, "The scheduler"). The results it returns have the
+same keys and values as the old pool's for the same answers; only the
+timings differ.
 
 The home page fetch ("redirect") is not a collector: it runs on the
 calling thread, as before, because what it finds decides where the website
@@ -270,20 +271,33 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     pool_t0 = None                     # set after the home page fetch
 
     def _timed(c):
+        """Run one job on a pool thread, record its result, and start what
+        that unblocks right away (3.8.1: not only when the calling thread
+        next looks, which it doesn't during the home page fetch)."""
         t0 = time.monotonic()
         quiet = c.key in _STEPS or c.key in _AFTER      # the waiting page never listed these
         if not quiet:
             progress.start(c.key)
+        res = exc = None
         try:
             res = c.run(au)
             if c.key in _PLAN_ON and (res or {}).get("entries"):
                 progress.plan([k for k in _PLAN_ON[c.key] if k in by_key])
-            return res, time.monotonic() - t0, None
         except Exception as e:                              # noqa: BLE001
-            return None, time.monotonic() - t0, e
-        finally:
-            if not quiet:
-                progress.done(c.key)
+            exc = e
+        elapsed = time.monotonic() - t0
+        with lock:
+            if c.key not in finished and not closed.is_set():   # not cut off by a deadline
+                if c.key not in _STEPS:
+                    check_timings[c.key] = round(elapsed, 3)
+                if exc is not None:
+                    au.results[c.key] = c.error(str(exc))
+                elif c.store:
+                    au.results[c.key] = res
+                finished.add(c.key)
+        if not quiet:
+            progress.done(c.key)
+        _schedule()
 
     def _in(key):
         """Whether `key`'s result is in, for a job that needs it."""
@@ -380,32 +394,16 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     checks_done_at = None
     partial = None
     planned: set = set()
-    handled: set = set()
-
-    def _record(future):
-        handled.add(future)
-        key = started[future]
-        c = by_key[key]
-        res, elapsed, exc = future.result()
-        if key not in _STEPS:
-            check_timings[key] = round(elapsed, 3)
-        with lock:
-            if exc is None:
-                if c.store:
-                    au.results[key] = res
-            else:
-                au.results[key] = c.error(str(exc))
-            finished.add(key)
 
     try:
         _schedule()
         while True:
             with lock:
-                pending = [f for f in started if f not in handled]
+                pending = [f for f, k in started.items() if k not in finished]
                 waiting = [c for c in active if c.key not in finished and c.key not in dropped]
-            # Note the checks now known to run, as soon as they're known.
-            new = [started[f] for f in pending if started[f] not in planned and started[f] not in _STEPS
-                   and started[f] not in _AFTER]
+                begun = list(started.values())
+            # Note the checks now known to run (some may already be done).
+            new = [k for k in begun if k not in planned and k not in _STEPS and k not in _AFTER]
             if new:
                 planned.update(new)
                 progress.plan(new)
@@ -419,26 +417,20 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                     break
                 _schedule()             # nothing running, but something may now start
                 with lock:
-                    if not [f for f in started if f not in handled]:
+                    if not [k for k in started.values() if k not in finished]:
                         break           # what's left can never start
                 continue
             limit = deadline if checks_done_at is None else checks_done_at + follow_budget
             done, _ = wait(pending, timeout=max(0.0, limit - time.monotonic()), return_when=FIRST_COMPLETED)
-            for f in done:
-                _record(f)
             if done:
-                _schedule()
-                continue
+                continue                # each job recorded itself and started what it unblocks
             # A deadline passed: what's still running is skipped.
             follow = checks_done_at is not None
-            with lock:
-                left = [f for f in started if f not in handled]
-            for f in [f for f in left if f.done()]:
-                _record(f)
             # The checks' deadline cuts off checks; a follow-up that started
             # early keeps its own budget, as it would have in the old pool.
-            unfinished = [started[f] for f in left if f not in handled
-                          and (follow or not (by_key[started[f]].follow_up or started[f] in _AFTER))]
+            with lock:
+                unfinished = [k for k in started.values() if k not in finished
+                              and (follow or not (by_key[k].follow_up or k in _AFTER))]
             budget = follow_budget if follow else _a.AUDIT_WALL_DEADLINE_S
             text = (f"Skipped: post-pool deadline ({budget}s) reached" if follow
                     else f"Skipped: audit deadline ({budget}s) reached")
@@ -447,7 +439,6 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
                     au.results[key] = {"error": text}
                     check_timings[key] = budget
                     finished.add(key)
-                    handled.update(f for f in left if started[f] == key)
             counted = [k for k in unfinished if k not in _STEPS and k not in _AFTER]
             if counted and partial is None:
                 total = len([k for k in started.values() if k not in _STEPS and k not in _AFTER

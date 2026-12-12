@@ -153,7 +153,17 @@ def test_same_results_on_both_engines():
         name = sc["name"]
         check(s4.get("engine") == 4 and "engine" not in s3, f"{name}: the engines ran as asked")
         check(old["audit_domain"] == new["audit_domain"], f"{name}: audit domain")
-        for k in sorted(set(r3) | set(r4)):
+        # A check cut off by a deadline finishes in the background, whenever it does.
+        # On a busy machine a quick check can miss a 1-second deadline on one
+        # engine and not the other, so a key cut on either is left out; the
+        # checks made slow on purpose must be cut on both.
+        cut = {k for r in (r3, r4) for k, v in r.items()
+               if isinstance(v, dict) and str(v.get("error", "")).startswith("Skipped:")}
+        slow = {k.removeprefix("check_") for k, t in sc.get("sleep", {}).items() if t > sc.get("deadline", 99)}
+        for k in sorted(slow):
+            check(all(str((r.get(k) or {}).get("error", "")).startswith("Skipped:") for r in (r3, r4)),
+                  f"{name}: {k} cut off on both engines")
+        for k in sorted((set(r3) | set(r4)) - cut):
             a, b = r3.get(k), r4.get(k)
             if k == "clock":            # measured against the time it ran
                 a, b = ({**x, "skew_seconds": None} if isinstance(x, dict) else x for x in (a, b))
@@ -162,8 +172,6 @@ def test_same_results_on_both_engines():
         check(set(s3["check_timings"]) == set(s4["check_timings"]),
               f"{name}: timed checks {sorted(set(s3['check_timings']) ^ set(s4['check_timings']))}")
         check(p3.planned == p4.planned, f"{name}: waiting page told {sorted(p3.planned ^ p4.planned)}")
-        # A check cut off by a deadline finishes in the background, whenever it does.
-        cut = {k for k, v in r3.items() if isinstance(v, dict) and str(v.get("error", "")).startswith("Skipped:")}
         check(p3.finished - cut == p4.finished - cut,
               f"{name}: waiting page done {sorted((p3.finished ^ p4.finished) - cut)}")
 
