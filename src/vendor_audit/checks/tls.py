@@ -234,9 +234,9 @@ class PostQuantumKeyExchange:
                                     "December 2026 it was dropped on months' notice: the NSA told U.S. "
                                     "national security systems to stop using every elliptic curve except "
                                     "P-384 and P-521, after AI companies disclosed \"discoveries that "
-                                    "impact the security of some cryptography currently in use\"; Chrome "
+                                    "impact the security of some cryptography currently in use\"; browsers "
                                     "set a date to stop trusting P-256 certificate authorities, citing "
-                                    "\"emerging attacks\"; and Mozilla said it is evaluating ways to move "
+                                    "\"emerging attacks\"; and another browser maker said it is evaluating ways to move "
                                     "away from \"weaker cryptosystems like P-256\". The weakness hasn't "
                                     "been published, so how hard it is to exploit isn't known.",
                                 fix="Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where "
@@ -259,8 +259,8 @@ class PostQuantumKeyExchange:
             "the server offers it in TLS 1.3.")
     why = ("Traffic recorded today can be decrypted later, once its key exchange is broken: by a large "
            "quantum computer, or by an advance against elliptic curves. Hybrid key exchange protects it "
-           "now, and stays as strong as today's key exchange if ML-KEM is ever broken. Current Chrome, "
-           "Firefox and Safari offer it by default, and OpenSSL 3.5 supports it.")
+           "now, and stays as strong as today's key exchange if ML-KEM is ever broken. Modern browsers "
+           "offer it by default, and OpenSSL 3.5 supports it.")
     fix = ("Upgrade to a TLS library that supports it (OpenSSL 3.5 or later, BoringSSL, recent Go and "
            "Java), or enable it at the CDN. Most turn it on by default.")
 
@@ -325,7 +325,7 @@ class CertificateNameMatch:
                                 what="The certificate must list every name the site answers on. This one "
                                      "lists the other form of the name, www or bare, but not the one the "
                                      "visitor asked for.",
-                                why="Chrome and Firefox hide this error. When a certificate covers only "
+                                why="Some browsers hide this error. When a certificate covers only "
                                     "the other form of the name, they switch to it without telling the "
                                     "visitor. They added that as a workaround for sites that put only one "
                                     "of the two names on their certificate, usually when they first set "
@@ -387,8 +387,8 @@ class CertificateKeySize:
                         "In December 2026 it was dropped on months' notice: the NSA told U.S. national "
                         "security systems to stop using every elliptic curve except P-384 and P-521, "
                         "after AI companies disclosed \"discoveries that impact the security of some "
-                        "cryptography currently in use\"; Chrome set a date to stop trusting P-256 "
-                        "certificate authorities, citing \"emerging attacks\"; and Mozilla said it is "
+                        "cryptography currently in use\"; browsers set a date to stop trusting P-256 "
+                        "certificate authorities, citing \"emerging attacks\"; and another browser maker said it is "
                         "evaluating ways to move away from \"weaker cryptosystems like P-256\". The "
                         "weakness hasn't been published, so how hard it is to exploit isn't known.",
                     fix="Request your next certificate with a P-384 or RSA 3072-bit key. If a provider "
@@ -420,43 +420,43 @@ class CertificateSignature:
 class CertificateCaKey:
     outcomes = {
         "ok": Pass("No certificate authority in your chain uses a P-256 key"),
-        "p256": High("A certificate authority in your chain uses a P-256 key — Chrome stops trusting "
-                     "these chains on March 15, 2027, and its visitors will see a full-page warning "
+        "p256": High("A certificate authority in your chain uses a P-256 key — browsers stop trusting "
+                     "these chains on March 15, 2027, and visitors will see a full-page warning "
                      "instead of your site"),
     }
     what = ("The keys of the certificate authorities (CAs) in your certificate's chain: the intermediate "
-            "that signed your certificate, and the certificates above it. From March 15, 2027, Chrome "
-            "blocks any certificate whose chain includes a CA key on the P-256 elliptic curve.")
-    why = ("After that date, Chrome visitors see a full-page security warning instead of your site, even "
-           "if your certificate hasn't expired. Chrome is moving this fast because of a newly reported "
+            "that signed your certificate, and the certificates above it. From March 15, 2027, browsers "
+            "block any certificate whose chain includes a CA key on the P-256 elliptic curve.")
+    why = ("After that date, visitors see a full-page security warning instead of your site, even "
+           "if your certificate hasn't expired. Browsers are moving this fast because of a newly reported "
            "weakness in P-256. In December 2026 the NSA told U.S. national security systems to stop using "
            "every elliptic curve except P-384 and P-521, after AI companies disclosed \"discoveries that "
-           "impact the security of some cryptography currently in use\". Mozilla said it is evaluating "
-           "ways to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been published.")
+           "impact the security of some cryptography currently in use\". Another browser maker said it is "
+           "evaluating ways to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been published.")
     fix = ("Before March 15, 2027, get a replacement certificate whose chain has no P-256 CA key, from a "
            "CA that uses P-384 or RSA. If a CDN or managed hosting provider issues your certificate, check "
            "whether it has already switched.")
 
 
-@check("Certificate trusted by Chrome", category="TLS", topic="tls",
+@check("Certificate in browser root store", category="TLS", topic="tls",
        standard="Chrome Root Program Policy", rank=15)
-class CertificateTrustedByChrome:
+class CertificateInBrowserRootStore:
     outcomes = {
-        "trusted": Pass("Your certificate chains to a root Chrome trusts for it"),
-        "distrusted": Critical("Your certificate was issued after Chrome stopped trusting its root — "
-                               "Chrome blocks your site"),
-        "not_in_chrome": Critical("Your certificate chains to a root that isn't in the Chrome Root Store "
-                                  "— Chrome blocks your site"),
+        "trusted": Pass("Your certificate chains to a root browsers trust for it"),
+        "distrusted": Critical("Your certificate was issued after browsers stopped trusting its root — "
+                               "browsers block your site"),
+        "not_in_chrome": Critical("Your certificate chains to a root that isn't in the browser root store "
+                                  "— browsers block your site"),
     }
-    what = ("Chrome trusts a certificate only when its chain ends at a root in the Chrome Root Store, and "
-            "for some roots only when the certificate was issued before a set date (by its earliest "
-            "Certificate Transparency timestamp). Chrome distrusts a CA this way, or removes its roots, "
-            "after it fails to meet the Chrome Root Program Policy, and phases old roots out the same way. "
-            "This checks your certificate's chain against a copy of the Chrome Root Store that ships with "
-            "Vendor Audit.")
-    why = ("Chrome, Edge and other Chromium browsers show a full-page warning instead of your site. Other "
-           "browsers may still trust it, so it can look fine when you test in one of them.")
-    fix = ("Get a new certificate from a CA that Chrome trusts. If a CDN or hosting provider issues your "
+    what = ("Browsers trust a certificate only when its chain ends at a root in their root store, and for "
+            "some roots only when the certificate was issued before a set date (by its earliest Certificate "
+            "Transparency timestamp). A CA is distrusted this way, or its roots removed, after it fails to "
+            "meet the root program's policy, and old roots are phased out the same way. Vendor Audit checks "
+            "your certificate's chain against a bundled copy of the root store most browsers use (the Chrome "
+            "Root Store).")
+    why = ("Browsers show a full-page warning instead of your site. A few browsers keep their own root "
+           "store and may still trust it, so it can look fine when you test in one of them.")
+    fix = ("Get a new certificate from a CA that browsers trust. If a CDN or hosting provider issues your "
            "certificate, ask it to reissue from a current root.")
 
 
@@ -532,15 +532,15 @@ class HstsIncludesubdomains:
 @check("HSTS preload", category="TLS", topic="hsts", standard="hstspreload.org", rank=34)
 class HstsPreload:
     outcomes = {
-        "pending": Info("HSTS preload submission pending — accepted by hstspreload.org, waiting for the "
-                        "next Chrome release"),
+        "pending": Info("HSTS preload submission pending — accepted by hstspreload.org, waiting for "
+                        "browsers' next releases to include it"),
         "preload_directive": Low("HSTS preload directive set, but your domain hasn't been submitted to "
                                  "hstspreload.org — first visits aren't protected yet"),
         "not_preloaded": Low("Your domain isn't on the HSTS preload list — a browser's first visit to "
                              "your site isn't protected"),
         "not_ready": Info("Not on the HSTS preload list; your HSTS header needs fixing first"),
     }
-    what = ("The HSTS preload list is built into Chrome, Firefox, Safari and Edge: a domain on it is "
+    what = ("The HSTS preload list is built into modern browsers: a domain on it is "
             "HTTPS-only from a browser's very first visit.")
     why = ("Without it, the first visit, and any visit after the HSTS header has expired, can be "
            "intercepted before the header is ever seen.")

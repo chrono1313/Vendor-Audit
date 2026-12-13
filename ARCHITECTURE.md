@@ -132,7 +132,7 @@ records:
 
 Every input is rendered with the clock stopped (`frozen_clock`): test cases
 at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that
-depend on the date (end of life, certificate expiry, Chrome's P-256 date)
+depend on the date (end of life, certificate expiry, browsers' P-256 date)
 and dates in reports then don't drift. Every module's version number reads `9.9.9-parity` while it renders, so a
 version bump alone isn't a difference.
 

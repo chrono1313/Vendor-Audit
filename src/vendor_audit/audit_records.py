@@ -86,8 +86,8 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
 _P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 2026 it was dropped on months' "
              "notice: the NSA told U.S. national security systems to stop using every elliptic curve except "
              "P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some "
-             "cryptography currently in use\"; Chrome set a date to stop trusting P-256 certificate authorities, "
-             "citing \"emerging attacks\"; and Mozilla said it is evaluating ways to move away from \"weaker "
+             "cryptography currently in use\"; browsers set a date to stop trusting P-256 certificate authorities, "
+             "citing \"emerging attacks\"; and another browser maker said it is evaluating ways to move away from \"weaker "
              "cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit "
              "isn't known.")
 
@@ -560,8 +560,8 @@ def _why_browser_fine(G, t, landing):
     if t.get("cert_names_match") is False and cert_covers_other_form(
             _tls_host({"_audit_domain": G("_audit_domain") or None, "redirect": G("redirect")}),
             t.get("cert_san_names")):
-        # 3.5.22: Chrome's and Firefox's www workaround.
-        return ("Chrome and Firefox switch to the name the certificate covers without a warning; "
+        # 3.5.22: some browsers' www workaround.
+        return ("Some browsers switch to the name the certificate covers without a warning; "
                 "curl and other non-browser clients refuse the connection")
     if not landing or G("http_redirect").get("status") != "https_only":
         return None
@@ -1194,10 +1194,10 @@ def _ev_chrome_trust(G):
     t = G("tls")
     outcome, root, cutoff = chrome_trust(t)
     return _kv(("Chain ends at", t.get("chain_root_name")),
-               ("Chrome root used", root if outcome == "trusted" else None),
-               ("Chrome trusts that root for certificates issued up to", cutoff),
+               ("Root used", root if outcome == "trusted" else None),
+               ("Browsers trust that root for certificates issued up to", cutoff),
                ("Certificate's earliest SCT", t.get("cert_earliest_sct")),
-               ("In the Chrome Root Store", "no" if outcome == "not_in_chrome" else None))
+               ("In the browser root store", "no" if outcome == "not_in_chrome" else None))
 
 
 def _ev_wildcard_cert(G):
@@ -1535,7 +1535,7 @@ _EVIDENCE = {
     "HTTP→HTTPS on www and apex": _ev_http_redirect_other,  # 3.5.87
     "ROA maxLength": _ev_roa,                               # 3.5.87
     # 3.5.90
-    "Unregistered domains in records": _ev_unregistered, "Certificate trusted by Chrome": _ev_chrome_trust,
+    "Unregistered domains in records": _ev_unregistered, "Certificate in browser root store": _ev_chrome_trust,
     "Wildcard certificate": _ev_wildcard_cert, "DHE key exchange": _legacy_rows("DHE key exchange"),
     "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
     "Mail server software": _ev_mail_greeting, "Mail server version shown": _ev_mail_greeting,

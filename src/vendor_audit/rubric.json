@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.5",
+  "rubric_version": "4.1.6",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -222,7 +222,7 @@
       "Certificate key size",
       "Certificate signature",
       "Certificate CA key",
-      "Certificate trusted by Chrome",
+      "Certificate in browser root store",
       "Wildcard certificate",
       "HSTS",
       "HSTS max-age",
@@ -965,7 +965,7 @@
     "HSTS preload": {
       "pending": [
         "info",
-        "HSTS preload submission pending — accepted by hstspreload.org, waiting for the next Chrome release"
+        "HSTS preload submission pending — accepted by hstspreload.org, waiting for browsers' next releases to include it"
       ],
       "preload_directive": [
         "low",
@@ -1913,7 +1913,7 @@
       ],
       "p256": [
         "high",
-        "A certificate authority in your chain uses a P-256 key — Chrome stops trusting these chains on March 15, 2027, and its visitors will see a full-page warning instead of your site"
+        "A certificate authority in your chain uses a P-256 key — browsers stop trusting these chains on March 15, 2027, and visitors will see a full-page warning instead of your site"
       ]
     },
     "CSP object-src": {
@@ -2444,18 +2444,18 @@
         "A report address in your DMARC, TLS-RPT or CAA records is at a domain that doesn't exist — whoever registers it gets your reports"
       ]
     },
-    "Certificate trusted by Chrome": {
+    "Certificate in browser root store": {
       "trusted": [
         "pass",
-        "Your certificate chains to a root Chrome trusts for it"
+        "Your certificate chains to a root browsers trust for it"
       ],
       "distrusted": [
         "critical",
-        "Your certificate was issued after Chrome stopped trusting its root — Chrome blocks your site"
+        "Your certificate was issued after browsers stopped trusting its root — browsers block your site"
       ],
       "not_in_chrome": [
         "critical",
-        "Your certificate chains to a root that isn't in the Chrome Root Store — Chrome blocks your site"
+        "Your certificate chains to a root that isn't in the browser root store — browsers block your site"
       ]
     },
     "Wildcard certificate": {

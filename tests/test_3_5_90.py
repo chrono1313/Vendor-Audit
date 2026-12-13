@@ -405,7 +405,7 @@ def test_dns_and_certs():
 
     d = example.results()
     rated = {f["label"]: (f["severity"], f["outcome"]) for f in ac.assess_results(d)}
-    for label, want in (("Certificate trusted by Chrome", ("pass", "trusted")),
+    for label, want in (("Certificate in browser root store", ("pass", "trusted")),
                         ("Wildcard certificate", ("pass", "names")),
                         ("DHE key exchange", ("pass", "none")),
                         ("Unregistered domains in records", ("pass", "none")),
@@ -417,7 +417,7 @@ def test_dns_and_certs():
                         ("CAA wildcard rule", ("low", "missing"))):
         check(rated.get(label) == want, f"example: {label} {rated.get(label)}")
     text = detail(d)
-    for line in ("PASS Your certificate chains to a root Chrome trusts for it",
+    for line in ("PASS Your certificate chains to a root browsers trust for it",
                  "PASS DHE key exchange not offered (ECDHE only)",
                  "PASS Your mail servers refuse TLS 1.0 and 1.1, RC4 and 3DES",
                  "LOW Your CAA records don't restrict wildcard certificates"):

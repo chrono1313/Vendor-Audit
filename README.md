@@ -211,8 +211,8 @@ records are always looked up live.
 **TLS** — Cert validity, SAN coverage, lifetime (91 days or less reads as
 automated issuance), renewal headroom (under 10% of the lifetime left is
 overdue), name match, `www`-variant coverage, key size and signature, P-256
-certificate authority keys (distrusted by Chrome from March 15, 2027), roots
-Chrome no longer trusts (checked against a bundled copy of the Chrome Root
+certificate authority keys (distrusted by browsers from March 15, 2027), roots
+browsers no longer trust (checked against a bundled copy of the Chrome Root
 Store), wildcard certificates, TLS 1.3
 support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA and NULL
 ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2, secure

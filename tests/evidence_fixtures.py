@@ -668,11 +668,11 @@ FIXTURES = {
                                            object_src_outcome="missing"),
     ("CSP delivery", "meta_only"): _all(_merge("server_header", csp=None),
                                         _merge("page_signals", meta_csp="script-src 'self'")),
-    ("Certificate trusted by Chrome", "distrusted"): _merge(
+    ("Certificate in browser root store", "distrusted"): _merge(
         "tls", chain_root_sha256="e793c9b02fd8aa13e21c31228accb08119643b749c898964b1746d46c3d4cbd2",
         chain_root_name="USERTrust RSA Certification Authority", chain_key_ids=[],
         cert_earliest_sct="2026-10-20T08:00:00Z"),
-    ("Certificate trusted by Chrome", "not_in_chrome"): _merge(
+    ("Certificate in browser root store", "not_in_chrome"): _merge(
         "tls", chain_root_sha256="0" * 64, chain_root_name="Entrust Root Certification Authority - G2",
         chain_key_ids=[]),
     ("Wildcard certificate", "wildcard"): _merge("tls", cert_san_names=["*.sample-vendor.example",

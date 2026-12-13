@@ -469,7 +469,7 @@ def test_caa_allows_current_ca():
 
 def test_cert_covers_other_form():
     """3.5.22: a certificate for only www.<domain> (or only the bare name)
-    is High, not Critical: Chrome and Firefox switch to the covered name."""
+    is High, not Critical: some browsers switch to the covered name."""
     o = ac.cert_covers_other_form
     check(o("efjohnson.com", ["www.efjohnson.com"]), "bare name, www on the certificate")
     check(o("www.example.com", ["example.com"]), "www name, bare on the certificate")
@@ -488,12 +488,12 @@ def test_cert_covers_other_form():
     from vendor_audit import audit_txt_report as atr
     text = " ".join(atr.strip_tags(atr.render_detail_sections(
         Report("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.22"))).replace("·", " ").split())
-    check("Chrome and Firefox switch to www.efjohnson.com" in text, "the report explains the browsers' workaround")
+    check("Some browsers switch to www.efjohnson.com" in text, "the report explains the browsers' workaround")
     check("stops at a certificate warning" not in text, "and no longer says browsers warn")
     what, why, fix = audit_records.explanation_for("Certificate name match", "other_form_only")
     check("workaround" in why and "curl" in why, "its own Why it matters")
     ev = dict(audit_records.evidence_for("Certificate name match", d)[0][1])
-    check("Chrome and Firefox" in (ev.get("Why a browser may look fine") or ""), f"evidence line: {ev}")
+    check("Some browsers" in (ev.get("Why a browser may look fine") or ""), f"evidence line: {ev}")
 
 
 def _fake_ripestat(script):

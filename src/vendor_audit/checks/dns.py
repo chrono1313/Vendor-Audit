@@ -36,8 +36,8 @@ class DnssecAlgorithm:
                         "2026 it was dropped on months' notice: the NSA told U.S. national security "
                         "systems to stop using every elliptic curve except P-384 and P-521, after AI "
                         "companies disclosed \"discoveries that impact the security of some cryptography "
-                        "currently in use\"; Chrome set a date to stop trusting P-256 certificate "
-                        "authorities, citing \"emerging attacks\"; and Mozilla said it is evaluating ways "
+                        "currently in use\"; browsers set a date to stop trusting P-256 certificate "
+                        "authorities, citing \"emerging attacks\"; and another browser maker said it is evaluating ways "
                         "to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been "
                         "published, so how hard it is to exploit isn't known.",
                     fix="Roll your keys to ECDSAP384SHA384 (algorithm 14), or RSASHA256 (algorithm 8) "

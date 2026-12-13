@@ -447,8 +447,7 @@ class ObsoleteCspHeaders:
                         "— current browsers ignore it"),
     }
     what = ("X-Content-Security-Policy and X-WebKit-CSP were early, browser-specific names for the "
-            "Content-Security-Policy header. Firefox 23 and Chrome 25 replaced them with the standard header "
-            "in 2013.")
+            "Content-Security-Policy header. Browsers replaced them with the standard header in 2013.")
     why = ("Current browsers ignore them, so they protect no one. OWASP's Content Security Policy Cheat "
            "Sheet says not to use them, because the old implementations were \"limited, inconsistent, and "
            "incredibly buggy\". The standard Content-Security-Policy header is rated by the other CSP "
@@ -541,7 +540,7 @@ class ChangePasswordUrl:
             "address to compare. If the made-up address gets the same answer, the site answers every "
             "address that way, so Vendor Audit can't tell whether the change-password address works, and "
             "this check isn't rated.")
-    why = ("Password managers, including those built into Safari, Chrome and Firefox, use it to send users "
+    why = ("Password managers, including those built into modern browsers, use it to send users "
            "straight to your change-password page when a password is weak, reused or found in a breach. "
            "Without it, users have to find the page themselves, and fewer of them change the password. It "
            "only matters for sites with accounts.")

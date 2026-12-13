@@ -84,7 +84,7 @@ def test_preload_note():
     check(found(d, "HTTP→HTTPS redirect") == ("high", "http_available"), "rating unchanged")
     data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
-    check("Your domain is on the HSTS preload list, so Chrome, Firefox, Safari and Edge switch to https://" in text,
+    check("Your domain is on the HSTS preload list, so modern browsers switch to https://" in text,
           "preload note")
     ev = dict(ar.evidence_for("HTTP→HTTPS redirect", d)[0][1])
     check(ev.get("HSTS preload list", "").startswith("yes"), f"evidence: {ev}")

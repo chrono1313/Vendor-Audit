@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.5"
+__version__ = "4.1.6"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -6059,15 +6059,20 @@ _CF_CHALLENGE_MARKERS = ("/cdn-cgi/challenge-platform/", "<title>Just a moment..
 
 
 def _bot_defence_kind(resp, body):
-    """'challenge', 'block' or None: whether the response is Cloudflare's
-    challenge or block page instead of the site.
+    """'challenge', 'block' or None: whether the response is a bot check
+    (Cloudflare's or Google reCAPTCHA's) or Cloudflare's block page instead
+    of the site.
 
-    A challenge is marked by the "cf-mitigated: challenge" header. A block
-    page carries no such header, so it is recognised by its status (403 or
-    429), Cloudflare's Server header and the block page's own markup.
+    A Cloudflare challenge is marked by the "cf-mitigated: challenge"
+    header. A block page carries no such header, so it is recognised by its
+    status (403 or 429), Cloudflare's Server header and the block page's own
+    markup. 4.1.6: Google's reCAPTCHA challenge page by its markup, whatever
+    the status (linkedin.com answers with it and HTTP 200).
     """
     h = resp.headers
     if (h.get("cf-mitigated") or "").strip().lower() == "challenge":
+        return "challenge"
+    if _is_recaptcha_challenge(body):
         return "challenge"
     if "cloudflare" not in (h.get("Server") or "").lower():
         return None
@@ -6088,13 +6093,18 @@ _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 CHALLENGE_SNIFF_BYTES = 65536
 
 
+def _is_recaptcha_challenge(text):
+    """4.1.6: whether `text` is Google's reCAPTCHA challenge page."""
+    return any(m in (text or "") for m in _RECAPTCHA_CHALLENGE_MARKERS)
+
+
 def challenge_provider(resp, text):
     """3.5.94: the name of the provider whose bot check answered instead
     of the site ("Cloudflare", "Google reCAPTCHA"), or None."""
+    if _is_recaptcha_challenge(text):
+        return "Google reCAPTCHA"
     if _bot_defence_kind(resp, text) == "challenge":
         return "Cloudflare"
-    if any(m in (text or "") for m in _RECAPTCHA_CHALLENGE_MARKERS):
-        return "Google reCAPTCHA"
     return None
 
 
@@ -11207,7 +11217,7 @@ def _collect_outcomes(results):
         # 3.5.90: the Chrome Root Store, wildcard names, DHE groups.
         outcome = chrome_trust(tls)[0]
         if outcome:
-            _p("Certificate trusted by Chrome", outcome)
+            _p("Certificate in browser root store", outcome)
         outcome = wildcard_cert_outcome(tls)
         if outcome:
             _p("Wildcard certificate", outcome)

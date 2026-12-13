@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.5"
+__version__ = "4.1.6"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -626,7 +626,7 @@ EXPLANATIONS = {
         "fix":  "Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses (one year; OWASP suggests 63072000, two years, where your provider allows it). Once every subdomain works over HTTPS, add preload and submit your domain at hstspreload.org.",
         "details": [
             "HTTP Strict Transport Security (HSTS, RFC 6797) closes a small but important gap: the first plain-HTTP request from a user who types example.com instead of https://example.com. Without HSTS, that request goes out unencrypted; an attacker on the network path can intercept the redirect to HTTPS, strip it, and serve the site over HTTP indefinitely. HSTS tells the browser to remember a domain as HTTPS-only for a configurable period, so subsequent visits skip the plaintext step entirely.",
-            "Deployment has three components. max-age sets how long the browser remembers (in seconds; 31536000 is one year, the minimum the preload list accepts). includeSubDomains extends the policy to every subdomain — important, but only safe to enable if every subdomain genuinely supports HTTPS. preload requests inclusion in the HSTS Preload List, which ships with Chrome, Firefox, Safari, and Edge — meaning even the very first visit to your domain gets HSTS protection without ever having visited.",
+            "Deployment has three components. max-age sets how long the browser remembers (in seconds; 31536000 is one year, the minimum the preload list accepts). includeSubDomains extends the policy to every subdomain — important, but only safe to enable if every subdomain genuinely supports HTTPS. preload requests inclusion in the HSTS Preload List, which ships with modern browsers — meaning even the very first visit to your domain gets HSTS protection without ever having visited.",
             "Preload is one-way: once your domain is on the list, removing it is slow (months) and reaching every browser version is impossible. Before submitting to hstspreload.org, make absolutely sure every subdomain works over HTTPS, your renewal process is solid, and you don't plan to ever revert. For most production domains this is fine; for development or experimental subdomains it can be a trap.",
             "A common HSTS configuration error is sending the header only after a redirect from http://. Browsers respect HSTS only when received over HTTPS — so the header on the post-redirect HTTPS response works, but if the user's plain-HTTP request hits a server that doesn't redirect (or that serves the header on the HTTP response and not the HTTPS response), the policy never lands. Verify with curl -I https://<domain> that the header appears on the HTTPS response itself.",
         ],
@@ -726,7 +726,7 @@ EXPLANATIONS = {
             "Required fields are Contact: (an email address, phone number, or URL — multiple are allowed) and Expires: (an ISO 8601 timestamp after which the file should not be trusted). Optional fields include Encryption: (a PGP key URL for encrypted reports), Policy: (a URL to your coordinated-disclosure policy), Acknowledgments: (a hall-of-fame URL), and Canonical: (the URL of the file itself, useful when redirected).",
             "Best practice: keep Expires: less than a year out and rotate it on a recurring basis (so a stale file doesn't go unnoticed indefinitely). Sign the file with PGP (the signature is inline, just the file contents wrapped in a PGP signature block). Place it at /.well-known/security.txt — the legacy /security.txt path still works but is deprecated.",
             "Generator at https://securitytxt.org/ produces a syntactically valid file with sensible defaults. The whole effort is typically 10 minutes of work, including PGP signing, and meaningfully shortens the time-to-fix for issues researchers report.",
-            "The change-password address is for password managers. When a saved password is weak, reused or found in a breach, Safari, Chrome and Firefox ask your site for /.well-known/change-password and follow its redirect, so the user lands on the page for changing it. Vendor Audit asks for the same address, and for a made-up /.well-known/ address to compare. Some sites answer every address the same way, redirecting everything to the home page or showing a \"not found\" page with a 200 status. When the made-up address gets the same answer as the change-password address, Vendor Audit can't tell whether the change-password address works, and that check isn't rated.",
+            "The change-password address is for password managers. When a saved password is weak, reused or found in a breach, modern browsers ask your site for /.well-known/change-password and follow its redirect, so the user lands on the page for changing it. Vendor Audit asks for the same address, and for a made-up /.well-known/ address to compare. Some sites answer every address the same way, redirecting everything to the home page or showing a \"not found\" page with a 200 status. When the made-up address gets the same answer as the change-password address, Vendor Audit can't tell whether the change-password address works, and that check isn't rated.",
             "A site can also publish /.well-known/gpc.json with {\"gpc\": true} to state that it honors Global Privacy Control, a browser signal asking sites not to sell or share a visitor's personal information. The file is optional; it states a policy and doesn't change how the site behaves.",
         ],
     },
@@ -1256,7 +1256,7 @@ def _preload_notes(results):
     domain is on the HSTS preload list."""
     if ((results or {}).get("hsts") or {}).get("preload_status") != "preloaded":
         return []
-    return ["Your domain is on the HSTS preload list, so Chrome, Firefox, Safari and Edge switch to https:// "
+    return ["Your domain is on the HSTS preload list, so modern browsers switch to https:// "
             "before asking — apps, scripts and older clients still get the plain-HTTP page"]
 
 
@@ -3096,9 +3096,9 @@ def _mismatch_notes(data, san_names):
     from .audit_checks import cert_covers_other_form
     names = ", ".join(san_names[:3]) if san_names else "other names"
     if cert_covers_other_form(data.audit_domain, san_names):
-        # 3.5.25: Chrome's and Firefox's www workaround.
+        # 3.5.25: some browsers' www workaround.
         other = next((n for n in san_names if not n.startswith("*.")), names)
-        return [f"https://{data.audit_domain} presents a certificate for {names} only. Chrome and Firefox "
+        return [f"https://{data.audit_domain} presents a certificate for {names} only. Some browsers "
                 f"switch to {other} without a warning; curl and other non-browser clients refuse the connection."]
     landing = _landing_host(data.results, data.audit_domain)
     if not landing:
@@ -3303,25 +3303,25 @@ def _render_tls_section(data):
                                  check="Certificate signature"))
         elif so:
             parts.append(_status("pass", f"Certificate signed with {sig}", check="Certificate signature"))
-        # 3.5.65: P-256 CA keys, which Chrome distrusts from March 15, 2027.
+        # 3.5.65: P-256 CA keys, which browsers distrust from March 15, 2027.
         from .audit_checks import ca_key_outcome
         cao = _decided("Certificate CA key", lambda: ca_key_outcome(tls))                     # 3.7.4
         ca_p256 = [k["name"] for k in tls.get("ca_keys") or [] if k.get("curve") == "P-256"]
         if cao == "p256":
-            parts.append(_status("fail", f"P-256 key in your certificate's chain ({', '.join(ca_p256)}) — Chrome "
-                                 "stops trusting these chains on March 15, 2027, and its visitors will see a "
+            parts.append(_status("fail", f"P-256 key in your certificate's chain ({', '.join(ca_p256)}) — browsers "
+                                 "stop trusting these chains on March 15, 2027, and visitors will see a "
                                  "full-page warning instead of your site",
                                  sub_lines=["Get a replacement certificate from a CA that uses P-384 or RSA"],
                                  check="Certificate CA key"))
         elif cao == "ok":
             parts.append(_status("pass", "No P-256 key among the certificate authorities in your chain",
                                  check="Certificate CA key"))
-        # 3.5.90: the Chrome Root Store, a wildcard name, DHE groups.
+        # 3.5.90: the browser root store, a wildcard name, DHE groups.
         from .audit_checks import chrome_trust, wildcard_cert_outcome, dhe_outcome
         cto, croot, ccut = chrome_trust(tls)
-        line = _rubric_status("Certificate trusted by Chrome", cto, sub_lines=[s for s in (
+        line = _rubric_status("Certificate in browser root store", cto, sub_lines=[s for s in (
             f"Chain ends at {tls.get('chain_root_name')}" if tls.get("chain_root_name") else None,
-            f"Chrome trusts {croot} for certificates issued up to {ccut}; this one's earliest SCT is "
+            f"Browsers trust {croot} for certificates issued up to {ccut}; this one's earliest SCT is "
             f"{tls.get('cert_earliest_sct')}" if cto == "distrusted" else None) if s])
         if line:
             parts.append(line)
@@ -3753,11 +3753,11 @@ def _render_hsts_section(data):
     elif hsts.get("preloaded"):
         parts.append(_status("pass", "Domain is on the HSTS preload list", check="HSTS preload"))
     elif hsts.get("preload_status") == "pending":
-        # Submitted to hstspreload.org AND accepted, waiting for next Chrome
-        # rollup. Distinct from the bare preload-directive case below.
+        # Submitted to hstspreload.org AND accepted, waiting for browsers'
+        # next releases. Distinct from the bare preload-directive case below.
         parts.append(_status("warn",
             "HSTS preload submission pending \u2014 accepted by hstspreload.org, "
-            "waiting for the next Chrome release rollup (typically 2\u20133 months)", check="HSTS preload"))
+            "waiting for browsers' next releases to include it (typically 2\u20133 months)", check="HSTS preload"))
     elif hsts.get("present") and hsts.get("preload_directive") and not _hsts_preload_ready(hsts):
         parts.append(_status("info",
             "preload directive present, but the header does not qualify for the preload list yet",
