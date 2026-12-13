@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.2",
+  "rubric_version": "4.1.3",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -14,7 +14,8 @@
     "spf_lookup_limit": 10,
     "cert_lifetime_max_days": 91,
     "cert_renewal_min_remaining_pct": 10,
-    "hsts_max_age_min_seconds": 15552000,
+    "hsts_max_age_min_seconds": 31536000,
+    "hsts_max_age_recommended_seconds": 63072000,
     "min_nameservers": 2,
     "clock_skew_warn_seconds": 30,
     "clock_skew_bad_seconds": 300,
@@ -938,11 +939,15 @@
     "HSTS max-age": {
       "long": [
         "pass",
-        "HSTS max-age is 180 days or longer"
+        "HSTS max-age is two years or longer"
+      ],
+      "one_year": [
+        "low",
+        "HSTS max-age is under two years — the recommended value is two years (63072000 seconds)"
       ],
       "short": [
-        "low",
-        "HSTS max-age is under 180 days — browsers forget it between visits, leaving those visits open to interception"
+        "medium",
+        "HSTS max-age is under one year — browsers forget it between visits, leaving those visits open to interception, and the preload list won't accept it"
       ]
     },
     "HSTS includeSubDomains": {
@@ -1419,6 +1424,10 @@
       "spa_or_2xx": [
         "info",
         "Error page check didn't run (a made-up address returned a page, not an error)"
+      ],
+      "blocked": [
+        "info",
+        "Error page check didn't run (the site refused a made-up address instead of answering \"not found\")"
       ],
       "error": [
         "info",

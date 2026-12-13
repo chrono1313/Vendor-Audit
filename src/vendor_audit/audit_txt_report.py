@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.2"
+__version__ = "4.1.3"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -623,7 +623,7 @@ EXPLANATIONS = {
     "hsts": {
         "what": "HTTP Strict Transport Security (RFC 6797) tells browsers to connect to your site only over HTTPS, even when someone types http:// or follows an old link.",
         "why":  "Without it, a visitor's first plain-HTTP request can be intercepted on the network (public Wi-Fi, for example), and the attacker can keep them on an unencrypted copy of your site and read what they type, logins included (SSL stripping).",
-        "fix":  "Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses (63072000, two years, is common). Once every subdomain works over HTTPS, add preload and submit your domain at hstspreload.org.",
+        "fix":  "Send Strict-Transport-Security: max-age=63072000; includeSubDomains on your HTTPS responses (two years, the recommended value; one year is the minimum). Once every subdomain works over HTTPS, add preload and submit your domain at hstspreload.org.",
         "details": [
             "HTTP Strict Transport Security (HSTS, RFC 6797) closes a small but important gap: the first plain-HTTP request from a user who types example.com instead of https://example.com. Without HSTS, that request goes out unencrypted; an attacker on the network path can intercept the redirect to HTTPS, strip it, and serve the site over HTTP indefinitely. HSTS tells the browser to remember a domain as HTTPS-only for a configurable period, so subsequent visits skip the plaintext step entirely.",
             "Deployment has three components. max-age sets how long the browser remembers (in seconds; 63072000 = two years is the modern recommendation). includeSubDomains extends the policy to every subdomain — important, but only safe to enable if every subdomain genuinely supports HTTPS. preload requests inclusion in the HSTS Preload List, which ships with Chrome, Firefox, Safari, and Edge — meaning even the very first visit to your domain gets HSTS protection without ever having visited.",
@@ -1095,6 +1095,12 @@ _CERT_LIFETIME_MAX_DAYS = 91
 # Under this share of its lifetime left, a certificate's renewal is overdue.
 # Mirrors thresholds.cert_renewal_min_remaining_pct.
 _CERT_RENEWAL_MIN_PCT = 10
+
+
+def _hsts_thresholds():
+    """4.1.3: (minimum, recommended) HSTS max-age in seconds, from rubric.json."""
+    from .audit_checks import _THRESH
+    return _THRESH["hsts_max_age_min_seconds"], _THRESH["hsts_max_age_recommended_seconds"]
 
 
 def _humanize_seconds(seconds):
@@ -3715,19 +3721,24 @@ def _render_hsts_section(data):
         parts.append(_status("pass", "Strict-Transport-Security header present", check="HSTS"))
 
         ma = hsts.get("max_age")
-        min_age = 15552000  # 180 days — OWASP/Qualys minimum
+        # 4.1.3: one year minimum (preload list), two years recommended (OWASP).
+        min_age, good_age = _hsts_thresholds()
         if ma is None:
             parts.append(_status("warn",
                 "max-age missing — browsers ignore an HSTS header without it (RFC 6797 §6.1.1)", check="HSTS max-age"))
-        elif ma >= min_age:
+        elif ma >= good_age:
             days = ma // 86400
             parts.append(_status("pass",
                 f"max-age={int(ma):,} ({days} days)", check="HSTS max-age"))
+        elif ma >= min_age:
+            days = ma // 86400
+            parts.append(_status("warn",
+                f"max-age={int(ma):,} ({days} days) — under the recommended two years (63,072,000)",
+                check="HSTS max-age"))
         else:
             days = ma // 86400
-            min_days = min_age // 86400
             parts.append(_status("warn",
-                f"max-age={int(ma):,} ({days} days) — below the {min_days}-day minimum (OWASP, Qualys), so browsers "
+                f"max-age={int(ma):,} ({days} days) — under the one-year minimum, so browsers "
                 "forget it between visits", check="HSTS max-age"))
 
         if hsts.get("includes_subdomains"):
@@ -4530,6 +4541,10 @@ def _render_error_page_section(data):
         parts.append(_status("info",
             f"A made-up address returned {status}, not an error (a single-page app or catch-all route), so there was "
             "no error page to check", check="Default error page"))
+    elif epo == "blocked":
+        parts.append(_status("info",
+            f"A made-up address was refused with {status}, not answered \"not found\", so there was no error "
+            "page to check", check="Default error page"))
     elif epo == "error":
         parts.append(_status("info",
             f"Couldn't check the error page: {epr.get('error', '?')}", check="Default error page"))
@@ -4941,7 +4956,7 @@ def _hsts_preload_ready(hsts):
         ma = int(hsts.get("max_age") or 0)
     except (TypeError, ValueError):
         ma = 0
-    return bool(hsts.get("includes_subdomains")) and ma >= 15552000
+    return bool(hsts.get("includes_subdomains")) and ma >= _hsts_thresholds()[0]
 
 
 def spf_lookup_lines(tree):

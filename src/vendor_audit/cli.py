@@ -54,7 +54,7 @@ Needs Python 3.14 or later; dependencies are in pyproject.toml.
 """
 from __future__ import annotations
 
-__version__ = "4.1.2"
+__version__ = "4.1.3"
 
 import os
 import sys
@@ -570,7 +570,7 @@ def _extract_ssllabs_findings(host_data):
             seen.add(msg)
             findings.append(msg)
 
-    LONG_MAX_AGE = 15552000   # 180 days; the SSL Labs threshold for A+
+    LONG_MAX_AGE = 31536000   # 4.1.3: one year, the preload list's minimum (was 180 days)
 
     for ep in host_data.get("endpoints") or []:
         details = ep.get("details") or {}
@@ -687,7 +687,8 @@ def _extract_ssllabs_findings(host_data):
             max_age = hsts.get("maxAge")
             if isinstance(max_age, int) and max_age < LONG_MAX_AGE:
                 days = max_age // 86400
-                add(f"HSTS max-age is {max_age} seconds ({days} days); 6 months (15552000) recommended")
+                add(f"HSTS max-age is {max_age} seconds ({days} days); at least one year (31536000) "
+                    "needed, two years (63072000) recommended")
             if hsts.get("includeSubDomains") is False:
                 add("HSTS missing 'includeSubDomains' directive")
             if hsts.get("preload") is False:

@@ -537,6 +537,8 @@ class DefaultErrorPage:
         "default_with_version": Low("Your site shows the web server's default error page with its version "
                                     "— attackers can match it to known vulnerabilities"),
         "spa_or_2xx": Info("Error page check didn't run (a made-up address returned a page, not an error)"),
+        "blocked": Info("Error page check didn't run (the site refused a made-up address instead of "
+                        "answering \"not found\")"),
         "error": Info("Error page check couldn't run (the probe failed)"),
     }
     what = "Vendor Audit requests a made-up address on your site to see the error page your server returns."

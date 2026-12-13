@@ -1457,7 +1457,7 @@ def test_composite_checks_split():
     want = {"MX targets not CNAMEs": "medium", "MX targets are hostnames": "medium",
             "MX reverse DNS": "low", "MX reverse DNS matches": "low",
             "Certificate key size": "high", "Certificate signature": "high",
-            "HSTS": "pass", "HSTS max-age": "low", "HSTS includeSubDomains": "low", "HSTS preload": "info",
+            "HSTS": "pass", "HSTS max-age": "medium", "HSTS includeSubDomains": "low", "HSTS preload": "info",
             "HPKP absent": "low", "Expect-CT absent": "info",
             "www and apex resolve": "pass", "www and apex unified": "low"}
     for label, sev in want.items():
@@ -1468,7 +1468,8 @@ def test_composite_checks_split():
     txt = detail(d)
     check(line(txt, "HIGH", "Certificate key RSA 1024-bit") and line(txt, "HIGH", "Certificate signed with sha1"),
           "a short key and a SHA-1 signature are two HIGH lines")
-    check(line(txt, "LOW", "max-age=3,600") and line(txt, "LOW", "includeSubDomains not set"), "two LOW HSTS lines")
+    check(line(txt, "MEDIUM", "max-age=3,600") and line(txt, "LOW", "includeSubDomains not set"),
+          "an HSTS line for each weak part (4.1.3: under a year is Medium)")
     check(line(txt, "LOW", "Mail server address with no reverse DNS")
           and line(txt, "LOW", "Mail server reverse DNS doesn't lead back"), "two LOW reverse DNS lines")
 
@@ -1900,7 +1901,7 @@ def test_batch_2_3_5_60():
             r = ac.check_change_password("example.com")
             return r if full else r["outcome"]
     check(run((302, "/account/password"), (404, None)) == "present", "redirects")
-    check(run((302, "/"), (302, "/")) is None, "everything redirects home: can't tell")
+    check(run((302, "/"), (302, "/")) == "missing", "a redirect to the home page isn't a change-password page (4.1.3)")
     check(run((200, None), (404, None)) == "present", "a page of its own")
     check(run((200, None), (200, None)) is None, "every path answers 200: can't tell")
     check(run((404, None), (404, None)) == "missing", "missing")

@@ -96,8 +96,8 @@ _NO_FINDING = {
     ("HSTS includeSubDomains", "set"), ("HSTS includeSubDomains", "unset"),
     ("HSTS preloaded", "preloaded"), ("HSTS preloaded", "pending"),
     ("HSTS preloaded", "preload_directive"), ("HSTS preloaded", "not_preloaded"),
-    ("HSTS max-age strength", "missing"), ("HSTS max-age strength", "six_months_plus"),
-    ("HSTS max-age strength", "less_than_six"),
+    ("HSTS max-age strength", "missing"), ("HSTS max-age strength", "two_years"),
+    ("HSTS max-age strength", "one_year"), ("HSTS max-age strength", "under_one_year"),
     ("DNSSEC DNSKEY", "present"), ("DNSSEC DNSKEY", "missing"),
     ("DNSSEC AD flag", "set"), ("DNSSEC AD flag", "unset"),
     ("X-Frame-Options", "set"), ("X-Frame-Options", "unset"),
@@ -187,9 +187,9 @@ def test_one_cause_one_finding():
 
     d = sample(); d["hsts"] = {"present": True, "includes_subdomains": False, "preloaded": False, "max_age": 3600}
     f = by_label(d)
-    check(f["HSTS"]["severity"] == "pass" and f["HSTS max-age"]["severity"] == "low"
+    check(f["HSTS"]["severity"] == "pass" and f["HSTS max-age"]["severity"] == "medium"
           and f["HSTS includeSubDomains"]["severity"] == "low",
-          "3.5.10: weak HSTS is a low finding for each weak part")
+          "3.5.10: weak HSTS is a finding for each weak part (4.1.3: under a year is Medium)")
     check(f.get("HSTS preload", {}).get("outcome") == "not_ready" and f["HSTS preload"]["severity"] == "info",
           "3.5.8: until the header qualifies, the preload row is info (the HSTS findings say what to fix)")
     d["hsts"] = {"present": True, "includes_subdomains": True, "preloaded": False, "max_age": 63072000}
@@ -346,7 +346,7 @@ def test_bot_challenge():
     rated = {f["label"]: f for f in ac.assess_results(d)}
     for label, f in plain.items():
         g = rated[label]
-        affected = (f["category"] == "Website" or label.startswith("HSTS")) and label not in ac._CHALLENGE_PROOF
+        affected = (f["category"] == "Website" or label in ac._CHALLENGE_AFFECTED) and label not in ac._CHALLENGE_PROOF
         if affected and f["severity"] in ac.ISSUE_SEVERITIES:
             check(g["severity"] == "info" and "bot challenge" in g["text"], f"{label}: {f['severity']} should become info")
         elif affected and f["severity"] == "pass":

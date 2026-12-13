@@ -258,6 +258,7 @@ FIXTURES = {
             "Apache/2.4.41 (Ubuntu) Server at sample-vendor.example Port 443", None),
            ("default_no_version", 404, "https://sample-vendor.example/va-probe-1", "nginx", None, "nginx", None),
            ("spa_or_2xx", 200, "https://sample-vendor.example/va-probe-1", None, None, None, None),
+           ("blocked", 403, "https://sample-vendor.example/va-probe-1", None, None, None, None),
            ("error", None, "https://sample-vendor.example/va-probe-1", None, None, None, "timed out"))},
     ("Link names", "all"): _set(("page_signals", "a11y", "empty_links"), 0),
     ("Frame titles", "all"): _all(_set(("page_signals", "a11y", "iframes_shown"), 1),

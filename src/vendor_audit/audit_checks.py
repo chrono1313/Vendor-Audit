@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.2"
+__version__ = "4.1.3"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -5346,7 +5346,8 @@ def check_change_password(domain):
 
       present        the URL redirects to another page, or answers 2xx while
                      the made-up path doesn't
-      missing        the URL answers 404 or 410
+      missing        the URL answers 404 or 410, or redirects to the home
+                     page (4.1.3)
       None           anything else, and whenever the made-up path answers
                      the same way (every path redirects to one page, or
                      answers 200 with a "not found" page, or redirects to a
@@ -5387,6 +5388,14 @@ def check_change_password(domain):
     if status is None:
         return out
     if status in _REDIRECT_CODES and location:
+        # 4.1.3: a redirect to the home page isn't a change-password page:
+        # password managers would land users on the front page.
+        if urlparse(location).path in ("", "/") and not urlparse(location).query:
+            out["outcome"] = "missing"
+            return out
+        # 4.1.3: with no answer for the made-up path there's nothing to compare.
+        if c_status is None:
+            return out
         # The made-up path redirecting somewhere that names it (/404?from=...,
         # a sign-in page with a return address) means every path does.
         echoes = token in urllib.parse.unquote(c_location or "")
@@ -5529,6 +5538,13 @@ def check_security_txt(domain):
 
     last_err = None
     https_all_connect_failed = True   # if all HTTPS errors are connect-level, try http://
+    refused = None                    # 4.1.3: first status that refused a request
+
+    def _refused_or(res):
+        """4.1.3: not found anywhere, but a path was refused: not determined."""
+        if refused and not res["present"]:
+            res["error"] = f"the site refused the request (HTTP {refused})"
+        return res
 
     def _process(url, fetched=None):
         # Helper that returns:
@@ -5536,12 +5552,16 @@ def check_security_txt(domain):
         #   ("notfound", None)       on 2xx-not-real or non-success status
         #   ("err", err_tuple)       on exception
         # fetched: (resp, err) already fetched for this url (3.5.25).
-        nonlocal last_err
+        nonlocal last_err, refused
         resp, err = fetched if fetched is not None else _try_url(url)
         if err is not None:
             last_err = err[1]
             return ("err", err)
         if not resp.is_success:
+            # 4.1.3: only 404 and 410 say the file isn't there. A 401, 403,
+            # 429 or 5xx is the site refusing the request, so it may be there.
+            if resp.status_code not in (404, 410):
+                refused = refused or resp.status_code
             return ("notfound", None)
         parsed = _parse_body(resp.text)
         if parsed is None:
@@ -5588,8 +5608,9 @@ def check_security_txt(domain):
             return result
         if outcome == "notfound" and info == "html_landing":
             # Same-site short-circuit: no point checking the next path
-            # OR the http:// fallbacks. Return empty.
-            return result
+            # OR the http:// fallbacks. Return empty (4.1.3: or not
+            # determined, when the other path was refused).
+            return _refused_or(result)
         if outcome == "err":
             kind, _msg = info
             if kind != "connect":
@@ -5615,13 +5636,13 @@ def check_security_txt(domain):
             if outcome == "found":
                 return result
             if outcome == "notfound" and info == "html_landing":
-                return result
+                return _refused_or(result)
             if outcome == "err" and info[0] == "to_https":
                 break                   # 3.5.63: the other path redirects there too
 
     if last_err and not result["present"]:
         result["error"] = _plain_error(last_err)
-    return result
+    return _refused_or(result)
 
 
 # ── Default error page disclosure ─────────────────────────────────────────────
@@ -5777,8 +5798,15 @@ def check_error_page(domain):
                         out["outcome"] = "default_no_version"
                     return out
 
-        # Body present, status non-2xx/3xx, no fingerprint matched → operator
-        # has a custom error page.
+        # 4.1.3: only a not-found answer shows the site's own error page. A 401,
+        # 403 or 429 is a block, sign-in or rate-limit page, which says nothing
+        # about it (a default page with a version is still caught above).
+        if status not in (404, 410):
+            out["outcome"] = "blocked"
+            return out
+
+        # 404 or 410 with a body, no fingerprint matched → operator has a
+        # custom error page.
         out["outcome"] = "custom_404"
         return out
 
@@ -11261,7 +11289,10 @@ def _collect_outcomes(results):
     if not hsts.get("error") and not no_web_presence:
         # 3.5.90: worse when the page asks for a password, which is what
         # SSL stripping is after.
-        _p("HSTS present", "present" if hsts.get("present") else
+        # 4.1.3: max-age=0 tells browsers to forget HSTS (RFC 6797 §6.1.1),
+        # so it's the same as no header.
+        on = hsts.get("present") and hsts.get("max_age") != 0
+        _p("HSTS present", "present" if on else
            ("missing_login" if page_has_password(results) else "missing"))
         _p("HSTS includeSubDomains",
            "set" if hsts.get("includes_subdomains") else "unset")
@@ -11405,7 +11436,7 @@ def _collect_outcomes(results):
     epr = results.get("error_page", {})
     epo = epr.get("outcome")
     if not no_web_presence and epo in ("custom_404", "default_no_version",
-                                       "default_with_version", "spa_or_2xx", "error"):
+                                       "default_with_version", "spa_or_2xx", "blocked", "error"):
         _p("Default error page", epo)
 
     # ── CORS configuration ────────────────────────────────────────────────────
@@ -11639,15 +11670,18 @@ def _collect_outcomes(results):
     # outcome=no_date → not scored
 
     # ── HSTS max-age strength ─────────────────────────────────────────────────
+    # 4.1.3: one year is the minimum (the preload list), two years the
+    # recommended value (OWASP HTTP Headers Cheat Sheet, MDN). Was 180 days.
     if not hsts.get("error") and hsts.get("present") and not no_web_presence:
         ma = hsts.get("max_age")
-        min_age = _THRESH.get("hsts_max_age_min_seconds", 15552000)
         if ma is None:
             _p("HSTS max-age strength", "missing")
-        elif ma >= min_age:
-            _p("HSTS max-age strength", "six_months_plus")
+        elif ma >= _THRESH["hsts_max_age_recommended_seconds"]:
+            _p("HSTS max-age strength", "two_years")
+        elif ma >= _THRESH["hsts_max_age_min_seconds"]:
+            _p("HSTS max-age strength", "one_year")
         else:
-            _p("HSTS max-age strength", "less_than_six")
+            _p("HSTS max-age strength", "under_one_year")
 
     # ── Detailed CSP analysis ─────────────────────────────────────────────────
     # Score only the two CSP directives that carry distinct weight:
@@ -11944,12 +11978,14 @@ def _merge_outcomes(raw):
             extra.append(("HSTS", "missing_login" if by["HSTS present"] == "missing_login" else "missing",
                           "HSTS present"))
         else:
-            short = by.get("HSTS max-age strength") in ("less_than_six", "missing")
+            strength = by.get("HSTS max-age strength")
+            short = strength in ("under_one_year", "missing")
             nosub = by.get("HSTS includeSubDomains") == "unset"
             pre   = by.get("HSTS preloaded")
             extra.append(("HSTS", "ok_preloaded" if pre == "preloaded" else "ok", "HSTS present"))
             if "HSTS max-age strength" in by:
-                extra.append(("HSTS max-age", "short" if short else "long", "HSTS present"))
+                extra.append(("HSTS max-age", "short" if short else
+                              "one_year" if strength == "one_year" else "long", "HSTS present"))
             extra.append(("HSTS includeSubDomains", "unset" if nosub else "set", "HSTS present"))
             # 3.5.8: not being preloaded is Low, but only once the header
             # itself qualifies; until then the max-age or includeSubDomains
@@ -12343,7 +12379,8 @@ def assess_results(results):
 # response, so a bot challenge stands in for the site there too. The rest
 # of the HTTP and TLS checks come from the connection itself (TLS, ALPN,
 # the port-80 redirect) and stay rated.
-_CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains"}
+_CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains",
+                       "www and apex unified"}      # 4.1.3: both names answer with the challenge
 
 # 3.5.61: Website checks a challenge page can't pass by accident, so they
 # stay rated: security.txt must hold real Contact and Expires fields, and
