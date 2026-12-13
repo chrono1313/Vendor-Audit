@@ -564,6 +564,11 @@ FIXTURES = {
     ("Character encoding", "missing"): _merge("server_header", charset=None, content_type="text/html"),
     ("Expect-CT absent", "expect_ct"): _merge("server_header", expect_ct="max-age=86400, enforce"),
     ("HPKP absent", "hpkp"): _merge("server_header", public_key_pins='pin-sha256="abc="; max-age=5184000'),
+    ("Obsolete CSP headers", "present"): _merge("server_header", obsolete_csp_headers={
+        "X-Content-Security-Policy": "default-src 'self'"}),
+    ("Session cookie name", "default_name"): _merge("server_header", cookies=[
+        {"name": "PHPSESSID", "secure": True, "httponly": True, "samesite": "Lax", "path": "/", "domain": None, "infra": False,
+         "issues": []}]),
     ("Cache-Control on cookie responses", "shared_cacheable"): _merge("server_header", cache_control="public, max-age=600"),
     ("Cookie Domain scope", "domain_scoped"): _merge("server_header", cookies=[
         {"name": "sid", "secure": True, "httponly": True, "samesite": "Lax", "path": "/",

@@ -418,6 +418,45 @@ class CookieDomainScope:
            "and name session cookies with the __Host- prefix, which browsers only accept without one.")
 
 
+@check("Session cookie name", category="Website", topic="cookies",
+       standard="OWASP Session Management Cheat Sheet", rank=80)
+class SessionCookieName:
+    outcomes = {
+        "generic": Pass("Your cookies don't use a framework's default session name"),
+        "default_name": Info("A cookie uses a framework's default session name (such as PHPSESSID) — it "
+                             "names the software behind your site"),
+    }
+    what = ("Web frameworks give their session cookie a default name: PHPSESSID for PHP, JSESSIONID for "
+            "Java, ASP.NET_SessionId for ASP.NET, connect.sid for Express, laravel_session for Laravel.")
+    why = ("The name tells attackers which software runs your site, so they know which known "
+           "vulnerabilities to try. OWASP's Session Management Cheat Sheet says to change the default to a "
+           "generic name such as id. The name alone doesn't give a version, so this check isn't rated "
+           "above informational.")
+    fix = ("Rename the session cookie in your framework's settings: session.name in php.ini, "
+           "server.servlet.session.cookie.name in Spring Boot, the cookieName attribute of sessionState in "
+           "ASP.NET's web.config, the name option of express-session, or 'cookie' in Laravel's "
+           "config/session.php. Signed-in users are signed out once when the name changes.")
+
+
+@check("Obsolete CSP headers", category="Website", topic="csp",
+       standard="OWASP Content Security Policy Cheat Sheet", rank=104)
+class ObsoleteCspHeaders:
+    outcomes = {
+        "none": Pass("No obsolete CSP headers (X-Content-Security-Policy, X-WebKit-CSP)"),
+        "present": Info("Your site sends an obsolete CSP header (X-Content-Security-Policy or X-WebKit-CSP) "
+                        "— current browsers ignore it"),
+    }
+    what = ("X-Content-Security-Policy and X-WebKit-CSP were early, browser-specific names for the "
+            "Content-Security-Policy header. Firefox 23 and Chrome 25 replaced them with the standard header "
+            "in 2013.")
+    why = ("Current browsers ignore them, so they protect no one. OWASP's Content Security Policy Cheat "
+           "Sheet says not to use them, because the old implementations were \"limited, inconsistent, and "
+           "incredibly buggy\". The standard Content-Security-Policy header is rated by the other CSP "
+           "checks.")
+    fix = ("Remove the X-Content-Security-Policy and X-WebKit-CSP headers, and send the policy as "
+           "Content-Security-Policy.")
+
+
 @check("security.txt", category="Website", topic="well_known", standard="RFC 9116", rank=106)
 class SecurityTxt:
     outcomes = {

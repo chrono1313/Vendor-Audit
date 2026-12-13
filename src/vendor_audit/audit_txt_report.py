@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.4"
+__version__ = "4.1.5"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -4340,7 +4340,18 @@ def _render_browser_security_headers_section(data):
         if not srv.get("public_key_pins") and not srv.get("expect_ct"):
             parts.append(_status("pass", "No deprecated HPKP or Expect-CT headers",
                                  check="HPKP absent"))
-    parts += _default_lines("X-XSS-Protection deprecated", "HPKP absent", "Expect-CT absent")    # 3.7.6
+    # 4.1.5: pre-standard CSP header names.
+    if "obsolete_csp_headers" in srv:
+        old_csp = srv.get("obsolete_csp_headers") or {}
+        if old_csp:
+            parts.append(_status("info", "Obsolete CSP header sent — current browsers ignore it; remove it",
+                                 sub_lines=[f"{n}: {str(v)[:120]}" for n, v in old_csp.items()],
+                                 check="Obsolete CSP headers"))
+        else:
+            parts.append(_status("pass", "No obsolete X-Content-Security-Policy or X-WebKit-CSP headers",
+                                 check="Obsolete CSP headers"))
+    parts += _default_lines("X-XSS-Protection deprecated", "HPKP absent", "Expect-CT absent",
+                            "Obsolete CSP headers")    # 3.7.6
 
     # Raw CSP value(s)
     if csp_header:
@@ -4381,6 +4392,18 @@ def _render_browser_security_headers_section(data):
                                  check="Cookie Domain scope"))
         else:
             parts.append(_status("pass", "Your cookies are sent only to the host that set them", check="Cookie Domain scope"))
+        # 4.1.5: framework default session cookie names.
+        from .audit_checks import session_cookie_software
+        defaults = [(ck["name"], session_cookie_software(ck.get("name")))
+                    for ck in cookies if not ck.get("infra") and session_cookie_software(ck.get("name"))]
+        if defaults:
+            parts.append(_status("info", "A cookie uses a framework's default session name, which names the software "
+                                 "behind your site",
+                                 sub_lines=[f"{n}: {sw}'s default" for n, sw in defaults],
+                                 check="Session cookie name"))
+        elif any(not ck.get("infra") for ck in cookies):
+            parts.append(_status("pass", "Your cookies don't use a framework's default session name",
+                                 check="Session cookie name"))
         parts += _default_lines("Cookie Secure", "Cookie HttpOnly", "Cookie SameSite", "Cookie name prefixes")   # 3.7.6
         parts.append("")
     if cookies:

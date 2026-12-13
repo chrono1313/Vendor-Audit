@@ -90,7 +90,7 @@ def results(now: datetime | None = None) -> dict:
         # 3.5.60
         "status_code": 200, "content_type": "text/html; charset=UTF-8", "content_encoding": None, "body_bytes": 61234,
         # 3.5.62
-        "debug_headers": {}, "charset": "utf-8", "charset_source": "Content-Type header",
+        "debug_headers": {}, "obsolete_csp_headers": {}, "charset": "utf-8", "charset_source": "Content-Type header",
     }
     tls = {
         "error": None, "version": "TLSv1.3", "cert_names_match": True,

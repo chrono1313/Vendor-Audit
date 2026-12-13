@@ -527,6 +527,7 @@ class ServerHeader:
     jenkins_version: Any = None
     kibana_version: str | None = None
     nel: str | None = None
+    obsolete_csp_headers: dict | None = None
     origin_agent_cluster: str | None = None
     permissions_policy: str | None = None
     public_key_pins: Any = None

@@ -1275,6 +1275,26 @@ def _ev_caa_wild(G):
                ("issuewild", ", ".join(c.get("issue_wild") or []) or "none"))
 
 
+def _ev_session_cookie_name(G):
+    """4.1.5: each cookie, and the framework whose default name it is."""
+    from .audit_checks import session_cookie_software
+    cookies = [c for c in (G("server_header").get("cookies") or []) if not c.get("infra")]
+    if not cookies:
+        return _ev_cookies(G)
+
+    def word(c):
+        sw = session_cookie_software(c.get("name"))
+        return f"{sw}'s default session cookie name" if sw else "not a framework default"
+    return [("kv", [(c.get("name") or "(unnamed)", word(c)) for c in cookies])]
+
+
+def _ev_obsolete_csp(G):
+    """4.1.5"""
+    from .audit_checks import _OBSOLETE_CSP_HEADERS
+    sent = G("server_header").get("obsolete_csp_headers") or {}
+    return _kv(*((n, sent.get(n) or "not sent") for n in _OBSOLETE_CSP_HEADERS))
+
+
 def _ev_deprecated_headers(G):
     s = G("server_header")
     return _kv(("Public-Key-Pins", s.get("public_key_pins") or "not sent"),
@@ -1598,6 +1618,7 @@ _EVIDENCE = {
     "security.txt location": _ev_security_txt, "security.txt Canonical": _ev_security_txt,
     "HPKP absent": _ev_deprecated_headers, "Expect-CT absent": _ev_deprecated_headers,
     "Page language declared": _ev_lang,
+    "Session cookie name": _ev_session_cookie_name, "Obsolete CSP headers": _ev_obsolete_csp,   # 4.1.5
 }
 
 

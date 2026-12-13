@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.4"
+__version__ = "4.1.5"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -6111,6 +6111,35 @@ def page_title(text):
 # environments"), Laravel Debugbar (phpdebugbar-id), and ASP.NET debug
 # builds (X-SourceFiles, the encoded path of the file on the server).
 _DEBUG_HEADERS = ("X-Debug-Token", "X-Debug-Token-Link", "phpdebugbar-id", "X-SourceFiles")
+# 4.1.5: pre-standard CSP header names (OWASP CSP Cheat Sheet: don't use them).
+_OBSOLETE_CSP_HEADERS = ("X-Content-Security-Policy", "X-WebKit-CSP")
+
+# 4.1.5: framework default session cookie names (OWASP Session Management
+# Cheat Sheet). Matched without regard to case; Drupal's is SESS or SSESS
+# and 32 hex digits, classic ASP's ASPSESSIONID and 8 letters.
+_SESSION_COOKIE_NAMES = {
+    "phpsessid": "PHP", "jsessionid": "Java", "asp.net_sessionid": "ASP.NET",
+    ".aspnetcore.session": "ASP.NET Core", "connect.sid": "Express (Node.js)",
+    "laravel_session": "Laravel", "ci_session": "CodeIgniter", "cfid": "ColdFusion",
+    "cftoken": "ColdFusion", "rack.session": "Rack (Ruby)",
+}
+_SESSION_COOKIE_PATTERNS = (
+    (re.compile(r"^s?sess[0-9a-f]{32}$", re.I), "Drupal"),
+    (re.compile(r"^aspsessionid[a-z]{8}$", re.I), "Classic ASP"),
+)
+
+
+def session_cookie_software(name):
+    """4.1.5: the software whose default session cookie name `name` is, or
+    None."""
+    name = (name or "").strip()
+    hit = _SESSION_COOKIE_NAMES.get(name.lower())
+    if hit:
+        return hit
+    for pattern, software in _SESSION_COOKIE_PATTERNS:
+        if pattern.match(name):
+            return software
+    return None
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_\-:.]+)""", re.I)
 
 
@@ -6256,6 +6285,8 @@ def check_server_header(domain, _cached_response=None):
             "date":                h.get("Date"),
             # 3.5.62: debugging headers, and the declared character encoding.
             "debug_headers":       {n: h.get(n) for n in _DEBUG_HEADERS if h.get(n) is not None},
+            # 4.1.5
+            "obsolete_csp_headers": {n: h.get(n) for n in _OBSOLETE_CSP_HEADERS if h.get(n) is not None},
             **_charset_info(h.get("Content-Type"), getattr(resp, "_body_chunk", None)),
             # 3.5.60: compression (RFC 9110 §8.4).
             "content_encoding":    h.get("Content-Encoding"),
@@ -11363,6 +11394,9 @@ def _collect_outcomes(results):
             all_secure   = all(ck["secure"]   for ck in cookies)
             all_httponly = all(ck["httponly"] for ck in cookies)
             _p("Cookie Secure",   "all_secure"   if all_secure   else "some_insecure")
+            # 4.1.5: a framework's default session cookie name.
+            _p("Session cookie name",
+               "default_name" if any(session_cookie_software(ck.get("name")) for ck in cookies) else "generic")
             _p("Cookie HttpOnly", "all_httponly" if all_httponly else "some_not")
 
             # SameSite worst-cookie-wins:
@@ -11753,6 +11787,9 @@ def _collect_outcomes(results):
         if "public_key_pins" in srv:
             _p("HPKP absent", "hpkp" if srv.get("public_key_pins") else "none")
             _p("Expect-CT absent", "expect_ct" if srv.get("expect_ct") else "none")
+        # 4.1.5: only rated when the response was captured with the field.
+        if "obsolete_csp_headers" in srv:
+            _p("Obsolete CSP headers", "present" if srv.get("obsolete_csp_headers") else "none")
 
     # ── Cookie name prefixes ──────────────────────────────────────────────────
     if not srv.get("error") and not no_web_presence:
