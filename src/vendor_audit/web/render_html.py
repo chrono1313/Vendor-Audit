@@ -551,12 +551,11 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
     out.append(f'      <div class="ring-head"><h2 class="panel-title">Findings</h2>'
                f'<span class="ring-total">{data.issue_count}</span><span class="ring-total-sub">{sub}</span></div>')
     g_sev = data.grade_severity or "pass"
-    deep_tag = ' <span class="flag">deep</span>' if deep else ""
     out.append('      <div class="ring-col">')
     out.append('        ' + _ring_html(counts))
     out.append(f'        <a class="grade" href="#checks-{"issues" if data.grade_severity else "pass"}" '
                f'aria-label="Grade {_h(data.grade)}: {_h(data.grade_reason)}">'
-               f'<span class="grade-title">Grade{deep_tag}</span>'
+               f'<span class="grade-title">Grade</span>'
                f'<span class="grade-letter grade-{g_sev}">{_h(data.grade)}</span>'
                f'<span class="grade-why">{_h(data.grade_reason)}</span></a>')
     out.append('      </div>')
@@ -1423,8 +1422,6 @@ h1, h2, h3 { text-wrap: balance; }
 .stat-value { font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat-value-text { font-size: 1.25rem; line-height: 1.3; padding: 0.25rem 0; }
 .stat-bad  { color: var(--critical); }
-.grade .flag { margin-left: 0.35rem; color: var(--medium); font-family: var(--mono); font-size: 0.7rem;
-  text-transform: uppercase; letter-spacing: 0.08em; }
 .grade-critical { color: var(--critical); } .grade-high { color: var(--high); }
 .grade-medium { color: var(--medium); } .grade-low { color: var(--low); } .grade-pass { color: var(--pass); }
 .stat-good { color: var(--pass); }

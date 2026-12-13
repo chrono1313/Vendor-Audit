@@ -170,7 +170,7 @@
 <p>Each check has a fixed set of results, and each result has one rating. Below is every result, with the exact wording the report uses and the standard behind each check. The page is built from the audit's own rules, so it always matches the running version (v{{ c.version }}).</p>
 
 <h2 id="grade">How the grade is worked out</h2>
-<p>Every report has a grade from A+ to F. The most severe finding sets the letter, and how many findings there are at that severity sets the plus or minus. Informational results don't count. Normal and Deep audits use the same scale; a Deep audit is graded on everything it checks, and its grade is marked Deep.</p>
+<p>Every report has a grade from A+ to F. The most severe finding sets the letter, and how many findings there are at that severity sets the plus or minus. Informational results don't count. Normal and Deep audits use the same scale; a Deep audit is graded on everything it checks.</p>
 <ul class="results">
   {% for sev, label, text in c.grades %}<li><span class="sev sev-{{ sev }}">{{ label }}</span><span>{{ text }}</span></li>
   {% endfor %}
