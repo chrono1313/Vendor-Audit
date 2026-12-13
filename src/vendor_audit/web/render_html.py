@@ -694,8 +694,9 @@ def _glance_cards(data, records):
                 if why:
                     spf_tag = f"invalid ({'; '.join(why)})"
         lines = [f"SPF {spf_tag}", f"DMARC {dmarc_tag}"]
-        if (r.get("dkim") or {}).get("found"):
-            lines.append("DKIM key found")
+        dkim_line = _dkim_card_line(r.get("dkim"))
+        if dkim_line:
+            lines.append(dkim_line)
         # 3.5.1: the card opens its most serious finding (a missing SPF
         # record before DMARC p=none); on a tie, the one listed first in
         # the findings. With nothing to fix it opens the DMARC policy.
@@ -703,10 +704,35 @@ def _glance_cards(data, records):
         issues = [label for label in ("SPF policy", "DMARC policy", *broken)
                   if by_label.get(label, {}).get("severity") in ISSUE_SEVERITIES]
         issues.sort(key=lambda label: (rank[by_label[label]["severity"]], order.get(label, len(order))))
+        # 4.1.9: "Mostly enforced" (worst rating Low) in amber, not green.
         cards.append(card("Email authentication", value,
-                          "stat-good" if worst in ("pass", "low") else "stat-bad",
+                          {"pass": "stat-good", "low": "stat-warn"}.get(worst, "stat-bad"),
                           lines, href_for(*(issues or ["DMARC policy", "SPF policy"]))))
     return cards
+
+
+def _dkim_card_line(dkim):
+    """4.1.9: the Email authentication card's DKIM line: how many keys were
+    found, and how many of them have a problem the DKIM checks rate
+    (testing mode, too short, SHA-1 only, unreadable). None when no key was
+    found."""
+    from ..audit_checks import _live_dkim_keys
+    if not (dkim or {}).get("found"):
+        return None
+    keys = _live_dkim_keys(dkim)
+    n = len(keys) or len(dkim.get("found") or [])
+    line = "DKIM key found" if n <= 1 else f"{n} DKIM keys found"
+    problems = []
+    for label, test in (
+            ("in testing mode", lambda k: k.get("testing")),
+            ("weak", lambda k: k.get("strength") == "weak"),
+            ("too short", lambda k: k.get("strength") == "broken"),
+            ("SHA-1 only", lambda k: k.get("hashes") and "sha256" not in k["hashes"]),
+            ("unreadable", lambda k: k.get("strength") == "unparseable")):
+        count = sum(1 for k in keys if test(k))
+        if count:
+            problems.append(f"{count} {label}")
+    return f"{line} ({', '.join(problems)})" if problems else line
 
 
 def _meta_line(rec):
@@ -1425,6 +1451,7 @@ h1, h2, h3 { text-wrap: balance; }
 .grade-critical { color: var(--critical); } .grade-high { color: var(--high); }
 .grade-medium { color: var(--medium); } .grade-low { color: var(--low); } .grade-pass { color: var(--pass); }
 .stat-good { color: var(--pass); }
+.stat-warn { color: var(--medium); }
 .stat-line { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; }
 .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.4rem; flex: none; }
 
