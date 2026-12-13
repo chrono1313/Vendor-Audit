@@ -1,0 +1,101 @@
+#!/bin/sh
+# vendor-audit-update — bring the VM up to date with main, data only.
+#
+# Run once a day by vendor-audit-update.timer, after the data-refresh
+# workflow on GitHub has merged the day's data. It updates /opt/vendor-audit
+# to origin/main and restarts the service ONLY when every change since the
+# running version is one of the data files below. When any code changed, it
+# changes nothing and logs "code changes waiting": releases stay a manual
+# step (deploy/INSTALL.md, "Updating"), and the next data refresh after
+# that release is picked up again.
+#
+# After restarting it checks /healthz. If the service doesn't come back, it
+# returns to the previous version and restarts again.
+#
+#   sudo systemctl start vendor-audit-update     # run it now
+#   journalctl -u vendor-audit-update            # what it did
+#
+# Install: deploy/INSTALL.md, "Automatic data updates". POSIX sh, git and
+# the service's own venv Python only.
+set -eu
+
+# The environment overrides are for tests/test_4_1_7.py.
+REPO=${VA_UPDATE_REPO:-/opt/vendor-audit}
+HEALTH=http://127.0.0.1:8000/healthz
+PY="$REPO/.venv/bin/python"
+RESTART=${VA_UPDATE_RESTART:-systemctl restart vendor-audit}
+HEALTHY=${VA_UPDATE_HEALTHY:-}
+
+# The same list as tools/refresh_data.py, DATA_FILES then GOLDEN_FILES
+# (tests/test_4_1_7.py checks): the data, and the golden test files the
+# refresh rewrites with it.
+DATA_FILES="
+src/vendor_audit/tech_eol.json
+src/vendor_audit/os_eol.json
+src/vendor_audit/library_eol.json
+src/vendor_audit/kev.json
+src/vendor_audit/library_vulns.json
+src/vendor_audit/chrome_roots.json
+src/vendor_audit/caa_identifiers.json
+tests/golden/base.json
+tests/golden/cases.jsonl
+"
+
+log() { echo "vendor-audit-update: $*"; }
+
+cd "$REPO"
+git fetch --quiet origin main
+here=$(git rev-parse HEAD)
+there=$(git rev-parse origin/main)
+
+if [ "$here" = "$there" ]; then
+    log "up to date ($(git log -1 --format=%h))"
+    exit 0
+fi
+if ! git merge-base --is-ancestor "$here" "$there"; then
+    log "the running version isn't an ancestor of origin/main; nothing changed (update by hand)"
+    exit 0
+fi
+
+others=$(git diff --name-only "$here" "$there" | while read -r f; do
+    case "$DATA_FILES" in *"
+$f
+"*) ;; *) echo "$f" ;; esac
+done)
+if [ -n "$others" ]; then
+    log "code changes waiting on origin/main; nothing changed. Files: $(echo "$others" | tr '\n' ' ')"
+    exit 0
+fi
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    log "local changes in $REPO; nothing changed"
+    exit 0
+fi
+
+files=$(git diff --name-only "$here" "$there" | sed 's|.*/||' | tr '\n' ' ')
+git merge --quiet --ff-only "$there"
+$RESTART
+
+healthy() {
+    if [ -n "$HEALTHY" ]; then
+        $HEALTHY
+        return
+    fi
+    i=0
+    while [ $i -lt 30 ]; do
+        if "$PY" -I -c "import sys, urllib.request; sys.exit(urllib.request.urlopen('$HEALTH', timeout=5).status != 200)" 2>/dev/null; then
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 2
+    done
+    return 1
+}
+
+if healthy; then
+    log "updated $(git rev-parse --short "$here") -> $(git rev-parse --short "$there"): $files"
+else
+    log "the service didn't answer $HEALTH after the update; going back to $(git rev-parse --short "$here")"
+    git reset --quiet --hard "$here"
+    $RESTART
+    exit 1
+fi

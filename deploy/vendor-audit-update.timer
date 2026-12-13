@@ -1,0 +1,18 @@
+[Unit]
+# Runs vendor-audit-update.service once a day, after the data-refresh
+# workflow on GitHub (10:11 UTC) has had time to merge the day's data, at a
+# quiet hour: a restart ends any audit that is running.
+#
+# Install:  /etc/systemd/system/vendor-audit-update.timer
+#           sudo systemctl enable --now vendor-audit-update.timer
+# Next run: systemctl list-timers vendor-audit-update
+Description=Daily Vendor Audit data update
+
+[Timer]
+OnCalendar=*-*-* 04:37 America/Los_Angeles
+RandomizedDelaySec=5min
+# If the VM was off at that time, run at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

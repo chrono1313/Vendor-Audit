@@ -478,11 +478,8 @@ python3 tools/update_eol_data.py --check   # show what would change
 python3 tools/update_eol_data.py           # rewrite the three files
 ```
 
-The refresh runs on its own every Monday (`.github/workflows/eol-data.yml`):
-GitHub Actions runs the script and the tests, and opens a pull request when
-anything changed, so updated data arrives as one pull request to review and
-merge. It needs "Allow GitHub Actions to create and approve pull requests"
-turned on once, under Settings → Actions → General.
+The refresh runs on its own every day, with the other data files (see
+[Automatic data updates](#automatic-data-updates)).
 
 Releases already in the files expire on schedule without a refresh. The
 refresh is what teaches the audit about releases published since
@@ -503,8 +500,41 @@ python3 tools/update_kev_data.py --check   # show what would change
 python3 tools/update_kev_data.py           # rewrite kev.json
 ```
 
-It runs on its own on Mondays and Thursdays (`.github/workflows/kev-data.yml`)
-and opens a pull request when anything changed, like the end-of-life refresh.
+It runs on its own every day (see [Automatic data updates](#automatic-data-updates)).
+
+### Automatic data updates
+
+Five sources are bundled with the package, and nothing is fetched from them
+while auditing:
+
+| Data | Source | File | Script |
+| --- | --- | --- | --- |
+| End-of-life dates | endoflife.date | `tech_eol.json`, `os_eol.json`, `library_eol.json` | `tools/update_eol_data.py` |
+| Known exploited vulnerabilities | CISA KEV and CVE records | `kev.json` | `tools/update_kev_data.py` |
+| Vulnerable JavaScript libraries | retire.js | `library_vulns.json` | `tools/update_vuln_data.py` |
+| Browser root store | Chromium source (Chrome Root Store) | `chrome_roots.json` | `tools/update_chrome_roots.py` |
+| CAA identifiers | CCADB | `caa_identifiers.json` | `tools/update_caa_data.py` |
+
+`tools/refresh_data.py` runs all five and keeps only real changes: a file
+whose only change is its date is put back. When anything changed, it also
+rewrites the golden test files (`tests/golden/`), whose expected reports
+show the data. Every day at 10:11 UTC,
+`.github/workflows/data-refresh.yml` runs it, then the tests, and opens a
+pull request with the result. When the tests pass, it merges the pull request
+itself; when they fail, the pull request stays open for a person. It needs
+"Allow GitHub Actions to create and approve pull requests" turned on once,
+under Settings → Actions → General.
+
+On the server, `deploy/vendor-audit-update` (run daily by a systemd timer)
+moves to the new `main` and restarts the service, but only when nothing
+except these data files changed since the version it runs. Code releases
+stay a manual step. Installation: `deploy/INSTALL.md`, "Automatic data
+updates".
+
+```bash
+python3 tools/refresh_data.py              # all five, by hand
+python3 tools/refresh_data.py --only kev   # one source
+```
 
 ### Cloudflare beacon hash
 

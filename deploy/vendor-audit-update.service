@@ -1,0 +1,39 @@
+[Unit]
+# Brings /opt/vendor-audit up to date with main when only the bundled data
+# changed, and restarts vendor-audit (deploy/vendor-audit-update). Started
+# by vendor-audit-update.timer.
+#
+# Install:  /etc/systemd/system/vendor-audit-update.service
+# Run now:  sudo systemctl start vendor-audit-update
+# Log:      journalctl -u vendor-audit-update
+Description=Vendor Audit data update from GitHub
+Documentation=https://github.com/chrono1313/Vendor-Audit
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root: /opt/vendor-audit is root-owned, and it restarts vendor-audit.
+ExecStart=/bin/sh /opt/vendor-audit/deploy/vendor-audit-update
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vendor-audit-update
+TimeoutStartSec=10min
+
+# It writes only the repository; everything else is read-only to it.
+ProtectSystem=strict
+ReadWritePaths=/opt/vendor-audit
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# IPv4/IPv6 for git and the health check; AF_UNIX for systemctl.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

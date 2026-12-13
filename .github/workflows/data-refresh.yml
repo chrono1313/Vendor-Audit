@@ -1,0 +1,121 @@
+# 4.1.7: refreshes every bundled data file once a day and merges the result
+# into main when the tests pass. Replaces eol-data.yml and kev-data.yml.
+#
+#   When:   every day at 10:11 UTC (02:11 Pacific standard time), and by
+#           hand: Actions → data-refresh → Run workflow.
+#   What:   tools/refresh_data.py runs the five refresh scripts:
+#             end-of-life dates   endoflife.date      tech_eol, os_eol, library_eol.json
+#             exploited vulns     CISA KEV + CVE      kev.json
+#             JavaScript vulns    retire.js           library_vulns.json
+#             browser root store  Chromium source     chrome_roots.json
+#             CAA identifiers     CCADB               caa_identifiers.json
+#           One that fails is skipped and named in the pull request; the
+#           others still go through. A file whose only change is its date
+#           is put back, so a quiet day changes nothing. The golden test
+#           files are rewritten for the new data (reports show it).
+#   Checks: the full test suite runs on the refreshed data. Only the data
+#           files above and tests/golden/ may be in the commit.
+#   Result: a pull request from data/<date>, merged at once when the tests
+#           passed. When they failed it stays open, unmerged, for a person
+#           to look at. Older open refresh pull requests are closed.
+#   Then:   the VM picks up the merge on its own the next morning
+#           (deploy/vendor-audit-update, 04:37 Pacific), but only when
+#           nothing other than these data files has changed since the
+#           version it runs.
+#
+# One-time setting: Settings → Actions → General → Workflow permissions →
+# "Allow GitHub Actions to create and approve pull requests". If a branch
+# rule requires reviews on main, the merge step fails and the pull request
+# waits for a person, as before.
+#
+# Actions are pinned to full commit hashes, as in tests.yml.
+
+name: data-refresh
+
+on:
+  schedule:
+    - cron: "11 10 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install
+        run: python -m pip install -e '.[web,dev]' pyyaml
+
+      - name: Refresh the data
+        id: refresh
+        run: python tools/refresh_data.py
+
+      - name: Warn about failed sources
+        if: steps.refresh.outputs.failed != ''
+        run: echo "::warning::Refresh failed for ${{ steps.refresh.outputs.failed }}; its data is unchanged"
+
+      - name: Tests on the refreshed data
+        id: tests
+        if: steps.refresh.outputs.changed == 'true'
+        continue-on-error: true
+        run: python -m pytest -q
+
+      - name: Open and merge the pull request
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          day=$(date -u +%Y-%m-%d)
+          branch="data/$day"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add src/vendor_audit/*.json tests/golden/base.json tests/golden/cases.jsonl
+          # Only the refreshed data files and the golden files may be in this commit.
+          extra=$(git diff --cached --name-only | grep -v -E '^src/vendor_audit/(tech_eol|os_eol|library_eol|kev|library_vulns|chrome_roots|caa_identifiers)\.json$' | grep -v -E '^tests/golden/(base\.json|cases\.jsonl)$' || true)
+          if [ -n "$extra" ]; then
+            echo "::error::Unexpected files in the data commit: $extra"
+            exit 1
+          fi
+          git commit -m "Data refresh ($day)"
+          git push origin "$branch"
+          {
+            echo "Daily refresh of the bundled data (tools/refresh_data.py)."
+            echo
+            cat refresh-summary.md
+            echo
+            if [ "$TESTS" = "success" ]; then
+              echo "The test suite passed on the refreshed data, so this was merged automatically."
+              echo "The VM picks it up on its own (deploy/vendor-audit-update)."
+            else
+              echo "**The test suite failed on the refreshed data, so this was not merged.**"
+              echo "See the workflow run for the failures."
+            fi
+          } > body.md
+          old=$(gh pr list --state open --json number,headRefName \
+                --jq '.[] | select(.headRefName | test("^(data|eol-data|kev-data)/")) | .number')
+          gh pr create --base main --head "$branch" --title "Data refresh ($day)" --body-file body.md
+          for n in $old; do
+            gh pr close "$n" --delete-branch --comment "Superseded by the refresh of $day."
+          done
+          if [ "$TESTS" = "success" ]; then
+            gh pr merge "$branch" --squash --delete-branch \
+              || echo "::warning::Could not merge the pull request; it is waiting for a person"
+          else
+            echo "::error::Tests failed on the refreshed data; the pull request is open, not merged"
+            exit 1
+          fi

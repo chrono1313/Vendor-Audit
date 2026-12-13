@@ -227,6 +227,39 @@ sudo /opt/vendor-audit/.venv/bin/pip install -e '/opt/vendor-audit[web]' --upgra
 sudo systemctl restart vendor-audit
 ```
 
+## Automatic data updates
+
+The bundled data (end-of-life dates, known exploited vulnerabilities,
+vulnerable JavaScript libraries, the browser root store, CAA identifiers)
+is refreshed on GitHub every day and merged into `main` when the tests pass
+(`.github/workflows/data-refresh.yml`). A daily timer brings the VM up to
+date with it, and restarts the service, when nothing but those data files
+changed since the version the VM runs. When code changed too, it changes
+nothing and logs "code changes waiting" until you update by hand (above).
+If the service doesn't answer `/healthz` after the restart, it goes back to
+the previous version.
+
+Install once:
+
+```bash
+sudo install -m 644 /opt/vendor-audit/deploy/vendor-audit-update.service \
+    /opt/vendor-audit/deploy/vendor-audit-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now vendor-audit-update.timer
+systemctl list-timers vendor-audit-update      # next run: 04:37 Pacific
+```
+
+Run it now, and see what it did:
+
+```bash
+sudo systemctl start vendor-audit-update
+journalctl -u vendor-audit-update --no-pager -n 20
+```
+
+The script itself (`deploy/vendor-audit-update`) runs from the repository,
+so it changes with your releases; the two unit files only need installing
+again if they change.
+
 ## The audit log
 
 Each audit a visitor asks for is logged with their IP address and the
