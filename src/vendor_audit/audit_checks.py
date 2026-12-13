@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.3"
+__version__ = "4.1.4"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -11670,18 +11670,18 @@ def _collect_outcomes(results):
     # outcome=no_date → not scored
 
     # ── HSTS max-age strength ─────────────────────────────────────────────────
-    # 4.1.3: one year is the minimum (the preload list), two years the
-    # recommended value (OWASP HTTP Headers Cheat Sheet, MDN). Was 180 days.
+    # 4.1.4: one year passes (the preload list's minimum, and Cloudflare's
+    # longest setting); six months to a year is Low; under six months Medium.
     if not hsts.get("error") and hsts.get("present") and not no_web_presence:
         ma = hsts.get("max_age")
         if ma is None:
             _p("HSTS max-age strength", "missing")
-        elif ma >= _THRESH["hsts_max_age_recommended_seconds"]:
-            _p("HSTS max-age strength", "two_years")
         elif ma >= _THRESH["hsts_max_age_min_seconds"]:
             _p("HSTS max-age strength", "one_year")
+        elif ma >= _THRESH["hsts_max_age_low_seconds"]:
+            _p("HSTS max-age strength", "six_months")
         else:
-            _p("HSTS max-age strength", "under_one_year")
+            _p("HSTS max-age strength", "under_six_months")
 
     # ── Detailed CSP analysis ─────────────────────────────────────────────────
     # Score only the two CSP directives that carry distinct weight:
@@ -11979,13 +11979,13 @@ def _merge_outcomes(raw):
                           "HSTS present"))
         else:
             strength = by.get("HSTS max-age strength")
-            short = strength in ("under_one_year", "missing")
+            short = strength in ("under_six_months", "missing")
             nosub = by.get("HSTS includeSubDomains") == "unset"
             pre   = by.get("HSTS preloaded")
             extra.append(("HSTS", "ok_preloaded" if pre == "preloaded" else "ok", "HSTS present"))
             if "HSTS max-age strength" in by:
                 extra.append(("HSTS max-age", "short" if short else
-                              "one_year" if strength == "one_year" else "long", "HSTS present"))
+                              "six_months" if strength == "six_months" else "long", "HSTS present"))
             extra.append(("HSTS includeSubDomains", "unset" if nosub else "set", "HSTS present"))
             # 3.5.8: not being preloaded is Low, but only once the header
             # itself qualifies; until then the max-age or includeSubDomains

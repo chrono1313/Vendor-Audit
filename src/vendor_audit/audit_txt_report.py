@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.3"
+__version__ = "4.1.4"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -623,10 +623,10 @@ EXPLANATIONS = {
     "hsts": {
         "what": "HTTP Strict Transport Security (RFC 6797) tells browsers to connect to your site only over HTTPS, even when someone types http:// or follows an old link.",
         "why":  "Without it, a visitor's first plain-HTTP request can be intercepted on the network (public Wi-Fi, for example), and the attacker can keep them on an unencrypted copy of your site and read what they type, logins included (SSL stripping).",
-        "fix":  "Send Strict-Transport-Security: max-age=63072000; includeSubDomains on your HTTPS responses (two years, the recommended value; one year is the minimum). Once every subdomain works over HTTPS, add preload and submit your domain at hstspreload.org.",
+        "fix":  "Send Strict-Transport-Security: max-age=31536000; includeSubDomains on your HTTPS responses (one year; OWASP suggests 63072000, two years, where your provider allows it). Once every subdomain works over HTTPS, add preload and submit your domain at hstspreload.org.",
         "details": [
             "HTTP Strict Transport Security (HSTS, RFC 6797) closes a small but important gap: the first plain-HTTP request from a user who types example.com instead of https://example.com. Without HSTS, that request goes out unencrypted; an attacker on the network path can intercept the redirect to HTTPS, strip it, and serve the site over HTTP indefinitely. HSTS tells the browser to remember a domain as HTTPS-only for a configurable period, so subsequent visits skip the plaintext step entirely.",
-            "Deployment has three components. max-age sets how long the browser remembers (in seconds; 63072000 = two years is the modern recommendation). includeSubDomains extends the policy to every subdomain — important, but only safe to enable if every subdomain genuinely supports HTTPS. preload requests inclusion in the HSTS Preload List, which ships with Chrome, Firefox, Safari, and Edge — meaning even the very first visit to your domain gets HSTS protection without ever having visited.",
+            "Deployment has three components. max-age sets how long the browser remembers (in seconds; 31536000 is one year, the minimum the preload list accepts). includeSubDomains extends the policy to every subdomain — important, but only safe to enable if every subdomain genuinely supports HTTPS. preload requests inclusion in the HSTS Preload List, which ships with Chrome, Firefox, Safari, and Edge — meaning even the very first visit to your domain gets HSTS protection without ever having visited.",
             "Preload is one-way: once your domain is on the list, removing it is slow (months) and reaching every browser version is impossible. Before submitting to hstspreload.org, make absolutely sure every subdomain works over HTTPS, your renewal process is solid, and you don't plan to ever revert. For most production domains this is fine; for development or experimental subdomains it can be a trap.",
             "A common HSTS configuration error is sending the header only after a redirect from http://. Browsers respect HSTS only when received over HTTPS — so the header on the post-redirect HTTPS response works, but if the user's plain-HTTP request hits a server that doesn't redirect (or that serves the header on the HTTP response and not the HTTPS response), the policy never lands. Verify with curl -I https://<domain> that the header appears on the HTTPS response itself.",
         ],
@@ -1098,9 +1098,9 @@ _CERT_RENEWAL_MIN_PCT = 10
 
 
 def _hsts_thresholds():
-    """4.1.3: (minimum, recommended) HSTS max-age in seconds, from rubric.json."""
+    """4.1.4: (Low below, Medium below) HSTS max-age in seconds, from rubric.json."""
     from .audit_checks import _THRESH
-    return _THRESH["hsts_max_age_min_seconds"], _THRESH["hsts_max_age_recommended_seconds"]
+    return _THRESH["hsts_max_age_min_seconds"], _THRESH["hsts_max_age_low_seconds"]
 
 
 def _humanize_seconds(seconds):
@@ -3721,24 +3721,24 @@ def _render_hsts_section(data):
         parts.append(_status("pass", "Strict-Transport-Security header present", check="HSTS"))
 
         ma = hsts.get("max_age")
-        # 4.1.3: one year minimum (preload list), two years recommended (OWASP).
-        min_age, good_age = _hsts_thresholds()
+        # 4.1.4: one year passes, six months to a year is Low, less is Medium.
+        year, half = _hsts_thresholds()
         if ma is None:
             parts.append(_status("warn",
                 "max-age missing — browsers ignore an HSTS header without it (RFC 6797 §6.1.1)", check="HSTS max-age"))
-        elif ma >= good_age:
+        elif ma >= year:
             days = ma // 86400
             parts.append(_status("pass",
                 f"max-age={int(ma):,} ({days} days)", check="HSTS max-age"))
-        elif ma >= min_age:
+        elif ma >= half:
             days = ma // 86400
             parts.append(_status("warn",
-                f"max-age={int(ma):,} ({days} days) — under the recommended two years (63,072,000)",
+                f"max-age={int(ma):,} ({days} days) — under one year, the preload list's minimum",
                 check="HSTS max-age"))
         else:
             days = ma // 86400
             parts.append(_status("warn",
-                f"max-age={int(ma):,} ({days} days) — under the one-year minimum, so browsers "
+                f"max-age={int(ma):,} ({days} days) — under six months, so browsers "
                 "forget it between visits", check="HSTS max-age"))
 
         if hsts.get("includes_subdomains"):

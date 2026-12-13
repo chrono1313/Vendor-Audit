@@ -38,9 +38,12 @@ def _hsts(max_age):
 def test_hsts_max_age():
     assert _hsts(0)["HSTS"][0] in ("missing", "missing_login")
     assert "HSTS max-age" not in _hsts(0)
+    # 4.1.4: one year passes (Cloudflare's longest setting is 12 months).
     assert _hsts(63072000)["HSTS max-age"] == ("long", "pass")
-    assert _hsts(31536000)["HSTS max-age"] == ("one_year", "low")
-    assert _hsts(15552000)["HSTS max-age"] == ("short", "medium")
+    assert _hsts(31536000)["HSTS max-age"] == ("long", "pass")
+    assert _hsts(31535999)["HSTS max-age"] == ("six_months", "low")
+    assert _hsts(15552000)["HSTS max-age"] == ("six_months", "low")
+    assert _hsts(15551999)["HSTS max-age"] == ("short", "medium")
     assert _hsts(300)["HSTS max-age"] == ("short", "medium")
 
 

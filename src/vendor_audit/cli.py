@@ -54,7 +54,7 @@ Needs Python 3.14 or later; dependencies are in pyproject.toml.
 """
 from __future__ import annotations
 
-__version__ = "4.1.3"
+__version__ = "4.1.4"
 
 import os
 import sys
@@ -688,7 +688,7 @@ def _extract_ssllabs_findings(host_data):
             if isinstance(max_age, int) and max_age < LONG_MAX_AGE:
                 days = max_age // 86400
                 add(f"HSTS max-age is {max_age} seconds ({days} days); at least one year (31536000) "
-                    "needed, two years (63072000) recommended")
+                    "recommended")
             if hsts.get("includeSubDomains") is False:
                 add("HSTS missing 'includeSubDomains' directive")
             if hsts.get("preload") is False:

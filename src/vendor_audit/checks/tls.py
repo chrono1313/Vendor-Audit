@@ -501,17 +501,17 @@ class Hsts:
 @check("HSTS max-age", category="TLS", topic="hsts", standard="RFC 6797 §6.1.1", rank=32)
 class HstsMaxAge:
     outcomes = {
-        "long": Pass("HSTS max-age is two years or longer"),
-        "one_year": Low("HSTS max-age is under two years — the recommended value is two years "
-                        "(63072000 seconds)"),
-        "short": Medium("HSTS max-age is under one year — browsers forget it between visits, leaving those "
-                        "visits open to interception, and the preload list won't accept it"),
+        "long": Pass("HSTS max-age is one year or longer"),
+        "six_months": Low("HSTS max-age is under one year — the HSTS preload list won't accept it"),
+        "short": Medium("HSTS max-age is under six months — browsers forget it between visits, leaving "
+                        "those visits open to interception"),
     }
     what = "max-age tells browsers how many seconds to keep using HTTPS only for the site."
     why = ("A short value lapses between visits, and the first visit after it lapses can be intercepted "
            "before the header is seen again. One year is the minimum the HSTS preload list accepts, and "
-           "two years is the recommended value (OWASP HTTP Headers Cheat Sheet, MDN).")
-    fix = "Set max-age to 63072000 (two years)."
+           "the most some providers allow (Cloudflare's longest setting is 12 months).")
+    fix = ("Set max-age to at least 31536000 (one year). OWASP suggests 63072000 (two years) where your "
+           "provider allows it.")
 
 
 @check("HSTS includeSubDomains", category="TLS", topic="hsts", standard="RFC 6797 §6.1.2", rank=31)

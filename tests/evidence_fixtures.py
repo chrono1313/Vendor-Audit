@@ -551,6 +551,7 @@ FIXTURES = {
     ("HSTS", "ok_preloaded"): _merge("hsts", max_age=63072000, includes_subdomains=True, preload_directive=True,
                                      preloaded=True, header="max-age=63072000; includeSubDomains; preload"),
     ("HSTS max-age", "short"): _merge("hsts", max_age=86400, header="max-age=86400"),
+    ("HSTS max-age", "six_months"): _merge("hsts", max_age=15552000, header="max-age=15552000"),
     ("HSTS preload", "not_preloaded"): _merge("hsts", max_age=63072000, includes_subdomains=True,
                                               preload_directive=False, preloaded=False, preload_status="unknown",
                                               header="max-age=63072000; includeSubDomains"),
