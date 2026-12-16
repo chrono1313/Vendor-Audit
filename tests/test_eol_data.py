@@ -166,11 +166,21 @@ def test_jenkins_atlassian_exim():
     """3.5.4: Jenkins (X-Jenkins), Confluence and Jira (page markup), and
     Exim (the mail server greeting on deep scans)."""
     j = lambda v: tech("", jenkins_version=v).get("jenkins")
-    check(j("2.555.3") and j("2.555.3")["eol_status"] == "eol", f"an old LTS is end of life: {j('2.555.3')}")
-    check(j("2.568.3") and j("2.568.3")["eol_status"] == "ok", "the current LTS is supported")
+    # 4.1.10: the LTS lines come from the data, so a new LTS line in a data
+    # refresh doesn't break this test (2.568 was current until 2.580).
+    lines = sorted(ac.TECH_EOL["jenkins"]["releases"].items(),
+                   key=lambda kv: tuple(int(x) for x in kv[0].split(".")), reverse=True)
+    (cur, cur_rel), (prev, prev_rel) = lines[0], lines[1]
+    check(cur_rel["eol"] is None and prev_rel["eol"], f"the newest LTS line is current, the one before ended: {lines[:2]}")
+    cur_n, prev_n = int(cur.split(".")[1]), int(prev.split(".")[1])
+    old = prev_rel["latest"]
+    check(j(old) and j(old)["eol_status"] == "eol", f"an old LTS is end of life: {j(old)}")
+    check(j(cur_rel["latest"]) and j(cur_rel["latest"])["eol_status"] == "ok", "the current LTS is supported")
     check(j("2.300") and j("2.300")["eol_status"] == "eol", "a weekly older than an end-of-life LTS line")
-    check(j("2.592") and j("2.592")["eol_status"] == "ok", "a weekly newer than every LTS line")
-    check(j("2.560") is None, "a weekly between LTS lines is not judged")
+    newer = f"2.{cur_n + 5}"
+    check(j(newer) and j(newer)["eol_status"] == "ok", f"a weekly newer than every LTS line ({newer})")
+    between = f"2.{(cur_n + prev_n) // 2}"
+    check(j(between) is None, f"a weekly between the last two LTS lines is not judged ({between})")
     check("2" not in ac.TECH_EOL["jenkins"]["releases"], "the weekly cycle that would match every 2.x is skipped")
 
     conf = ('<meta name="ajs-version-number" content="7.13.7"><meta name="ajs-build-number" content="8703">'
