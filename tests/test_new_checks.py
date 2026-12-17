@@ -2241,12 +2241,12 @@ def test_p256_3_5_65():
     d["tls_legacy"] = {**(d.get("tls_legacy") or {}), "pq": "not_offered", "classic": "chosen", "classic_group": "P-256"}
     d["dnssec"] = {"tld": {"signed": True, "tld": "com"}, "domain": {"dnskey": True, "ad_flag": True, "algorithms": [13]}}
     got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
-    check(got.get("Certificate CA key") == ("high", "p256"), f"CA key: {got.get('Certificate CA key')}")
+    check(got.get("Certificate CA key") == ("medium", "p256"), f"CA key: {got.get('Certificate CA key')}")
     check(got.get("Certificate key size") == ("low", "p256"), f"leaf: {got.get('Certificate key size')}")
     check(got.get("DNSSEC algorithm") == ("low", "p256"), f"DNSSEC: {got.get('DNSSEC algorithm')}")
     check(got.get("Post-quantum key exchange") == ("low", "not_offered_p256"), f"kex: {got.get('Post-quantum key exchange')}")
     text = detail(d)
-    check(line(text, "HIGH", "P-256 key in your certificate's chain (Test Intermediate P256)"), "CA line reads HIGH")
+    check(line(text, "MEDIUM", "P-256 key in your certificate's chain (Test Intermediate P256)"), "CA line reads MEDIUM")
     check(line(text, "LOW", "P-256 has a newly reported weakness"), "leaf line reads LOW")
     check(line(text, "LOW", "13 (ECDSAP256SHA256)"), "DNSSEC line reads LOW")
     check(line(text, "LOW", "No post-quantum key exchange (X25519MLKEM768, RFC 10024), and"), "kex line reads LOW")

@@ -54,7 +54,7 @@ Needs Python 3.14 or later; dependencies are in pyproject.toml.
 """
 from __future__ import annotations
 
-__version__ = "4.1.11"
+__version__ = "4.1.12"
 
 import os
 import sys

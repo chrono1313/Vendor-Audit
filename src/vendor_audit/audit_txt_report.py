@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.11"
+__version__ = "4.1.12"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3308,7 +3308,7 @@ def _render_tls_section(data):
         cao = _decided("Certificate CA key", lambda: ca_key_outcome(tls))                     # 3.7.4
         ca_p256 = [k["name"] for k in tls.get("ca_keys") or [] if k.get("curve") == "P-256"]
         if cao == "p256":
-            parts.append(_status("fail", f"P-256 key in your certificate's chain ({', '.join(ca_p256)}) — browsers "
+            parts.append(_status("warn", f"P-256 key in your certificate's chain ({', '.join(ca_p256)}) — browsers "
                                  "stop trusting these chains on March 15, 2027, and visitors will see a "
                                  "full-page warning instead of your site",
                                  sub_lines=["Get a replacement certificate from a CA that uses P-384 or RSA"],

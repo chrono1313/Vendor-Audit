@@ -420,9 +420,11 @@ class CertificateSignature:
 class CertificateCaKey:
     outcomes = {
         "ok": Pass("No certificate authority in your chain uses a P-256 key"),
-        "p256": High("A certificate authority in your chain uses a P-256 key — browsers stop trusting "
-                     "these chains on March 15, 2027, and visitors will see a full-page warning "
-                     "instead of your site"),
+        # 4.1.12: Medium (was High) — the deadline is months away, and the
+        # fix is a routine certificate replacement.
+        "p256": Medium("A certificate authority in your chain uses a P-256 key — browsers stop trusting "
+                       "these chains on March 15, 2027, and visitors will see a full-page warning "
+                       "instead of your site"),
     }
     what = ("The keys of the certificate authorities (CAs) in your certificate's chain: the intermediate "
             "that signed your certificate, and the certificates above it. From March 15, 2027, browsers "
