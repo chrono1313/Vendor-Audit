@@ -1,8 +1,8 @@
 {
  "_comment": "Every root in the Chrome Root Store, keyed by its SHA-256 fingerprint, with its Subject Key Identifier (ski) and, when Chrome trusts it only for certificates whose earliest SCT is on or before a date, that date (sct_not_after). Regenerate with tools/update_chrome_roots.py; do not edit by hand.",
  "_source": "https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/root_store.textproto",
- "_root_store_version": 45,
- "_generated_on": "2026-12-09",
+ "_root_store_version": 46,
+ "_generated_on": "2026-12-17",
  "roots": {
   "3c5f81fea5fab82c64bfa2eaecafcde8e077fc8620a7cae537163df36edbf378": {
    "name": "3c5f81fea5fab82c64bfa2eaecafcde8e077fc8620a7cae537163df36edbf378",
