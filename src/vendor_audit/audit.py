@@ -111,7 +111,7 @@ from .audit_checks import (  # noqa: F401
     check_www_apex_unification,
 )
 
-__version__ = "4.1.10"
+__version__ = "4.1.11"
 
 log = logging.getLogger(__name__)
 

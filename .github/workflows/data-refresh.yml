@@ -15,7 +15,7 @@
 #           files are rewritten for the new data (reports show it).
 #   Checks: the full test suite runs on the refreshed data. Only the data
 #           files above and tests/golden/ may be in the commit.
-#   Result: a pull request from data/<date>, merged at once when the tests
+#   Result: a pull request from data/<date>-run<N>, merged at once when the tests
 #           passed. When they failed it stays open, unmerged, for a person
 #           to look at. Older open refresh pull requests are closed.
 #   Then:   the VM picks up the merge on its own the next morning
@@ -80,7 +80,9 @@ jobs:
           TESTS: ${{ steps.tests.outcome }}
         run: |
           day=$(date -u +%Y-%m-%d)
-          branch="data/$day"
+          # 4.1.11: the run number keeps a second run on the same day (by
+          # hand, or a retry) from colliding with the first one's branch.
+          branch="data/$day-run${{ github.run_number }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
@@ -110,7 +112,8 @@ jobs:
                 --jq '.[] | select(.headRefName | test("^(data|eol-data|kev-data)/")) | .number')
           gh pr create --base main --head "$branch" --title "Data refresh ($day)" --body-file body.md
           for n in $old; do
-            gh pr close "$n" --delete-branch --comment "Superseded by the refresh of $day."
+            gh pr close "$n" --delete-branch --comment "Superseded by the refresh of $day." \
+              || echo "::warning::Could not close pull request #$n"
           done
           if [ "$TESTS" = "success" ]; then
             gh pr merge "$branch" --squash --delete-branch \
