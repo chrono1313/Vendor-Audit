@@ -1,7 +1,7 @@
 {
  "_comment": "Known vulnerabilities in client-side JavaScript libraries, from retire.js (https://github.com/RetireJS/retire.js, Apache License 2.0). Regenerate with tools/update_vuln_data.py; do not edit by hand. 'uri' and 'filename' are retire.js extractors: patterns matched against a script's address, with §§version§§ standing for the version. A vulnerability applies to versions from 'atOrAbove' (when present) up to, not including, 'below'.",
  "_source": "https://raw.githubusercontent.com/RetireJS/retire.js/master/repository/jsrepository-v4.json",
- "_generated_on": "2026-12-17",
+ "_generated_on": "2026-12-18",
  "libraries": {
   "@angular/core": {
    "uri": [
@@ -7738,8 +7738,7 @@
      "below": "2.0.4",
      "severity": "low",
      "cve": [
-      "CVE-2025-15056",
-      "CVE-2026-120350"
+      "CVE-2025-15056"
      ],
      "id": "GHSA-v3m3-f69x-jf25",
      "summary": "Quill 2.0.3 is vulnerable to Cross-Site Scripting (XSS) via insufficient data validation in the HTML export feature, allowing injected HTML content to execute in the browser.",
