@@ -1,7 +1,7 @@
 {
   "_comment": "End-of-life data for server software disclosed in HTTP response headers (Server, X-Powered-By, X-AspNet-Version, X-AspNetMvc-Version, MicrosoftSharePointTeamServices, X-OWA-Version, X-Jenkins), in an Outlook Web App, Confluence or Jira page, in a Grafana or Roundcube page, in the Via or kbn-version header, in a default error page, in a nameserver's version.bind answer, or (deep scans) in a mail server's SMTP greeting. Same date-driven schema v2 as library_eol.json; see that file's _comment. One extra field: 'only_flag_below'. Linux distributions keep patching the package versions they ship long after upstream stops, and the audit cannot see from outside whether a given nginx/OpenSSL/Python is a distro package. For those products only release cycles BELOW 'only_flag_below' are judged; that floor is the oldest cycle any distribution still in free support ships, so everything under it is unpatched everywhere. The gate is lifted only when the Server header says the build is for Windows ((Win32), (Win64)), where no distribution is backporting anything. A (Unix) source build of the web server may still link the distribution's patched OpenSSL or Python, so the gate stays on.",
   "_schema_version": 2,
-  "_generated_on": "2026-12-17",
+  "_generated_on": "2026-12-20",
   "_verified_on": "2026-11-18",
   "php": {
     "name": "PHP",
@@ -11,23 +11,23 @@
     "releases": {
       "8.6": {
         "eol": "2030-12-31",
-        "latest": "8.6.0"
+        "latest": "8.6.1"
       },
       "8.5": {
         "eol": "2029-12-31",
-        "latest": "8.5.13"
+        "latest": "8.5.14"
       },
       "8.4": {
         "eol": "2028-12-31",
-        "latest": "8.4.28"
+        "latest": "8.4.29"
       },
       "8.3": {
         "eol": "2027-12-31",
-        "latest": "8.3.37"
+        "latest": "8.3.38"
       },
       "8.2": {
         "eol": "2026-12-31",
-        "latest": "8.2.36"
+        "latest": "8.2.37"
       },
       "8.1": {
         "eol": "2025-12-31",
