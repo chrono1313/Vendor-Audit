@@ -528,8 +528,9 @@ FIXTURES = {
         "www.sample-vendor.example": {"chain": ["sample-vendor.azurewebsites.net"], "end": "nxdomain"}},
         dangling=["www.sample-vendor.example"]),
     # 4.1.29: US locality names.
-    ("US locality domain", "in_use"): _merge("redirect", original="co.sample.or.us", final="co.sample.or.us"),
-    ("US locality domain", "redirects"): _merge("redirect", original="co.sample.or.us", redirected=True,
+    ("US .gov or locality domain", "gov"): _merge("redirect", original="sample.gov", final="sample.gov"),
+    ("US .gov or locality domain", "in_use"): _merge("redirect", original="co.sample.or.us", final="co.sample.or.us"),
+    ("US .gov or locality domain", "redirects"): _merge("redirect", original="co.sample.or.us", redirected=True,
                                                 final="sample-vendor.example"),
     ("DNSSEC", "outside"): _all(_set(("dnssec", "domain", "outside"), True),
                                   _set(("dnssec", "domain", "zone"), "sample.or.us")),
@@ -606,9 +607,12 @@ FIXTURES = {
     ("Certificate key size", "strong"): _merge("tls", cert_key_type="RSA", cert_key_bits=2048, cert_key_curve=None),
     ("Certificate key size", "weak_key"): _merge("tls", cert_key_type="RSA", cert_key_bits=1024, cert_key_curve=None),
     ("Certificate signature", "weak_signature"): _merge("tls", cert_sig_alg="sha1WithRSAEncryption"),
-    ("Certificate CA key", "p256"): _set(("tls", "ca_keys"), [{"name": "E7", "key": "EC 256-bit", "curve": "P-256"},
-                                                             {"name": "ISRG Root X2", "key": "EC 384-bit",
-                                                              "curve": "P-384"}]),
+    ("Certificate CA key", "p256"): _merge("tls", ca_keys_read="2026-12-12", ca_keys=[
+        {"name": "E7", "key": "EC 256-bit", "curve": "P-256"},
+        {"name": "ISRG Root X2", "key": "EC 384-bit", "curve": "P-384"}]),
+    **{("Certificate CA key", o): _merge("tls", ca_keys_read=day, ca_keys=[
+        {"name": "E7", "key": "EC 256-bit", "curve": "P-256"}])
+       for o, day in (("p256_soon", "2027-02-13"), ("p256_blocked", "2027-03-15"))},             # 4.1.32
     ("Certificate lifetime", "long_lived"): _merge("tls", cert_lifetime_days=397, cert_issued="2026-06-01",
                                                    cert_expires="2027-07-03"),
     ("Certificate renewal", "overdue"): _merge("tls", cert_remaining_pct=4.0, cert_remaining_seconds=300000),

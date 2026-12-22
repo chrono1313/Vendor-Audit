@@ -215,7 +215,7 @@ DNS providers where anyone can claim the zone), parent and zone listing the same
 serving the same SOA serial, open resolvers, SOA timers, nameservers on IPv6
 and spread over networks, CNAMEs that point at names which no longer
 exist (subdomain takeover), wildcard records, and US locality names
-(`<locality>.<state>.us`), which CISA recommends that governments replace with .gov. Records found above
+(`<locality>.<state>.us`), which CISA recommends that governments replace with .gov (a .gov name passes). Records found above
 a locality name's owner are shown but not rated, because the owner can't set them.
 
 **Routing** — IPv6 reachability, IPv4 / IPv6 RPKI ROA coverage, IPv4 / IPv6
@@ -234,7 +234,7 @@ records are always looked up live.
 **TLS** — Cert validity, SAN coverage, lifetime (91 days or less reads as
 automated issuance), renewal headroom (under 10% of the lifetime left is
 overdue), name match, `www`-variant coverage, key size and signature, P-256
-certificate authority keys (distrusted by browsers from March 15, 2027), roots
+certificate authority keys (blocked by browsers from March 15, 2027; High in the 30 days before, Critical from that day), roots
 browsers no longer trust (checked against a bundled copy of the Chrome Root
 Store), Certificate Transparency timestamps, wildcard certificates, TLS 1.3
 support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA, static

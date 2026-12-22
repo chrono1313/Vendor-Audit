@@ -64,7 +64,7 @@ TOPIC_TITLES = {
     "error_page": "Default error pages",
     "cors": "CORS", "rpki": "RPKI", "routing": "Routing", "ipv6": "IPv6",
     "page_analysis": "Page analysis",
-    "dangling_dns": "Dangling DNS records", "us_locality": "US locality domains", "infra_routing": "Nameserver and mail server addresses",
+    "dangling_dns": "Dangling DNS records", "us_locality": "US .gov and locality domains", "infra_routing": "Nameserver and mail server addresses",
 }
 
 
@@ -85,14 +85,6 @@ _OUTCOME_TEXT = _checks.outcome_texts()
 _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot continue. Visitors who click "
                  "through, and apps and scripts that skip the check, lose the protection a certificate gives "
                  "against someone on the network impersonating the site.")
-# 3.5.65: why a P-256 key matters, shared by the three Low findings.
-_P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 2026 it was dropped on months' "
-             "notice: the NSA told U.S. national security systems to find and replace every elliptic curve except "
-             "P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some "
-             "cryptography currently in use\"; browsers set a date to stop trusting P-256 certificate authorities, "
-             "citing \"emerging attacks\"; and another browser maker said it is evaluating ways to move away from \"weaker "
-             "cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit "
-             "isn't known.")
 
 
 def check_explanation(label):
@@ -1077,9 +1069,9 @@ def _ev_caa_issuer(G):
 
 
 def _ev_us_locality(G):
-    from .audit_checks import _org_domain, locality_name
+    from .audit_checks import _org_domain, us_government_name
     r = G("redirect")
-    name = locality_name({"redirect": r, "spf": G("spf")})
+    name = us_government_name({"redirect": r, "spf": G("spf")})
     return _kv(("Name audited", name), ("Main domain", _org_domain(name) if name else None),
                ("Redirects to", r.get("final") if r.get("redirected") else None))
 
@@ -1762,7 +1754,7 @@ _EVIDENCE = {
     "Forms submit over HTTPS": _ev_forms, "Script source domains": _ev_script_domains,
     "Page zoom allowed": _ev_zoom, "Page title": _ev_title,
     "Cache-Control on cookie responses": _ev_cache_cookies, "Wildcard DNS": _ev_wildcard,
-    "US locality domain": _ev_us_locality,
+    "US .gov or locality domain": _ev_us_locality,
     "CAA allows current CA": _ev_caa_issuer,
     "DMARC alignment": _ev_dmarc_alignment, "Mail server certificates": _ev_mail_certs,
     "Mail server password login": _ev_mail_login,            # 3.5.86

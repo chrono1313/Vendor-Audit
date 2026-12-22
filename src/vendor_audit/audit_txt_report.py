@@ -877,8 +877,8 @@ EXPLANATIONS = {
         ],
     },
     "us_locality": {
-        "what": "Names under a US state's part of .us, such as <locality>.<state>.us, are the older way US cities, counties, schools and businesses got a domain (RFC 1480).",
-        "why":  "Each level of such a name can have its own manager, so the name isn't fully under its owner's control, and anyone in the US can register a similar .us name. Only verified US government organizations can register a .gov name.",
+        "what": "US governments can use .gov, which CISA runs. Names under a US state's part of .us, such as <locality>.<state>.us, are the older way US cities, counties, schools and businesses got a domain (RFC 1480).",
+        "why":  "Each level of a locality name can have its own manager, so the name isn't fully under its owner's control, and anyone in the US can register a similar .us name. Only verified US government organizations can register a .gov name.",
         "fix":  "A US government organization can request a free .gov domain at get.gov, then move its website and email to it. Anyone else can move to a domain they register themselves.",
         "details": [
             "The main domain of a locality name is its owner's part, such as co.<locality>.<state>.us, not the locality above it. DNS records found above that name are shown but not rated, because the owner can't set them.",
@@ -1561,7 +1561,7 @@ def _render_dns_section(data):
         parts += [*_redirect_heading(data), *target]
 
     parts += _block("Certification Authority Authorization (CAA) (RFC 8659)", "caa", _check_lines(_rows("caa")))
-    parts += _block("US locality domain (RFC 1480)", "us_locality", _check_lines(_rows("us_locality")))    # 4.1.29
+    parts += _block("US .gov and locality domains (RFC 1480)", "us_locality", _check_lines(_rows("us_locality")))    # 4.1.29
     parts += _block("What your DNS records point to", "dangling_dns", _check_lines(_rows("dangling_dns")))
     parts += _eol_block("eol_dns", "End-of-life DNS server software", "DNS server software support")   # 3.5.9
     return "\n".join(parts)

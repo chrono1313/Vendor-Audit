@@ -194,7 +194,7 @@ def test_no_text_says_who_owns_a_name():
 def _locality(original, final=None):
     d = fx.base()
     d["redirect"] = {**d["redirect"], "original": original, "final": final or original, "redirected": bool(final)}
-    return next((f for f in ac.assess_results(d) if f["label"] == "US locality domain"), None)
+    return next((f for f in ac.assess_results(d) if f["label"] == "US .gov or locality domain"), None)
 
 
 @pytest.mark.parametrize("name", [COUNTY, f"www.{COUNTY}", "sample.or.us", "sample.k12.or.us", "shop.sample.or.us"])
@@ -205,7 +205,7 @@ def test_a_locality_name_is_a_medium_finding(name):
 
 
 @pytest.mark.parametrize("name", ["co.sampleor.us", "sampleor.us", "co.sample.xx.us", "sample-vendor.example",
-                                  "sample.or.us.example.com", "sample.gov"])
+                                  "sample.or.us.example.com"])
 def test_other_domains_do_not_get_it(name):
     assert _locality(name) is None
 
@@ -218,8 +218,8 @@ def test_a_locality_name_that_already_redirects_away_is_informational():
 def test_the_finding_does_not_overstate():
     """No US government source calls these names deprecated, and .gov is
     preloaded one new domain at a time, not as a whole."""
-    o = checks.REGISTRY["US locality domain"].outcomes["in_use"]
-    what, why, fix = ar.explanation_for("US locality domain", "in_use")
+    o = checks.REGISTRY["US .gov or locality domain"].outcomes["in_use"]
+    what, why, fix = ar.explanation_for("US .gov or locality domain", "in_use")
     assert "deprecated" not in (o.text + what + why + fix).lower()
     assert "New .gov domains" in why and "co.sampleor.us" in why
     assert "If you aren't a government" in fix

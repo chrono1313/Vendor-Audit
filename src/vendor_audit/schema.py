@@ -652,6 +652,7 @@ class Tls:
     address: str | None = None
     alpn_protocol: str | None = None
     ca_keys: list | None = None
+    ca_keys_read: str | None = None
     cert_aki: str | None = None
     cert_earliest_sct: str | None = None
     cert_error_reason: str | None = None

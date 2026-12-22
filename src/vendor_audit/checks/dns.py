@@ -51,10 +51,9 @@ class DnssecAlgorithm:
                         "2026 it was dropped on months' notice: the NSA told U.S. national security "
                         "systems to find and replace every elliptic curve except P-384 and P-521, after AI "
                         "companies disclosed \"discoveries that impact the security of some cryptography "
-                        "currently in use\"; browsers set a date to stop trusting P-256 certificate "
-                        "authorities, citing \"emerging attacks\"; and another browser maker said it is evaluating ways "
-                        "to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been "
-                        "published, so how hard it is to exploit isn't known.",
+                        "currently in use\"; and every major browser set March 15, 2027 as the date it "
+                        "stops trusting P-256 certificate authorities, one of them citing \"emerging "
+                        "attacks\". The weakness hasn't been published, so how hard it is to exploit isn't known.",
                     fix="Roll your keys to ECDSAP384SHA384 (algorithm 14), or RSASHA256 (algorithm 8) "
                         "with a 3072-bit key. If your registrar holds a DS record, it changes with the "
                         "keys. If your DNS provider doesn't offer algorithm 14, ask when it will."),
@@ -552,10 +551,17 @@ class UnregisteredDomainsInRecords:
            "still use, ask the service for its current name.")
 
 
-@check("US locality domain", category="DNS", topic="us_locality",
+@check("US .gov or locality domain", category="DNS", topic="us_locality",
        standard="CISA .gov program; DOTGOV Act of 2020 (Pub. L. 116-260); RFC 1480", rank=45)
 class UsLocalityDomain:
     outcomes = {
+        "gov": Pass("Your domain is on .gov, which only verified US government organizations can register",
+                    what="Your domain ends in .gov, the domain for US governments. CISA runs it.",
+                    why="An attacker can't simply buy a look-alike there, because every organization is verified "
+                        "first. New .gov domains are also on browsers' HSTS preload list from the start, so "
+                        "browsers always use HTTPS.",
+                    fix="Nothing to change. If an older .com, .org or .us name still leads here, keep it "
+                        "registered so nobody else can get it."),
         "in_use": Medium("Your domain is a US locality name, which depends on whoever manages the names above it — "
                          "CISA recommends that US governments move to .gov"),
         "redirects": Info("Your US locality name redirects to a domain outside the locality system — turn it off "
@@ -568,7 +574,7 @@ class UsLocalityDomain:
                               "turn it off: publish v=spf1 -all, a DMARC record with p=reject and a null MX "
                               "(MX 0 .). Keep the name itself, so nobody else can get it."),
     }
-    what = ("Whether your domain is under a US state's part of .us, such as <locality>.<state>.us. RFC 1480 (1993) "
+    what = ("Whether your domain is on .gov, or still under a US state's part of .us, such as <locality>.<state>.us. RFC 1480 (1993) "
             "describes these names, and the US government's contract for .us calls them a \"historical aspect\" "
             "of it. Local governments, schools and businesses still use them.")
     why = ("You don't fully control the name: each level above it can have its own manager, who can change where "

@@ -2187,7 +2187,7 @@ def test_p256_3_5_65():
     keys = ac._ca_keys([leaf, ca])
     check(keys == [{"name": "Test Intermediate P256", "key": "EC P-256", "curve": "P-256"}], f"CA keys: {keys}")
     check(ac._ca_keys([leaf]) == [], "a leaf alone has no CA keys")
-    check(ac.ca_key_outcome({"ca_keys": keys}) == "p256", "a P-256 CA → p256")
+    check(ac.ca_key_outcome({"ca_keys": keys}, today="2026-12-22") == "p256", "a P-256 CA → p256")
     check(ac.ca_key_outcome({"ca_keys": [{"name": "R12", "key": "RSA 2048-bit", "curve": None}]}) == "ok", "RSA CA → ok")
     check(ac.ca_key_outcome({"ca_keys": None}) is None, "chain not read → no row")
 
@@ -2226,7 +2226,7 @@ def test_p256_3_5_65():
 
     # Rated and reported.
     d = sample()
-    d["tls"].update(cert_key_type="EC", cert_key_bits=256, cert_key_curve="P-256",
+    d["tls"].update(cert_key_type="EC", cert_key_bits=256, cert_key_curve="P-256", ca_keys_read="2026-12-22",
                     ca_keys=[{"name": "Test Intermediate P256", "key": "EC P-256", "curve": "P-256"},
                              {"name": "Test Root", "key": "EC P-384", "curve": "P-384"}])
     d["tls_legacy"] = {**(d.get("tls_legacy") or {}), "pq": "not_offered", "classic": "chosen", "classic_group": "P-256"}

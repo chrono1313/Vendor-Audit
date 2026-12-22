@@ -1009,17 +1009,22 @@ def locality_top(domain):
     return main
 
 
-def locality_name(results):
-    """The audited name when it is a US locality name, else None."""
+def us_government_name(results):
+    """The audited name when it ends in .gov or is a US locality name, else None."""
     name = ((results.get("redirect") or {}).get("original") or (results.get("spf") or {}).get("domain") or "")
-    return name.lower().rstrip(".") if _us_state_labels(name) else None
+    name = name.lower().rstrip(".")
+    return name if name.endswith(".gov") or _us_state_labels(name) else None
 
 
 def us_locality_outcome(results):
-    """"in_use", "redirects" when the website has moved to a name outside
-    <state>.us, None for any other domain."""
-    if not locality_name(results):
+    """"gov" for a .gov name (4.1.32). For a US locality name "in_use", or
+    "redirects" when its website has moved to a name outside <state>.us.
+    None for any other domain."""
+    name = us_government_name(results)
+    if not name:
         return None
+    if name.endswith(".gov"):
+        return "gov"
     r = results.get("redirect") or {}
     moved = r.get("redirected") and r.get("final") and not _us_state_labels(r["final"])
     return "redirects" if moved else "in_use"
@@ -4499,14 +4504,27 @@ def _ca_keys(ders):
     return out
 
 
-def ca_key_outcome(tls):
-    """3.5.65: "p256" when a CA certificate in the chain has a P-256 key
-    (Chrome distrusts these chains from March 15, 2027), "ok", or None
-    when the chain wasn't read."""
+# 4.1.32: the UTC day browsers start blocking chains with a P-256 CA key, and
+# how long before it the finding becomes High. If browsers move the date,
+# change it here and in the texts (checks/tls.py, checks/dns.py, README.md).
+P256_CA_BLOCKED = "2027-03-15"
+P256_CA_SOON_DAYS = 30
+
+
+def ca_key_outcome(tls, today=None):
+    """3.5.65: "ok" when no CA certificate in the chain has a P-256 key, None
+    when the chain wasn't read. With one (4.1.32): "p256" (Medium) while the
+    day browsers block it is over 30 days away, "p256_soon" (High) after
+    that, "p256_blocked" (Critical) from the day itself. Judged on the day
+    the chain was read, so a saved scan keeps its rating."""
     keys = tls.get("ca_keys")
     if not keys:
         return None
-    return "p256" if any(k.get("curve") == "P-256" for k in keys) else "ok"
+    if not any(k.get("curve") == "P-256" for k in keys):
+        return "ok"
+    read = tls.get("ca_keys_read") or today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    left = (datetime.strptime(P256_CA_BLOCKED, "%Y-%m-%d") - datetime.strptime(read, "%Y-%m-%d")).days
+    return "p256_blocked" if left <= 0 else "p256_soon" if left <= P256_CA_SOON_DAYS else "p256"
 
 
 # ── Chrome Root Store (3.5.90) ───────────────────────────────────────────────
@@ -5145,7 +5163,7 @@ def _check_tls_once(domain, port=443, ctx=None):
                     result["cert_names_match"] = matched
                     result["cert_san_names"]   = names
 
-                # 3.5.65: the keys of the CA certificates. Chrome blocks a
+                # 3.5.65: the keys of the CA certificates. Browsers block a
                 # chain with any P-256 CA key from March 15, 2027. The
                 # chain OpenSSL verified is the one a browser would most
                 # likely build; the chain the server sent stands in when
@@ -5153,6 +5171,7 @@ def _check_tls_once(domain, port=443, ctx=None):
                 ders = _chain_ders(ssock, verified=True) or _chain_ders(ssock, verified=False)
                 if len(ders) > 1:
                     result["ca_keys"] = _ca_keys(ders)
+                    result["ca_keys_read"] = datetime.now(timezone.utc).strftime("%Y-%m-%d")       # 4.1.32
                 # 3.5.90: the root, for the Chrome Root Store check; only
                 # from the chain OpenSSL verified, which ends at a root.
                 try:
@@ -12692,7 +12711,7 @@ def _collect_outcomes(results):
 
     outcome = us_locality_outcome(results)                       # 4.1.29
     if outcome:
-        _p("US locality domain", outcome)
+        _p("US .gov or locality domain", outcome)
 
     # 3.5.25: wildcard records (RFC 4592).
     wild = results.get("wildcard_dns") or {}

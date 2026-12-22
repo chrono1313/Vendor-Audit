@@ -281,11 +281,10 @@ class PostQuantumKeyExchange:
                                     "December 2026 it was dropped on months' notice: the NSA told U.S. "
                                     "national security systems to find and replace every elliptic curve except "
                                     "P-384 and P-521, after AI companies disclosed \"discoveries that "
-                                    "impact the security of some cryptography currently in use\"; browsers "
-                                    "set a date to stop trusting P-256 certificate authorities, citing "
-                                    "\"emerging attacks\"; and another browser maker said it is evaluating ways to move "
-                                    "away from \"weaker cryptosystems like P-256\". The weakness hasn't "
-                                    "been published, so how hard it is to exploit isn't known.",
+                                    "impact the security of some cryptography currently in use\"; and "
+                                    "every major browser set March 15, 2027 as the date it stops trusting "
+                                    "P-256 certificate authorities, one of them citing \"emerging attacks\". "
+                                    "The weakness hasn't been published, so how hard it is to exploit isn't known.",
                                 fix="Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where "
                                     "that isn't available, make P-384 the server's first choice."),
         "not_offered_x25519": Low("No post-quantum key exchange, and your server picks X25519 over P-384 "
@@ -517,10 +516,9 @@ class CertificateKeySize:
                         "In December 2026 it was dropped on months' notice: the NSA told U.S. national "
                         "security systems to find and replace every elliptic curve except P-384 and P-521, "
                         "after AI companies disclosed \"discoveries that impact the security of some "
-                        "cryptography currently in use\"; browsers set a date to stop trusting P-256 "
-                        "certificate authorities, citing \"emerging attacks\"; and another browser maker said it is "
-                        "evaluating ways to move away from \"weaker cryptosystems like P-256\". The "
-                        "weakness hasn't been published, so how hard it is to exploit isn't known.",
+                        "cryptography currently in use\"; and every major browser set March 15, 2027 as "
+                        "the date it stops trusting P-256 certificate authorities, one of them citing "
+                        "\"emerging attacks\". The weakness hasn't been published, so how hard it is to exploit isn't known.",
                     fix="Request your next certificate with a P-384 or RSA 3072-bit key. If a provider "
                         "manages your certificate, check its key setting."),
     }
@@ -546,15 +544,29 @@ class CertificateSignature:
 
 
 @check("Certificate CA key", category="TLS", topic="tls",
-       standard="Chrome Root Program, December 3, 2026", rank=45)
+       standard="Chrome Root Program, December 3, 2026; Apple Root Program Policy 2.1 §1.7.1", rank=45)
 class CertificateCaKey:
     outcomes = {
         "ok": Pass("No certificate authority in your chain uses a P-256 key"),
         # 4.1.12: Medium (was High) — the deadline is months away, and the
-        # fix is a routine certificate replacement.
+        # fix is a routine certificate replacement. 4.1.32: High in its last
+        # 30 days, Critical from the day itself (audit_checks.P256_CA_BLOCKED).
         "p256": Medium("A certificate authority in your chain uses a P-256 key — browsers stop trusting "
                        "these chains on March 15, 2027, and visitors will see a full-page warning "
                        "instead of your site"),
+        "p256_soon": High("A certificate authority in your chain uses a P-256 key — browsers stop trusting these "
+                          "chains within 30 days, on March 15, 2027, and visitors will see a full-page warning "
+                          "instead of your site"),
+        "p256_blocked": Critical("A certificate authority in your chain uses a P-256 key — browsers block your site",
+                                 what="Your certificate's chain includes a certificate authority (CA) whose key is "
+                                      "on the P-256 elliptic curve. Since March 15, 2027, browsers block every "
+                                      "certificate with one, even if it hasn't expired.",
+                                 why="Visitors see a full-page security warning instead of your site. Every major "
+                                     "browser set this date in December 2026, because of a newly reported weakness "
+                                     "in P-256.",
+                                 fix="Get a replacement certificate now, from a CA whose chain uses P-384 or RSA "
+                                     "keys. Check the new chain before you install it. If a CDN or managed hosting "
+                                     "provider issues your certificate, ask it to reissue."),
     }
     what = ("The keys of the certificate authorities (CAs) in your certificate's chain: the intermediate "
             "that signed your certificate, and the certificates above it. From March 15, 2027, browsers "
@@ -563,8 +575,9 @@ class CertificateCaKey:
            "if your certificate hasn't expired. Browsers are moving this fast because of a newly reported "
            "weakness in P-256. In December 2026 the NSA told U.S. national security systems to find and replace "
            "every elliptic curve except P-384 and P-521, after AI companies disclosed \"discoveries that "
-           "impact the security of some cryptography currently in use\". Another browser maker said it is "
-           "evaluating ways to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been published.")
+           "impact the security of some cryptography currently in use\". The weakness hasn't been published. Every "
+           "major browser has set the same date, and Windows removes trust in P-256 root certificates earlier, "
+           "on February 23, 2027.")
     fix = ("Before March 15, 2027, get a replacement certificate whose chain has no P-256 CA key, from a "
            "CA that uses P-384 or RSA. If a CDN or managed hosting provider issues your certificate, check "
            "whether it has already switched.")
