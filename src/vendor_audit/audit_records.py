@@ -27,10 +27,13 @@ meets an unexpected shape yields no evidence rather than an error.
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from . import audit_txt_report as _t
 from . import checks as _checks
+
+log = logging.getLogger(__name__)
 
 SEVERITY_ORDER = _t.SEVERITY_ORDER
 ISSUE_SEVERITIES = _t.ISSUE_SEVERITIES
@@ -696,20 +699,24 @@ def _ev_http_redirect(G):
     where = "Redirects to" if r.get("status") == "https_only" else "Final address"
     codes = r.get("redirect_codes") or []
     preloaded = r.get("status") == "http_available" and G("hsts").get("preload_status") == "preloaded"
+    from .proof import http_redirect_items
     return _kv(("Result", r.get("detail")), (where, r.get("final_url")),
                ("First redirect status", codes[0] if codes else None),     # 3.5.68
                ("Final status", r.get("status_code")),
                ("Bot check", r.get("challenge")), ("Page title", r.get("page_title")),         # 3.5.94
-               ("HSTS preload list", "yes — browsers that ship the list never ask for http://" if preloaded else None))
+               ("HSTS preload list", "yes — browsers that ship the list never ask for http://" if preloaded else None)
+               ) + http_redirect_items(r, preloaded)
 
 
 def _ev_http_redirect_other(G):
     """3.5.87: the other form of the name's plain-HTTP answer."""
+    from .proof import http_redirect_items
     r = G("http_redirect_other")
     where = "Redirects to" if r.get("status") == "https_only" else "Final address"
     return _kv(("Asked for", f'http://{r.get("host")}' if r.get("host") else None), ("Result", r.get("detail")),
                (where, r.get("final_url")), ("Final status", r.get("status_code")),
-               ("Bot check", r.get("challenge")), ("Page title", r.get("page_title")))          # 3.5.94
+               ("Bot check", r.get("challenge")), ("Page title", r.get("page_title"))           # 3.5.94
+               ) + http_redirect_items(r)
 
 
 def _ev_roa(G):
@@ -934,7 +941,8 @@ def _ev_third_party_scripts(G):
     if not p.get("parsed"):
         return [("note", "The page body is read only with the Deep option.")]
     return (_kv(("Scripts on the page", p.get("scripts_total")), ("From other sites", p.get("external_scripts")))
-            + _list("Sites the page runs scripts from", p.get("third_party_script_origins")))
+            + _list("Sites the page runs scripts from", p.get("third_party_script_origins"))
+            + _list("Loaded from other sites", p.get("external_urls")))              # 4.1.21
 
 
 def _ev_spf_ranges(G):
@@ -1469,7 +1477,16 @@ def _ev_cookie_domain(G):
 
 def _ev_spf_size(G):
     s = G("spf")
-    return _kv(("TXT answer size", f'{s["txt_size"]} octets (fits in one packet up to 512)' if s.get("txt_size") else None))
+    # 4.1.21: every TXT record received; they travel in one answer.
+    got = s.get("txt_records") or []
+    text = sum(len(r.encode("utf-8")) for r in got)
+    return (_kv(("TXT answer size", f'{s["txt_size"]} octets (fits in one packet up to 512)' if s.get("txt_size") else None),
+                ("TXT records in the answer", len(got) or None),
+                ("What the size is made of", f'{text} octets of text, and {s["txt_size"] - text} of DNS header, '
+                 "names and lengths" if got and text < (s.get("txt_size") or 0) else None))
+            + _list("Every TXT record received, with its size", [f"{len(r.encode('utf-8'))} octets: {r}" for r in got])
+            + ([("note", "DNS sends all the TXT records at a name in one answer, so each of them counts toward the size, "
+                         "not only the SPF record.")] if len(got) > 1 else []))
 
 
 def _ev_ruf(G):
@@ -1788,14 +1805,22 @@ def evidence_for(label, results):
 
     try:
         if base.startswith("EOL "):
-            return _ev_eol(base, results)
-        builder = _EVIDENCE.get(base)
-        items = builder(G) if builder else []
-        # 3.5.74: never an empty "What Vendor Audit found": when the
-        # builder has nothing for this state, show the check's raw result.
-        return items or _raw_evidence(builder, G)
+            items = _ev_eol(base, results)
+        else:
+            builder = _EVIDENCE.get(base)
+            items = builder(G) if builder else []
+            # 3.5.74: never an empty "What Vendor Audit found": when the
+            # builder has nothing for this state, show the check's raw result.
+            items = items or _raw_evidence(builder, G)
     except Exception:                                   # noqa: BLE001
-        return []
+        items = []
+    # 4.1.21: what was asked and exactly what came back.
+    try:
+        from .proof import proof_for
+        return items + proof_for(base, results, G, shown=str(items), redirect_target=redirect_target)
+    except Exception:                                   # noqa: BLE001
+        log.exception("no proof for %s", label)
+        return items
 
 
 _G_KEYS = re.compile(r'\bG\("([a-z0-9_]+)"\)')

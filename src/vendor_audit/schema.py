@@ -268,6 +268,7 @@ class HttpRedirect:
     error: str | None = None
     final_url: str | None = None
     first_hop_url: str | None = None
+    page_moves: dict | None = None
     page_title: str | None = None
     redirect_codes: list | None = None
     redirect_hops: list | None = None
@@ -285,6 +286,7 @@ class HttpRedirectOther:
     final_url: str | None = None
     first_hop_url: str | None = None
     host: str | None = None
+    page_moves: dict | None = None
     page_title: str | None = None
     redirect_codes: list | None = None
     redirect_hops: list | None = None
@@ -428,6 +430,7 @@ class PageSignals:
     error: str | None = None
     external_scripts: int | None = None
     external_styles: int | None = None
+    external_urls: list | None = None
     forms_http_action: list | None = None
     forms_https_page: bool | None = None
     forms_total: int | None = None
@@ -591,6 +594,7 @@ class Spf:
     redirect_target: str | None = None
     status: str | None = None
     syntax_errors: list | None = None
+    txt_records: list | None = None
     txt_size: int | None = None
     uses_ptr: bool | None = None
     void_lookups: int | None = None
@@ -645,13 +649,18 @@ class Tls:
     cert_remaining_seconds: int | None = None
     cert_san_names: list | None = None
     cert_sct_logs: int | None = None
+    cert_serial: str | None = None
+    cert_sha256: str | None = None
     cert_sig_alg: str | None = None
     chain_key_ids: list | None = None
     chain_root_name: str | None = None
     chain_root_sha256: str | None = None
+    chain_sent: list | None = None
     chain_sent_count: int | None = None
     chain_status: str | None = None
+    chain_verified: list | None = None
     chain_verified_count: int | None = None
+    cipher: str | None = None
     error: str | None = None
     host: str | None = None
     retried: bool | None = None
@@ -694,6 +703,19 @@ class TlsRpt:
     record: str | None = None
     record_count: int | None = None
     rua: str | None = None
+
+
+@result('transcript')
+@dataclass
+class Transcript:
+    """What the audit asked and what came back (transcript.py)."""
+    cut: bool | None = None
+    dns: list | None = None
+    domain: str | None = None
+    error: str | None = None
+    http: list | None = None
+    site: str | None = None
+    tls: list | None = None
 
 
 @result('unregistered_domains')

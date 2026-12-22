@@ -239,6 +239,7 @@ def test_dhe():
     with tempfile.TemporaryDirectory() as tmp:
         with _dhe_server(tmp, 1024) as port:
             r = tls_hello.dhe_probe("127.0.0.1", port=port, timeout=3)
+        check(r.pop("reply").startswith("ServerHello: TLSv1.2, TLS_DHE_RSA"), "the server's answer")      # 4.1.21
         check(r == {"result": "accepted", "bits": 1024, "suite": "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256"}, f"{r}")
         with _dhe_server(tmp, 2048) as port:
             r = tls_hello.dhe_probe("127.0.0.1", port=port, timeout=3)

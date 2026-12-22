@@ -44,6 +44,10 @@ SUITE_NAMES = {
     0x002F: "TLS_RSA_WITH_AES_128_CBC_SHA", 0x0035: "TLS_RSA_WITH_AES_256_CBC_SHA",
     0x0067: "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256", 0x006B: "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
     0x0033: "TLS_DHE_RSA_WITH_AES_128_CBC_SHA", 0x0039: "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    # 4.1.21: for the server's answers in the transcript.
+    0xC02B: "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", 0xC02F: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    0xC02C: "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", 0xC030: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    0xCCA9: "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", 0xCCA8: "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
     0x1301: "TLS_AES_128_GCM_SHA256", 0x1302: "TLS_AES_256_GCM_SHA384",
     0x1303: "TLS_CHACHA20_POLY1305_SHA256",
 }
@@ -235,6 +239,38 @@ def _exchange(host, port, hello, timeout, prelude=None, reader=None):
             pass
 
 
+# 4.1.21: RFC 8446 §6 and RFC 5246 §7.2, the alerts servers refuse a hello with.
+ALERT_NAMES = {0: "close_notify", 10: "unexpected_message", 20: "bad_record_mac", 40: "handshake_failure",
+               42: "bad_certificate", 47: "illegal_parameter", 50: "decode_error", 70: "protocol_version",
+               71: "insufficient_security", 80: "internal_error", 86: "inappropriate_fallback",
+               109: "missing_extension", 112: "unrecognized_name"}
+
+
+def _reply_words(got):
+    """4.1.21: how the server answered a probe, for the report."""
+    if got[0] == "refused":
+        return "connection closed by the server"
+    if got[0] == "unreachable":
+        return "no usable answer"
+    alert = got[2][1] if got[1] == "messages" and got[2][0] == "alert" else got[2] if got[1] == "alert" else None
+    if alert is not None:
+        return f"alert {alert}" + (f" ({ALERT_NAMES[alert]})" if alert in ALERT_NAMES else "")
+    try:
+        body = next(b for t, b in (got[2] if got[1] == "messages" else [got[2:4]]) if t == 2)
+        sh = parse_server_hello(body)
+    except (StopIteration, IndexError, ValueError, TypeError):
+        return "an answer that isn't a ServerHello"
+    out = (("HelloRetryRequest" if sh["hrr"] else "ServerHello")
+           + f': {_VERSION_NAMES.get(sh["version"], hex(sh["version"]))}, '
+           + SUITE_NAMES.get(sh["cipher"], f"0x{sh['cipher']:04X}"))
+    if sh["hrr"]:
+        group = int.from_bytes((sh["extensions"].get(0x0033) or b"")[:2], "big")
+        name = {**PQ_GROUPS, **CLASSIC_NAMES}.get(group)
+        return out + (f", key exchange {name}" if name else "")
+    sent = [n for n, x in (("renegotiation_info", 0xFF01), ("extended_master_secret", 0x0017)) if x in sh["extensions"]]
+    return out + (f', with {" and ".join(sent)}' if sent else "")
+
+
 _VERSION_NAMES = {0x0300: "SSLv3", 0x0301: "TLSv1.0", 0x0302: "TLSv1.1", 0x0303: "TLSv1.2", 0x0304: "TLSv1.3"}
 
 
@@ -244,7 +280,7 @@ def cipher_probe(host, suites, port=443, timeout=1.5, prelude=None):
     {"result": "accepted" | "refused" | "unreachable", "suite": name or None,
      "version": "TLSv1.2" or None}"""
     got = _exchange(host, port, client_hello(host, suites), timeout, prelude=prelude)
-    out = {"result": "unreachable", "suite": None, "version": None}
+    out = {"result": "unreachable", "suite": None, "version": None, "reply": _reply_words(got)}
     if got[0] in ("refused", "unreachable"):
         out["result"] = got[0]
     elif got[1] == "alert":
@@ -269,7 +305,7 @@ def pq_probe(host, port=443, timeout=1.5):
 
     {"result": "offered" | "not_offered" | "unreachable", "group": name or None}"""
     got = _exchange(host, port, client_hello(host, TLS13_SUITES, tls13=True, groups=list(PQ_GROUPS)), timeout)
-    out = {"result": "unreachable", "group": None}
+    out = {"result": "unreachable", "group": None, "reply": _reply_words(got)}
     if got[0] == "refused" or (got[0] == "reply" and got[1] == "alert"):
         out["result"] = "not_offered"
     elif got[0] == "reply" and got[2] == 2:
@@ -299,7 +335,7 @@ def classic_probe(host, port=443, timeout=1.5):
 
     {"result": "chosen" | "refused" | "unreachable", "group": name or None}"""
     got = _exchange(host, port, client_hello(host, TLS13_SUITES, tls13=True, groups=CLASSIC_ORDER), timeout)
-    out = {"result": "unreachable", "group": None}
+    out = {"result": "unreachable", "group": None, "reply": _reply_words(got)}
     if got[0] == "refused" or (got[0] == "reply" and got[1] == "alert"):
         out["result"] = "refused"
     elif got[0] == "reply" and got[2] == 2:
@@ -329,7 +365,7 @@ def reneg_probe(host, port=443, timeout=1.5):
     whether it also confirms the extended master secret, which our hello
     offers and RFC 7627 §5.2 has a server that supports it answer."""
     got = _exchange(host, port, client_hello(host, TLS12_AEAD_SUITES), timeout)
-    out = {"result": "unreachable"}
+    out = {"result": "unreachable", "reply": _reply_words(got)}
     if got[0] in ("refused", "unreachable"):
         out["result"] = got[0]
     elif got[1] == "alert":
@@ -362,7 +398,7 @@ def dhe_probe(host, port=443, timeout=1.5):
     {"result": "accepted" | "refused" | "unreachable", "bits": int or None,
      "suite": name or None}"""
     got = _exchange(host, port, client_hello(host, DHE_SUITES), timeout, reader=read_messages)
-    out = {"result": "unreachable", "bits": None, "suite": None}
+    out = {"result": "unreachable", "bits": None, "suite": None, "reply": _reply_words(got)}
     if got[0] in ("refused", "unreachable"):
         out["result"] = got[0]
         return out
@@ -404,7 +440,7 @@ def sha1_sig_probe(host, port=443, timeout=1.5):
     stronger hash."""
     got = _exchange(host, port, client_hello(host, ECDHE_SUITES, sig_algs=WEAK_SIG_ALGS), timeout,
                     reader=read_messages)
-    out = {"result": "unreachable", "alg": None}
+    out = {"result": "unreachable", "alg": None, "reply": _reply_words(got)}
     if got[0] in ("refused", "unreachable"):
         out["result"] = got[0]
         return out

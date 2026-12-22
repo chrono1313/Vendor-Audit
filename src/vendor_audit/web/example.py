@@ -70,6 +70,10 @@ _MX = {"mx1.mailhost.example": ("198.51.100.25", "2001:db8:25::1"),
 _NS = ["ns1.dnshost.example", "ns2.dnshost.example", "ns3.dnshost.example"]
 
 
+_TXT = ["v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
+        "google-site-verification=3fQ9example7Zk2Lw8", "MS=ms48210357"]
+
+
 def _day(dt):
     return dt.strftime("%Y-%m-%d")
 
@@ -92,7 +96,7 @@ def results(now: datetime | None = None) -> dict:
         "public_key_pins": None, "expect_ct": None,
         "cache_control": "no-store, no-cache, must-revalidate", "expires": "Thu, 19 Nov 1981 08:52:00 GMT",
         # 3.5.60
-        "status_code": 200, "content_type": "text/html; charset=UTF-8", "content_encoding": None, "body_bytes": 61234,
+        "status_code": 200, "final_url": f"https://{DOMAIN}/", "content_type": "text/html; charset=UTF-8", "content_encoding": None, "body_bytes": 61234,
         # 3.5.62
         "debug_headers": {}, "obsolete_csp_headers": {}, "integrity_policy": None, "charset": "utf-8", "charset_source": "Content-Type header",
     }
@@ -111,6 +115,12 @@ def results(now: datetime | None = None) -> dict:
         "cert_san_names": [d, f"www.{d}"],
         "chain_root_sha256": "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6",
         "chain_root_name": "ISRG Root X1", "chain_key_ids": [],
+        # 4.1.21
+        "cipher": "TLS_AES_128_GCM_SHA256", "cert_serial": "04A1B2C3D4E5F60718293A4B5C6D7E8F9012",
+        "cert_sha256": "5E1D9C0B7A3F4826" * 4,
+        "chain_sent": [f"{d}, issued by R12", "R12, issued by ISRG Root X1"], "chain_sent_count": 2,
+        "chain_verified": [f"{d}, issued by R12", "R12, issued by ISRG Root X1", "ISRG Root X1, issued by ISRG Root X1"],
+        "chain_verified_count": 3,
         "cert_earliest_sct": issued.strftime("%Y-%m-%dT%H:%M:%SZ"), "cert_sct_logs": 2,
     }
     # 3.5.74: the fields the real check returns, so the card shows them.
@@ -122,7 +132,9 @@ def results(now: datetime | None = None) -> dict:
         "spf": {"status": "softfail",
                 "record": "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
                 "lookup_count": 6, "record_count": 1, "void_lookups": 0, "uses_ptr": False,
-                "missing_includes": [], "txt_size": 236, "syntax_errors": []},
+                "missing_includes": [], "syntax_errors": [],
+                # 4.1.21: every TXT record at the name, and the size of the answer they make.
+                "txt_records": _TXT, "txt_size": ac.txt_answer_size(d, _TXT)},
         "dmarc": {"present": True, "policy": "quarantine", "pct": None, "sp": "none", "ruf": [],
                   "rua": [f"mailto:dmarc@{d}"], "record_count": 1, "inherited_from": None,
                   "bad_tags": [], "rua_valid": True,
@@ -151,7 +163,12 @@ def results(now: datetime | None = None) -> dict:
                 "cert_verified": True, "cert_verify_reason": None, "cert_remaining_pct": 45.6,
                 "auth_before_tls": [],
                 # 3.5.90
-                "banner": f"220 {h} ESMTP Postfix", "cert_key_type": "RSA", "cert_key_bits": 2048,
+                "banner": f"220 {h} ESMTP Postfix",
+                # 4.1.21
+                "session": [f"server: 220 {h} ESMTP Postfix", "audit: EHLO",
+                            f"server: 250 {h} | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME", "audit: STARTTLS",
+                            "TLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"],
+                "cert_key_type": "RSA", "cert_key_bits": 2048,
                 "cert_sig_alg": "sha256WithRSAEncryption"}
             for h in _MX}},
         "mx_weak_tls": {"results": {h: {"legacy": "refused", "legacy_version": None, "obsolete": "refused",
@@ -245,6 +262,8 @@ def results(now: datetime | None = None) -> dict:
                          "sri_missing": ["https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
                                          "https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"],
                          "third_party_script_origins": ["cdn.jsdelivr.net", "www.googletagmanager.com"],
+                         "external_urls": ["https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
+                                           "https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"],      # 4.1.21
                          # 3.5.35
                          "forms_total": 1, "forms_https_page": True, "forms_http_action": [],
                          "a11y": {"html_lang_set": True, "html_lang": "en", "images_total": 12,
@@ -273,7 +292,93 @@ def results(now: datetime | None = None) -> dict:
             '<script src="/wp-includes/js/jquery/jquery-3.7.1.min.js"></script>'),
         "_scan": {"deep": True, "version": ac.__version__},
     }
+    r["transcript"] = _transcript(r, now)
     return r
+
+
+def _transcript(r, now):
+    """4.1.21: what the audit asked and what came back, telling the same story
+    as the results `r`."""
+    d, www = DOMAIN, f"www.{DOMAIN}"
+    date = now.strftime("%a, %d %b %Y %H:%M:%S GMT")
+    nx = {"error": "NXDOMAIN"}
+
+    def q(name, rtype, *answers, **more):
+        return {"name": name, "type": rtype, "answers": list(answers), **more}
+
+    soa = r["ns_soa"]["soa"]
+    soa_text = (f'{soa["primary"]}. {soa["admin"]}. {soa["serial"]} {soa["refresh"]} {soa["retry"]} '
+                f'{soa["expire"]} {soa["minimum"]}')
+    v4, v6 = r["ip_routing"]["v4"]["address"], r["ip_routing"]["v6"]["address"]
+    dns = [q(d, "TXT", *r["spf"]["txt_records"]),
+           q("_spf.mailhost.example", "TXT", "v=spf1 ip4:198.51.100.0/24 ~all"),
+           q("send.newsletter.example", "TXT", "v=spf1 ip4:203.0.113.64/28 ~all"),
+           q(f"_dmarc.{d}", "TXT", r["dmarc"]["record"]), q(d, "MX", *(f"10 {h}." for h in _MX)),
+           q(f"_mta-sts.{d}", "TXT", **nx), q(f"_smtp._tls.{d}", "TXT", **nx), q(f"default._bimi.{d}", "TXT", **nx),
+           q(f"selector1._domainkey.{d}", "TXT", "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAexample"),
+           q(f"_submissions._tcp.{d}", "SRV", "0 1 465 smtp.mailhost.example."),
+           q(f"_imaps._tcp.{d}", "SRV", "0 1 993 imap.mailhost.example."),
+           q(d, "CAA", *r["caa"]["records"]), q(d, "NS", *(f"{h}." for h in _NS)), q(d, "SOA", soa_text),
+           q(d, "A", v4), q(d, "AAAA", v6), q(www, "A", v4), q(www, "AAAA", v6), q(d, "HTTPS"),
+           q(d, "CNAME"), q(www, "CNAME"), q(d, "DNSKEY"), q(d, "DS"),
+           q("example", "DNSKEY, DNSSEC asked for", "status: NOERROR; flags: qr rd ra ad; EDNS version 0",
+             "example DNSKEY 257 3 13 mdsswUyr3DPW132mOi8V9xESWE8jTo0dxCjjnopKl+GqJxpVXckHAeF+KkxLbxILfDLUT0rAK9iUzy1L53eKGQ=="),
+           q(d, "A, DNSSEC asked for", "status: NOERROR; flags: qr rd ra; EDNS version 0", f"{d} A {v4}"),
+           q(r["wildcard_dns"]["name"], "A", **nx), q(r["wildcard_dns"]["name"], "AAAA", **nx)]
+    dns += [q(n, "NS", *a) for n, a in (("mailhost.example", _NS[:2]), ("dnshost.example", _NS[:2]))]
+    for h, (a4, a6) in _MX.items():
+        dns += [q(h, "A", a4), q(h, "AAAA", a6), q(f"_25._tcp.{h}", "TLSA", **nx),
+                q(".".join(reversed(a4.split("."))) + ".in-addr.arpa", "PTR", f"{h}.")]
+    ns_lines = [f"{d} NS {h}." for h in _NS]
+    dns.append(q(d, "NS", "status: NOERROR; flags: qr; no EDNS", *(f"authority: {x}" for x in ns_lines),
+                 server="a.nic.example (192.0.2.53)"))
+    for i, h in enumerate(_NS):
+        server = f"{h} (203.0.113.{i + 1})"
+        ok = "status: NOERROR; flags: qr aa; "
+        dns += [q(h, "AAAA", f"2001:db8:53::{i + 1}"), q(h, "CNAME"),
+                q(d, "NS", ok + "no EDNS", *ns_lines, server=server),
+                q(d, "SOA, DNSSEC asked for", ok + "EDNS version 0", f"{d} SOA {soa_text}", server=server),
+                q(d, "SOA, over TCP", ok + "no EDNS", f"{d} SOA {soa_text}", server=server),
+                q(d, "SOA, EDNS version 0", ok + "EDNS version 0", f"{d} SOA {soa_text}", server=server),
+                q(d, "SOA, EDNS version 1", "status: BADVERS; flags: qr; EDNS version 0", server=server),
+                q("cloudflare.com", "A, recursion asked for", "status: REFUSED; flags: qr rd; no EDNS", server=server)]
+
+    def get(url, status, *headers, body=None, **more):
+        e = {"url": url, "method": "GET", "status": status, "version": "HTTP/2" if url.startswith("https:") else "HTTP/1.1",
+             "headers": [["date", date], ["server", "Apache"], *(list(h) for h in headers)], **more}
+        return {**e, "body": body} if body else e
+
+    sh, html = r["server_header"], ("content-type", "text/html; charset=UTF-8")
+    not_found = "<!doctype html><html><head><title>Page not found</title></head>…"
+    home = [("x-powered-by", sh["x_powered_by"]), ("x-content-type-options", "nosniff"),
+            ("x-frame-options", "SAMEORIGIN"), ("strict-transport-security", r["hsts"]["header"]),
+            ("cache-control", sh["cache_control"]), ("expires", sh["expires"]),
+            ("set-cookie", "PHPSESSID=(value left out); path=/; secure; HttpOnly"),
+            ("set-cookie", "__Host-csrf=(value left out); path=/; secure; HttpOnly; SameSite=Lax"), html]
+    http = [get(f"https://{d}", 200, *home),
+            get(f"http://{d}", 302, ("location", f"https://{d}/"), ("content-length", "0")),
+            get(f"http://{www}", 301, ("location", f"https://{www}/"), ("content-length", "0")),
+            get(f"https://{www}", 301, ("location", f"https://{d}/"), ("strict-transport-security", r["hsts"]["header"])),
+            get(f"https://{d}/", 200, html, sent={"Origin": f"https://{d}"}),
+            get(r["security_txt"]["found_at"], 200, ("content-type", "text/plain"),
+                body="\n".join([f'Contact: {r["security_txt"]["contact"][0]}', f'Expires: {r["security_txt"]["expires"]}',
+                                f'Canonical: {r["security_txt"]["canonical"][0]}'])),
+            get(r["error_page"]["probe_url"], 404, html, body=not_found),
+            get(r["change_password"]["url"], 404, html, body=not_found),
+            get(f"https://{d}/.well-known/vendor-audit-no-such-resource-3f9c2a71", 404, html, body=not_found),
+            get(f"https://{d}/.well-known/gpc.json", 404, html, body=not_found)]
+    from ..audit_checks import TLS_OFFERS
+    refused = "alert 40 (handshake_failure)"
+    replies = {"tls1_0": "alert protocol version", "tls1_1": "alert protocol version", "static_rsa": refused,
+               "null_cipher": refused, "rc4": refused, "des3": refused, "dhe": refused, "sha1_sig": refused, "pq": refused,
+               "cbc": "ServerHello: TLSv1.2, " + r["tls_legacy"]["cbc_suite"],
+               "classic": "HelloRetryRequest: TLSv1.3, TLS_AES_128_GCM_SHA256, key exchange X25519",
+               "reneg": "ServerHello: TLSv1.2, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, "
+                        "with renegotiation_info and extended_master_secret"}
+    tls = [{"host": f"{d}:443", "offered": TLS_OFFERS[k], "reply": v} for k, v in replies.items()]
+    tls += [{"host": f"{h}:25", "offered": o, "reply": "handshake refused"} for h in _MX
+            for o in ("TLS 1.0 and 1.1 only, after STARTTLS", "only RC4 and 3DES cipher suites, after STARTTLS")]
+    return {"domain": d, "site": d, "dns": dns, "http": http, "tls": tls}
 
 
 def envelope(now: datetime | None = None) -> dict:

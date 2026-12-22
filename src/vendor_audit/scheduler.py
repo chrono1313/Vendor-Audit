@@ -29,6 +29,7 @@ from typing import Any, Callable
 from . import audit as _a
 from . import audit_checks
 from . import schema
+from . import transcript
 
 log = logging.getLogger("vendor_audit.audit")
 
@@ -259,6 +260,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
     check_timings: dict = {}
     scan_t0 = time.monotonic()
     audit_checks.clear_slow_site()
+    transcript.start()                  # 4.1.21
 
     # A domain with no address of its own, but a www form that has one: the
     # website checks go to the www form (the email checks stay on the domain).
@@ -474,6 +476,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
 
     results = au.results
     results["connection_reliability"] = audit_checks.connection_reliability(audit_checks.take_site_requests(watched))
+    results["transcript"] = transcript.take(domain, audit_domain, results)
     scan_elapsed = round(time.monotonic() - scan_t0, 3)
     results["_scan"] = {
         "elapsed_s": scan_elapsed, "check_timings": check_timings, "deep": deep, "version": _a.__version__,

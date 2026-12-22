@@ -18,7 +18,10 @@ working session needs.
    …), in the shape `schema.py` declares for that key. Keys that start
    with `_` are internal (`_scan`, `_audit_domain`, `_deep_mode`,
    `_partial`, `_no_web_note`). `tls_hello.py` builds the TLS hellos that
-   Python's `ssl` module can't send. `page_tags.py` (4.1.17) reads tags from
+   Python's `ssl` module can't send. `transcript.py` (4.1.21) notes every
+   question the audit asks (DNS, web, TLS) and the answer, as it happens;
+   `proof.py` picks the ones behind each check for the results page and lists
+   them all in the text report. `page_tags.py` (4.1.17) reads tags from
    a page in one pass; see its docstring before writing a search that runs
    over a page, and add the search to `tests/test_4_1_17.py`.
 3. **Rating.** `audit_checks.assess_results(results)` turns the results

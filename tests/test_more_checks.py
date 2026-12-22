@@ -115,6 +115,7 @@ def test_client_hello_shape():
 def test_probe_replies():
     port, got = fake_server(lambda hello: _server_hello(0x000A))
     r = th.cipher_probe("127.0.0.1", th.DES3_SUITES, port)
+    check(r.pop("reply") == "ServerHello: TLSv1.2, TLS_RSA_WITH_3DES_EDE_CBC_SHA", "the server's answer")      # 4.1.21
     check(r == {"result": "accepted", "suite": "TLS_RSA_WITH_3DES_EDE_CBC_SHA", "version": "TLSv1.2"},
           f"a ServerHello choosing 3DES is accepted: {r}")
     check(_offered_suites(got.get("hello", b"\x00" * 64)) == th.DES3_SUITES, "the server saw only 3DES suites")
@@ -144,7 +145,9 @@ def test_probe_replies():
           "a ServerHello split across records")
 
     port, _ = fake_server(_hrr(0x11EC))
-    check(th.pq_probe("127.0.0.1", port) == {"result": "offered", "group": "X25519MLKEM768"},
+    check(th.pq_probe("127.0.0.1", port) == {
+        "result": "offered", "group": "X25519MLKEM768",
+        "reply": "HelloRetryRequest: TLSv1.3, TLS_AES_128_GCM_SHA256, key exchange X25519MLKEM768"},
           "a HelloRetryRequest for X25519MLKEM768 is offered")
     port, _ = fake_server(_hrr(0x001D))
     check(th.pq_probe("127.0.0.1", port)["result"] == "not_offered", "a retry for x25519 is not PQ")

@@ -66,6 +66,7 @@ import dns.resolver
 import dns.message
 import dns.query
 import dns.rdatatype
+import dns.rdataclass
 import dns.flags
 import dns.rcode
 import dns.exception
@@ -75,7 +76,7 @@ import dns.name
 import httpx
 import tldextract as _tldextract
 
-from . import checks as _checks, netguard, page_tags, tls_hello
+from . import checks as _checks, netguard, page_tags, tls_hello, transcript
 
 # ── tldextract: bundled PSL only, no network and no cache writes ──────────────
 # suffix_list_urls=() prevents tldextract from fetching the PSL over HTTP.
@@ -443,9 +444,11 @@ class _CountingTransport(httpx.HTTPTransport):
     """An HTTPTransport that notes each HTTPS request to a watched host."""
 
     def handle_request(self, request):
+        log = transcript.current()
         try:
             resp = super().handle_request(request)
         except Exception as e:
+            transcript.note_http(log, request, error=e)
             if request.url.scheme == "https":
                 why = _dropped_why(e)
                 if why:
@@ -453,6 +456,7 @@ class _CountingTransport(httpx.HTTPTransport):
             raise
         if request.url.scheme == "https":
             _note_request(request.url.host, f"https://{request.url.host}{request.url.path}", None)
+        transcript.note_http(log, request, resp)
         return resp
 
 
@@ -606,6 +610,7 @@ def _read_capped(resp, max_bytes, budget_s=_FETCH_BODY_BUDGET_S):
         if time.monotonic() > deadline:
             truncated = True
             break
+    transcript.note_body(resp, b"".join(chunks))
     return b"".join(chunks), truncated
 
 
@@ -725,6 +730,7 @@ def resolve(name, rtype, lifetime=None, canonical=None):
     """
     # 3.5.80: names outside the audited domain (providers' SPF includes, mail
     # and nameserver hosts) come from the shared cache while their TTL lasts.
+    log = transcript.current()
     cache_key = None
     if _ripe_db_path and outside_audit(name):
         cache_key = f"dns|{str(name).lower().rstrip('.')}|{rtype}"
@@ -734,6 +740,7 @@ def resolve(name, rtype, lifetime=None, canonical=None):
             if canonical is not None:
                 canonical.append(value["canonical"])
             _note_cache_use("dns", fetched_at)
+            transcript.note_dns(log, name, rtype, value["records"], alias=value["canonical"], cached_at=fetched_at)
             return list(value["records"])
     resolver = _get_resolver()
     saved_lifetime = resolver.lifetime
@@ -754,14 +761,19 @@ def resolve(name, rtype, lifetime=None, canonical=None):
             ttls = [rrset.ttl for rrset in (answers.response.answer if answers.response else [])]
             if ttls and min(ttls) >= _SHARED_MIN_TTL:
                 shared_put(cache_key, {"records": result, "canonical": canon}, min(ttls))
+        transcript.note_dns(log, name, rtype, result, alias=canon)
         return result
     except dns.resolver.NXDOMAIN:
+        transcript.note_dns(log, name, rtype, error="NXDOMAIN")
         return []
     except dns.resolver.NoNameservers:
+        transcript.note_dns(log, name, rtype, error="the nameservers didn't give a usable answer (SERVFAIL)")
         return ["ERROR:no_nameservers"]
     except dns.resolver.Timeout:
+        transcript.note_dns(log, name, rtype, error="no answer in time")
         return ["ERROR:timeout"]
     except Exception as e:
+        transcript.note_dns(log, name, rtype, error=str(e))
         return [f"ERROR:{e}"]
     finally:
         # Restore the resolver's default lifetime so unrelated callers
@@ -832,6 +844,7 @@ def udp_query(qname, rtype, nameserver, timeout=None):
     """
     if timeout is None:
         timeout = _http_timeout
+    log = transcript.current()
     try:
         q = dns.message.make_query(qname, rtype, want_dnssec=True)
         q.flags |= dns.flags.AD
@@ -843,9 +856,34 @@ def udp_query(qname, rtype, nameserver, timeout=None):
         # empty and the caller wrongly concludes the zone is unsigned (e.g.
         # reporting .org, signed since 2009, as unsigned).
         resp, _used_tcp = dns.query.udp_with_fallback(q, nameserver, timeout=timeout)
+        _note_message(log, q, resp, note="DNSSEC asked for")
         return resp
-    except (dns.exception.DNSException, OSError):
+    except (dns.exception.DNSException, OSError) as e:
+        _note_message(log, q, None, error=e, note="DNSSEC asked for")
         return None
+
+
+def _note_message(log, query, resp, server=None, error=None, note=None):
+    """4.1.21: one DNS message and its answer, for the transcript: the status
+    and flags as dig prints them, then the records."""
+    try:
+        q = query.question[0]
+        rtype = dns.rdatatype.to_text(q.rdtype) + (" (CHAOS)" if q.rdclass == dns.rdataclass.CH else "")
+        if resp is None:
+            why = "no answer in time" if isinstance(error, dns.exception.Timeout) else str(error) or type(error).__name__
+            transcript.note_dns(log, q.name.to_text(), rtype + (f", {note}" if note else ""), error=why, server=server)
+            return
+        lines = [f"status: {dns.rcode.to_text(resp.rcode())}; flags: {dns.flags.to_text(resp.flags).lower()}"
+                 + (f"; EDNS version {resp.edns}" if resp.edns >= 0 else "; no EDNS")]
+        for section, word in ((resp.answer, ""), (resp.authority, "authority: ")):
+            for rrset in section:
+                if word and rrset.rdtype != dns.rdatatype.NS:
+                    continue
+                lines += [f"{word}{rrset.name.to_text().rstrip('.')} {dns.rdatatype.to_text(rrset.rdtype)} {rd.to_text()}"
+                          for rd in rrset]
+        transcript.note_dns(log, q.name.to_text(), rtype + (f", {note}" if note else ""), lines, server=server)
+    except Exception:                   # noqa: BLE001 — a note is a bonus, never the check's problem
+        pass
 
 
 def _dnssec_validated(name, rtype):
@@ -1233,6 +1271,7 @@ def check_spf(domain):
     out = _check_spf_records(domain, records)
     if records and not resolve_error(records):
         out["txt_size"] = txt_answer_size(domain, records)
+        out["txt_records"] = [r[:2000] for r in records[:50]]      # 4.1.21: what the size is made of
     if out.get("record"):
         out["syntax_errors"] = spf_syntax_errors(out["record"])    # 3.5.62
     return out
@@ -1886,6 +1925,7 @@ def check_mta_sts_policy(domain):
     url = f"https://{host}/.well-known/mta-sts.txt"
     if _has_a_or_aaaa(host) is False:
         return {"fetched": False, "failure": "no_host", "error": f"{host} has no A/AAAA record"}
+    log = transcript.current()
     try:
         # RFC 8461 §3.3: no redirects, and the certificate must validate —
         # so this one fetch uses a verifying client, unlike the shared one.
@@ -1893,7 +1933,10 @@ def check_mta_sts_policy(domain):
                           headers={"User-Agent": USER_AGENT},
                           timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout)) as client:
             resp = _request_capped(client, "GET", url)
+        transcript.note_http(log, httpx.Request("GET", url), resp)          # 4.1.21
+        transcript.note_body(resp, resp.content)
     except Exception as e:
+        transcript.note_http(log, httpx.Request("GET", url), error=e)
         msg = str(e) or e.__class__.__name__
         low = msg.lower()
         if "certificate" in low or "ssl" in low or "tls" in low or "hostname mismatch" in low:
@@ -2542,6 +2585,18 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     unprobed:    list[tuple[str, str]]     = []
     results_lock = threading.Lock()
 
+    log = transcript.current()
+
+    def _ask(ns_host, ns_ip, send, query, wait, note=None):
+        """Send one query straight to a nameserver, noted in the transcript."""
+        try:
+            resp = send(query, ns_ip, timeout=wait)
+        except Exception as e:
+            _note_message(log, query, None, server=f"{ns_host} ({ns_ip})", error=e, note=note)
+            raise
+        _note_message(log, query, resp, server=f"{ns_host} ({ns_ip})", note=note)
+        return resp
+
     def _probe_one(ns_host):
         # Step 1: resolve NS hostname to an IP we can query. 3.5.25: A and
         # AAAA at the same time.
@@ -2585,7 +2640,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             q1 = dns.message.make_query(domain, "NS")
             q1.flags &= ~dns.flags.RD  # clear RD — authoritative answer wanted
             t_q1 = time.monotonic()
-            r1 = dns.query.udp(q1, ns_ip, timeout=timeout)
+            r1 = _ask(ns_host, ns_ip, dns.query.udp, q1, timeout)
             rtt = time.monotonic() - t_q1
             aa_set = bool(r1.flags & dns.flags.AA)
             if not aa_set:
@@ -2623,7 +2678,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             try:
                 qs = dns.message.make_query(domain, "SOA", want_dnssec=True)
                 qs.flags &= ~dns.flags.RD
-                rs = dns.query.udp(qs, ns_ip, timeout=quick)
+                rs = _ask(ns_host, ns_ip, dns.query.udp, qs, quick, "DNSSEC asked for")
                 if rs.flags & dns.flags.AA:
                     for rrset in rs.answer:
                         if rrset.rdtype == dns.rdatatype.SOA:
@@ -2645,7 +2700,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             try:
                 qt = dns.message.make_query(domain, "SOA")
                 qt.flags &= ~dns.flags.RD
-                rt = dns.query.tcp(qt, ns_ip, timeout=min(timeout, max(1.5, 8 * rtt)))
+                rt = _ask(ns_host, ns_ip, dns.query.tcp, qt, min(timeout, max(1.5, 8 * rtt)), "over TCP")
                 ok = rt.rcode() == dns.rcode.NOERROR
             except (dns.exception.DNSException, OSError, EOFError):
                 # 3.5.95: dnspython raises EOFError when the server closes
@@ -2666,7 +2721,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 q = dns.message.make_query(domain, "SOA")
                 q.use_edns(version, payload=1232)
                 q.flags &= ~dns.flags.RD
-                return dns.query.udp(q, ns_ip, timeout=wait)
+                return _ask(ns_host, ns_ip, dns.query.udp, q, wait, f"EDNS version {version}")
             r0 = None
             for wait in (quick, min(timeout, 2 * quick)):
                 try:
@@ -2703,7 +2758,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             try:
                 q2 = dns.message.make_query(RECURSION_PROBE_ZONE, "A")
                 q2.flags |= dns.flags.RD
-                r2 = dns.query.udp(q2, ns_ip, timeout=recursion_wait)
+                r2 = _ask(ns_host, ns_ip, dns.query.udp, q2, recursion_wait, "recursion asked for")
                 ra_set     = bool(r2.flags & dns.flags.RA)
                 aa_set     = bool(r2.flags & dns.flags.AA)
                 has_answer = len(r2.answer) > 0
@@ -2732,7 +2787,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             try:
                 q3 = dns.message.make_query("version.bind", "TXT", "CH")
                 q3.flags &= ~dns.flags.RD
-                r3 = dns.query.udp(q3, ns_ip, timeout=quick)
+                r3 = _ask(ns_host, ns_ip, dns.query.udp, q3, quick)
                 for rrset in r3.answer:
                     for rd in rrset:
                         text = b"".join(getattr(rd, "strings", ())).decode("ascii", "replace")[:120]
@@ -2866,6 +2921,7 @@ def _parent_delegation(domain, timeout=2.5):
                 r = dns.query.udp(q, addrs[0], timeout=min(timeout, 2.0))
             except (dns.exception.DNSException, OSError):
                 continue
+            _note_message(transcript.current(), q, r, server=f"{server} ({addrs[0]})")
             want = dns.name.from_text(domain)
             names = sorted({rd.target.to_text().rstrip(".").lower()
                             for rrset in list(r.authority) + list(r.answer)
@@ -3805,15 +3861,17 @@ def _cname_chain(name, max_hops=8):
     chain ended: "ok" (the last name exists), "nxdomain" (it doesn't),
     "none" (name has no CNAME and exists), "absent" (name itself doesn't
     exist) or "error"."""
-    res = _get_resolver()
+    res, log = _get_resolver(), transcript.current()
     chain, cur = [], name
     for _ in range(max_hops):
         try:
             ans = res.resolve(cur, "CNAME", raise_on_no_answer=False)
         except dns.resolver.NXDOMAIN:
+            transcript.note_dns(log, cur, "CNAME", error="NXDOMAIN")
             return chain, ("nxdomain" if chain else "absent")
         except Exception:               # noqa: BLE001 — timeouts, SERVFAIL
             return chain, "error"
+        transcript.note_answer(log, cur, "CNAME", ans)
         if ans.rrset:
             cur = ans.rrset[0].target.to_text().rstrip(".").lower()
             chain.append(cur)
@@ -3824,6 +3882,7 @@ def _cname_chain(name, max_hops=8):
     try:
         res.resolve(cur, "A", raise_on_no_answer=False)
     except dns.resolver.NXDOMAIN:
+        transcript.note_dns(log, cur, "A", error="NXDOMAIN")
         return chain, "nxdomain"
     except Exception:                   # noqa: BLE001
         return chain, "error"
@@ -4217,8 +4276,26 @@ def _cert_key_info(der):
         bits = 256
     elif kind == "Ed448":
         bits = 456
+    # 4.1.21: what identifies this certificate, to compare with a browser's.
+    import hashlib
+    serial = _der_children(der, tbs[1], tbs[2])
+    serial = serial[1] if serial and serial[0][0] == 0xA0 else serial[0]
     return {"cert_key_type": kind, "cert_key_bits": bits, "cert_key_curve": curve,
-            "cert_sig_alg": _OID_NAMES.get(sig, sig)}
+            "cert_sig_alg": _OID_NAMES.get(sig, sig),
+            "cert_serial": der[serial[1]:serial[2]].hex().upper(),
+            "cert_sha256": hashlib.sha256(der).hexdigest().upper()}
+
+
+def _chain_names(ders):
+    """4.1.21: "subject, issued by issuer" for each certificate of a chain."""
+    out = []
+    for der in ders:
+        try:
+            d = _cert_details(der)
+            out.append(f'{d["subject_cn"] or "(no name)"}, issued by {d["issuer_cn"] or "(no name)"}')
+        except Exception:               # noqa: BLE001 — an odd certificate is still counted
+            out.append("(could not be read)")
+    return out
 
 
 def _cert_subject_name(der):
@@ -4554,27 +4631,55 @@ def _probe_context(min_v, max_v, ciphers):
         return None
 
 
-def _tls_probe(domain, port, ctx, timeout=_LEGACY_PROBE_TIMEOUT):
+# 4.1.21: what each probe offers the server, for the transcript.
+TLS_OFFERS = {
+    "tls1_0": "TLS 1.0 only", "tls1_1": "TLS 1.1 only", "static_rsa": "TLS 1.2 with only static RSA key exchange",
+    "null_cipher": "TLS 1.2 with only NULL ciphers", "rc4": "only RC4 cipher suites", "des3": "only 3DES cipher suites",
+    "cbc": "TLS 1.2 with only CBC cipher suites", "pq": "TLS 1.3 with only post-quantum key exchange",
+    "classic": "TLS 1.3 with P-384, X25519 and P-256 key exchange", "reneg": "TLS 1.2 with only AEAD cipher suites",
+    "dhe": "TLS 1.2 with only DHE key exchange", "sha1_sig": "TLS 1.2 with only SHA-1 and MD5 signatures",
+}
+
+
+def _tls_refusal(e):
+    """4.1.21: "alert protocol version" from a refused handshake's exception."""
+    if isinstance(e, ssl.SSLError):
+        reason = (e.reason or str(e) or "").replace("_", " ").lower()
+        return re.sub(r"^(?:ssl|tls)v\d(?:\d)? ", "", reason) or "handshake refused"
+    return "connection closed or reset by the server"
+
+
+def _tls_probe(domain, port, ctx, timeout=_LEGACY_PROBE_TIMEOUT, offered=None):
     """"accepted", "refused", "unreachable" or "unprobed" (this client
     cannot offer it) for one handshake."""
     if ctx is None:
         return "unprobed"
+    log = transcript.current()
+
+    def note(reply):
+        if offered:
+            transcript.note_tls(log, f"{domain}:{port}", offered, reply)
     deadline = time.monotonic() + timeout          # connect + handshake together
     try:
         sock = socket.create_connection((domain, port), timeout=timeout)
     except OSError:
+        note("no connection")
         return "unreachable"
     try:
         sock.settimeout(max(0.1, deadline - time.monotonic()))
-        with ctx.wrap_socket(sock, server_hostname=domain):
+        with ctx.wrap_socket(sock, server_hostname=domain) as tls:
+            note(f"handshake completed: {tls.version()}, {(tls.cipher() or ('?',))[0]}")
             return "accepted"
     except ssl.SSLError as e:
         if "NO_PROTOCOLS_AVAILABLE" in str(e).upper() or "NO_CIPHERS_AVAILABLE" in str(e).upper():
             return "unprobed"
+        note(_tls_refusal(e))
         return "refused"
-    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, EOFError):
+    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, EOFError) as e:
+        note(_tls_refusal(e))
         return "refused"            # closed on the old ClientHello
     except OSError:
+        note("no answer in time")
         return "unreachable"         # timed out mid-handshake: not determined
     finally:
         try:
@@ -4623,7 +4728,8 @@ def check_tls_legacy(domain, port=443):
         "sha1_sig": (tls_hello.sha1_sig_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),   # 4.1.13
     }
     with ThreadPoolExecutor(max_workers=len(contexts) + len(raw)) as ex:
-        futs = {k: ex.submit(_tls_probe, domain, port, ctx) for k, ctx in contexts.items()}
+        log = transcript.current()
+        futs = {k: ex.submit(_tls_probe, domain, port, ctx, offered=TLS_OFFERS[k]) for k, ctx in contexts.items()}
         raw_futs = {k: ex.submit(fn, *args) for k, (fn, args) in raw.items()}
     out = {k: f.result() for k, f in futs.items()}
     for k, f in raw_futs.items():
@@ -4632,6 +4738,8 @@ def check_tls_legacy(domain, port=443):
         except Exception:                # noqa: BLE001 — a probe bug is "not determined"
             r = {"result": "unreachable"}
         out[k] = r.get("result")
+        if r.get("reply"):
+            transcript.note_tls(log, f"{domain}:{port}", TLS_OFFERS[k], r["reply"])         # 4.1.21
         if r.get("suite"):
             out[f"{k}_suite"] = r["suite"]
         if r.get("group"):
@@ -4755,6 +4863,9 @@ def _check_tls_once(domain, port=443):
         "ca_keys":            None,    # [{"name", "key", "curve"}] for the CA certificates (3.5.65)
         "host":               f"{domain}:{port}",   # 3.5.68: what was connected to, for the evidence
         "address":            None,               # 3.5.68: the IP address reached
+        "cipher":             None,               # 4.1.21: the cipher suite agreed on
+        "chain_sent":         None,               # 4.1.21: each chain's certificates, by name
+        "chain_verified":     None,
     }
 
     try:
@@ -4784,6 +4895,7 @@ def _check_tls_once(domain, port=443):
         with sock:
             with _TLS_CTX.wrap_socket(sock, server_hostname=domain) as ssock:
                 result["version"] = ssock.version()
+                result["cipher"] = (ssock.cipher() or (None,))[0]       # 4.1.21
                 result["alpn_protocol"] = ssock.selected_alpn_protocol()
                 cert = ssock.getpeercert()
                 try:
@@ -4844,6 +4956,8 @@ def _check_tls_once(domain, port=443):
                     verified = ssock.get_verified_chain() or []
                     result["chain_sent_count"]     = len(sent)
                     result["chain_verified_count"] = len(verified)
+                    result["chain_sent"] = _chain_names(_chain_ders(ssock, verified=False))      # 4.1.21
+                    result["chain_verified"] = _chain_names(_chain_ders(ssock, verified=True))
                     # Comparison logic:
                     #
                     # OpenSSL's verified chain INCLUDES the trust anchor
@@ -5168,6 +5282,26 @@ def note_https_downgrade(results):
 HTTP_REDIRECT_MAX_HOPS = 20       # httpx's and the Fetch standard's limit (3.5.36; 8 in 3.5.32)
 
 
+# 4.1.21: a script that sends the visitor to an https:// address, on one line
+# of the page. Neither part can run over the next (see page_tags).
+_SCRIPT_MOVE = re.compile(r"""\blocation(?:\.(?:href|protocol))?\s{0,9}=(?!=)|\blocation\.(?:replace|assign)\s{0,9}\(""")
+
+
+def page_moves_to_https(html):
+    """4.1.21: how a page served over http:// itself sends visitors on to
+    https://: {"how": "meta" | "script", "text": the tag or the script's
+    line}, or None. The server has answered over plain HTTP by then, so it
+    isn't a redirect; it is why a browser ends up on https:// all the same."""
+    for a in page_tags.tags(html, "meta"):
+        if a.get("http-equiv", "").strip().lower() == "refresh" and "https:" in a.get("content", "").lower():
+            return {"how": "meta", "text": f'<meta http-equiv="refresh" content="{a["content"][:200]}">'}
+    for m in _SCRIPT_MOVE.finditer(html or ""):
+        after = html[m.start():m.start() + 200].split("\n", 1)[0]
+        if "https:" in after.lower():
+            return {"how": "script", "text": after.split(";", 1)[0].strip()[:200]}
+    return None
+
+
 def check_http_redirect(domain):
     """Check whether http:// leads to HTTPS.
 
@@ -5187,6 +5321,7 @@ def check_http_redirect(domain):
         "final_url":   None,
         "status_code": None,
         "detail":      None,
+        "page_moves":  None,
     }
     url = f"http://{domain}"
     result["start_host"] = (httpx.URL(url).host or domain).lower()
@@ -5203,6 +5338,7 @@ def check_http_redirect(domain):
                     body, _ = _read_capped(resp, CHALLENGE_SNIFF_BYTES, budget_s=3.0)
                     text = body.decode("utf-8", "replace") if isinstance(body, bytes) else (body or "")
                     challenge, title = challenge_provider(resp, text), page_title(text)
+                    result["page_moves"] = page_moves_to_https(text)           # 4.1.21
             if 300 <= code < 400 and location:
                 result.setdefault("redirect_codes", []).append(code)    # 3.5.62
                 nxt = str(httpx.URL(url).join(location))
@@ -5228,7 +5364,7 @@ def check_http_redirect(domain):
                 result.update(status="challenge", challenge=challenge, page_title=title,
                               detail=f"Port 80 answered with a bot check ({challenge}), not the site")
             else:
-                result["status"] = "http_available"
+                result.update(status="http_available", page_title=title)
                 result["detail"] = f"Page is accessible over plain HTTP (final: {url})"
             return result
         result["status"] = "unreachable"
@@ -9468,6 +9604,9 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
         "sri_external_total":   external_total,
         "sri_outcome":          sri_outcome,
         "sri_missing":          sri_missing,
+        # 4.1.21: what the page loads from other sites, by address.
+        "external_urls":        ([s["src"][:300] for s in external_scripts]
+                                 + [s["href"][:300] for s in external_styles])[:40],
         "mixed_active":         mixed_active[:20],   # cap at 20 for readability
         "mixed_active_count":   len(mixed_active),
         "mixed_outcome":        mixed_outcome,
@@ -9642,7 +9781,13 @@ def check_starttls_mx(mx_entries):
         out = {"tls_version": None, "cert_subject": None, "cert_issuer": None,
                "cert_expires": None, "cert_lifetime_days": None, "error": None,
                "banner": None, "cert_verified": None, "cert_verify_reason": None,
-               "cert_remaining_pct": None, "auth_before_tls": None}
+               "cert_remaining_pct": None, "auth_before_tls": None, "session": None}
+
+        def _said(text):
+            """4.1.21: a server's words without the address it repeats: ours."""
+            if isinstance(text, bytes):
+                text = text.decode("utf-8", "replace")
+            return transcript.without_addresses(transcript.clean(" ".join(str(text).split())))[:300]
 
         # Build TLS context. We turn OFF hostname verification because MX
         # certs frequently don't list every routing hostname (e.g. Outlook
@@ -9670,18 +9815,25 @@ def check_starttls_mx(mx_entries):
                     smtp._host = host
                     if isinstance(greeting, bytes):
                         greeting = greeting.decode("utf-8", "replace")
-                    out["banner"] = " ".join(str(greeting).split())[:300] or None
+                    out["banner"] = _said(greeting) or None
+                    # 4.1.21: the conversation, for the report.
+                    session = out["session"] = [f"server: {code} {_said(greeting)}"]
                     if code != 220:
                         raise smtplib.SMTPConnectError(code, greeting)
-                    smtp.ehlo()
+                    code, _reply = smtp.ehlo()
+                    # The first line greets us by our own name and address.
+                    session += ["audit: EHLO", f"server: {code} " + " | ".join(
+                        [host] + [_said(x) for x in (smtp.ehlo_resp or b"").split(b"\n")[1:30]])]
                     # 3.5.86: the login methods offered before encryption
                     # (RFC 4954 §4), from the EHLO reply already received.
                     out["auth_before_tls"] = sorted(set(
                         (smtp.esmtp_features.get("auth") or "").upper().split()))
                     if not smtp.has_extn("STARTTLS"):
                         return None, "Server does not advertise STARTTLS"
+                    session.append("audit: STARTTLS")
                     smtp.starttls(context=ctx)
                     ssl_sock = smtp.sock
+                    session.append(f"TLS handshake completed: {ssl_sock.version()}, {(ssl_sock.cipher() or ('?',))[0]}")
                     ver = ssl_sock.version() if hasattr(ssl_sock, "version") else None
                     cert = ssl_sock.getpeercert() if hasattr(ssl_sock, "getpeercert") else None
                     # 3.5.90: the certificate's key and signature, as for the website's.
@@ -9722,7 +9874,7 @@ def check_starttls_mx(mx_entries):
             result, err = _do_probe(verify=False)
 
         if err:
-            out["error"] = err
+            out["error"] = transcript.without_addresses(err)     # 4.1.21: a refusal repeats our address
             return host, out
 
         ver, cert = result
@@ -9852,11 +10004,18 @@ def check_mx_weak_tls(mx_entries):
     "unreachable" or "unprobed"."""
     hosts = [e["host"] for e in (mx_entries or []) if e.get("host")][:_MX_WEAK_HOSTS]
 
+    log = transcript.current()
+
     def _probe(host):
         legacy, version = _smtp_legacy_version_probe(host)
+        transcript.note_tls(log, f"{host}:{_SMTP_PORT}", "TLS 1.0 and 1.1 only, after STARTTLS",
+                            {"accepted": f"handshake completed: {version}", "refused": "handshake refused",
+                             "unprobed": "not tested"}.get(legacy, "no answer to the TLS hello"))
         raw = tls_hello.cipher_probe(host, tls_hello.RC4_SUITES + tls_hello.DES3_SUITES, port=_SMTP_PORT,
                                      timeout=_MX_WEAK_STEP_TIMEOUT,
                                      prelude=tls_hello.smtp_starttls_prelude(host))
+        transcript.note_tls(log, f"{host}:{_SMTP_PORT}", "only RC4 and 3DES cipher suites, after STARTTLS",
+                            raw.get("reply") or "no answer to the TLS hello")
         return host, {"legacy": legacy, "legacy_version": version,
                       "obsolete": raw.get("result"), "obsolete_suite": raw.get("suite")}
 
@@ -10693,12 +10852,13 @@ def _domain_exists(name, lifetime=2.0):
     """True when `name` exists in DNS, False on NXDOMAIN, None when the
     lookup failed."""
     resolver = _get_resolver()
-    saved = resolver.lifetime
+    saved, log = resolver.lifetime, transcript.current()
     resolver.lifetime = lifetime
     try:
-        resolver.resolve(name, "NS", raise_on_no_answer=False)
+        transcript.note_answer(log, name, "NS", resolver.resolve(name, "NS", raise_on_no_answer=False))
         return True
     except dns.resolver.NXDOMAIN:
+        transcript.note_dns(log, name, "NS", error="NXDOMAIN")
         return False
     except Exception:                   # noqa: BLE001 — undetermined
         return None

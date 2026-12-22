@@ -1019,9 +1019,30 @@
     [
      [
       "TXT answer size",
-      "236 octets (fits in one packet up to 512)"
+      "207 octets (fits in one packet up to 512)"
+     ],
+     [
+      "TXT records in the answer",
+      "3"
+     ],
+     [
+      "What the size is made of",
+      "129 octets of text, and 78 of DNS header, names and lengths"
      ]
     ]
+   ],
+   [
+    "list",
+    "Every TXT record received, with its size",
+    [
+     "73 octets: v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
+     "43 octets: google-site-verification=3fQ9example7Zk2Lw8",
+     "13 octets: MS=ms48210357"
+    ]
+   ],
+   [
+    "note",
+    "DNS sends all the TXT records at a name in one answer, so each of them counts toward the size, not only the SPF record."
    ]
   ],
   "SPF syntax": [
@@ -1368,6 +1389,13 @@
       "RIPEstat, looked up live during this audit"
      ]
     ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64496&prefix=192.0.2.0/24"
+    ]
    ]
   ],
   "IPv4 IRR/RIS": [
@@ -1398,6 +1426,13 @@
       "Routing data",
       "RIPEstat, looked up live during this audit"
      ]
+    ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64496&prefix=192.0.2.0/24"
     ]
    ]
   ],
@@ -1430,6 +1465,13 @@
       "RIPEstat, looked up live during this audit"
      ]
     ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64496&prefix=2001:db8::/32"
+    ]
    ]
   ],
   "IPv6 IRR/RIS": [
@@ -1461,6 +1503,13 @@
       "RIPEstat, looked up live during this audit"
      ]
     ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64496&prefix=2001:db8::/32"
+    ]
    ]
   ],
   "ROA maxLength": [
@@ -1475,6 +1524,14 @@
       "IPv4 ROA",
       "192.0.2.0/24, prefixes down to /24 (maxLength), AS64496"
      ]
+    ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64496&prefix=192.0.2.0/24",
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64496&prefix=2001:db8::/32"
     ]
    ]
   ],
@@ -1510,6 +1567,32 @@
       "sample-vendor.example:443 (192.0.2.80)"
      ]
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "TLS 1.3": [
@@ -1523,6 +1606,32 @@
      [
       "Connected to",
       "sample-vendor.example:443 (192.0.2.80)"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
      ]
     ]
    ]
@@ -1644,6 +1753,36 @@
       "ecdsa-with-SHA384"
      ]
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Certificate signature": [
@@ -1659,6 +1798,36 @@
       "ecdsa-with-SHA384"
      ]
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Certificate CA key": [
@@ -1668,6 +1837,53 @@
     [
      "R12: RSA 2048-bit",
      "ISRG Root X1: RSA 4096-bit"
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Certificates the server sent",
+    [
+     "sample-vendor.example, issued by R12",
+     "R12, issued by ISRG Root X1"
+    ]
+   ],
+   [
+    "list",
+    "Chain verified, up to the trusted root",
+    [
+     "sample-vendor.example, issued by R12",
+     "R12, issued by ISRG Root X1",
+     "ISRG Root X1, issued by ISRG Root X1"
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
     ]
    ]
   ],
@@ -1686,6 +1902,53 @@
      [
       "Certificate's earliest SCT",
       "2026-11-12T00:00:00Z"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Certificates the server sent",
+    [
+     "sample-vendor.example, issued by R12",
+     "R12, issued by ISRG Root X1"
+    ]
+   ],
+   [
+    "list",
+    "Chain verified, up to the trusted root",
+    [
+     "sample-vendor.example, issued by R12",
+     "R12, issued by ISRG Root X1",
+     "ISRG Root X1, issued by ISRG Root X1"
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
      ]
     ]
    ]
@@ -1707,6 +1970,36 @@
       "2026-11-12T00:00:00Z"
      ]
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Wildcard certificate": [
@@ -1716,6 +2009,36 @@
     [
      "sample-vendor.example",
      "www.sample-vendor.example"
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
     ]
    ]
   ],
@@ -1755,6 +2078,36 @@
       "60 days (66.7% of its lifetime)"
      ]
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Certificate renewal": [
@@ -1782,6 +2135,36 @@
       "60 days (66.7% of its lifetime)"
      ]
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Certificate name match": [
@@ -1805,6 +2188,36 @@
      "sample-vendor.example",
      "www.sample-vendor.example"
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Cert chain completeness": [
@@ -1814,6 +2227,61 @@
      [
       "Chain status",
       "complete"
+     ],
+     [
+      "Certificates sent",
+      "2"
+     ],
+     [
+      "Certificates in the verified chain",
+      "3"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Certificates the server sent",
+    [
+     "sample-vendor.example, issued by R12",
+     "R12, issued by ISRG Root X1"
+    ]
+   ],
+   [
+    "list",
+    "Chain verified, up to the trusted root",
+    [
+     "sample-vendor.example, issued by R12",
+     "R12, issued by ISRG Root X1",
+     "ISRG Root X1, issued by ISRG Root X1"
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
      ]
     ]
    ]
@@ -2404,6 +2872,36 @@
       "letsencrypt.org"
      ]
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Nameserver count": [
@@ -2637,6 +3135,15 @@
      "ns2.dnshost.example 203.0.113.2: AS64501 203.0.113.0/24, RPKI valid",
      "ns3.dnshost.example 203.0.113.3: AS64502 203.0.113.0/24, RPKI valid"
     ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64500&prefix=203.0.113.0/24",
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64501&prefix=203.0.113.0/24",
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64502&prefix=203.0.113.0/24"
+    ]
    ]
   ],
   "Nameserver RPKI": [
@@ -2665,6 +3172,15 @@
      "ns1.dnshost.example 203.0.113.1: AS64500 203.0.113.0/24, RPKI valid",
      "ns2.dnshost.example 203.0.113.2: AS64501 203.0.113.0/24, RPKI valid",
      "ns3.dnshost.example 203.0.113.3: AS64502 203.0.113.0/24, RPKI valid"
+    ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64500&prefix=203.0.113.0/24",
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64501&prefix=203.0.113.0/24",
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64502&prefix=203.0.113.0/24"
     ]
    ]
   ],
@@ -2719,6 +3235,13 @@
     [
      "mx1.mailhost.example 198.51.100.25: AS64510 198.51.100.0/24, RPKI valid",
      "mx2.mailhost.example 198.51.100.26: AS64510 198.51.100.0/24, RPKI valid"
+    ]
+   ],
+   [
+    "list",
+    "RIPEstat queries",
+    [
+     "https://stat.ripe.net/data/rpki-validation/data.json?resource=AS64510&prefix=198.51.100.0/24"
     ]
    ]
   ],
@@ -2794,6 +3317,25 @@
       "TLSv1.3 · Example CA R3 · certificate expires 2027-01-22"
      ]
     ]
+   ],
+   [
+    "code",
+    "Connection to mx1.mailhost.example, port 25",
+    "server: 220 mx1.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx1.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "code",
+    "Connection to mx2.mailhost.example, port 25",
+    "server: 220 mx2.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx2.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -starttls smtp -connect mx1.mailhost.example:25 -servername mx1.mailhost.example </dev/null"
+     ]
+    ]
    ]
   ],
   "Mail server certificates": [
@@ -2807,6 +3349,25 @@
      [
       "mx2.mailhost.example",
       "valid · Example CA R3 · expires 2027-01-22"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "Connection to mx1.mailhost.example, port 25",
+    "server: 220 mx1.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx1.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "code",
+    "Connection to mx2.mailhost.example, port 25",
+    "server: 220 mx2.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx2.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -starttls smtp -connect mx1.mailhost.example:25 -servername mx1.mailhost.example </dev/null"
      ]
     ]
    ]
@@ -2828,6 +3389,25 @@
    [
     "note",
     "PLAIN and LOGIN send the password itself; methods such as CRAM-MD5, NTLM or XOAUTH2 don't."
+   ],
+   [
+    "code",
+    "Connection to mx1.mailhost.example, port 25",
+    "server: 220 mx1.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx1.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "code",
+    "Connection to mx2.mailhost.example, port 25",
+    "server: 220 mx2.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx2.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -starttls smtp -connect mx1.mailhost.example:25 -servername mx1.mailhost.example </dev/null"
+     ]
+    ]
    ]
   ],
   "Mail server certificate key": [
@@ -2843,6 +3423,25 @@
       "RSA 2048-bit, signed sha256WithRSAEncryption"
      ]
     ]
+   ],
+   [
+    "code",
+    "Connection to mx1.mailhost.example, port 25",
+    "server: 220 mx1.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx1.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "code",
+    "Connection to mx2.mailhost.example, port 25",
+    "server: 220 mx2.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx2.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -starttls smtp -connect mx1.mailhost.example:25 -servername mx1.mailhost.example </dev/null"
+     ]
+    ]
    ]
   ],
   "Mail server version shown": [
@@ -2856,6 +3455,25 @@
      [
       "mx2.mailhost.example greeting",
       "220 mx2.mailhost.example ESMTP Postfix"
+     ]
+    ]
+   ],
+   [
+    "code",
+    "Connection to mx1.mailhost.example, port 25",
+    "server: 220 mx1.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx1.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "code",
+    "Connection to mx2.mailhost.example, port 25",
+    "server: 220 mx2.mailhost.example ESMTP Postfix\naudit: EHLO\nserver: 250 mx2.mailhost.example | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME\naudit: STARTTLS\nTLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -starttls smtp -connect mx1.mailhost.example:25 -servername mx1.mailhost.example </dev/null"
      ]
     ]
    ]
@@ -3184,6 +3802,36 @@
      "sample-vendor.example",
      "www.sample-vendor.example"
     ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Connected to",
+      "sample-vendor.example:443 (192.0.2.80)"
+     ],
+     [
+      "Cipher suite",
+      "TLS_AES_128_GCM_SHA256"
+     ],
+     [
+      "Certificate serial number",
+      "04A1B2C3D4E5F60718293A4B5C6D7E8F9012"
+     ],
+     [
+      "Certificate SHA-256 fingerprint",
+      "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826"
+     ]
+    ]
+   ],
+   [
+    "kv",
+    [
+     [
+      "Check it yourself",
+      "openssl s_client -connect sample-vendor.example:443 -servername sample-vendor.example -showcerts </dev/null"
+     ]
+    ]
    ]
   ],
   "Subresource Integrity": [
@@ -3281,6 +3929,14 @@
     [
      "cdn.jsdelivr.net",
      "www.googletagmanager.com"
+    ]
+   ],
+   [
+    "list",
+    "Loaded from other sites",
+    [
+     "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
+     "https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"
     ]
    ]
   ],
@@ -3584,8 +4240,8 @@
   "tls_cert_san_names": "sample-vendor.example; www.sample-vendor.example",
   "tls_cert_covers_variant": "covers",
   "tls_chain_status": "complete",
-  "tls_chain_sent_count": "",
-  "tls_chain_verified_count": "",
+  "tls_chain_sent_count": "2",
+  "tls_chain_verified_count": "3",
   "tls_hsts_status": "present",
   "tls_hsts_max_age_seconds": "31536000",
   "tls_hsts_includes_subdomains": "no",
@@ -3788,7 +4444,7 @@
   "- **PASS** Soft fail (~all) — DMARC at quarantine or reject blocks email that pretends to be from you",
   "- **PASS** SPF lookup count: 6",
   "- **PASS** One SPF record published",
-  "- **PASS** Your SPF answer fits in one DNS packet (236 of 512 octets)",
+  "- **PASS** Your SPF answer fits in one DNS packet (207 of 512 octets)",
   "- **PASS** Every term in your SPF record is valid",
   "- **PASS** Every SPF lookup returns an answer, and the record doesn't use ptr",
   "- **PASS** SPF authorizes no very wide address ranges",
@@ -4033,7 +4689,7 @@
   "    - Expires: 2027-02-10",
   "- **PASS** Certificate renewal on schedule — 67% of its lifetime left (expires in 60 days)",
   "- **PASS** Certificate covers both your bare and www names",
-  "- **PASS** Server sends complete certificate chain (sent None, verified None)",
+  "- **PASS** Server sends complete certificate chain (sent 2, verified 3)",
   "",
   "### Certificate (CA/Browser Forum Baseline Requirements)",
   "",
@@ -4272,5 +4928,5 @@
   "Generated by vendor_audit 9.9.9-parity · [vendoraudit.org](https://vendoraudit.org) · [GitHub](https://github.com/chrono1313/Vendor-Audit)",
   ""
  ],
- "html": "803567ab078d0eb5"
+ "html": "ab36834a9ee45e97"
 }

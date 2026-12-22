@@ -2226,7 +2226,9 @@ def test_p256_3_5_65():
         return th._u16(0x0303) + th.HRR_RANDOM + b"\x00" + th._u16(0x1301) + b"\x00" + th._vec16(exts)
     for group, name in ((0x0017, "P-256"), (0x0018, "P-384"), (0x001D, "X25519")):
         with mock.patch.object(th, "_exchange", return_value=("reply", "handshake", 2, hrr(group))):
-            check(th.classic_probe("example.com") == {"result": "chosen", "group": name}, f"HRR names {name}")
+            got = th.classic_probe("example.com")
+            check(got.pop("reply").endswith(f"key exchange {name}"), f"the server's answer names {name}")      # 4.1.21
+            check(got == {"result": "chosen", "group": name}, f"HRR names {name}")
     with mock.patch.object(th, "_exchange", return_value=("reply", "alert", 70)):
         check(th.classic_probe("example.com")["result"] == "refused", "TLS 1.2-only server: refused")
     sent = th.client_hello("example.com", th.TLS13_SUITES, tls13=True, groups=th.CLASSIC_ORDER)
@@ -2422,6 +2424,7 @@ def test_evidence_detail_3_5_68():
     from vendor_audit import audit_records as ar
     from vendor_audit.web import example
     res = example.results()
+    del res["transcript"]           # 4.1.21: each check's own rows; the proof has its own tests
 
     def ev(label, r=res):
         out = {}

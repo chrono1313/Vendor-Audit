@@ -12,7 +12,9 @@ from vendor_audit.web import example
 
 
 def base():
-    return copy.deepcopy(example.results())
+    r = copy.deepcopy(example.results())
+    del r["transcript"]            # 4.1.21: it tells the example's answers, not a fixture's
+    return r
 
 
 def _set(path, value):

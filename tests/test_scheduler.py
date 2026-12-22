@@ -140,6 +140,7 @@ def _run(sc):
     with _world(sc), mock.patch.object(audit, "_progress", prog):
         out = audit.run_audit(sc["domain"])
     results = dict(out["results"])
+    results.pop("transcript", None)              # 4.1.21: not one of the old pool's results
     scan = results.pop("_scan")
     return out, results, scan, prog
 

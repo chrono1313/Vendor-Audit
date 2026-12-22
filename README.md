@@ -470,7 +470,8 @@ Three output formats, used independently or together:
   cleanly; suitable for sharing with the vendor's technical team.
 - **JSON** (`--json`) — the raw result of every check, plus `findings`
   (each with its severity, category and sentence) and a `summary` with the
-  counts by severity and the grade. `schema` numbers the shape of the results
+  counts by severity and the grade. `transcript` holds every question the
+  audit asked and the answer it got. `schema` numbers the shape of the results
   (`src/vendor_audit/schema.py` declares every field). The banner goes
   to stderr, so `--json > scan.json` saves pure JSON, ready for
   `--compare`.
