@@ -130,7 +130,8 @@ def test_sample_counts():
     # passed it, wrongly).
     # 3.5.70: its jQuery 1.9.1 is in range of CVE-2020-11023, on CISA's KEV list (High).
     # 3.5.93: a missing CSP is Medium.
-    want = {"critical": 2, "high": 4, "medium": 13, "low": 10, "info": 2}
+    # 4.1.25: TLS 1.2 at best is Medium.
+    want = {"critical": 2, "high": 4, "medium": 14, "low": 9, "info": 2}
     for s, n in want.items():
         check(counts[s] == n, f"sample domain: {counts[s]} {s}, want {n}")
     f = by_label(sample())
@@ -146,7 +147,7 @@ def test_sample_counts():
     # CSV sorting columns.
     from vendor_audit import audit_render
     key = audit_render.findings_sort_key
-    check(key(counts) == 2004013010, f"sort key for 2/4/13/10 should be 2004013010, got {key(counts)}")
+    check(key(counts) == 2004014009, f"sort key for 2/4/14/9 should be 2004014009, got {key(counts)}")
     check(key({"medium": 50}) < key({"high": 1}), "fifty mediums must still sort ahead of one high")
     check(key({"high": 900, "medium": 900, "low": 900}) < key({"critical": 1}), "nothing below outweighs a critical")
     check(key({}) == 0 and key({"low": 5000}) == 999, "clean is 0; counts cap at 999")
@@ -266,7 +267,8 @@ def test_page_budget():
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
     # 3.5.70: 54 KB, for the known-exploited check and its explanation.
     # 3.5.91: 56 KB, for the light theme.
-    check(wire < 56, f"page is {wire:.0f} KB compressed; budget is 56 KB on the wire")
+    # 4.1.25: 58 KB, for the deadlines and software versions 4.1.24 added.
+    check(wire < 58, f"page is {wire:.0f} KB compressed; budget is 58 KB on the wire")
     check("2 critical and 4 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
     check('class="ring"' in page and "passed of" in page, "pass-rate ring should be on the page")

@@ -90,9 +90,9 @@ def test_password_login_rating_and_report():
         "mx1.example.com": {"error": None, "tls_version": "TLSv1.3", "cert_verified": True, "auth_before_tls": []},
         "mx2.example.com": {"error": None, "tls_version": "TLSv1.3", "cert_verified": True,
                             "auth_before_tls": ["CRAM-MD5", "LOGIN"]}}}
-    check(found(d, "Mail server password login") == ("medium", "before_tls"), f"{found(d, 'Mail server password login')}")
+    check(found(d, "Mail server password login") == ("high", "before_tls"), f"{found(d, 'Mail server password login')}")
     text = detail(d)
-    check(line(text, "MEDIUM", "A mail server offers password login before encryption"), "report line")
+    check(line(text, "HIGH", "A mail server offers password login before encryption"), "report line")
     check("mx2.example.com: LOGIN before STARTTLS" in text, "names the server and method")
     ev = dict(ar.evidence_for("Mail server password login", d)[0][1])
     check(ev.get("mx2.example.com, before STARTTLS") == "CRAM-MD5, LOGIN", f"evidence: {ev}")
@@ -233,7 +233,7 @@ def test_redirect_target_report():
     text = detail(_redirected(), "foo.example", "bar.example")
     starttls = text[text.find("MX STARTTLS PROBE"):]
     check("Redirect target: bar.example" in starttls and "mx.bar.example" in starttls, "target's mail servers")
-    check(line(starttls, "MEDIUM", "A mail server offers password login before encryption"), "target login line")
+    check(line(starttls, "HIGH", "A mail server offers password login before encryption"), "target login line")
     check("Lame nameserver: ns2.bar.example" in text, "target's nameservers")
     check(re.search(r"Redirect target: bar\.example[\s\S]*0 of 1 mail server", text) is not None,
           "target's mail server addresses")

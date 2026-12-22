@@ -442,8 +442,8 @@ class DmarcSingleRecord:
 class DmarcTags:
     outcomes = {
         "valid": Pass("Every DMARC tag is valid"),
-        "ignored": Low("Some DMARC tags are misspelled or have invalid values — email systems ignore "
-                       "them, so they don't do what you intended"),
+        "ignored": Medium("Some DMARC tags are misspelled or have invalid values — email systems ignore "
+                          "them, so they don't do what you intended"),
     }
     what = ("A DMARC record is a list of tags (p=, sp=, rua=, adkim= and others), each with a fixed set of "
             "values (RFC 9989 §4.7).")
@@ -826,8 +826,8 @@ class StarttlsMx:
         "tls_1_3": Pass("Every MX host offers STARTTLS with TLS 1.3"),
         "tls_1_2": Low("An MX host offers STARTTLS with TLS 1.2 at best — email sent to you is encrypted, "
                        "but not with the current TLS 1.3"),
-        "tls_legacy": Medium("An MX host negotiates TLS 1.0 or 1.1 — retired versions with known "
-                             "weaknesses (RFC 8996), so email sent to you is less well protected"),
+        "tls_legacy": High("An MX host negotiates TLS 1.0 or 1.1 — retired versions with known "
+                           "weaknesses (RFC 8996), so email sent to you is less well protected"),
         "no_starttls": High("An MX host doesn't offer STARTTLS — email sent to it travels unencrypted and "
                             "can be read or changed in transit"),
         "unprobed": Info("STARTTLS on your MX hosts couldn't be tested from this audit (outbound port 25 "
@@ -852,20 +852,21 @@ class MailServerCertificates:
         "renewal_overdue": Low("A mail server's certificate is in the last 10% of its lifetime — renewal "
                                "looks overdue, and once it expires, servers following your MTA-STS policy "
                                "stop delivering to it"),
-        "invalid_unenforced": Low("A mail server's certificate failed validation (expired, self-signed or "
-                                  "from an unknown CA) — most senders still deliver, but email sent to "
-                                  "you would be refused if you enforced MTA-STS",
-                                  what="A mail server presented a certificate that didn't validate "
-                                       "against the public certificate authorities: expired, self-signed "
-                                       "or from an unknown authority.",
-                                  why="Without an MTA-STS policy in enforce mode, most sending servers "
-                                      "accept any certificate, so email is still delivered, but encrypted "
-                                      "to a server they can't confirm is yours. If you switch MTA-STS to "
-                                      "enforce, they must refuse it (RFC 8461 §5) and email sent to you "
-                                      "is delayed and then bounced.",
-                                  fix="Install a certificate from a public certificate authority on each "
-                                      "mail server and renew it automatically, before you enforce "
-                                      "MTA-STS. If a provider runs your email, this is its responsibility."),
+        "invalid_unenforced": Medium("A mail server's certificate failed validation (expired, self-signed or "
+                                     "from an unknown CA) — most senders still deliver, but email sent to "
+                                     "you would be refused if you enforced MTA-STS",
+                                     what="A mail server presented a certificate that didn't validate "
+                                          "against the public certificate authorities: expired, self-signed "
+                                          "or from an unknown authority.",
+                                     why="Without an MTA-STS policy in enforce mode, most sending servers "
+                                         "accept any certificate, so email is still delivered, but encrypted "
+                                         "to a server they can't confirm is yours. A certificate that fails "
+                                         "usually means nobody renews or watches it. If you switch MTA-STS "
+                                         "to enforce, they must refuse it (RFC 8461 §5) and email sent to "
+                                         "you is delayed and then bounced.",
+                                     fix="Install a certificate from a public certificate authority on each "
+                                         "mail server and renew it automatically, before you enforce "
+                                         "MTA-STS. If a provider runs your email, this is its responsibility."),
         "invalid": Medium("A mail server's certificate failed validation (expired, self-signed or from an "
                           "unknown CA) — servers following your MTA-STS policy won't deliver email to it"),
     }
@@ -887,8 +888,8 @@ class MailServerCertificateKey:
         "strong": Pass("Your mail servers' certificate keys and signatures are strong"),
         "weak_key": Medium("A mail server's certificate key is too short (under 2048-bit RSA or 256-bit "
                            "EC) — an attacker who factors it can pose as your mail server"),
-        "weak_signature": Medium("A mail server's certificate is signed with SHA-1 or MD5 — such "
-                                 "signatures can be forged"),
+        "weak_signature": High("A mail server's certificate is signed with SHA-1 or MD5 — such "
+                               "signatures can be forged"),
     }
     what = ("The key size and signature of the certificate each MX host presents over STARTTLS, judged as "
             "for your website's certificate.")
@@ -921,9 +922,9 @@ class MailServerLegacyTls:
 class MailServerPasswordLogin:
     outcomes = {
         "none": Pass("No mail server offers password login before encryption"),
-        "before_tls": Medium("A mail server offers password login before encryption — an email app set up "
-                             "without encryption sends its password where anyone on the network can read "
-                             "it"),
+        "before_tls": High("A mail server offers password login before encryption — an email app set up "
+                           "without encryption sends its password where anyone on the network can read "
+                           "it"),
     }
     what = ("A mail server lists the ways it accepts a login in its reply to EHLO. With a deep scan, "
             "Vendor Audit records the ones each MX host offers before STARTTLS has encrypted the "

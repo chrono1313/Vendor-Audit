@@ -110,11 +110,16 @@ with published standards.
 Every check ends in one outcome, and each outcome has a severity, set in
 `rubric.json`:
 
+A severity weighs two things: the harm the finding does today, and what it
+says about how well the vendor's IT is run. Software years out of date, a
+setup left half-changed or a mistake nobody noticed rates higher than its
+direct risk alone.
+
 | Severity | Meaning |
 | --- | --- |
 | Critical | Broken or unsupported today: end-of-life OS or server software, no DMARC, no SPF (unless DKIM and an enforcing DMARC policy do its work), no working HTTPS |
-| High | An important protection is missing or weak: no HSTS, TLS 1.0/1.1, SPF that doesn't work, an end-of-life library |
-| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates |
+| High | An important protection is missing or weak: no HSTS, TLS 1.0/1.1, SPF that doesn't work, an end-of-life library; or a clear sign of neglect: 3DES, debugging tools in production, a report address at a domain that doesn't exist |
+| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates; or a sign of old software or settings: no TLS 1.3, SHA-1 signatures, nameserver lists that don't match |
 | Low | A refinement: SPF `~all` without an enforcing DMARC policy, version disclosure, minor headers |
 | Info | Optional (BIMI, DANE), or could not be determined: a lookup that failed is listed as that, never as a pass or a missing record. Never counted |
 

@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.24",
+  "rubric_version": "4.1.25",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -606,7 +606,7 @@
         "An MX host offers STARTTLS with TLS 1.2 at best — email sent to you is encrypted, but not with the current TLS 1.3"
       ],
       "tls_legacy": [
-        "medium",
+        "high",
         "An MX host negotiates TLS 1.0 or 1.1 — retired versions with known weaknesses (RFC 8996), so email sent to you is less well protected"
       ],
       "no_starttls": [
@@ -776,7 +776,7 @@
         "The nameservers delegated at the parent zone match the zone's own NS records"
       ],
       "mismatch": [
-        "low",
+        "medium",
         "The nameservers at your registry differ from your zone's own NS records — some visitors may get answers from a server you no longer use"
       ]
     },
@@ -952,7 +952,7 @@
         "TLS 1.3 negotiated"
       ],
       "tls_1_2": [
-        "low",
+        "medium",
         "Your site uses TLS 1.2 at best — still secure with good ciphers, but not the current TLS 1.3"
       ],
       "older": [
@@ -1310,7 +1310,7 @@
         "Your home page sends no debugging headers"
       ],
       "exposed": [
-        "medium",
+        "high",
         "Your home page sends debugging headers (such as Symfony's X-Debug-Token-Link) — a debugging tool appears to be on in production, which can expose requests, configuration and secrets"
       ]
     },
@@ -1712,7 +1712,7 @@
         "Every DMARC tag is valid"
       ],
       "ignored": [
-        "low",
+        "medium",
         "Some DMARC tags are misspelled or have invalid values — email systems ignore them, so they don't do what you intended"
       ]
     },
@@ -1870,7 +1870,7 @@
         "A SHA-1 DS record is still published beside a SHA-256 one — RFC 9905 says SHA-1 must not be used; remove it"
       ],
       "sha1_only": [
-        "low",
+        "medium",
         "DS records use only SHA-1 — RFC 9905 says it must not be used, and resolvers may stop accepting it"
       ]
     },
@@ -2212,7 +2212,7 @@
         "A mail server's certificate is in the last 10% of its lifetime — renewal looks overdue, and once it expires, servers following your MTA-STS policy stop delivering to it"
       ],
       "invalid_unenforced": [
-        "low",
+        "medium",
         "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — most senders still deliver, but email sent to you would be refused if you enforced MTA-STS"
       ],
       "invalid": [
@@ -2226,7 +2226,7 @@
         "No mail server offers password login before encryption"
       ],
       "before_tls": [
-        "medium",
+        "high",
         "A mail server offers password login before encryption — an email app set up without encryption sends its password where anyone on the network can read it"
       ]
     },
@@ -2260,7 +2260,7 @@
         "Your website's DNS records point only to public addresses"
       ],
       "private": [
-        "low",
+        "medium",
         "Your website's DNS records include a private or internal address — it reveals part of your internal network, and visitors can't reach it"
       ],
       "unchecked": [
@@ -2274,7 +2274,7 @@
         "RC4 and 3DES cipher suites refused"
       ],
       "3des": [
-        "medium",
+        "high",
         "Your site accepts 3DES — 112-bit security, open to the Sweet32 attack on long connections (RFC 9325 §4.1)"
       ],
       "rc4": [
@@ -2316,7 +2316,7 @@
         "Your server supports secure renegotiation in TLS 1.2"
       ],
       "insecure": [
-        "medium",
+        "high",
         "Your server doesn't confirm secure renegotiation in TLS 1.2 — an attacker in the network path may be able to inject data into your visitors' connections"
       ]
     },
@@ -2552,7 +2552,7 @@
         "Every form on your page submits over HTTPS"
       ],
       "http": [
-        "medium",
+        "high",
         "A form on your page sends what's typed to an http:// address — logins and other details travel unencrypted"
       ]
     },
@@ -2634,7 +2634,7 @@
         "Your SPF record names a domain that doesn't exist — whoever registers it can send email that passes SPF as you"
       ],
       "reports": [
-        "medium",
+        "high",
         "A report address in your DMARC, TLS-RPT or CAA records is at a domain that doesn't exist — whoever registers it gets your reports"
       ],
       "unchecked": [
@@ -2704,7 +2704,7 @@
         "A mail server's certificate key is too short (under 2048-bit RSA or 256-bit EC) — an attacker who factors it can pose as your mail server"
       ],
       "weak_signature": [
-        "medium",
+        "high",
         "A mail server's certificate is signed with SHA-1 or MD5 — such signatures can be forged"
       ]
     },
@@ -2848,7 +2848,7 @@
         "Your server supports the extended master secret in TLS 1.2"
       ],
       "missing": [
-        "low",
+        "medium",
         "Your server doesn't support the extended master secret in TLS 1.2 — its connections miss a protection against attacks that mix up two sessions"
       ]
     },
@@ -2858,7 +2858,7 @@
         "Your server doesn't sign TLS 1.2 handshakes with SHA-1 or MD5"
       ],
       "accepted": [
-        "low",
+        "medium",
         "Your server still signs TLS 1.2 handshakes with SHA-1 or MD5 when a client asks — both are broken, and RFC 9155 forbids them there"
       ]
     },

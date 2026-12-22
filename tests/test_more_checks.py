@@ -227,7 +227,7 @@ def test_cipher_and_pq_ratings():
     base = sample()
     for legacy, label, want in (
             ({"rc4": "accepted", "des3": "accepted"}, "Obsolete ciphers", ("high", "rc4")),
-            ({"rc4": "refused", "des3": "accepted"}, "Obsolete ciphers", ("medium", "3des")),
+            ({"rc4": "refused", "des3": "accepted"}, "Obsolete ciphers", ("high", "3des")),
             ({"rc4": "refused", "des3": "refused"}, "Obsolete ciphers", ("pass", "refused")),
             ({"rc4": "refused", "des3": "unreachable"}, "Obsolete ciphers", None),
             ({"cbc": "accepted"}, "TLS 1.2 CBC ciphers", ("low", "cbc")),
@@ -1162,7 +1162,7 @@ def test_checks_3_5_35():
     d = sample()
     d["page_signals"] = p
     got = f(d)
-    check(got.get("Forms submit over HTTPS") == ("medium", "http") and got.get("Page zoom allowed") == ("low", "blocked")
+    check(got.get("Forms submit over HTTPS") == ("high", "http") and got.get("Page zoom allowed") == ("low", "blocked")
           and got.get("Page title") == ("low", "missing"), f"page findings: {[got.get(x) for x in ('Forms submit over HTTPS', 'Page zoom allowed', 'Page title')]}")
     good = ac.check_page_security_signals(
         '<title> Home </title><meta name=viewport content="width=device-width"><form action="https://x.example/"></form>',
@@ -1245,7 +1245,7 @@ def test_checks_3_5_35():
         Report("example.com", "example.com", d, "2026-11-28T00:00:00Z", "3.5.35")))
     for word, phrase in (("HIGH", "SPF authorizes very wide address ranges"), ("MEDIUM", "DKIM key in testing mode"),
                          ("MEDIUM", "DKIM key allows only SHA-1"), ("LOW", "Denial of existence: NSEC3, 10 extra"),
-                         ("MEDIUM", "form sends to an http:// address"), ("LOW", "Your page stops people zooming"),
+                         ("HIGH", "form sends to an http:// address"), ("LOW", "Your page stops people zooming"),
                          ("LOW", "No <title>"), ("HIGH", "Scripts from a CDN run by the operator"),
                          ("HIGH", "Scripts from a domain that doesn't exist")):
         check(re.search(rf"^\s+{word}\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line {word}: {phrase}")

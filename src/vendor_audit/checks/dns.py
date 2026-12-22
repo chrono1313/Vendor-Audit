@@ -69,8 +69,8 @@ class DnssecDsDigest:
         "modern": Pass("DS records use SHA-256 or stronger"),
         "sha1_extra": Low("A SHA-1 DS record is still published beside a SHA-256 one — RFC 9905 says "
                           "SHA-1 must not be used; remove it"),
-        "sha1_only": Low("DS records use only SHA-1 — RFC 9905 says it must not be used, and resolvers "
-                         "may stop accepting it"),
+        "sha1_only": Medium("DS records use only SHA-1 — RFC 9905 says it must not be used, and resolvers "
+                            "may stop accepting it"),
     }
     what = ("The DS record at your registrar holds a hash of your zone's signing key and names the hash "
             "algorithm used (the digest type). It links your domain into the DNSSEC chain of trust.")
@@ -335,8 +335,8 @@ class AuthoritativeDelegation:
 class NameserverDelegationMatch:
     outcomes = {
         "match": Pass("The nameservers delegated at the parent zone match the zone's own NS records"),
-        "mismatch": Low("The nameservers at your registry differ from your zone's own NS records — some "
-                        "visitors may get answers from a server you no longer use"),
+        "mismatch": Medium("The nameservers at your registry differ from your zone's own NS records — some "
+                           "visitors may get answers from a server you no longer use"),
     }
     what = ("The parent zone (for most domains, the registry) and the zone itself each list the domain's "
             "nameservers, and the two lists should match.")
@@ -506,8 +506,8 @@ class UnregisteredDomainsInRecords:
         "none": Pass("Every domain your SPF record and report addresses name exists"),
         "spf": Critical("Your SPF record names a domain that doesn't exist — whoever registers it can "
                         "send email that passes SPF as you"),
-        "reports": Medium("A report address in your DMARC, TLS-RPT or CAA records is at a domain that "
-                          "doesn't exist — whoever registers it gets your reports"),
+        "reports": High("A report address in your DMARC, TLS-RPT or CAA records is at a domain that "
+                        "doesn't exist — whoever registers it gets your reports"),
         "unchecked": LookupFailed("Some domains your records name",
                                   "each domain that your SPF record and report addresses name"),
     }
@@ -545,8 +545,8 @@ class WildcardDns:
 class PrivateAddressesInDns:
     outcomes = {
         "public": Pass("Your website's DNS records point only to public addresses"),
-        "private": Low("Your website's DNS records include a private or internal address — it reveals "
-                       "part of your internal network, and visitors can't reach it"),
+        "private": Medium("Your website's DNS records include a private or internal address — it reveals "
+                          "part of your internal network, and visitors can't reach it"),
         "unchecked": LookupFailed("Some of your website's addresses",
                                   "the A and AAAA records of your domain and its www form"),
     }

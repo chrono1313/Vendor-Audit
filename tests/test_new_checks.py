@@ -286,7 +286,7 @@ def test_bimi_needs_full_dmarc_enforcement():
 def test_mail_cert_invalid_split_by_mta_sts():
     """3.5.47: an invalid mail server certificate stops email only where
     senders must refuse it, under MTA-STS in enforce mode (RFC 8461 §5):
-    Medium there, Low otherwise."""
+    Medium there. 4.1.25: Medium otherwise too, because nobody renews it."""
     st = {"results": {"mx1.example.com": {"tls_version": "TLSv1.3", "cert_verified": False,
                                           "cert_verify_reason": "self-signed certificate"}}}
     check(ac._mail_cert_outcome(st, {}, True) == "invalid", "enforce → invalid")
@@ -298,7 +298,7 @@ def test_mail_cert_invalid_split_by_mta_sts():
     check(not ac.mta_sts_enforcing(res), "testing is not enforcing")
     check(not ac.mta_sts_enforcing({"mta_sts": {"present": True}, "mta_sts_policy": {}}), "unread is not enforcing")
     r = ac.RUBRIC["findings"]["Mail server certificates"]
-    check(r["invalid"][0] == "medium" and r["invalid_unenforced"][0] == "low", "ratings")
+    check(r["invalid"][0] == "medium" and r["invalid_unenforced"][0] == "medium", "ratings")
 
 
 def test_mta_sts_mx_match_and_max_age():
@@ -1621,10 +1621,10 @@ def test_delegation_serials_and_ds_digest():
     d = sample()
     d["ns_health"] = h
     f = findings(d)
-    check(f.get("Nameserver delegation match") == "low" and f.get("Nameserver SOA serials") == "low",
-          f"mismatch and differing serials are low: {f.get('Nameserver delegation match')}, {f.get('Nameserver SOA serials')}")
+    check(f.get("Nameserver delegation match") == "medium" and f.get("Nameserver SOA serials") == "low",
+          f"mismatch is medium and differing serials low: {f.get('Nameserver delegation match')}, {f.get('Nameserver SOA serials')}")
     txt = detail(d)
-    check(line(txt, "LOW", "The parent zone (com) and your zone list different nameservers"), "delegation line reads LOW")
+    check(line(txt, "MEDIUM", "The parent zone (com) and your zone list different nameservers"), "delegation line reads MEDIUM")
     check("Only at the parent (com): ns-old.example.org" in txt and "Only in the zone's NS records: ns2.example.net" in txt,
           "the report names the servers on only one side")
     check(line(txt, "LOW", "Your nameservers serve different SOA serials") and "ns2.example.net: 2026112001" in txt,
@@ -1641,7 +1641,7 @@ def test_delegation_serials_and_ds_digest():
     check(line(detail(d), "PASS", "Every nameserver serves SOA serial 7"), "pass line")
     d["ns_health"] = dict(good, ns_sets={"ns1.example.net": ["ns1.example.net", "ns2.example.net"],
                                          "ns2.example.net": ["ns2.example.net"]})
-    check(findings(d).get("Nameserver delegation match") == "low", "servers that disagree with each other: low")
+    check(findings(d).get("Nameserver delegation match") == "medium", "servers that disagree with each other: medium")
     d["ns_health"] = dict(good, parent={"zone": "com", "error": "parent_unreachable"}, serials={"ns1.example.net": 7})
     f = findings(d)
     check("Nameserver delegation match" not in f and "Nameserver SOA serials" not in f,
@@ -1653,13 +1653,13 @@ def test_delegation_serials_and_ds_digest():
     f = findings(d)
     check("Nameserver delegation match" not in f and "Nameserver SOA serials" not in f, "scans saved before 3.5.12")
 
-    for types, want in (([2], "pass"), ([2, 4], "pass"), ([1, 2], "low"), ([1], "low"), ([3], "low"), ([], None), ([8], None)):
+    for types, want in (([2], "pass"), ([2, 4], "pass"), ([1, 2], "low"), ([1], "medium"), ([3], "medium"), ([], None), ([8], None)):
         d = sample()
         d["dnssec"] = {"tld": {"signed": True, "tld": "com"},
                        "domain": {"dnskey": True, "ad_flag": True, "algorithms": [13], "ds_digest_types": types}}
         check(findings(d).get("DNSSEC DS digest") == want, f"DS digest {types} → {want}: {findings(d).get('DNSSEC DS digest')}")
     check(ac._ds_digest_outcome({"ds_digest_types": [1, 2]}) == "sha1_extra"
-          and ac._ds_digest_outcome({"ds_digest_types": [1]}) == "sha1_only", "two different low results")
+          and ac._ds_digest_outcome({"ds_digest_types": [1]}) == "sha1_only", "two different results")
     d["dnssec"]["domain"].update(dnskey=False, ds_digest_types=[1])
     check("DNSSEC DS digest" not in findings(d), "unsigned zone: not rated")
 
@@ -2006,7 +2006,7 @@ def test_batch_3_5_62():
     got = rated(p("v=DMARC1; p=reject; rua=dmarc@example.com"))
     check(got.get("DMARC rua reporting") == ("low", "unusable"), f"rua unusable: {got.get('DMARC rua reporting')}")
     got = rated(p("v=DMARC1; p=reject; adkim=x; rua=mailto:d@example.com"))
-    check(got.get("DMARC tags") == ("low", "ignored") and got.get("DMARC rua reporting") == ("pass", "present"),
+    check(got.get("DMARC tags") == ("medium", "ignored") and got.get("DMARC rua reporting") == ("pass", "present"),
           f"ignored tag: {got.get('DMARC tags')}")
 
     # ruf= joins rua= in the external-authorization check.
@@ -2072,9 +2072,9 @@ def test_batch_3_5_62():
     d["private_addrs"] = pa
     d["spf"] = {**d["spf"], "syntax_errors": ["inclde:x.example"]}
     got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
-    want = {"HTTPS redirect permanent": ("low", "temporary"), "Debug headers": ("medium", "exposed"),
+    want = {"HTTPS redirect permanent": ("low", "temporary"), "Debug headers": ("high", "exposed"),
             "Character encoding": ("low", "missing"), "Cookie Domain scope": ("low", "domain_scoped"),
-            "Private addresses in DNS": ("low", "private"), "SPF syntax": ("high", "invalid")}
+            "Private addresses in DNS": ("medium", "private"), "SPF syntax": ("high", "invalid")}
     for label, w in want.items():
         check(got.get(label) == w, f"{label}: {got.get(label)}, want {w}")
     t = atr.strip_tags(atr.render_detail_sections(Report("example.com", "example.com", d, "2026-11-29T00:00:00Z", "x")))
@@ -2395,7 +2395,7 @@ def test_easy_batch_3_5_67():
     for label, want in (("DKIM (common selectors)", ("medium", "provider_missing")),
                         ("CAA account binding", ("info", "not_bound")),
                         ("Encrypted Client Hello", ("info", "not_offered")),
-                        ("Secure renegotiation", ("medium", "insecure")),
+                        ("Secure renegotiation", ("high", "insecure")),
                         ("Post-quantum key exchange", ("low", "not_offered_x25519")),
                         ("Global Privacy Control", ("info", "missing")),
                         ("Link names", ("low", "missing")), ("Button names", ("low", "missing")),
@@ -2406,7 +2406,7 @@ def test_easy_batch_3_5_67():
     for word, phrase in (("MEDIUM", "Your mail is hosted by Microsoft 365, but its DKIM selectors"),
                          ("INFO", "CAA records don't name your ACME account"),
                          ("INFO", "No Encrypted Client Hello key (RFC 9849)"),
-                         ("MEDIUM", "Secure renegotiation not confirmed in TLS 1.2"),
+                         ("HIGH", "Secure renegotiation not confirmed in TLS 1.2"),
                          ("LOW", "No post-quantum key exchange (X25519MLKEM768, RFC 10024), and"),
                          ("INFO", "No /.well-known/gpc.json (optional)"),
                          ("HIGH", "A password form submits with GET"),

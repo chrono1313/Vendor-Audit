@@ -41,9 +41,9 @@ class XPoweredByAbsent:
 class DebugHeaders:
     outcomes = {
         "none": Pass("Your home page sends no debugging headers"),
-        "exposed": Medium("Your home page sends debugging headers (such as Symfony's X-Debug-Token-Link) "
-                          "— a debugging tool appears to be on in production, which can expose requests, "
-                          "configuration and secrets"),
+        "exposed": High("Your home page sends debugging headers (such as Symfony's X-Debug-Token-Link) "
+                        "— a debugging tool appears to be on in production, which can expose requests, "
+                        "configuration and secrets"),
     }
     what = ("Debugging tools add headers to every response: Symfony's profiler sends X-Debug-Token and "
             "X-Debug-Token-Link, Laravel Debugbar sends phpdebugbar-id, and ASP.NET debug builds send "
@@ -785,8 +785,8 @@ class MixedContentInPage:
 class FormsSubmitOverHttps:
     outcomes = {
         "https": Pass("Every form on your page submits over HTTPS"),
-        "http": Medium("A form on your page sends what's typed to an http:// address — logins and other "
-                       "details travel unencrypted"),
+        "http": High("A form on your page sends what's typed to an http:// address — logins and other "
+                     "details travel unencrypted"),
     }
     what = "A form's action is the address what's typed into it is sent to."
     why = ("A form on an https page that sends to an http:// address sends logins, card numbers and "

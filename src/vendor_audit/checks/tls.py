@@ -116,16 +116,17 @@ class TlsConnection:
 class Tls13:
     outcomes = {
         "negotiated": Pass("TLS 1.3 negotiated"),
-        "tls_1_2": Low("Your site uses TLS 1.2 at best — still secure with good ciphers, but not the "
-                       "current TLS 1.3"),
+        "tls_1_2": Medium("Your site uses TLS 1.2 at best — still secure with good ciphers, but not the "
+                          "current TLS 1.3"),
         "older": High("Your site negotiates TLS 1.0 or 1.1 — retired versions with known weaknesses (RFC "
                       "8996), so visitors' traffic is poorly protected"),
     }
     what = ("The highest TLS version your site agrees to. TLS 1.3 (RFC 8446) is current; TLS 1.2 is still "
-            "acceptable.")
+            "secure when it's set up well.")
     why = ("TLS 1.3 removed the older ciphers and key exchanges with known weaknesses, makes forward "
            "secrecy mandatory and connects faster, in one round trip. With TLS 1.2 those protections "
-           "depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996).")
+           "depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996). "
+           "TLS 1.3 dates from 2018, so a server without it usually runs old software.")
     fix = ("Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (on Windows "
            "Server 2022, supported until October 14, 2031, or later), Caddy and the major CDNs support it.")
 
@@ -191,8 +192,8 @@ class DheKeyExchange:
 class ObsoleteCiphers:
     outcomes = {
         "refused": Pass("RC4 and 3DES cipher suites refused"),
-        "3des": Medium("Your site accepts 3DES — 112-bit security, open to the Sweet32 attack on long "
-                       "connections (RFC 9325 §4.1)"),
+        "3des": High("Your site accepts 3DES — 112-bit security, open to the Sweet32 attack on long "
+                     "connections (RFC 9325 §4.1)"),
         "rc4": High("Your site accepts RC4 — forbidden by RFC 7465, and attacks can recover data from "
                     "connections that use it"),
     }
@@ -279,8 +280,8 @@ class PostQuantumKeyExchange:
 class SecureRenegotiation:
     outcomes = {
         "secure": Pass("Your server supports secure renegotiation in TLS 1.2"),
-        "insecure": Medium("Your server doesn't confirm secure renegotiation in TLS 1.2 — an attacker in "
-                           "the network path may be able to inject data into your visitors' connections"),
+        "insecure": High("Your server doesn't confirm secure renegotiation in TLS 1.2 — an attacker in "
+                         "the network path may be able to inject data into your visitors' connections"),
     }
     what = ("Whether the server confirms secure renegotiation (RFC 5746) when a client connects with TLS "
             "1.2.")
@@ -296,26 +297,26 @@ class SecureRenegotiation:
 class ExtendedMasterSecret:
     outcomes = {
         "supported": Pass("Your server supports the extended master secret in TLS 1.2"),
-        "missing": Low("Your server doesn't support the extended master secret in TLS 1.2 — its connections "
-                       "miss a protection against attacks that mix up two sessions"),
+        "missing": Medium("Your server doesn't support the extended master secret in TLS 1.2 — its connections "
+                          "miss a protection against attacks that mix up two sessions"),
     }
     what = ("Whether the server confirms the extended master secret (RFC 7627) when a client connects with TLS "
             "1.2. It ties a connection's keys to everything the two sides said while setting it up.")
     why = ("Without it, an attacker whose own site a visitor connects to can make two TLS 1.2 connections end "
            "up with the same keys, and use one to pose as the visitor on the other (the Triple Handshake "
-           "attack, 2014). It mostly matters where visitors sign in with a certificate, so this is Low. RFC "
-           "9325 §3.5 requires support for it.")
+           "attack, 2014). It mostly matters where visitors sign in with a certificate. It's Medium because RFC "
+           "9325 §3.5 requires support for it, and a server without it usually runs very old software.")
     fix = ("Update the server's TLS library, or the load balancer or appliance in front of it; OpenSSL has "
-           "supported it since 1.1.0 (released August 2016, end of life September 11, 2019). TLS 1.3 has the same protection built in, so connections that use it "
-           "aren't affected.")
+           "supported it since 1.1.0 (released August 2016, end of life September 11, 2019). TLS 1.3 has the same "
+           "protection built in, so connections that use it aren't affected.")
 
 
 @check("TLS 1.2 SHA-1 signatures", category="TLS", topic="tls", standard="RFC 9155 §4", rank=69)
 class Tls12Sha1Signatures:
     outcomes = {
         "refused": Pass("Your server doesn't sign TLS 1.2 handshakes with SHA-1 or MD5"),
-        "accepted": Low("Your server still signs TLS 1.2 handshakes with SHA-1 or MD5 when a client asks — "
-                        "both are broken, and RFC 9155 forbids them there"),
+        "accepted": Medium("Your server still signs TLS 1.2 handshakes with SHA-1 or MD5 when a client asks — "
+                           "both are broken, and RFC 9155 forbids them there"),
     }
     what = ("In TLS 1.2 the server signs part of each handshake to prove it holds the certificate's key. This "
             "asks, in one connection, for a signature made with SHA-1 or MD5 only, and reads which one the "
@@ -323,7 +324,7 @@ class Tls12Sha1Signatures:
     why = ("RFC 9155 §4: \"Servers MUST NOT include MD5 and SHA-1 in ServerKeyExchange messages.\" Two inputs "
            "with the same SHA-1 or MD5 hash can be made in practice, which weakens the proof that a visitor "
            "reached the real server. Current browsers ask for stronger hashes, so only old clients get these "
-           "signatures, and this is Low.")
+           "signatures. It's Medium because it usually means the server's software or settings are years out of date.")
     fix = ("Update the server's TLS library: OpenSSL 3.0 (released September 2021, end of life September 7, 2026) and "
            "later refuse SHA-1 signatures by default. On OpenSSL 1.1.1 (end of life September 11, 2023) and older, set "
            "the allowed signature algorithms to SHA-256 and stronger "

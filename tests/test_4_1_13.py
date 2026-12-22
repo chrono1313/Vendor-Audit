@@ -143,7 +143,7 @@ def test_unchecked_line_replaces_the_sections_own():
 
 def test_private_address_found_despite_a_failed_lookup():
     d = _with(private_addrs={"error": "timeout", "private": [["www." + D, "10.0.0.5"]]})
-    assert _rated(d)["Private addresses in DNS"] == ("private", "low")
+    assert _rated(d)["Private addresses in DNS"] == ("private", "medium")
 
 
 def test_library_check_on_a_page_cut_short():
