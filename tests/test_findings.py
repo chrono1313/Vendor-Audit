@@ -203,7 +203,8 @@ def test_one_cause_one_finding():
     md = atr.render_markdown(Report("example.com", "example.com", sample() | {"hsts": {
         "present": True, "includes_subdomains": True, "preloaded": False, "max_age": 63072000}},
         "2026-11-20T00:00:00Z", "3.5.8"))
-    check("- **LOW** Not on the HSTS preload list — a browser's first visit to your site isn't protected\n    - Before submitting at hstspreload.org" in md,
+    check("- **LOW** Your domain isn't on the HSTS preload list — a browser's first visit to your site isn't protected" in md
+          and "submit at hstspreload.org" in md,
           "the text report lists the steps to take before submitting")
 
     d = sample(); d["server_header"]["x_frame_options"] = "DENY"
@@ -226,7 +227,6 @@ def test_certificate_thresholds():
     d = sample(); d["tls"].pop("cert_remaining_pct")
     check(sev(d, "Certificate renewal") is None, "no remaining-life figure: no finding")
     th = ac.RUBRIC["thresholds"]
-    check(atr._CERT_LIFETIME_MAX_DAYS == th["cert_lifetime_max_days"], "txt lifetime threshold drifted from rubric")
     check(atr._CERT_RENEWAL_MIN_PCT == th["cert_renewal_min_remaining_pct"], "txt renewal threshold drifted from rubric")
 
 

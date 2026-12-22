@@ -93,7 +93,7 @@ def test_password_login_rating_and_report():
     check(found(d, "Mail server password login") == ("high", "before_tls"), f"{found(d, 'Mail server password login')}")
     text = detail(d)
     check(line(text, "HIGH", "A mail server offers password login before encryption"), "report line")
-    check("mx2.example.com: LOGIN before STARTTLS" in text, "names the server and method")
+    check("mx2.example.com, before STARTTLS: " in " ".join(text.split()) and "LOGIN" in text, "names the server and method")
     ev = dict(ar.evidence_for("Mail server password login", d)[0][1])
     check(ev.get("mx2.example.com, before STARTTLS") == "CRAM-MD5, LOGIN", f"evidence: {ev}")
     # CRAM-MD5 alone doesn't send the password.
@@ -120,7 +120,7 @@ def test_tls_rpt_address():
     check(found(d, "TLS-RPT") == ("low", "bad_address"), f"{found(d, 'TLS-RPT')}")
     text = detail(d)
     check(line(text, "LOW", "Your TLS-RPT record has no valid reporting address"), "report line")
-    check("Not a mailto: or https: address: tlsrpt@example.com" in text, "names the address")
+    check("tlsrpt@example.com" in text, "names the address")
 
 
 # ── Mail client SRV records ──────────────────────────────────────────────────
@@ -175,7 +175,7 @@ def test_hsts_other_form():
                              "www_final": "example.com", "apex_final_https": True, "www_final_https": True,
                              "apex_first_hsts": "max-age=31536000", "www_first_hsts": ""}
     check(found(d, "HSTS on www and apex") == ("medium", "missing"), f"{found(d, 'HSTS on www and apex')}")
-    check(line(detail(d), "MEDIUM", "www.example.com doesn't send HSTS"), "report line")
+    check(line(detail(d), "MEDIUM", "The other form of your domain (with or without www) doesn't send HSTS"), "report line")
     d["hsts"]["includes_subdomains"] = True
     check(found(d, "HSTS on www and apex") == ("pass", "covered"), "includeSubDomains covers www")
     d["www_apex_unified"]["www_first_hsts"] = "max-age=63072000; includeSubDomains"
@@ -234,8 +234,8 @@ def test_redirect_target_report():
     starttls = text[text.find("MX STARTTLS PROBE"):]
     check("Redirect target: bar.example" in starttls and "mx.bar.example" in starttls, "target's mail servers")
     check(line(starttls, "HIGH", "A mail server offers password login before encryption"), "target login line")
-    check("Lame nameserver: ns2.bar.example" in text, "target's nameservers")
-    check(re.search(r"Redirect target: bar\.example[\s\S]*0 of 1 mail server", text) is not None,
+    check("ns2.bar.example: not authoritative (lame)" in " ".join(text.split()), "target's nameservers")
+    check(re.search(r"Redirect target: bar\.example[\s\S]*Hosts and addresses: mx\.bar\.example", text) is not None,
           "target's mail server addresses")
 
 

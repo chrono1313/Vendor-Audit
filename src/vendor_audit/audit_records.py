@@ -1841,21 +1841,25 @@ def clue_for(label, outcome, results):
 
 
 def evidence_for(label, results, outcome=None):
-    """Evidence items for one check. Never raises. With the outcome, they
-    include what it suggests about the software's age (4.1.24)."""
-    redirect_target = label.startswith(_REDIRECT_PREFIX)
-    base = _base_label(label)
+    """What Vendor Audit found for one check (facts_for), then the proof:
+    what was asked and exactly what came back (4.1.21). Never raises."""
+    base, G = _base_label(label), _getter(label, results)
+    items = facts_for(label, results, outcome)
+    try:
+        from .proof import proof_for
+        return items + proof_for(base, results, G, shown=str(items),
+                                 redirect_target=label.startswith(_REDIRECT_PREFIX))
+    except Exception:                                   # noqa: BLE001
+        log.exception("no proof for %s", label)
+        return items
 
-    def G(key):
-        if key == "__all__":                  # 3.5.70: builders that need several results
-            return results
-        if redirect_target:
-            # 3.9.0: a check the redirect target doesn't get (BIMI) has nothing.
-            from .schema import RESULTS
-            k = f"redirect_target_{key}"
-            return (results.get(k) or {}) if k in RESULTS else {}
-        return results.get(key) or {}
 
+def facts_for(label, results, outcome=None):
+    """The facts behind one check's result, as evidence items. With the
+    outcome, they include what it suggests about the software's age
+    (4.1.24). The text report prints these; its proof is one list at the
+    end. Never raises."""
+    base, G = _base_label(label), _getter(label, results)
     try:
         if base.startswith("EOL "):
             items = _ev_eol(base, results)
@@ -1868,15 +1872,24 @@ def evidence_for(label, results, outcome=None):
     except Exception:                                   # noqa: BLE001
         items = []
     note = clue_for(label, outcome, results)
-    if note:
-        items = items + [("note", note)]
-    # 4.1.21: what was asked and exactly what came back.
-    try:
-        from .proof import proof_for
-        return items + proof_for(base, results, G, shown=str(items), redirect_target=redirect_target)
-    except Exception:                                   # noqa: BLE001
-        log.exception("no proof for %s", label)
-        return items
+    return items + [("note", note)] if note else items
+
+
+def _getter(label, results):
+    """The function an evidence builder reads a result with: the typed
+    domain's, or the redirect target's for a label about it."""
+    redirect_target = label.startswith(_REDIRECT_PREFIX)
+
+    def G(key):
+        if key == "__all__":                  # 3.5.70: builders that need several results
+            return results
+        if redirect_target:
+            # 3.9.0: a check the redirect target doesn't get (BIMI) has nothing.
+            from .schema import RESULTS
+            k = f"redirect_target_{key}"
+            return (results.get(k) or {}) if k in RESULTS else {}
+        return results.get(key) or {}
+    return G
 
 
 _G_KEYS = re.compile(r'\bG\("([a-z0-9_]+)"\)')

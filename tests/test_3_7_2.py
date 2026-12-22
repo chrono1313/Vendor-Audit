@@ -34,13 +34,11 @@ def test_unregistered_include_not_rated_twice():
         r["unregistered_domains"] = {**(r.get("unregistered_domains") or {}),
                                      "missing": {"spf": ["lapsed-mail.example"]}}
         rep = Report("sample-vendor.example", "sample-vendor.example", r, "2026-12-12T00:00:00Z")
-        seen = []
-        text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(rep, seen)))
+        text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(rep)))
     mech = next((f for f in rep.findings if f["label"] == "SPF mechanisms"), None)
     check(mech and mech["outcome"] == "clean", f"rated on the rest of the record: {mech}")
-    check("SPF includes a domain with no SPF record" not in text, "the SPF section doesn't fail it as well")
-    check("PASS SPF has 1 lookup(s) that return nothing — within the limit of 2" in text, "the line for 'clean'")
-    check(not seen, f"no line contradicts its rating: {seen}")
+    check("SPF includes a domain that has no SPF record" not in text, "the SPF section doesn't fail it as well")
+    check("Lookups that return nothing: 1 (2 allowed)" in text, "the line for 'clean'")
 
 
 def run():

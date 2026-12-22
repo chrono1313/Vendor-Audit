@@ -141,15 +141,16 @@ scale; a Deep audit is graded on everything it checks.
 | Low | A with 1 to 5; A- with 6 or more |
 | None | A+ |
 
-In the detail sections of the text and terminal reports, each line
-starts with a word that follows the same severities (in the text report,
-in bold: `- **HIGH** …`):
+In the detail sections of the text and terminal reports, each check has one
+line: its severity (in the text report, in bold: `- **HIGH** …`), the same
+sentence as the results page, and under it the facts behind it. A finding
+also names the standard it's rated against:
 
 | Word | Meaning |
 | --- | --- |
-| CRITICAL, HIGH, MEDIUM, LOW, INFO | The line reports a finding of that severity |
-| PASS | This part of a check is met (a check can pass in one part and fail in another) |
-| NOTE | Observed, but not rated: accessibility signals, SSL Labs' own conditions |
+| CRITICAL, HIGH, MEDIUM, LOW, INFO | A finding of that severity |
+| PASS | The check passed |
+| NOTE | Observed, but not rated: a slow response, a second weakness in a content security policy |
 | (none) | A plain fact, such as an address or a response time |
 
 ### Sorting a CSV of many domains

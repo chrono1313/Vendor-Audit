@@ -43,19 +43,15 @@ def test_findings_get_their_line():
 
 
 def test_unplaced_finding_goes_under_other_findings():
-    real = atr._render_detail_sections.__globals__["_render_page_analysis_section"]
-    atr._render_page_analysis_section = lambda data: ""          # drop the section that places it
-    try:
-        with parity.frozen_clock(parity.GOLDEN_NOW):
-            r = fx.FIXTURES[("Script source domains", "missing")](fx.base())
-            seen = []
-            text = atr.render_detail_sections(Report("sample-vendor.example", "sample-vendor.example", r,
-                                                     "2026-12-12T00:00:00Z"), seen)
-    finally:
-        atr._render_page_analysis_section = real
+    from unittest import mock
+    sections = tuple(s for s in atr._SECTIONS if s is not atr._render_page_analysis_section)   # drop the section
+    with mock.patch.object(atr, "_SECTIONS", sections), parity.frozen_clock(parity.GOLDEN_NOW):
+        r = fx.FIXTURES[("Script source domains", "missing")](fx.base())
+        text = atr.render_detail_sections(Report("sample-vendor.example", "sample-vendor.example", r,
+                                                 "2026-12-12T00:00:00Z"))
     text = re.sub(r"\s+", " ", atr.strip_tags(text))
-    check("OTHER FINDINGS" in text and "Script source domains" not in [s[0] for s in seen],
-          f"the finding lands under OTHER FINDINGS: {seen}")
+    check("Your page loads scripts from a domain that no longer exists" in text[text.index("OTHER FINDINGS"):],
+          "the finding lands under OTHER FINDINGS")
 
 
 def run():

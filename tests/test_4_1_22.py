@@ -71,7 +71,7 @@ def test_hsts_turned_off_is_still_no_hsts():
     d = fx.base()
     d["hsts"] = {**d["hsts"], "max_age": 0, "header": "max-age=0"}
     assert _rated(d)["HSTS"][1] in ("missing", "missing_login")
-    assert "max-age=0, which turns HSTS off" in markdown_report(_report(d))
+    assert "max-age=0 turns HSTS off" in markdown_report(_report(d))
 
 
 @pytest.mark.parametrize("cookies, expected", [

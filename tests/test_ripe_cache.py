@@ -125,7 +125,7 @@ def test_report_shows_source_and_reason():
                        "ripe_cached_at": 1796688000.0, "ripe_fresh": False}
     text = " ".join(detail(r).split())
     assert "Routing data: RIPEstat, from cache (looked up 2026-12-08 00:00 UTC)." in text, text[:300]
-    assert "Why: the announced prefix is more specific than the ROA's maximum length allows" in text
+    assert "RPKI status: invalid: the announced prefix is more specific than the ROA's maximum length allows" in text
     from vendor_audit import audit_records as ar
     import json
     ev = json.dumps(ar.evidence_for("IPv4 RPKI", r))

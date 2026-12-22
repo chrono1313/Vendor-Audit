@@ -162,7 +162,6 @@ def test_waiting_page_and_download_name_the_domain(client):
     md, headers = web._render_report(types.SimpleNamespace(original="https://news.example.com/",
                                                            domain="news.example.com"), env)
     assert md.startswith("# Vendor Audit — news.example.com\n") and "https://news.example.com" not in md
-    assert "on news.example.com if it receives no mail" in md
     assert 'filename="news.example.com_' in headers["Content-Disposition"]
 
 

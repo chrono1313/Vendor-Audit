@@ -36,9 +36,10 @@ working session needs.
    audit and pass it to every output; none of them rates anything again.
 5. **Presentation.** Every output takes the Report:
    - `audit_records.py`: per check, its topic, standard, what/why/fix texts,
-     outcome texts and evidence rows (`evidence_for`).
+     outcome texts, facts (`facts_for`) and proof (`evidence_for`: the facts,
+     then what was asked and what came back).
    - `audit_txt_report.py`: the Markdown report (`markdown_report(report)`),
-     its status lines, ranks and topic texts.
+     its finding lines, ranks and topic texts.
    - `web/render_html.py`: the results page (`render_result(envelope,
      report)`). `web/learn.py`: the learn pages.
    - `audit_render.py`: terminal output (`render(report)`) and the CSV row
@@ -91,8 +92,6 @@ check rates (`audit_checks._collect_outcomes`) and its evidence
 missing record. Declare it with `LookupFailed("Your SPF record", "your
 domain's TXT records")`, or `Info(...)` when it isn't a DNS lookup. A
 collector must keep the failure apart from "none" for the rating to see it.
-In the text report, `_status()` prints the rating's own sentence for a check
-that rated `unchecked`, whatever line the section would have chosen.
 
 To change a check's wording or severity: edit its declaration, run
 `python3 tools/build_rubric.py` and `python3 tools/parity.py golden
@@ -107,10 +106,13 @@ software behind it, with end-of-life dates from `tech_eol.json` and
 `os_eol.json`.
 
 Adding a check means its declaration, plus its rating code
-(`_collect_outcomes`), its evidence builder in `audit_records.py`, its
-report line in `audit_txt_report.py`, the example report
+(`_collect_outcomes`), its evidence builder in `audit_records.py`, the example report
 (`web/example.py`), a test case in `tests/evidence_fixtures.py`, the
-README counts, and any new result field in `schema.py`.
+README counts, and any new result field in `schema.py`. The text report
+needs nothing: it prints each check's sentence, the facts from its evidence
+builder and its standard, in the section of the check's topic (`_check_lines`
+and `_rows` in `audit_txt_report.py`, 4.1.27). `_EXTRA_NOTES` there holds the
+few notes only the text report has.
 
 ## What 4.0 changed
 
@@ -124,12 +126,9 @@ parity harness (below) showing what each one changed:
   category a release; `rubric.json`, ranks, topics, standards, texts and
   the Deep-only list come from the declarations.
 - **Phase 2 (3.7.0 to 3.7.6).** One Report per audit that every output
-  reads. A section reads the rating (`_outcome(label)`, `_rated(label)`
-  and `_decided(label, fallback)` in `audit_txt_report`; the fallback
-  describes the data only when the check wasn't rated), a test fails
-  when a report line contradicts its check's rating, and every issue the
-  summary lists has a line in the detail (`_default_lines`, or OTHER
-  FINDINGS). Lines that only show data still read the results.
+  reads. The text report's lines follow the rating, and every issue the
+  summary lists has a line in the detail. (Until 4.1.27 the report worded
+  those lines itself; now it prints the check's own.)
 - **Phase 3 (3.8.0 to 3.8.4).** Declared collectors on one scheduler
   (below); the old job pool removed in 3.8.2; the home page parsed once;
   Python 3.14 the minimum.
@@ -143,8 +142,8 @@ parity harness (below) showing what each one changed:
 ### After 4.0
 
 Not yet in the declarations: how a check rates
-(`audit_checks._collect_outcomes`), its evidence builder
-(`audit_records._EVIDENCE`) and its report line (`audit_txt_report`).
+(`audit_checks._collect_outcomes`) and its evidence builder
+(`audit_records._EVIDENCE`).
 Moving them is a later job, one category at a time like phase 1. The probes
 Python can't do (HTTP/3, ECH) aren't written yet either.
 
@@ -163,7 +162,6 @@ records:
 | `md` | the Markdown report, line by line |
 | `html` | the results page body, one tag per line |
 | `terminal` | the command line's report (from 3.7.0; not in the golden files) |
-| `disagreements` | report lines whose reading contradicts their check's rating (from 3.7.1; should be empty) |
 
 Every input is rendered with the clock stopped (`frozen_clock`): test cases
 at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that

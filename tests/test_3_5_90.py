@@ -161,16 +161,17 @@ def test_unregistered():
     check(found(d, "SPF mechanisms") != ("high", "missing_include"), "not twice")
     text = detail(d)
     check("CRITICAL Your SPF record names a domain that doesn't exist" in text and
-          "SPF: _spf.lapsed.example" in text, "report line")
+          "_spf.lapsed.example" in text, "report line")
 
     # Nameservers.
     check(ac.claimable_provider("NS1.DigitalOcean.com.") == "DigitalOcean", "DigitalOcean")
     check(ac.claimable_provider("ns2-07.azure-dns.net") == "Azure DNS", "Azure DNS")
     check(ac.claimable_provider("ns-1170.awsdns-18.org") is None, "Route 53 isn't listed")
     d = example.results()
-    d["ns_health"].update(lame_ns=["ns1.digitalocean.com"])
+    d["ns_health"].update(lame_ns=["ns1.digitalocean.com"],
+                          ns_list=[*d["ns_health"]["ns_list"], "ns1.digitalocean.com"])
     check(found(d, "Authoritative delegation") == ("critical", "claimable"), f"{found(d, 'Authoritative delegation')}")
-    check("ns1.digitalocean.com (DigitalOcean)" in detail(d), "names the provider")
+    check("at DigitalOcean, where anyone can create the zone" in detail(d), "names the provider")
     d["ns_health"].update(lame_ns=["ns9.other.example"])
     check(found(d, "Authoritative delegation") == ("high", "some_lame"), "lame elsewhere stays High")
     d["ns_health"].update(probed=0)

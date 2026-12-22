@@ -33,12 +33,10 @@ def test_http_1_0_has_its_line():
         r["server_header"] = {**r["server_header"], "http3_advertised": False}
         r["http_version"] = {**(r.get("http_version") or {}), "version": "HTTP/1.0", "error": None}
         rep = Report("sample-vendor.example", "sample-vendor.example", r, "2026-12-12T00:00:00Z")
-        seen = []
-        text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(rep, seen)))
+        text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(rep)))
     hv = next((f for f in rep.findings if f["label"] == "HTTP version"), None)
     check(hv and hv["outcome"] == "http1", f"rated http1: {hv}")
-    check("MEDIUM HTTP/1.0 only — slower for visitors" in text, "the HTTP section has the finding's line")
-    check(not seen, f"no line contradicts its rating: {seen}")
+    check("MEDIUM Your site offers only HTTP/1.1 — slower for visitors" in text and "Negotiated: HTTP/1.0" in text, "the HTTP section has the finding's line")
 
 
 def run():

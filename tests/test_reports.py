@@ -79,58 +79,21 @@ def test_no_tags_leak():
 
 
 def test_check_labels_exist():
-    """Every check= on a status line names a rubric check."""
+    """Every check a section places by name is a rubric check."""
     known = set(ac.RUBRIC["findings"])
-    tree = ast.parse(open(SRC, encoding="utf-8").read())
-    seen = 0
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_status"):
-            continue
-        for kw in node.keywords:
-            if kw.arg != "check":
-                continue
-            seen += 1
-            consts = [c.value for c in ast.walk(kw.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
-            if any("EOL " in v for v in consts):
-                continue                        # built from the finding's own fields
-            for c in ast.walk(kw.value):
-                if not (isinstance(c, ast.Constant) and isinstance(c.value, str)) or not c.value.strip():
-                    continue
-                v = c.value
-                if v in ("redirect target: ", "IPv6") or "EOL " in v or v in ("?", " ", ""):
-                    continue
-                if v.startswith(" "):           # af_label + " RPKI"
-                    check({"IPv4" + v, "IPv6" + v} <= known, f'line {node.lineno}: no checks "IPv4/IPv6{v}"')
-                else:
-                    check(v in known, f'line {node.lineno}: check="{v}" is not a rubric check')
-    check(seen > 150, f"expected most status lines to name a check, found {seen}")
+    for label in (*atr._PROBE_CHECKS, *atr._ADDRESS_CHECKS, *atr._ACCESSIBILITY_CHECKS, *atr._EXTRA_NOTES):
+        check(label in known, f"{label!r} is not a rubric check")
 
 
 def test_words_follow_findings():
-    """The word on each status line follows the rule in audit_txt_report."""
+    """Each rated check has one line, with the rating's word and sentence."""
     for name, d, aud in (("sample", sample(), None), ("redirected", _redirected(), "app.example.net")):
         data = _data(d, audit=aud)
-        found = {r["label"]: r["severity"] for r in data.finding_rows}
-        seen = []
-        real = atr._status_word
-
-        def spy(severity, chk):
-            word = real(severity, chk)
-            seen.append((severity, chk, word))
-            return word
-        atr._status_word = spy
-        try:
-            atr.render_detail_sections(data)
-        finally:
-            atr._status_word = real
-        check(len(seen) > 40, f"{name}: only {len(seen)} status lines rendered")
-        for severity, chk, word in seen:
-            f = found.get(chk) if chk else None
-            if severity == "pass":
-                check(word == ("pass" if chk else ""), f"{name}: passing line of {chk!r} shows {word!r}")
-            elif severity in ("warn", "fail"):
-                want = (f or "note") if chk else "note"
-                check(word == want, f"{name}: flagged line of {chk!r} shows {word!r}, finding is {f!r}")
+        flat = " ".join(atr.strip_tags(atr.render_detail_sections(data)).split())
+        for r in data.finding_rows:
+            want = " ".join(f"{atr._STATUS_WORDS[r['severity']]} {r['display']}".split())
+            # Two for a sentence the redirect target's line starts with too.
+            check(1 <= flat.count(want) <= 2, f"{name}: {flat.count(want)} lines for {r['label']}: {want}")
 
 
 def test_redirect_target_lines():
@@ -143,7 +106,7 @@ def test_redirect_target_lines():
     target = detail[detail.index("app.example.net"):]
     check(re.search(r"^\s+CRITICAL\s+No SPF record", target, re.M) is not None,
           "redirect-target SPF line should read CRITICAL")
-    check(re.search(r"^\s+HIGH\s+Policy: none", target, re.M) is not None,
+    check(re.search(r"^\s+HIGH\s+DMARC is monitoring only", target, re.M) is not None,
           "redirect-target DMARC p=none line should read HIGH")
 
 
@@ -159,7 +122,7 @@ def test_redirect_target_mta_sts():
           f"redirect-target MTA-STS should be {want}, got {labels.get('redirect target: MTA-STS')}")
     detail = atr.strip_tags(atr.render_detail_sections(data))
     target = detail[detail.index("app.example.net"):]
-    check(re.search(r"^\s+MEDIUM\s+MTA-STS record published but the policy can't be fetched", target, re.M),
+    check(re.search(r"^\s+MEDIUM\s+MTA-STS record published but the policy file", target, re.M),
           "redirect-target MTA-STS line should read MEDIUM")
 
 
@@ -244,7 +207,7 @@ def test_markdown_report():
                 continue
             if in_fence:
                 continue
-            check(not (ln.startswith(" ") and not ln.startswith("    - ")),
+            check(not ln.startswith(" ") or ln.startswith(("    - ", "        - ")),
                   f"{name}: indented line would render as code: {ln[:60]!r}")
             check(not re.match(r"^\s+\S+\s{3,}\S", ln), f"{name}: column-aligned line: {ln[:60]!r}")
         check(not in_fence, f"{name}: a code block is never closed")
@@ -269,10 +232,9 @@ def test_spf_lookup_limit_note():
     d["spf"] = dict(d["spf"], lookup_count=12)
     data = _data(d)
     plain = " ".join(atr.strip_tags(atr.render_detail_sections(data)).split())
-    want = "The limit counts the lookups inside included records too"
-    check(want in plain, "terminal detail should explain nested lookups")
+    check("DNS lookups: 12 of 10 allowed" in plain, "terminal detail should give the count")
     md = atr.render_markdown(data)
-    check(re.search(r"^- \*\*HIGH\*\* SPF lookup count: 12 .*\n    - " + want, md, re.M),
+    check(re.search(r"^- \*\*HIGH\*\* SPF .*lookup.*\n(    - .*\n)*    - Why: ", md, re.M),
           "Markdown: the explanation is a note under the HIGH line")
     from vendor_audit import audit_records
     check("included records count too" in audit_records._CHECK_TEXT["SPF lookup count"][0],

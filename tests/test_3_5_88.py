@@ -51,7 +51,7 @@ def test_intermittent():
     text = detail(d)
     check("HIGH HTTPS to your site failed on both tries, but another connection during this audit got through"
           in text, "report line")
-    check("Got through: the home page fetch (https://badssl.example/)" in text, "says which")
+    check("Got through over HTTPS: the home page fetch (https://badssl.example/)" in text, "says which")
     ev = dict(ar.evidence_for("TLS connection", d)[0][1])
     check(ev.get("Got through over HTTPS") == "the home page fetch (https://badssl.example/)", f"evidence: {ev}")
     # Only the www/apex check got through: named instead.

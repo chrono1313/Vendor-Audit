@@ -69,7 +69,7 @@ def test_challenge():
     check(found(d, "HTTP→HTTPS redirect") == ("info", "challenge"), f"{found(d, 'HTTP→HTTPS redirect')}")
     data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
-    check("INFO Not checked — port 80 answered with a bot check (Google reCAPTCHA), not your site" in text,
+    check("INFO Not checked — port 80 answered with a bot check, not your site" in text and "Google reCAPTCHA" in text,
           "report line")
     check("Page title: Checking your browser - reCAPTCHA" in text, "names the page")
     ev = dict(ar.evidence_for("HTTP→HTTPS redirect", d)[0][1])
@@ -84,13 +84,12 @@ def test_preload_note():
     check(found(d, "HTTP→HTTPS redirect") == ("high", "http_available"), "rating unchanged")
     data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
-    check("Your domain is on the HSTS preload list, so modern browsers switch to https://" in text,
-          "preload note")
+    check("HSTS preload list: yes — browsers that ship the list never ask for http://" in text, "preload note")
     ev = dict(ar.evidence_for("HTTP→HTTPS redirect", d)[0][1])
     check(ev.get("HSTS preload list", "").startswith("yes"), f"evidence: {ev}")
     d["hsts"]["preload_status"] = "unknown"
     data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
-    check("HSTS preload list, so" not in atr.strip_tags(atr.render_detail_sections(data)), "no note when not preloaded")
+    check("browsers that ship the list never ask" not in atr.strip_tags(atr.render_detail_sections(data)), "no note when not preloaded")
 
 
 def run():

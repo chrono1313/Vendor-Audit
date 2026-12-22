@@ -69,8 +69,7 @@ def test_dmarc_testing_mode():
                   "record": "v=DMARC1; p=reject; t=y", "testing": True, "adkim": "r", "aspf": "r"}
     check(found(d, "DMARC testing mode") == ("medium", "testing"), f"{found(d, 'DMARC testing mode')}")
     text = re.sub(r"\s+", " ", detail(d))
-    check("MEDIUM Testing mode (t=y) — email systems that follow the current standard apply quarantine instead "
-          "of reject" in text, "report line")
+    check("MEDIUM DMARC is in testing mode (t=y)" in text, "report line")
     d["dmarc"]["testing"] = False
     check(found(d, "DMARC testing mode") == ("pass", "off"), "off")
     d["dmarc"]["policy"] = "none"
@@ -97,7 +96,7 @@ def test_http_redirect_other():
     d["http_redirect_other"] = {"status": "http_available", "host": "www.example.com",
                                 "final_url": "http://www.example.com", "status_code": 200}
     check(found(d, "HTTP→HTTPS on www and apex") == ("high", "http_available"), "plain HTTP on www")
-    check(line(detail(d), "HIGH", "www.example.com serves your site over plain HTTP"), "report line")
+    check(line(detail(d), "HIGH", "The other form of your domain (with or without www) serves your site over"), "report line")
     d["http_redirect"] = {"status": "http_available"}
     check(found(d, "HTTP→HTTPS on www and apex") is None, "one cause, one finding")
     d["http_redirect"] = {"status": "https_only"}
@@ -133,7 +132,7 @@ def test_roa_max_length():
     check(found(d, "ROA maxLength") == ("low", "loose"), f"{found(d, 'ROA maxLength')}")
     text = detail(d)
     check(line(text, "LOW", "allows longer prefixes than the one announced"), "report line")
-    check("ROA for 192.0.2.0/24 allows prefixes down to /28; only 192.0.2.0/24 is announced" in text,
+    check("192.0.2.0/24, prefixes down to /28 (maxLength)" in " ".join(text.split()),
           "names the ROA")
 
 
