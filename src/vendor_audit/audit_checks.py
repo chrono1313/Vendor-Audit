@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.17"
+__version__ = "4.1.18"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -898,13 +898,31 @@ def _org_domain(domain):
 # Mechanisms that each cost one DNS lookup toward the RFC 7208 limit of 10.
 _SPF_DNS_MECHANISMS = frozenset(("a", "mx", "include", "exists", "ptr"))
 
-# Process-wide cache for SPF evaluation stats, keyed on the resolved record
-# content and the domain it was published at (a bare "a" or "mx" refers to
-# that domain). Two domains that include the same upstream provider share
-# its stats, and a target whose record changes during a long scan is
-# re-walked naturally.
-_spf_cache_lock = threading.Lock()
-_spf_cache: dict[tuple[str, str], dict] = {}
+# 4.1.18: how far an SPF record is followed. Email systems stop after 10
+# lookups (RFC 7208 §4.6.4), so past these the exact number changes nothing;
+# without them, a domain whose DNS answers every name with two more includes
+# kept the audit walking, a thread for each, for as long as it ran.
+SPF_MAX_RECORDS = 40                 # include: and redirect= records fetched
+SPF_MAX_DEPTH = 10                   # records inside records
+SPF_MAX_NAMES = 40                   # a and mx names looked up
+SPF_MAX_NODES = 200                  # terms listed in the lookup tree
+SPF_MAX_COUNT = 100                  # a higher count is reported as this
+
+
+def spf_terms(record):
+    """4.1.18: (the terms an SPF record is evaluated by, its all term or
+    None). RFC 7208 §5.1: mechanisms after "all" are ignored; §6.1: so is
+    redirect= when there is an "all" anywhere."""
+    out, ending = [], None
+    terms = (record or "").split()[1:]
+    for term in terms:
+        if term.lstrip("+~-?").lower() == "all":
+            ending = term.lower()
+            break
+        out.append(term)
+    if ending:
+        out = [t for t in out if not t.lower().startswith("redirect=")]
+    return out, ending
 
 
 def _spf_void(name, rtypes):
@@ -923,8 +941,7 @@ def spf_passes_all(record):
     """4.1.13: True when an SPF record ends in +all, or in all with no
     qualifier, which means the same (RFC 7208 §4.6.2: "The qualifier is
     optional and defaults to "+""), so every address passes."""
-    ending = next((t for t in (record or "").lower().split()[1:] if t.lstrip("+~-?") == "all"), None)
-    return ending in ("+all", "all")
+    return spf_terms(record)[1] in ("+all", "all")
 
 
 def _spf_granting_includes(record):
@@ -932,16 +949,68 @@ def _spf_granting_includes(record):
     no qualifier or +, and before any all, since "Mechanisms after "all"
     will never be tested" (RFC 7208 §5.1)."""
     out = set()
-    for term in (record or "").lower().split()[1:]:
-        if term.lstrip("+~-?") == "all":
-            break
+    for term in (t.lower() for t in spf_terms(record)[0]):
         if term.lstrip("+").startswith("include:"):
             out.add(term.split(":", 1)[1].split("/")[0])
     return out
 
 
-def _spf_stats(record, domain=None, visited=None):
-    """Walk an SPF record and the records it includes.
+def _spf_dns_term(raw):
+    """(mechanism or "redirect", its target or None) for a term that costs a
+    DNS lookup, else None."""
+    term = raw.lstrip("+~-?").lower()
+    mech = term.split(":")[0].split("=")[0].split("/")[0]
+    if mech == "redirect":
+        return mech, term.split("=", 1)[1] if "=" in term else None
+    if mech in _SPF_DNS_MECHANISMS:
+        return mech, term.split(":", 1)[1].split("/")[0] if ":" in term else None
+    return None
+
+
+def _spf_fetch(record, domain):
+    """4.1.18: everything an SPF record leads to, within the SPF_MAX_ limits:
+    (records, voids). records: {name: its SPF record, None when it has none,
+    or "ERROR:..."}; voids: {(name, rtypes): whether it is a void lookup}.
+
+    Level by level, each level's lookups at the same time: first what the
+    domain's own record names, then what those records name, and so on."""
+    records: dict[str, str | None] = {}
+    voids: dict[tuple, bool] = {}
+
+    def txt(name):
+        got = resolve(name, "TXT")
+        if resolve_error(got):
+            return got[0]
+        return next((r for r in got if r.lower().startswith("v=spf1")), None)
+
+    level = [(record, domain)]
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for _depth in range(SPF_MAX_DEPTH + 1):
+            targets, names = {}, {}
+            for text, at in level:
+                for raw in spf_terms(text)[0]:
+                    mech, target = _spf_dns_term(raw) or (None, None)
+                    if target and "%" in target:
+                        continue
+                    if mech in ("include", "redirect") and target:
+                        if target not in records and len(records) + len(targets) < SPF_MAX_RECORDS:
+                            targets[target] = None
+                    elif mech in ("a", "mx") and (target or at):
+                        key = (target or at, ("A", "AAAA") if mech == "a" else ("MX",))
+                        if key not in voids and len(voids) + len(names) < SPF_MAX_NAMES:
+                            names[key] = None
+            if not targets and not names:
+                break
+            got = {t: ex.submit(txt, t) for t in targets}
+            void = {k: ex.submit(_spf_void, *k) for k in names}
+            records.update({t: f.result() for t, f in got.items()})
+            voids.update({k: f.result() for k, f in void.items()})
+            level = [(records[t], t) for t in targets if records[t] and not records[t].startswith("ERROR:")]
+    return records, voids
+
+
+def _spf_stats(record, domain=None):
+    """Count what an SPF record and the records it includes cost.
 
     Returns {"lookups", "void", "ptr", "missing_includes", "tree"}:
       lookups           DNS-querying terms (a, mx, include, exists, ptr,
@@ -970,29 +1039,31 @@ def _spf_stats(record, domain=None, visited=None):
 
     exists: and macro (%{...}) targets are counted as lookups but not
     resolved, since their names depend on the message being checked.
-    `visited` prevents cycles within one top-level evaluation.
+
+    4.1.18: a record included twice counts twice, as email systems count it:
+    the limit is "a single global limit for all evaluations" (RFC 7208
+    §4.1). Before, it counted once, and the numbers were kept between
+    audits, so they also depended on which domains had been audited before.
     """
-    if visited is None:
-        visited = set()
-    stats = {"lookups": 0, "void": 0, "ptr": False, "missing_includes": [], "tree": [],
-             "failed": [], "open": [], "wide": []}
-    grants = _spf_granting_includes(record)      # 4.1.13
+    records, voids = _spf_fetch(record, domain)
+    done: dict[str, dict] = {}
+    nodes = [0]
 
-    def _node(raw):
-        node = {"term": raw, "lookups": 1, "note": None, "children": []}
-        stats["tree"].append(node)
-        return node
+    def nothing():
+        return {"lookups": 0, "void": 0, "ptr": False, "missing_includes": [], "tree": [],
+                "failed": [], "open": [], "wide": []}
 
-    include_targets = []              # (target, node)
-    redirect_target = None            # (target, node)
-    direct = []                       # (name, rtypes, node) for a / mx terms
-    for raw in record.split():
-        term = raw.lstrip("+~-?").lower()
-        mech = term.split(":")[0].split("=")[0].split("/")[0]
-        if mech in _SPF_DNS_MECHANISMS:
+    def count(text, at, path):
+        stats, grants = nothing(), _spf_granting_includes(text)      # 4.1.13
+        for raw in spf_terms(text)[0]:
+            mech, target = _spf_dns_term(raw) or (None, None)
+            if not mech:
+                continue
+            node = {"term": raw, "lookups": 1, "note": None, "children": []}
+            nodes[0] += 1
+            if nodes[0] <= SPF_MAX_NODES:
+                stats["tree"].append(node)
             stats["lookups"] += 1
-            node = _node(raw)
-            target = term.split(":", 1)[1].split("/")[0] if ":" in term else None
             if target and "%" in target:
                 node["note"] = "not followed: the name depends on the message"
             elif mech == "ptr":
@@ -1000,90 +1071,62 @@ def _spf_stats(record, domain=None, visited=None):
                 node["note"] = "ptr: RFC 7208 says not to use it"
             elif mech == "exists":
                 node["note"] = "not followed: the answer depends on the message"
-            elif mech == "include":
-                if target and target not in visited:
-                    visited.add(target)
-                    include_targets.append((target, node))
-                elif target:
-                    node["note"] = "included again; its lookups are counted once"
             elif mech in ("a", "mx"):
-                name = target or domain
-                if name:
-                    direct.append((name, ("A", "AAAA") if mech == "a" else ("MX",), node))
-        elif mech == "redirect":
-            stats["lookups"] += 1
-            node = _node(raw)
-            target = term.split("=", 1)[1] if "=" in term else None
-            if target and "%" in target:
-                node["note"] = "not followed: the name depends on the message"
-            elif target and target not in visited:
-                visited.add(target)
-                redirect_target = (target, node)
-
-    def _sub(target):
-        """Stats for an include:/redirect= target, or None when it publishes
-        no SPF record. A snapshot of `visited` keeps siblings from racing."""
-        sub = resolve(target, "TXT")
-        if resolve_error(sub):
-            return {"lookups": 0, "void": 0, "ptr": False, "missing_includes": [], "tree": [],
-                    "failed": [target], "open": [], "wide": [], "error": resolve_error(sub)}
-        for r in sub:
-            if r.lower().startswith("v=spf1"):
-                key = (r, target)
-                with _spf_cache_lock:
-                    cached = _spf_cache.get(key)
-                if cached is not None:
-                    return cached
-                computed = _spf_stats(r, target, set(visited))
-                # 4.1.13: what this record itself lets through, for the
-                # record that includes it.
-                if spf_passes_all(r):
-                    computed["open"] = [target]
-                elif computed["open"]:
-                    computed["open"] = [target, *computed["open"]]
-                computed["wide"] = [f"{t} (in {target})" for t in spf_wide_ranges(r)
-                                    if "ip4:" in t.lower()] + computed["wide"]
-                if not computed["failed"]:       # 4.1.13: a failed lookup may work next time
-                    with _spf_cache_lock:
-                        _spf_cache[key] = computed
-                return computed
-        return None
-
-    jobs = [("include", t, node) for t, node in include_targets]
-    if redirect_target:
-        jobs.append(("redirect", *redirect_target))
-    if not jobs and not direct:
+                if voids.get((target or at, ("A", "AAAA") if mech == "a" else ("MX",))):
+                    stats["void"] += 1
+                    node["note"] = "no records at this name (a void lookup)"
+            elif target:
+                inside = follow(mech, target, path, node)
+                if inside is None:
+                    stats["void"] += 1
+                    if mech == "include":
+                        stats["missing_includes"].append(target)
+                    continue
+                for key in ("lookups", "void"):
+                    stats[key] = min(stats[key] + inside[key], SPF_MAX_COUNT)
+                stats["ptr"] = stats["ptr"] or inside["ptr"]
+                stats["missing_includes"] += inside["missing_includes"]
+                stats["failed"] += inside["failed"]
+                if mech == "redirect" or target in grants:      # 4.1.13: a -include: refuses, it doesn't let in
+                    stats["open"] = stats["open"] or inside["open"]
+                    stats["wide"] += inside["wide"]
+                node["lookups"] = min(node["lookups"] + inside["lookups"], SPF_MAX_COUNT)
+        stats["missing_includes"] = sorted(set(stats["missing_includes"]))
+        stats["failed"] = sorted(set(stats["failed"]))
+        stats["wide"] = list(dict.fromkeys(stats["wide"]))
         return stats
 
-    # Cap the pool at 10 to avoid spawning dozens of threads for pathological records.
-    with ThreadPoolExecutor(max_workers=min(len(jobs) + len(direct), 10)) as ex:
-        sub_futs = [(kind, t, node, ex.submit(_sub, t)) for kind, t, node in jobs]
-        void_futs = [(node, ex.submit(_spf_void, name, rtypes)) for name, rtypes, node in direct]
-    for kind, target, node, fut in sub_futs:
-        sub = fut.result()
-        if sub is None:
-            stats["void"] += 1
+    def follow(mech, target, path, node):
+        """The numbers of the record at `target`; None when there is none."""
+        if target in path:
+            node["note"] = "a loop: this record is already being read"
+            return nothing()
+        if target not in records:
+            node["note"] = "not followed: far past the limit of 10 lookups already"
+            return nothing()
+        text = records[target]
+        if text is None:
             node["note"] = "no SPF record at this name"
-            if kind == "include":
-                stats["missing_includes"].append(target)
-            continue
-        if sub.get("error"):
-            node["note"] = f"lookup failed: {sub['error']}"
-        stats["lookups"] += sub["lookups"]
-        stats["void"] += sub["void"]
-        stats["ptr"] = stats["ptr"] or sub["ptr"]
-        stats["missing_includes"] += sub["missing_includes"]
-        stats["failed"] += sub["failed"]
-        if kind == "redirect" or target in grants:      # 4.1.13: a -include: refuses, it doesn't let in
-            stats["open"] = stats["open"] or sub["open"]
-            stats["wide"] += sub["wide"]
-        node["lookups"] += sub["lookups"]
-        node["children"] = sub.get("tree") or []
-    for node, fut in void_futs:
-        if fut.result():
-            stats["void"] += 1
-            node["note"] = "no records at this name (a void lookup)"
-    return stats
+            return None
+        if text.startswith("ERROR:"):
+            node["note"] = f"lookup failed: {text[6:]}"
+            return {**nothing(), "failed": [target]}
+        if target in done:
+            node["note"] = "included again, and its lookups count again"
+            return done[target]
+        inside = count(text, target, (*path, target))
+        node["children"] = inside["tree"]
+        # 4.1.13: what this record itself lets through, for the record that
+        # includes it.
+        if spf_passes_all(text):
+            inside["open"] = [target]
+        elif inside["open"]:
+            inside["open"] = [target, *inside["open"]]
+        inside["wide"] = [f"{t} (in {target})" for t in spf_wide_ranges(text) if "ip4:" in t.lower()] + inside["wide"]
+        done[target] = inside
+        return inside
+
+    return count(record, domain, ())
 
 
 # 3.5.62: SPF term syntax (RFC 7208 §4.6.1: "If there are any syntax errors
@@ -1152,33 +1195,23 @@ def spf_syntax_errors(record):
     return bad
 
 
-def _count_spf_lookups(record, visited=None):
-    """DNS lookups an SPF record costs toward the RFC 7208 limit of 10."""
-    return _spf_stats(record, None, visited)["lookups"]
-
-
 def _parse_spf_record(record, domain=None):
     """Return dict with status, redirect_target, lookup_count and the walk's
     other stats (void lookups, ptr use, includes with no SPF record)."""
     result = {"redirect_target": None}
-    tokens = [t.lower() for t in record.split()]
-
-    for term in tokens:
-        if term.startswith("redirect="):
-            result["redirect_target"] = term.split("=", 1)[1]
-            break
-
-    if result["redirect_target"]:
-        result["status"] = "redirect"
-    elif "-all" in tokens:
-        other = [t for t in tokens if t not in ("v=spf1", "-all")]
-        result["status"] = "null_sender" if not other else "hardfail"
-    elif "~all" in tokens:
+    terms, ending = spf_terms(record)            # 4.1.18: as email systems read it
+    redirect = next((t for t in terms if t.lower().startswith("redirect=")), None)
+    if ending == "-all":
+        result["status"] = "hardfail" if terms else "null_sender"
+    elif ending == "~all":
         result["status"] = "softfail"
-    elif spf_passes_all(record):                 # 4.1.13: a bare "all" too
-        result["status"] = "pass_all_DANGEROUS"
-    elif "?all" in tokens:
+    elif ending == "?all":
         result["status"] = "neutral"
+    elif ending:                                 # 4.1.13: +all, and a bare "all" too
+        result["status"] = "pass_all_DANGEROUS"
+    elif redirect:
+        result["redirect_target"] = redirect.split("=", 1)[1].lower()
+        result["status"] = "redirect"
     else:
         result["status"] = "no_all_mechanism"
     stats = _spf_stats(record, domain)
@@ -2078,6 +2111,7 @@ def check_dane(domain, mx_entries):
     """
     if not mx_entries:
         return {"mx_count": 0, "with_tlsa": [], "without_tlsa": [], "failed": [], "secure": {}, "records": {}}
+    mx_entries = mx_entries[:MAX_SERVERS_ASKED]
 
     # Cap concurrency at 8 — a domain with hundreds of MX hosts is exotic but
     # we don't want to blow up the thread pool.
@@ -2406,6 +2440,12 @@ def check_ns_soa(domain):
 
 # ── NS health: lame delegation + open recursive resolver ─────────────────────
 
+# 4.1.18: the most nameservers, and mail servers, one audit asks. Far more
+# than any real domain has; a domain can list hundreds, all of them other
+# people's.
+MAX_SERVERS_ASKED = 20
+
+
 def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     """For each authoritative NS of `domain`, check two things:
 
@@ -2464,6 +2504,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 "ns_list":     [],
             }
         ns_list = sorted(set(r.rstrip(".").lower() for r in ns_records))
+    ns_list = list(ns_list)[:MAX_SERVERS_ASKED]
 
     if not ns_list:
         return {
@@ -9523,6 +9564,7 @@ def check_starttls_mx(mx_entries):
     """
     if not mx_entries:
         return {"mx_count": 0, "results": {}}
+    mx_entries = mx_entries[:MAX_SERVERS_ASKED]
 
     # 3.4.4: each host gets 5s per step and the whole probe 6s, under the
     # 7s follow-up deadline. Before, one mail server slow to greet (many

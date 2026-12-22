@@ -48,7 +48,6 @@ def _with(**blocks):
 
 def _dns(zone):
     """resolve() answering from {name: [records] or "ERROR:..."} for TXT."""
-    ac._spf_cache.clear()
 
     def resolve(name, rtype, lifetime=None, canonical=None):
         got = zone.get(name.lower().rstrip("."), []) if rtype == "TXT" else []

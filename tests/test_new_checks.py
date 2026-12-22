@@ -45,7 +45,6 @@ def zone(records):
             canonical.append((target[0] if isinstance(target, list) else target or key[0]).rstrip(".").lower())
         return out
     with mock.patch.object(ac, "resolve", side_effect=fake):
-        ac._spf_cache.clear()
         yield
 
 
