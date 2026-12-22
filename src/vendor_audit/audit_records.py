@@ -87,7 +87,7 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
                  "against someone on the network impersonating the site.")
 # 3.5.65: why a P-256 key matters, shared by the three Low findings.
 _P256_WHY = ("P-256 was approved by NIST until 2035 (NIST IR 8547). In December 2026 it was dropped on months' "
-             "notice: the NSA told U.S. national security systems to stop using every elliptic curve except "
+             "notice: the NSA told U.S. national security systems to find and replace every elliptic curve except "
              "P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some "
              "cryptography currently in use\"; browsers set a date to stop trusting P-256 certificate authorities, "
              "citing \"emerging attacks\"; and another browser maker said it is evaluating ways to move away from \"weaker "
@@ -1249,6 +1249,7 @@ def _ev_tls_legacy(G):
         return f'{w} ({l[key + "_suite"]})' if w and l.get(key + "_suite") else w
     return _kv(("TLS 1.0", word.get(l.get("tls1_0"))), ("TLS 1.1", word.get(l.get("tls1_1"))),
                ("Static RSA key exchange", word.get(l.get("static_rsa"))),
+               ("Static ECDH key exchange", chose("static_ecdh")),                             # 4.1.30
                ("NULL ciphers", word.get(l.get("null_cipher"))),
                ("RC4 ciphers", chose("rc4")), ("3DES ciphers", chose("des3")),
                ("CBC ciphers in TLS 1.2", chose("cbc")),
@@ -1262,7 +1263,7 @@ def _ev_tls_legacy(G):
 
 _LEGACY_ROWS = {          # 3.5.68: the rows each TLS probe check leads with
     "Legacy TLS disabled": ("TLS 1.0", "TLS 1.1"),
-    "Forward secrecy": ("Static RSA key exchange", "NULL ciphers"),
+    "Forward secrecy": ("Static RSA key exchange", "Static ECDH key exchange", "NULL ciphers"),
     "Obsolete ciphers": ("RC4 ciphers", "3DES ciphers"),
     "TLS 1.2 CBC ciphers": ("CBC ciphers in TLS 1.2",),
     "Post-quantum key exchange": ("Post-quantum key exchange", "Classic group picked (P-384, X25519, P-256 offered)"),

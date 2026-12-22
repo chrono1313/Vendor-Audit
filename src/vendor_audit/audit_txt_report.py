@@ -542,12 +542,12 @@ EXPLANATIONS = {
     },
     "mx": {
         "what": "MX (Mail Exchanger) records in DNS list the servers that receive email for your domain (RFC 5321 §5.1).",
-        "why":  "If your MX records are wrong, email sent to you is delayed, bounced back to the sender, or lost, and you usually don't find out, because the bounce goes to the sender, not to you. A domain that receives no email should say so with a Null MX (RFC 7505): email sent to it then bounces at once, instead of senders trying your web server and retrying for days.",
+        "why":  "If your MX records are wrong, email sent to you is delayed, bounced back to the sender, or lost, and you usually don't find out, because the bounce goes to the sender, not to you. A domain that receives no email should say so with a Null MX (RFC 7505): email sent to it then bounces at once, instead of senders trying your server's address and retrying for days.",
         "fix":  "Point your MX records at the host names your email provider gives you. If the domain receives no email, publish a Null MX: a single MX record with priority 0 and the target \".\" (RFC 7505).",
         "details": [
             "MX records are the directory entry that tells the world which servers receive mail for your domain. They're consulted before any SMTP delivery: a sender looks up MX <your-domain>, picks the record with the lowest preference number, and connects to that host. Each MX entry is a (preference, hostname) pair; the lowest number is tried first, and the others are fallbacks.",
             "A domain that sends or receives mail must publish MX records. A domain that does neither — many marketing domains, redirect-only domains, brand-protection registrations — should publish a Null MX (RFC 7505): a single MX record with priority 0 and the target \".\" (a literal period). This tells senders the domain accepts no mail, so they bounce a message immediately instead of retrying for days, and lets mail servers reject email that claims to come from the domain.",
-            "Without an MX record, sending servers fall back to the A or AAAA record of the apex domain (RFC 5321 §5.1) — meaning your web server suddenly fields SMTP traffic. That's never desirable: at best it's wasted load, at worst it accepts mail you can't see. A Null MX prevents that fallback path entirely.",
+            "Without an MX record, sending servers fall back to the domain's own A or AAAA record (RFC 5321 §5.1), so whatever server is there gets SMTP traffic. That's never desirable: at best it's wasted load, at worst it accepts mail you can't see. A Null MX prevents that fallback path entirely.",
             "Multiple MX records with different priorities give you geographic and provider redundancy. Two records with preference 10 and 20 mean senders try the preference-10 host first and fall back to the preference-20 host if it's unreachable — useful for splitting between primary and secondary mail providers, or between regions of the same provider.",
             ("Reverse DNS.", "Reverse DNS maps a server's IP address back to a host name with a PTR record, and the name should lead back to the same address (forward-confirmed reverse DNS, RFC 1912 §2.1). Large email providers check it on every server that sends to them. Google's sender guidelines, for all senders and not only bulk ones, say to \"ensure that sending domains or IPs have valid forward and reverse DNS records, also referred to as PTR records\", and that email that doesn't meet them \"might not be delivered as expected, or might be marked as spam.\" Vendor Audit checks the servers your MX records name; if they also send your email, this applies to them. The PTR record is set by whoever controls the IP address, usually your hosting or internet provider, not in your own DNS."),
         ],
@@ -1350,10 +1350,13 @@ def _render_header(data):
         ts_human = ts_dt.strftime("%B %d, %Y at %H:%M:%S %Z").strip()
     except (ValueError, AttributeError):
         ts_human = data.timestamp
+    from .audit_checks import main_domain_of
+    main = main_domain_of(data.original_domain)
     return "\n".join([
         f"# Vendor Audit — {data.original_domain}",
         "",
         f"{ts_human} · v{data.report_version} · {_SITE_LINKS}",
+        *(["", f"Main domain: {main}"] if main else []),                     # 4.1.30
     ])
 
 

@@ -170,12 +170,24 @@ class LegacyTlsDisabled:
            "only ECDHE key exchange with AES-GCM or ChaCha20-Poly1305.")
 
 
-@check("Forward secrecy", category="TLS", topic="tls", standard="RFC 10015 §4; RFC 9325 §4.1", rank=40)
+@check("Forward secrecy", category="TLS", topic="tls", standard="RFC 10015 §2, §4; RFC 9325 §4.1", rank=40)
 class ForwardSecrecy:
     outcomes = {
         "required": Pass("Forward secrecy required for every connection"),
         "static_rsa": Medium("Your site accepts static RSA key exchange — anyone who later gets your "
                              "server's private key can decrypt recorded traffic from those connections"),
+        "static_ecdh": Medium("Your site accepts static ECDH key exchange — anyone who later gets your "
+                              "server's private key can decrypt recorded traffic from those connections",
+                              what="Your server accepts TLS 1.2 cipher suites that reuse the key in its "
+                                   "certificate for every connection (static ECDH).",
+                              why="Anyone who later obtains that key, from a breach or an old backup, can "
+                                  "decrypt traffic recorded today, including passwords and session cookies. "
+                                  "RFC 10015 §2 (July 2026) says servers \"SHOULD NOT select\" these cipher "
+                                  "suites. OpenSSL dropped them in 1.1.0 (released August 2016, end of life "
+                                  "September 11, 2019), so a server that accepts them usually runs older "
+                                  "software.",
+                              fix="Allow only ECDHE key exchange with AES-GCM or ChaCha20-Poly1305 for TLS "
+                                  "1.2, and update the server's TLS software."),
         "null_cipher": High("Your site accepts a NULL cipher — traffic can be sent unencrypted"),
         "unprobed": Info("Key exchange couldn't be tested from this system"),
     }
@@ -189,11 +201,12 @@ class ForwardSecrecy:
            "remove NULL ciphers.")
 
 
-@check("DHE key exchange", category="TLS", topic="tls", standard="RFC 9325 §4.5; RFC 7919", rank=41)
+@check("DHE key exchange", category="TLS", topic="tls", standard="RFC 10015 §3; RFC 9325 §4.5", rank=41)
 class DheKeyExchange:
     outcomes = {
         "none": Pass("DHE key exchange not offered (ECDHE only)"),
-        "strong": Pass("DHE key exchange uses a group of 2048 bits or more"),
+        "strong": Low("Your server still offers DHE key exchange in TLS 1.2 — its group is large enough, but RFC "
+                      "10015 now forbids DHE there at any size"),
         "weak": Medium("Your server offers DHE key exchange with a group under 2048 bits — weaker than "
                        "the rest of your TLS (RFC 9325 §4.5)"),
         "very_weak": High("Your server offers DHE key exchange with a group of 1024 bits or less — an "
@@ -203,12 +216,13 @@ class DheKeyExchange:
     what = ("Finite-field Diffie-Hellman (DHE) is an older TLS 1.2 key exchange. Its strength depends on "
             "the size of the group the server sends. This asks the server, in one connection, for a DHE "
             "cipher suite and reads the group's size; no keys are exchanged.")
-    why = ("RFC 9325 §4.5: \"DH key lengths of at least 2048 bits are REQUIRED.\" Groups of 1024 bits or "
+    why = ("RFC 10015 §3 (July 2026) says servers \"MUST NOT select\" DHE cipher suites in TLS 1.2. The server "
+           "picks the group there, often a custom one that clients can't check in practice. Groups of 1024 bits or "
            "less can be broken by an attacker with nation-state computing power, which then decrypts "
            "recorded connections that used them (Logjam, 2015). Clients that offer DHE are mostly old "
            "software.")
-    fix = ("Offer only ECDHE key exchange, as Mozilla's intermediate configuration does, or set a 2048-bit "
-           "or larger group from RFC 7919 (ffdhe2048).")
+    fix = ("Turn off the DHE cipher suites and offer only ECDHE key exchange, as Mozilla's intermediate "
+           "configuration does.")
 
 
 @check("Obsolete ciphers", category="TLS", topic="tls", standard="RFC 7465; RFC 9325 §4.1", rank=22)  # rank: RC4 / 3DES
@@ -265,7 +279,7 @@ class PostQuantumKeyExchange:
                                     "recorded today can be decrypted, including passwords and session "
                                     "cookies. P-256 was approved by NIST until 2035 (NIST IR 8547). In "
                                     "December 2026 it was dropped on months' notice: the NSA told U.S. "
-                                    "national security systems to stop using every elliptic curve except "
+                                    "national security systems to find and replace every elliptic curve except "
                                     "P-384 and P-521, after AI companies disclosed \"discoveries that "
                                     "impact the security of some cryptography currently in use\"; browsers "
                                     "set a date to stop trusting P-256 certificate authorities, citing "
@@ -295,7 +309,7 @@ class PostQuantumKeyExchange:
            "now, and stays as strong as today's key exchange if ML-KEM is ever broken. Modern browsers "
            "offer it by default, and OpenSSL has since 3.5 (released "
            "April 2025, supported until April 8, 2030). Every older OpenSSL is past its end of life.")
-    fix = ("Upgrade to a TLS library that supports it (a supported OpenSSL, BoringSSL, recent Go and "
+    fix = ("It works only in TLS 1.3, so turn that on first. Then upgrade to a TLS library that supports it (a supported OpenSSL, BoringSSL, recent Go and "
            "Java), or enable it at the CDN. Most turn it on by default.")
 
 
@@ -316,15 +330,15 @@ class SecureRenegotiation:
            "no renegotiation, so connections that use it aren't affected.")
 
 
-@check("Extended master secret", category="TLS", topic="tls", standard="RFC 9325 §3.5; RFC 7627", rank=61)
+@check("Extended master secret", category="TLS", topic="tls", standard="RFC 9325 §3.5; RFC 9846 Appendix D", rank=61)
 class ExtendedMasterSecret:
     outcomes = {
         "supported": Pass("Your server supports the extended master secret in TLS 1.2"),
         "missing": Medium("Your server doesn't support the extended master secret in TLS 1.2 — its connections "
                           "miss a protection against attacks that mix up two sessions"),
     }
-    what = ("Whether the server confirms the extended master secret (RFC 7627) when a client connects with TLS "
-            "1.2. It ties a connection's keys to everything the two sides said while setting it up.")
+    what = ("Whether the server confirms the extended master secret when a client connects with TLS 1.2. RFC "
+            "9846 (July 2026), which replaced RFC 7627, calls it the extended main secret. It ties a connection's keys to everything the two sides said while setting it up.")
     why = ("Without it, an attacker whose own site a visitor connects to can make two TLS 1.2 connections end "
            "up with the same keys, and use one to pose as the visitor on the other (the Triple Handshake "
            "attack, 2014). It mostly matters where visitors sign in with a certificate. It's Medium because RFC "
@@ -501,7 +515,7 @@ class CertificateKeySize:
                     why="If P-256's newly reported weakness lets someone recover your private key, they "
                         "can impersonate your site. P-256 was approved by NIST until 2035 (NIST IR 8547). "
                         "In December 2026 it was dropped on months' notice: the NSA told U.S. national "
-                        "security systems to stop using every elliptic curve except P-384 and P-521, "
+                        "security systems to find and replace every elliptic curve except P-384 and P-521, "
                         "after AI companies disclosed \"discoveries that impact the security of some "
                         "cryptography currently in use\"; browsers set a date to stop trusting P-256 "
                         "certificate authorities, citing \"emerging attacks\"; and another browser maker said it is "
@@ -547,7 +561,7 @@ class CertificateCaKey:
             "block any certificate whose chain includes a CA key on the P-256 elliptic curve.")
     why = ("After that date, visitors see a full-page security warning instead of your site, even "
            "if your certificate hasn't expired. Browsers are moving this fast because of a newly reported "
-           "weakness in P-256. In December 2026 the NSA told U.S. national security systems to stop using "
+           "weakness in P-256. In December 2026 the NSA told U.S. national security systems to find and replace "
            "every elliptic curve except P-384 and P-521, after AI companies disclosed \"discoveries that "
            "impact the security of some cryptography currently in use\". Another browser maker said it is "
            "evaluating ways to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been published.")

@@ -1660,6 +1660,10 @@
       "refused"
      ],
      [
+      "Static ECDH key exchange",
+      "refused"
+     ],
+     [
       "NULL ciphers",
       "refused"
      ]
@@ -4475,7 +4479,7 @@
   "",
   "**What:** MX (Mail Exchanger) records in DNS list the servers that receive email for your domain (RFC 5321 §5.1).",
   "",
-  "**Why:** If your MX records are wrong, email sent to you is delayed, bounced back to the sender, or lost, and you usually don't find out, because the bounce goes to the sender, not to you. A domain that receives no email should say so with a Null MX (RFC 7505): email sent to it then bounces at once, instead of senders trying your web server and retrying for days.",
+  "**Why:** If your MX records are wrong, email sent to you is delayed, bounced back to the sender, or lost, and you usually don't find out, because the bounce goes to the sender, not to you. A domain that receives no email should say so with a Null MX (RFC 7505): email sent to it then bounces at once, instead of senders trying your server's address and retrying for days.",
   "",
   "**Fix:** Point your MX records at the host names your email provider gives you. If the domain receives no email, publish a Null MX: a single MX record with priority 0 and the target \".\" (RFC 7505).",
   "",
@@ -4698,7 +4702,7 @@
   "- **PASS** TLS 1.0 and 1.1 refused",
   "    - TLS 1.0: refused · TLS 1.1: refused",
   "- **PASS** Forward secrecy required for every connection",
-  "    - Static RSA key exchange: refused · NULL ciphers: refused",
+  "    - Static RSA key exchange: refused · Static ECDH key exchange: refused · NULL ciphers: refused",
   "- **PASS** DHE key exchange not offered (ECDHE only)",
   "    - DHE key exchange: refused",
   "- **PASS** RC4 and 3DES cipher suites refused",
@@ -4711,7 +4715,7 @@
   "- **LOW** No post-quantum key exchange, and your server picks X25519 over P-384 — the NSA's December 2026 advisory leaves X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available",
   "    - Post-quantum key exchange: not offered · Classic group picked (P-384, X25519, P-256 offered): X25519",
   "    - This points to OpenSSL 3.4 (end of life October 22, 2026) or older, if the server uses OpenSSL at its default settings, as nginx and Apache usually do. OpenSSL 3.5 (released April 2025, supported until April 8, 2030) added post-quantum key exchange. Some Linux distributions still patch 3.0.",
-  "    - Why: Traffic recorded today can be decrypted once its key exchange is broken. The NSA's December 2026 advisory asks for P-384 or P-521 among the classic curves, leaving X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available. US federal agencies have until December 31, 2030 to move their most sensitive systems to it (Executive Order 14412).",
+  "    - Why: Traffic recorded today can be decrypted once its key exchange is broken. The NSA's December 2026 advisory asks for P-384 or P-521 among the classic curves, leaving X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available. US federal agencies have until December 31, 2030 to move their most sensitive systems to it (Executive Order 14412). The NSA requires all new commercial US national security systems to support quantum-resistant algorithms by 2027. In November 2026, CISA, the NSA and Australia's cyber security agency told organizations to ask their vendors which products will be ready before the end of 2030.",
   "    - Fix: Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where that isn't available, make P-384 the server's first choice.",
   "    - Standard: RFC 10024; NIST FIPS 203",
   "- **PASS** Your server supports secure renegotiation in TLS 1.2",
@@ -4732,7 +4736,7 @@
   "    - Chain status: complete · Certificates sent: 2 · Certificates in the verified chain: 3",
   "- **LOW** Your certificate key uses P-256, which has a newly reported weakness — request a P-384 or RSA 3072-bit key at your next renewal",
   "    - Key: EC 256-bit (P-256) · Signature: ecdsa-with-SHA384",
-  "    - Why: If P-256's newly reported weakness lets someone recover your private key, they can impersonate your site. P-256 was approved by NIST until 2035 (NIST IR 8547). In December 2026 it was dropped on months' notice: the NSA told U.S. national security systems to stop using every elliptic curve except P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some cryptography currently in use\"; browsers set a date to stop trusting P-256 certificate authorities, citing \"emerging attacks\"; and another browser maker said it is evaluating ways to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit isn't known.",
+  "    - Why: If P-256's newly reported weakness lets someone recover your private key, they can impersonate your site. P-256 was approved by NIST until 2035 (NIST IR 8547). In December 2026 it was dropped on months' notice: the NSA told U.S. national security systems to find and replace every elliptic curve except P-384 and P-521, after AI companies disclosed \"discoveries that impact the security of some cryptography currently in use\"; browsers set a date to stop trusting P-256 certificate authorities, citing \"emerging attacks\"; and another browser maker said it is evaluating ways to move away from \"weaker cryptosystems like P-256\". The weakness hasn't been published, so how hard it is to exploit isn't known.",
   "    - Fix: Request your next certificate with a P-384 or RSA 3072-bit key. If a provider manages your certificate, check its key setting.",
   "    - Standard: CA/B Forum BR §6.1.5",
   "- **PASS** Certificate signature uses a current hash (not SHA-1 or MD5)",
@@ -5126,5 +5130,5 @@
   "Generated by vendor_audit 9.9.9-parity · [vendoraudit.org](https://vendoraudit.org) · [GitHub](https://github.com/chrono1313/Vendor-Audit)",
   ""
  ],
- "html": "dbc50ca4678976fa"
+ "html": "b9c0d350e0d04ae9"
 }

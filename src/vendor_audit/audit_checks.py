@@ -947,6 +947,15 @@ def _org_domain(domain):
         return None
 
 
+def main_domain_of(name):
+    """4.1.30: the main domain a subdomain is under (example.com for
+    app.example.com); None when `name` is a main domain itself or isn't a
+    domain."""
+    name = (name or "").lower().rstrip(".")
+    org = _org_domain(name) if name else None
+    return org if org and org != name else None
+
+
 # ── US locality names (4.1.29, RFC 1480) ────────────────────────────────────
 # Under .us, <state>.us and <locality>.<state>.us are run by managers, and
 # the names below them belong to others: co.<locality>.<state>.us is the
@@ -4823,7 +4832,7 @@ TLS_OFFERS = {
     "null_cipher": "TLS 1.2 with only NULL ciphers", "rc4": "only RC4 cipher suites", "des3": "only 3DES cipher suites",
     "cbc": "TLS 1.2 with only CBC cipher suites", "pq": "TLS 1.3 with only post-quantum key exchange",
     "classic": "TLS 1.3 with P-384, X25519 and P-256 key exchange", "reneg": "TLS 1.2 with only AEAD cipher suites",
-    "dhe": "TLS 1.2 with only DHE key exchange", "sha1_sig": "TLS 1.2 with only SHA-1 and MD5 signatures",
+    "dhe": "TLS 1.2 with only DHE key exchange", "static_ecdh": "TLS 1.2 with only static ECDH key exchange", "sha1_sig": "TLS 1.2 with only SHA-1 and MD5 signatures",
 }
 
 
@@ -4888,7 +4897,7 @@ def check_tls_legacy(domain, port=443):
     """Which deprecated protocols, weak ciphers and key exchanges the server accepts.
 
     Returns {"tls1_0", "tls1_1", "static_rsa", "null_cipher"}, each one of
-    "accepted", "refused", "unreachable", "unprobed"; {"rc4", "des3", "cbc"},
+    "accepted", "refused", "unreachable", "unprobed"; {"rc4", "des3", "cbc", "static_ecdh"},
     each "accepted", "refused" or "unreachable", with "<key>_suite" naming
     the suite the server chose; and "pq": "offered", "not_offered" or
     "unreachable", with "pq_group" naming the group (3.5.25); and
@@ -4922,6 +4931,8 @@ def check_tls_legacy(domain, port=443):
         "reneg": (tls_hello.reneg_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),       # 3.5.67
         "dhe":   (tls_hello.dhe_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),         # 3.5.90
         "sha1_sig": (tls_hello.sha1_sig_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),   # 4.1.13
+        "static_ecdh": (tls_hello.cipher_probe,                                          # 4.1.30
+                        (domain, tls_hello.STATIC_ECDH_SUITES, port, _LEGACY_PROBE_TIMEOUT)),
     }
     with ThreadPoolExecutor(max_workers=len(contexts) + len(raw)) as ex:
         log = transcript.current()
@@ -10498,6 +10509,8 @@ def _forward_secrecy_outcome(legacy):
         return "null_cipher"
     if rsa == "accepted":
         return "static_rsa"
+    if legacy.get("static_ecdh") == "accepted":                  # 4.1.30
+        return "static_ecdh"
     if rsa == "refused" and nul in ("refused", "unprobed"):
         return "required"
     if rsa == "unprobed":
@@ -10577,9 +10590,11 @@ def null_mx_outcome(mx, spf, dkim):
     """3.5.47: "sends_mail" (Medium) when a null MX is published but SPF
     authorizes senders or a DKIM key is published: RFC 7505 §4.2, domains
     used to send mail "SHOULD NOT publish a null MX" and risk "having its
-    mail rejected". Else "published", or "missing" with no MX at all."""
+    mail rejected". Else "published", or with no MX at all "missing", or
+    (4.1.30) "missing_subdomain" for a name that isn't a main domain, where
+    a null MX is optional and few people send email."""
     if not (mx or {}).get("null_mx"):
-        return "missing"
+        return "missing_subdomain" if main_domain_of((spf or {}).get("domain")) else "missing"
     record = (spf or {}).get("record")
     sends = bool(record) and (spf or {}).get("status") not in ("missing", "error") and not spf_sends_no_mail(record)
     return "sends_mail" if sends or _live_dkim_keys(dkim) else "published"

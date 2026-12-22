@@ -53,7 +53,7 @@ _CERT = {"Certificate lifetime", "Certificate renewal", "Certificate name match"
 # and the openssl option that offers the same.
 _TLS_PROBES = {
     "Legacy TLS disabled": (("tls1_0", "tls1_1"), "-tls1 -cipher DEFAULT:@SECLEVEL=0"),
-    "Forward secrecy": (("static_rsa", "null_cipher"), "-tls1_2 -cipher kRSA"),
+    "Forward secrecy": (("static_rsa", "static_ecdh", "null_cipher"), "-tls1_2 -cipher kRSA"),
     "Obsolete ciphers": (("rc4", "des3"), None), "TLS 1.2 CBC ciphers": (("cbc",), "-tls1_2 -cipher ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES128-SHA"),
     "Post-quantum key exchange": (("pq", "classic"), "-tls1_3 -groups X25519MLKEM768"),
     "DHE key exchange": (("dhe",), "-tls1_2 -cipher DHE"), "Secure renegotiation": (("reneg",), "-tls1_2"),

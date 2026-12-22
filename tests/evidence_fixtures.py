@@ -460,6 +460,8 @@ FIXTURES = {
                            _merge("spf", status="null_sender", record="v=spf1 -all"),
                            _merge("dkim", found=[], keys={}, worst_strength=None))),
         ("missing", _merge("mx", entries=[], null_mx=False, mx_hosts={})),
+        ("missing_subdomain", _all(_merge("mx", entries=[], null_mx=False, mx_hosts={}),
+                                   _merge("spf", domain="vpn.co.sample.or.us"))),
         ("sends_mail", _merge("mx", entries=[], null_mx=True, mx_hosts={})))},
     ("STARTTLS-MX", "tls_1_2"): _set(("starttls_mx", "results", "mx1.mailhost.example", "tls_version"), "TLSv1.2"),
     ("STARTTLS-MX", "unprobed"): _set(("starttls_mx", "results"), {
@@ -590,6 +592,8 @@ FIXTURES = {
     ("TLS 1.3", "older"): _merge("tls", version="TLSv1.1"),
     ("Legacy TLS disabled", "tls1_0_accepted"): _merge("tls_legacy", tls1_0="accepted"),
     ("Forward secrecy", "static_rsa"): _merge("tls_legacy", static_rsa="accepted"),
+    ("Forward secrecy", "static_ecdh"): _merge("tls_legacy", static_ecdh="accepted",
+                                               static_ecdh_suite="TLS_ECDH_RSA_WITH_AES_128_GCM_SHA256"),
     ("Obsolete ciphers", "rc4"): _merge("tls_legacy", rc4="accepted", rc4_suite="TLS_RSA_WITH_RC4_128_SHA"),
     ("Obsolete ciphers", "3des"): _merge("tls_legacy", des3="accepted",
                                          des3_suite="TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA"),

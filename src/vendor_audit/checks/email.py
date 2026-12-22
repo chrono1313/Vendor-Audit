@@ -628,8 +628,21 @@ class MxReverseDnsMatches:
 class NullMxOnNoMailDomain:
     outcomes = {
         "published": Pass("Null MX published — your domain says it receives no email"),
-        "missing": Medium("No MX records and no null MX — senders try to deliver email to your web "
-                          "server, and retry for days"),
+        "missing": Medium("No MX records and no null MX — senders try to deliver email to your server's "
+                          "address, and retry for days"),
+        # 4.1.30: a name that isn't a main domain.
+        "missing_subdomain": Info("No MX records and no null MX on this subdomain (optional) — email sent to it by "
+                                  "mistake goes to its own address and can be retried for days before it bounces",
+                                  what="This subdomain has no MX record, and no null MX (one MX record with "
+                                       "priority 0 and the target \".\") to say that it receives no email.",
+                                  why="With no MX record, sending servers fall back to the name's own address (RFC "
+                                      "5321 §5.1). Few people email a subdomain that isn't set up for it, so this "
+                                      "rarely matters. With a null MX, a message sent there by mistake bounces at "
+                                      "once (RFC 7505 §4.1).",
+                                  fix="If this name should never receive email, publish MX 0 . on it. The MX "
+                                      "records on your main domain don't cover it, and neither does a wildcard "
+                                      "record, because DNS wildcards apply only to names that don't exist (RFC "
+                                      "4592 §2.2.1)."),
         "sends_mail": Medium("Null MX published, but your domain sends email — mail servers may reject "
                              "email you send (RFC 7505 §4.2)",
                              what="Your domain publishes a null MX, which says it receives no email, but "
@@ -645,14 +658,14 @@ class NullMxOnNoMailDomain:
     }
     what = ("A domain that receives no email should say so with a null MX record: one MX record with "
             "priority 0 and the target \".\" (RFC 7505 §3).")
-    why = ("With no MX record, sending servers fall back to your domain's web address (RFC 5321 §5.1), so "
-           "email meant for you queues against your web server and is retried for days before bouncing. "
+    why = ("With no MX record, sending servers fall back to your domain's own address (RFC 5321 §5.1), so "
+           "email meant for you queues against that server and is retried for days before bouncing. "
            "With a null MX they \"discover on the first sending attempt that an address is not "
            "deliverable\" (RFC 7505 §4.1). It also tells mail servers that email claiming to come from the "
            "domain isn't real.")
     fix = ("Publish MX 0 . together with v=spf1 -all and a DMARC record with p=reject. A subdomain that "
-           "only serves a website needs its own MX 0 ., or the parent can publish *.example.com MX 0 . to "
-           "cover every subdomain without an MX of its own (M3AAWG, Protecting Parked Domains).")
+           "should never receive email needs its own MX 0 . record: neither your domain's records nor a wildcard "
+           "covers it, because DNS wildcards apply only to names that don't exist (RFC 4592 §2.2.1).")
 
 
 @check("MTA-STS", category="Email", topic="mta_sts", standard="RFC 8461", rank=36)
@@ -835,8 +848,8 @@ class DaneRecordMatch:
 class StarttlsMx:
     outcomes = {
         "tls_1_3": Pass("Every MX host offers STARTTLS with TLS 1.3"),
-        "tls_1_2": Low("An MX host doesn't support TLS 1.3 — email sent to you is encrypted, but with TLS 1.2, "
-                       "which will never get post-quantum protection"),
+        "tls_1_2": Medium("An MX host doesn't support TLS 1.3 — a sign of older software, and email sent to you "
+                          "over TLS 1.2 will never get post-quantum protection"),
         "tls_legacy": High("An MX host negotiates TLS 1.0 or 1.1 — retired versions with known "
                            "weaknesses (RFC 8996), so email sent to you is less well protected"),
         "no_starttls": High("An MX host doesn't offer STARTTLS — email sent to it travels unencrypted and "

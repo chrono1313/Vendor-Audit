@@ -24,6 +24,10 @@ _M_26_15 = ("https://www.whitehouse.gov/wp-content/uploads/2026/06/"
             "M-26-15-Execution-of-the-Migration-to-Post-Quantum-Cryptography.pdf")
 _EO_14412 = "https://www.govinfo.gov/content/pkg/FR-2026-06-25/pdf/2026-12909.pdf"
 _NSA_PQC = "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+_NSA_HUB = "https://www.nsa.gov/cybersecurity/post-quantum-cryptography-resource-hub/"
+_VENDOR_QUESTIONS = ("https://media.defense.gov/2026/Nov/04/2004022835/-1/-1/0/"
+                     "POST_QUANTUM_QUESTIONS_TO_ASK_YOUR_VENDORS.PDF")
+_BSI_TLS = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-2.pdf"
 _SP_800_67 = "https://csrc.nist.gov/News/2023/nist-to-withdraw-sp-800-67-rev-2"
 _M_08_23 = "https://www.whitehouse.gov/wp-content/uploads/legacy_drupal_files/omb/memoranda/2008/m08-23.pdf"
 _M_15_13 = "https://https.cio.gov/"
@@ -81,10 +85,17 @@ DEADLINES = {
                  "White House's final date is January 2, 2030 (OMB M-26-15).", ("tls_1_2", "older"),
                  f"{_SP_800_52} {_M_26_15}"),
         Deadline("In December 2026 the NSA told US national security systems to move to TLS 1.3 where possible.",
-                 ("tls_1_2", "older"), _NSA_PQC)),
+                 ("tls_1_2", "older"), _NSA_PQC),
+        Deadline("Germany's BSI recommends TLS 1.2 only until the end of 2031 (TR-02102-2).", ("tls_1_2",), _BSI_TLS)),
     "Post-quantum key exchange": (
         Deadline("US federal agencies have until December 31, 2030 to move their most sensitive systems to it (Executive "
-                 "Order 14412).", ("not_offered", "not_offered_p256", "not_offered_x25519"), _EO_14412),),
+                 "Order 14412).", ("not_offered", "not_offered_p256", "not_offered_x25519"), _EO_14412),
+        Deadline("The NSA requires all new commercial US national security systems to support "
+                 "quantum-resistant algorithms by 2027.", ("not_offered", "not_offered_p256", "not_offered_x25519"),
+                 _NSA_HUB),
+        Deadline("In November 2026, CISA, the NSA and Australia's cyber security agency told organizations to ask their "
+                 "vendors which products will be ready before the end of 2030.",
+                 ("not_offered", "not_offered_p256", "not_offered_x25519"), _VENDOR_QUESTIONS)),
     "Legacy TLS disabled": (Deadline("The payment card industry set June 30, 2018 as its deadline to stop relying on "
                                      "TLS 1.0 (PCI DSS).", ("tls1_0_accepted",), _PCI_TLS),),
     "Obsolete ciphers": (

@@ -47,6 +47,6 @@ def test_post_quantum_names_the_federal_date():
     assert "December 31, 2030" not in ar.explanation_for("Post-quantum key exchange", "offered")[1]
 
 
-def test_mail_servers_keep_their_rating():
+def test_mail_servers_say_the_same():
     o = checks.REGISTRY["STARTTLS-MX"].outcomes["tls_1_2"]
-    assert o.severity == "low" and "never get post-quantum protection" in o.text
+    assert o.severity == "medium" and "never get post-quantum protection" in o.text

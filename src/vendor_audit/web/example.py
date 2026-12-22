@@ -210,7 +210,8 @@ def results(now: datetime | None = None) -> dict:
                    "asn_name": "SAMPLE-HOSTING", "rpki_status": "not-found", "irr_in_ris": True, "error": None}},
         # ── TLS ──
         "tls": tls,
-        "tls_legacy": {"tls1_0": "refused", "tls1_1": "refused", "static_rsa": "refused", "null_cipher": "refused",
+        "tls_legacy": {"tls1_0": "refused", "tls1_1": "refused", "static_rsa": "refused", "static_ecdh": "refused",
+                       "null_cipher": "refused",
                        "rc4": "refused", "des3": "refused", "cbc": "accepted",
                        "cbc_suite": "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "pq": "not_offered",
                        "classic": "chosen", "classic_group": "X25519", "reneg": "secure",
@@ -372,7 +373,7 @@ def _transcript(r, now):
             get(f"https://{d}/.well-known/gpc.json", 404, html, body=not_found)]
     from ..audit_checks import TLS_OFFERS
     refused = "alert 40 (handshake_failure)"
-    replies = {"tls1_0": "alert protocol version", "tls1_1": "alert protocol version", "static_rsa": refused,
+    replies = {"tls1_0": "alert protocol version", "tls1_1": "alert protocol version", "static_rsa": refused, "static_ecdh": refused,
                "null_cipher": refused, "rc4": refused, "des3": refused, "dhe": refused, "sha1_sig": refused, "pq": refused,
                "cbc": "ServerHello: TLSv1.2, " + r["tls_legacy"]["cbc_suite"],
                "classic": "HelloRetryRequest: TLSv1.3, TLS_AES_128_GCM_SHA256, key exchange X25519",

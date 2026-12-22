@@ -710,6 +710,8 @@ class TlsLegacy:
     reneg: str | None = None
     sha1_sig: str | None = None
     sha1_sig_alg: str | None = None
+    static_ecdh: str | None = None
+    static_ecdh_suite: str | None = None
     static_rsa: str | None = None
     tls1_0: str | None = None
     tls1_1: str | None = None

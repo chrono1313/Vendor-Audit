@@ -98,6 +98,9 @@ def render(report, dns_server=None):
 
     print(f"\n{c(BOLD+CYAN, '━'*56)}")
     print(f"{c(BOLD+CYAN, f'  Vendor Audit — {original_domain}')}")
+    from .audit_checks import main_domain_of
+    if main_domain_of(original_domain):                          # 4.1.30
+        print(f"  Main domain: {main_domain_of(original_domain)}")
     if www_fallback:
         # The user typed the apex but the apex has no A/AAAA, so web/TLS
         # checks were routed at www. This is NOT a real HTTP redirect —

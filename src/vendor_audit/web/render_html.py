@@ -56,6 +56,7 @@ from datetime import datetime
 
 from .. import audit_txt_report
 from .. import audit_records
+from ..audit_checks import main_domain_of
 from ..report import Report
 from ..audit_txt_report import bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
 from . import learn, theme
@@ -522,6 +523,9 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
     out.append(f'  <p class="kicker">{kicker}</p>')
     out.append(f'  <h1 class="headline">{_h(_headline(data, domain))}</h1>')
     # 4.1.1: no verdict line here; the headline and the summary say it.
+    main = main_domain_of(domain)
+    if main:                            # 4.1.30: who the name really belongs under
+        out.append(f'  <p class="summary-line">Main domain: <strong>{_h(main)}</strong></p>')
     if www_fallback:
         fb_host = redirect_envelope.get("www_fallback_host") or audit_domain
         out.append(f'  <p class="redirect-notice">Apex <strong>{_h(domain)}</strong> has no DNS records — '

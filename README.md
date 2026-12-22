@@ -237,10 +237,10 @@ overdue), name match, `www`-variant coverage, key size and signature, P-256
 certificate authority keys (distrusted by browsers from March 15, 2027), roots
 browsers no longer trust (checked against a bundled copy of the Chrome Root
 Store), Certificate Transparency timestamps, wildcard certificates, TLS 1.3
-support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA and NULL
-ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2, secure
-renegotiation (RFC 5746), the extended master secret (RFC 7627), handshakes
-signed with SHA-1 or MD5 (RFC 9155), DHE groups under 2048 bits (Logjam, RFC 9325),
+support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA, static
+ECDH and NULL ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2, secure
+renegotiation (RFC 5746), the extended master secret (RFC 9846 Appendix D), handshakes
+signed with SHA-1 or MD5 (RFC 9155), DHE key exchange (RFC 10015) and its group size (Logjam, RFC 9325),
 post-quantum key exchange (ML-KEM, RFC 10024), HSTS (presence, raised on pages that ask for a password,
 `includeSubDomains`, preload list, `max-age` strength, and sent by both the bare
 domain and www), and an optional SSL Labs grade with per-condition findings (`--ssl`).
@@ -281,9 +281,9 @@ page runs scripts from, with a DNS check that each of those sites still exists
 and isn't a CDN run by the operator behind the 2024 polyfill.io attack.
 
 The checks that open extra connections to the audited server are the TLS
-1.0 / 1.1, cipher, key-exchange, renegotiation and signature probes: twelve connections, in parallel,
+1.0 / 1.1, cipher, key-exchange, renegotiation and signature probes: thirteen connections, in parallel,
 each capped at 1.5 seconds. OpenSSL 3 can no longer offer RC4 or 3DES, and
-Python can't choose the key-exchange groups it offers, so eight of them send a
+Python can't choose the key-exchange groups it offers, so nine of them send a
 hand-built ClientHello that offers only what is being asked about and read
 the server's first reply, or for DHE and signatures its first few messages, up to the group
 or signature it sends (`tls_hello.py`). One connection answers one yes-or-no question;

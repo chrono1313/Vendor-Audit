@@ -49,7 +49,7 @@ class DnssecAlgorithm:
                         "can forge DNS answers for your domain, and DNS resolvers that check DNSSEC will "
                         "accept them. P-256 was approved by NIST until 2035 (NIST IR 8547). In December "
                         "2026 it was dropped on months' notice: the NSA told U.S. national security "
-                        "systems to stop using every elliptic curve except P-384 and P-521, after AI "
+                        "systems to find and replace every elliptic curve except P-384 and P-521, after AI "
                         "companies disclosed \"discoveries that impact the security of some cryptography "
                         "currently in use\"; browsers set a date to stop trusting P-256 certificate "
                         "authorities, citing \"emerging attacks\"; and another browser maker said it is evaluating ways "

@@ -1411,13 +1411,13 @@ def test_www_apex_mdn():
 
 
 def test_null_mx_subdomain_wording():
-    """3.5.8: a domain with no MX is told what to publish, a subdomain's
-    parent-wide option included."""
+    """3.5.8: a domain with no MX is told what to publish. 4.1.30: a parent's
+    wildcard doesn't cover a subdomain that exists, so it isn't suggested."""
     d = sample()
     d["mx"] = {"entries": [], "null_mx": False}
     md = atr.render_markdown(Report("m.example.com", "m.example.com", d, "2026-11-20T00:00:00Z", "3.5.8"))
-    check("No MX records and no null MX" in md and "the parent can publish \\*.example.com MX 0 ." in md,
-          "the wildcard option is in the report")
+    check("No MX records and no null MX" in md and "nor a wildcard covers it" in md,
+          "the report says that a wildcard doesn't cover a subdomain")
     from vendor_audit import audit_records as ar
     check("M3AAWG" in ar._STANDARD["Null MX on no-mail domain"], "M3AAWG cited")
 
