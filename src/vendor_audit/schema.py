@@ -515,13 +515,16 @@ class SecurityTxt:
     canonical: list | None = None
     contact: list | None = None
     error: str | None = None
+    excerpt: str | None = None
     expired: bool | None = None
     expires: str | None = None
     expires_far: bool | None = None
     final_url: str | None = None
     found_at: str | None = None
+    other_answer: str | None = None
     policy: str | None = None
     present: bool | None = None
+    unformatted_at: str | None = None
 
 
 @result('server_header')

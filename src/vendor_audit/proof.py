@@ -57,7 +57,7 @@ _TLS_PROBES = {
     "Obsolete ciphers": (("rc4", "des3"), None), "TLS 1.2 CBC ciphers": (("cbc",), "-tls1_2 -cipher ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES128-SHA"),
     "Post-quantum key exchange": (("pq", "classic"), "-tls1_3 -groups X25519MLKEM768"),
     "DHE key exchange": (("dhe",), "-tls1_2 -cipher DHE"), "Secure renegotiation": (("reneg",), "-tls1_2"),
-    "Extended master secret": (("reneg",), "-tls1_2"), "TLS 1.2 SHA-1 signatures": (("sha1_sig",), "-tls1_2 -sigalgs RSA+SHA1:ECDSA+SHA1"),
+    "Extended master secret": (("reneg",), "-tls1_2"), "TLS 1.2 SHA-1 signatures": (("sha1_sig",), "-tls1_2 -sigalgs RSA+SHA1:ECDSA+SHA1 -cipher DEFAULT@SECLEVEL=0"),
 }
 
 
@@ -476,7 +476,7 @@ def _web(base, T, r, shown):
         return _http_proof(entries, ("strict-transport-security", "location"), headers=False)
     if base.startswith("security.txt"):
         s = r.get("security_txt") or {}
-        found = [e for e in T.http(s.get("found_at"), s.get("final_url")) if e.get("status") == 200]
+        found = [e for e in T.http(s.get("found_at") or s.get("unformatted_at"), s.get("final_url")) if e.get("status") == 200]
         asked = found or [e for e in T.http_all if e["url"].endswith("/security.txt")]
         return _http_proof(asked[:4], ("location", "content-type"), headers=False, body=True)
     if base == "Default error page":

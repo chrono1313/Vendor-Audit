@@ -6085,6 +6085,25 @@ def check_gpc(domain):
     return out
 
 
+_CONTACT_IN_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?://\S", re.I)
+
+
+def _written_security_txt(text):
+    """4.1.33: is this answer a page of plain text about reporting security
+    problems, with none of RFC 9116's fields? Not HTML, not JSON, and it
+    names a contact. Some sites publish that as their security.txt."""
+    text = (text or "")[:20000]
+    if re.search(r"<(!doctype|html|head|body|script|div|p)\b", text, re.I):
+        return False
+    try:
+        json.loads(text)
+        return False
+    except ValueError:
+        pass
+    return bool(re.search(r"vulnerabilit|security (issue|report|contact|problem)|responsible disclosure", text, re.I)
+                and _CONTACT_IN_TEXT.search(text))
+
+
 def check_security_txt(domain):
     """Fetch security.txt and extract Contact / Policy / Expires.
 
@@ -6210,7 +6229,11 @@ def check_security_txt(domain):
                 refused = refused or resp.status_code
             return ("notfound", None)
         parsed = _parse_body(resp.text)
+        if parsed is None and _written_security_txt(resp.text):
+            result.update(unformatted_at=url, final_url=str(resp.url), excerpt=resp.text.strip()[:300])       # 4.1.33
+            return ("notfound", "written")
         if parsed is None:
+            result["other_answer"] = url                                     # 4.1.33: 200, but another page
             # 2xx body but not a real security.txt (e.g. a generic 200
             # OK landing page that swallows /.well-known/*). Don't try
             # further candidates — same site is unlikely to serve a
@@ -6250,7 +6273,7 @@ def check_security_txt(domain):
                for url, f in futs.items()}
     for url in https_candidates:
         outcome, info = _process(url, fetched[url])
-        if outcome == "found":
+        if outcome == "found" or info == "written":
             return result
         if outcome == "notfound" and info == "html_landing":
             # Same-site short-circuit: no point checking the next path
@@ -6279,7 +6302,7 @@ def check_security_txt(domain):
             if _budget_remaining() <= 0:
                 break
             outcome, info = _process(url)
-            if outcome == "found":
+            if outcome == "found" or info == "written":
                 return result
             if outcome == "notfound" and info == "html_landing":
                 return _refused_or(result)
@@ -12604,7 +12627,7 @@ def _collect_outcomes(results):
                 _p("security.txt Canonical", "match" if here & set(canon) else "mismatch")
             _p("security.txt Policy", security_txt_policy_outcome(sectxt))       # 4.1.13
         else:
-            _p("security.txt", "missing")
+            _p("security.txt", "not_rfc9116" if sectxt.get("unformatted_at") else "missing")       # 4.1.33
 
     # ── Default error page disclosure ─────────────────────────────────────────
     # Outcomes 'spa_or_2xx' and 'error' score 0/0 (no signal) but are still

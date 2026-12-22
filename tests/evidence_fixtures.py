@@ -716,6 +716,11 @@ FIXTURES = {
         {"tech": "confluence", "name": "Confluence", "version": "6.6.0", "eol_status": "eol",
          "source": "atlassian_page"}]),
     ("security.txt", "missing"): _set(("security_txt",), {"present": False, "error": None}),
+    ("security.txt", "not_rfc9116"): _set(("security_txt",), {                                 # 4.1.33
+        "present": False, "contact": [], "error": None,
+        "unformatted_at": "https://sample-vendor.example/.well-known/security.txt",
+        "final_url": "https://sample-vendor.example/.well-known/security.txt",
+        "excerpt": "Vulnerability Reporting\nPlease report issues to: security@sample-vendor.example"}),
     ("security.txt", "expired"): _merge("security_txt", expires="2025-01-01T00:00:00Z", expired=True),
     ("security.txt", "present_no_expiry"): _merge("security_txt", expires=None, expired=None),
     ("security.txt Canonical", "mismatch"): _merge("security_txt",

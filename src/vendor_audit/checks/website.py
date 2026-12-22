@@ -554,6 +554,16 @@ class SecurityTxt:
                            "before it passes."),
         "missing": Low("No security.txt (RFC 9116) — researchers who find a problem on your site have no "
                        "clear way to tell you"),
+        "not_rfc9116": Low("Your security.txt is plain text without the lines RFC 9116 requires (Contact: and "
+                           "Expires:) — a person can read it, but tools report it as missing",
+                           what="Your site answers at the security.txt address with a page about reporting "
+                                "security problems, but none of it is in the format RFC 9116 defines.",
+                           why="Researchers and scanning services read this file with tools that look for "
+                               "Contact: and Expires: lines. Without them, a tool finds no contact and may treat "
+                               "you as having none.",
+                           fix="Keep the text if you like, but put a # in front of each line of it, and add "
+                               "Contact: mailto:security@yourdomain.com and an Expires: date less than a year "
+                               "ahead. The page itself is a good target for a Policy: line."),
         "no_contact": Low("Your security.txt has no valid Contact line (required by RFC 9116) — researchers who "
                           "find a problem on your site can't use it to reach you",
                           what="The Contact field says where to send a report. RFC 9116 §2.5.3 requires at least one, "

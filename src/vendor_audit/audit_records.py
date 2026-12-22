@@ -898,8 +898,12 @@ def _ev_cookies(G):
 
 def _ev_security_txt(G):
     s = G("security_txt")
+    if s.get("unformatted_at"):                                                  # 4.1.33
+        return (_kv(("Found at", s["unformatted_at"]), ("Contact:, Expires: or Policy: lines", "none"))
+                + _code("Start of the file", s.get("excerpt")))
     if not s.get("present"):
-        return _kv(("/.well-known/security.txt", None if s.get("error") else "not found"), ("Error", s.get("error")))
+        return _kv(("/.well-known/security.txt", None if s.get("error") else "not found"),
+                   ("Answered with another page, not a security.txt", s.get("other_answer")), ("Error", s.get("error")))
     return (_kv(("Found at", s.get("found_at")), ("Contact", ", ".join(s.get("contact") or [])),
                 ("Expires", s.get("expires")), ("Policy", s.get("policy")))
             + _list("Canonical", s.get("canonical")))

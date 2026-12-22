@@ -436,6 +436,11 @@ def dhe_probe(host, port=443, timeout=1.5):
 # we can read, and the signature algorithms RFC 9155 forbids there.
 ECDHE_SUITES = [0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8, 0xC009, 0xC013, 0xC00A, 0xC014]
 WEAK_SIG_ALGS = [0x0201, 0x0203, 0x0101]             # rsa_pkcs1_sha1, ecdsa_sha1, rsa_pkcs1_md5
+# What a ServerKeyExchange can be signed with, for the report (4.1.33).
+_SIG_NAMES = {0x0101: "rsa_pkcs1_md5", 0x0201: "rsa_pkcs1_sha1", 0x0203: "ecdsa_sha1", 0x0401: "rsa_pkcs1_sha256",
+              0x0501: "rsa_pkcs1_sha384", 0x0601: "rsa_pkcs1_sha512", 0x0403: "ecdsa_secp256r1_sha256",
+              0x0503: "ecdsa_secp384r1_sha384", 0x0804: "rsa_pss_rsae_sha256", 0x0805: "rsa_pss_rsae_sha384",
+              0x0806: "rsa_pss_rsae_sha512"}
 _WEAK_HASHES = {1: "MD5", 2: "SHA-1"}                # RFC 5246 §7.4.1.4.1, HashAlgorithm
 
 
@@ -463,11 +468,13 @@ def sha1_sig_probe(host, port=443, timeout=1.5):
         ske = next(b for t, b in msgs if t == 12)
         if sh["version"] != TLS12 or sh["cipher"] not in ECDHE_SUITES or ske[0] != 3:     # named_curve
             return out
-        hash_alg = ske[4 + ske[3]]                   # after the curve and the server's public key
+        at = 4 + ske[3]                              # after the curve and the server's public key
+        hash_alg, sig = ske[at], int.from_bytes(ske[at:at + 2], "big")
     except (StopIteration, IndexError, ValueError):
         return out
     alg = _WEAK_HASHES.get(hash_alg)
     out.update(result="accepted" if alg else "refused", alg=alg)
+    out["reply"] += f"; it signed the handshake with {_SIG_NAMES.get(sig, f'signature algorithm 0x{sig:04X}')}"    # 4.1.33
     return out
 
 
