@@ -5627,17 +5627,37 @@ def _has_a_or_aaaa(host, *, lifetime=2.0):
     return bool(a or aaaa) and not (a_err and aaaa_err)
 
 
-def _canonical_host(url, *, timeout=2.0):
+def _page_key(url):
+    """What makes two addresses the same request: https://example.com and
+    https://example.com/ are one."""
+    u = httpx.URL(str(url))
+    return u.scheme, u.host.lower().rstrip("."), u.port, u.raw_path
+
+
+def _hop_in(url, fetched):
+    """4.1.31: the response the home page fetch already has for `url`: one of
+    its redirects or the page itself. None without one."""
+    if fetched is None or not getattr(fetched, "url", None):
+        return None
+    want = _page_key(url)
+    return next((r for r in [*(getattr(fetched, "history", None) or []), fetched] if _page_key(r.url) == want), None)
+
+
+def _canonical_host(url, *, timeout=2.0, fetched=None):
     """The host a page names in <link rel="canonical" href=...>, after
     redirects; None when it names none or can't be read. Reads at most
-    _BODY_SNIFF_BYTES: the link belongs in <head>."""
-    try:
-        with _http_stream(url, follow_redirects=True,
-                          timeout=httpx.Timeout(timeout, connect=_http_connect_timeout)) as resp:
-            body, _ = _read_capped(resp, _BODY_SNIFF_BYTES, budget_s=4.0)
-            base = str(resp.url)
-    except Exception:                        # noqa: BLE001 — no answer, no canonical
-        return None
+    _BODY_SNIFF_BYTES: the link belongs in <head>. `fetched` (4.1.31): the
+    home page response, read instead when it answers for `url`."""
+    if _hop_in(url, fetched) is not None and getattr(fetched, "_body_chunk", None) is not None:
+        body, base = fetched._body_chunk[:_BODY_SNIFF_BYTES], str(fetched.url)
+    else:
+        try:
+            with _http_stream(url, follow_redirects=True,
+                              timeout=httpx.Timeout(timeout, connect=_http_connect_timeout)) as resp:
+                body, _ = _read_capped(resp, _BODY_SNIFF_BYTES, budget_s=4.0)
+                base = str(resp.url)
+        except Exception:                    # noqa: BLE001 — no answer, no canonical
+            return None
     text = body.decode("utf-8", "replace")
     for link in page_tags.tags(text, "link"):
         href = link.get("href", "").strip()
@@ -5647,7 +5667,33 @@ def _canonical_host(url, *, timeout=2.0):
     return None
 
 
-def _probe_final_host(url, *, timeout=2.0):
+def _final_of(resp, first):
+    """_probe_final_host's answer for the page `resp`, reached through `first`."""
+    last = urlparse(str(resp.url))
+    host = last.netloc.lower().rstrip(".").split(":")[0]
+    hsts = (getattr(first, "headers", None) or {}).get("strict-transport-security") or ""
+    return host, None, last.scheme == "https", hsts
+
+
+def _probe_beside(url, fetched, timeout):
+    """4.1.31: _probe_final_host when the home page is already fetched. The
+    redirects are followed one at a time, and stop at an address that fetch
+    went through, since where it leads is known: the page isn't loaded again."""
+    first = None
+    for _hop in range(21):                    # as many as httpx follows
+        seen = _hop_in(url, fetched)
+        if seen is not None:
+            return _final_of(fetched, first or seen)
+        with _http_stream(url, follow_redirects=False,
+                          timeout=httpx.Timeout(timeout, connect=_http_connect_timeout)) as resp:
+            first = first or resp
+            if resp.next_request is None:
+                return _final_of(resp, first)
+            url = str(resp.next_request.url)
+    return None, "Exceeded maximum allowed redirects.", None, None
+
+
+def _probe_final_host(url, *, timeout=2.0, fetched=None):
     """Send one HTTPS GET and return the final hostname after redirects.
 
     Returns (final_host: str | None, error: str | None, https: bool | None,
@@ -5663,8 +5709,13 @@ def _probe_final_host(url, *, timeout=2.0):
     443 closed) on one variant but the other works, that's still useful
     signal: it tells us the two forms aren't unified at the HTTPS layer
     that users actually visit. Falling back to http:// would muddy that.
+
+    `fetched` (4.1.31): the audit's home page response, used where it already
+    has the answer.
     """
     try:
+        if fetched is not None:
+            return _probe_beside(url, fetched, timeout)
         # Apply both a connect and read timeout. The 2s read budget is
         # enough for any legitimate host (we're only reading headers via
         # streaming) and aborts quickly on slow-response servers.
@@ -5673,12 +5724,7 @@ def _probe_final_host(url, *, timeout=2.0):
             follow_redirects=True,
             timeout=httpx.Timeout(timeout, connect=_http_connect_timeout),
         ) as resp:
-            url_final = urlparse(str(resp.url))
-            final = url_final.netloc.lower().rstrip(".")
-            final = final.split(":")[0]
-            first = (getattr(resp, "history", None) or [resp])[0]
-            first_hsts = (getattr(first, "headers", None) or {}).get("strict-transport-security") or ""
-            return final, None, url_final.scheme == "https", first_hsts
+            return _final_of(resp, (getattr(resp, "history", None) or [resp])[0])
     except Exception as e:
         return None, str(e) or e.__class__.__name__, None, None
 
@@ -5701,7 +5747,7 @@ def check_http_redirect_other(domain):
     return out
 
 
-def check_www_apex_unification(domain):
+def check_www_apex_unification(domain, _cached_response=None):
     """Check whether the apex and www forms resolve to one canonical entry.
 
     MDN ("Choosing between www and non-www URLs") says a domain should
@@ -5731,6 +5777,9 @@ def check_www_apex_unification(domain):
     itself is invoked from audit.py's parallel check pool, so it runs
     concurrently with all the other checks. Wall-clock cost is bounded by
     two 3-second HTTPS probes plus four DNS queries.
+
+    _cached_response (4.1.31): the home page response, so the page isn't
+    loaded once more for each form that leads to it.
     """
     # Normalize: figure out the apex form and the www form.
     d = (domain or "").lower().rstrip(".")
@@ -5773,7 +5822,7 @@ def check_www_apex_unification(domain):
     probe_timeout, join_timeout = (float(_http_timeout), 12.0) if slow else (2.0, 4.0)
 
     def _do_probe(key, host):
-        probes[key] = _probe_final_host(f"https://{host}", timeout=probe_timeout)
+        probes[key] = _probe_final_host(f"https://{host}", timeout=probe_timeout, fetched=_cached_response)
 
     threads = []
     if apex_resolves is not False:
@@ -5817,7 +5866,7 @@ def check_www_apex_unification(domain):
                 canon = {}
 
                 def _do_canon(key, host):
-                    canon[key] = _canonical_host(f"https://{host}")
+                    canon[key] = _canonical_host(f"https://{host}", fetched=_cached_response)
                 ts = [threading.Thread(target=_do_canon, args=(k, h), daemon=True)
                       for k, h in (("apex", apex_host), ("www", www_host))]
                 for t in ts:

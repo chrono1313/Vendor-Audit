@@ -8,7 +8,7 @@ so `import vendor_audit` stays cheap.
 # The one place the version is written (4.1.20). Every module takes it from
 # here, pyproject.toml reads it from this file, and tools/build_rubric.py
 # copies it into rubric.json.
-__version__ = "4.1.30"
+__version__ = "4.1.31"
 
 
 def main():

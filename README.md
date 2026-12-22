@@ -290,6 +290,9 @@ or signature it sends (`tls_hello.py`). One connection answers one yes-or-no que
 listing every cipher suite a server supports, as SSL Labs does, takes dozens.
 When the site's Content-Security-Policy uses a nonce, the home page is asked for
 once more, to see whether the nonce changes.
+Otherwise the home page is loaded once for all the checks that read it, and once or twice more by
+the CORS check, whose answer depends on the `Origin` header it sends. A site that serves separate
+pages at its bare and www names has the other one loaded too.
 With `--deep`, each of up to three MX hosts gets two more STARTTLS connections
 (TLS 1.0 / 1.1, then RC4 or 3DES), one after the other, and up to five of the
 page's own scripts are fetched, as a browser would.

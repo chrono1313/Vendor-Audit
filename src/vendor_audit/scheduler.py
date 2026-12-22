@@ -137,7 +137,8 @@ COLLECTORS = (
     Collector("ns_soa", lambda au: _a.check_ns_soa(au.audit_domain), needs=(REDIRECT,)),
     Collector("https_rr", lambda au: _a.check_https_rr(au.audit_domain), needs=(REDIRECT,)),
     # Asks about what was typed, but fetches the site, so it waits for the fetch.
-    Collector("www_apex_unified", lambda au: _a.check_www_apex_unification(au.domain), needs=(REDIRECT,)),
+    Collector("www_apex_unified", lambda au: _a.check_www_apex_unification(au.domain, _cached_response=au.cached_resp),
+              needs=(REDIRECT,)),
     # ── The redirect target's email, nameservers and routes ──
     *(Collector(f"redirect_target_{k}", (lambda fn: lambda au: fn(au.audit_domain))(fn), needs=(REDIRECT,),
                 when=_redirected)
