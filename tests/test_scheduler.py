@@ -198,8 +198,14 @@ def test_same_results_as_the_old_pool():
             a, b = old["results"].get(k), got["results"].get(k)
             if a != b:
                 check(False, f"{name}: {k}: {str(a)[:160]} != {str(b)[:160]}")
-        for part in ("timed", "planned"):
-            check(got[part] == old[part], f"{name}: {part} {sorted(set(got[part]) ^ set(old[part]))}")
+        # 4.1.20: on a busy machine the follow-ups can start before or after the
+        # last check ends, which decides whether that wait is timed and whether
+        # the waiting page lists them as still to come. Those that finished in
+        # both runs are left out.
+        ran = set(got["finished"]) & set(old["finished"])
+        for part, either in (("timed", {"_pool_wall"}), ("planned", ran)):
+            diff = (set(got[part]) ^ set(old[part])) - either
+            check(not diff, f"{name}: {part} {sorted(diff)}")
         diff = (set(got["finished"]) ^ set(old["finished"])) - cut
         check(not diff, f"{name}: waiting page done {sorted(diff)}")
 

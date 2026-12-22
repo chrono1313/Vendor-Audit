@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vendor-audit"
-version = "4.1.19"
+dynamic = ["version"]
 description = "A lightweight, fast, passive best-practice audit for a domain or list of domains."
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -69,6 +69,9 @@ dev = [
 [project.scripts]
 vendor-audit = "vendor_audit:main"
 
+[tool.setuptools.dynamic]
+version = { attr = "vendor_audit.__version__" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
@@ -96,3 +99,15 @@ vendor_audit = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+
+# The checks tests.yml runs with ruff (4.1.20): mistakes, not style. F and E9
+# find names that don't exist and imports nothing uses; B and PLE, common bugs.
+[tool.ruff.lint]
+select = ["E9", "F", "B", "PLE"]
+ignore = [
+    "B905",     # zip() without strict=: the lists are meant to be cut to the shorter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B", "F401", "F811", "F841"]
+"src/vendor_audit/scheduler.py" = ["B023"]      # the lambda is called at once, with this fn

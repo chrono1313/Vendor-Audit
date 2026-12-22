@@ -211,7 +211,7 @@ def results(now: datetime | None = None) -> dict:
                                 "detail": f"http:// redirects to HTTPS (https://www.{d}/)"},
         "private_addrs": {"names": {d: ["198.51.100.20"], f"www.{d}": ["198.51.100.20"]}, "private": [], "error": None},
         "redirect": {"redirected": False, "original": d, "final": d, "first_hop_url": f"https://{d}/",
-                     "first_hop_https": True, "first_hop_same_host": True},
+                     },
         "www_apex_unified": {"outcome": "unified", "apex_host": d, "www_host": f"www.{d}",
                              "apex_resolves": True, "www_resolves": True,
                              # 3.5.86: www redirects to the apex, with its own HSTS header

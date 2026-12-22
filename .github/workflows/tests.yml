@@ -58,6 +58,13 @@ jobs:
       - name: Versions
         run: python -m pip list
 
+      # The rules are in pyproject.toml. Pinned, so a new ruff's new rules
+      # don't fail a commit that didn't change.
+      - name: Linter
+        run: |
+          python -m pip install ruff==0.17.8
+          ruff check src tools tests
+
       - name: Tests
         run: python -m pytest
 

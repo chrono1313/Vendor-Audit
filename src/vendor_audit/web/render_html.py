@@ -755,7 +755,7 @@ def _render_categories_html(data):
            '  <div class="cat-cards">']
     for r in data.category_rows:
         if r.get("not_checked"):
-            out.append(f'    <div class="cat-card">')
+            out.append('    <div class="cat-card">')
             out.append(f'      <span class="cat-head"><span class="cat-name">{_h(r["category"])}</span>'
                        f'<span class="cat-total">not checked</span></span>')
             why = ("Home page couldn't be fetched" if getattr(data, "home_page_missing", False)

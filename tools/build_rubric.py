@@ -2,8 +2,8 @@
 """Write rubric.json from the check declarations (src/vendor_audit/checks/).
 
 The declared checks' outcomes, severities, texts and categories come from
-their declarations; everything else in rubric.json is kept as it is. Run it
-after changing a declaration, and review rubric.json's diff: it shows every
+their declarations, and the version from vendor_audit/__init__.py; everything
+else in rubric.json is kept as it is. Run it after changing either, and review rubric.json's diff: it shows every
 severity and wording change in one place.
 
     python3 tools/build_rubric.py           # rewrite rubric.json
@@ -25,10 +25,10 @@ RUBRIC = os.path.join(ROOT, "src", "vendor_audit", "rubric.json")
 def built():
     """(current file text, the text it should have)."""
     sys.path.insert(0, os.path.join(ROOT, "src"))
-    from vendor_audit import checks
+    from vendor_audit import __version__, checks
     with open(RUBRIC, encoding="utf-8") as fh:
         text = fh.read()
-    return text, json.dumps(checks.build_rubric(json.loads(text)), indent=2, ensure_ascii=False) + "\n"
+    return text, json.dumps({**checks.build_rubric(json.loads(text)), "rubric_version": __version__}, indent=2, ensure_ascii=False) + "\n"
 
 
 def main(argv=None):

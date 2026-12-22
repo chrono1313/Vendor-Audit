@@ -357,8 +357,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         log.warning("redirect-check hard timeout (%ds) for %s — proceeding without redirect/body data",
                     _REDIRECT_HARD_TIMEOUT_S, au.web_host)
         redirect = {
-            "redirected": False, "final": au.web_host, "first_hop_url": None, "first_hop_https": None,
-            "first_hop_same_host": None, "elapsed_ms": _REDIRECT_HARD_TIMEOUT_S * 1000.0, "body_truncated": False,
+            "redirected": False, "final": au.web_host, "first_hop_url": None,
+            "elapsed_ms": _REDIRECT_HARD_TIMEOUT_S * 1000.0, "body_truncated": False,
             "body_cap_used": body_cap, "body_looks_like_html": False,
             "error": f"redirect-check timed out after {_REDIRECT_HARD_TIMEOUT_S}s (host did not respond)",
         }

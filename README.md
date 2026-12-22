@@ -60,6 +60,10 @@ An email address or a web address works in place of a domain, here and on the
 website: `sam.spade@example.com` and `https://www.example.com/about` both audit
 `example.com`. The rest of an email address isn't logged or put in the report.
 
+A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
+rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
+with `--file` its CSV row says why. Repeated lines in a file are audited once.
+
 A default run makes 149 checks in one to two seconds. `--deep` adds 28 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
@@ -206,7 +210,8 @@ exist (subdomain takeover), and wildcard records.
 IRR/RIS presence (via RIPEstat), ROAs no looser than the prefix announced
 (maxLength, RFC 9319), and RPKI for the nameservers' and mail
 servers' addresses, plus mail servers on IPv6. ASN is reported for context only.
-The web service keeps RIPEstat answers for 4 hours, shared by its workers, and
+The web service keeps RIPEstat answers for 4 hours, or up to 24 while RIPEstat
+is slow to answer, shared by its workers, and
 the report says when cached data was looked up; a re-audit looks the site's own
 addresses up live. It does the same for other facts about shared providers: DNS
 answers for names outside the audited domain (for as long as their TTL allows,

@@ -23,10 +23,9 @@ ARCHITECTURE.md describes how the modules fit together.
 
 VERSIONING
 ----------
-One MAJOR.MINOR.BUGFIX number, shown by --version. It appears as
-__version__ in __init__.py, audit.py, audit_checks.py, audit_render.py,
-audit_txt_report.py and this file, and as rubric_version in rubric.json;
-mismatched numbers refuse to run. Bump them together:
+One MAJOR.MINOR.BUGFIX number, shown by --version. It is written once, as
+__version__ in __init__.py; tools/build_rubric.py copies it to rubric.json,
+and a rubric.json with another number refuses to run.
 
     BUGFIX   bug fixes, doc and help-text edits, wording.
     MINOR    new checks, flags or features; rating fixes.
@@ -54,7 +53,7 @@ Needs Python 3.14 or later; dependencies are in pyproject.toml.
 """
 from __future__ import annotations
 
-__version__ = "4.1.19"
+from . import __version__  # noqa: E402,F401
 
 import os
 import sys
@@ -62,13 +61,12 @@ import csv
 import json
 import time
 import random
-import socket
 import argparse
+import ipaddress
 import logging
 import threading
 from datetime import datetime, timezone
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import urlparse
+from concurrent.futures import ThreadPoolExecutor
 
 # ── Dependency check (must run BEFORE importing audit_checks) ─────────────────
 # audit_checks imports dnspython/requests/httpx/tldextract at module level, so
@@ -117,21 +115,7 @@ if _MISSING:
 # Now safe to import the rest of the package
 from . import audit_checks
 from . import audit  # extracted run_audit, normalize_domain, safe_run_audit
-from .audit_checks import (
-    check_spf, check_dmarc, check_mx, check_ip_routing, check_dnssec,
-    check_tls, check_http_version, check_hsts, check_redirect,
-    check_http_redirect, check_security_txt, check_server_header,
-    set_dns_server, set_http_timeout, set_deep,
-    # 2.1.0 additions
-    check_caa, check_mta_sts, check_mta_sts_policy,
-    check_tls_rpt, check_dane, check_dkim_common, check_ns_soa,
-    analyze_csp, check_clock_skew, check_cert_covers_variant,
-    check_page_security_signals, check_starttls_mx,
-    # 2.8.0 additions
-    check_versioned_libraries,
-    # 2.9.0 additions
-    check_os_eol,
-)
+from .audit_checks import set_dns_server, set_http_timeout, set_deep
 from .audit_render import (
     render, results_to_csv_row, error_csv_row, CSV_FIELDS,
     BOLD, GREY, RED, GREEN, YELLOW, CYAN, RESET, c,
@@ -349,6 +333,7 @@ def _tprint(*args, **kwargs):
 
 _SSLLABS_BASE     = "https://api.ssllabs.com/api/v4"
 _SSL_BACKOFF_SECS = 60   # seconds to wait after a 429 before retrying
+_SSL_MAX_WAIT_SECS = 1800   # 4.1.20: then the audit goes on without a grade
 
 
 class SslLabsRateLimitError(RuntimeError):
@@ -526,16 +511,16 @@ def _ssllabs_leaf_cert(host_data):
             cert_ids = chain.get("certIds") or []
             if cert_ids:
                 leaf_id = cert_ids[0]
-                for c in certs:
-                    if c.get("id") == leaf_id:
-                        return c
+                for cert in certs:
+                    if cert.get("id") == leaf_id:
+                        return cert
 
     # Fallback: pick the first cert whose subject CN equals the host.
     host = (host_data.get("host") or "").lower()
-    for c in certs:
-        subj = (c.get("subject") or "").lower()
+    for cert in certs:
+        subj = (cert.get("subject") or "").lower()
         if f"cn={host}" in subj:
-            return c
+            return cert
 
     # Last resort: just return the first cert.
     return certs[0]
@@ -831,11 +816,21 @@ def cmd_ssl_scan(domain, email, publish=False, from_cache=True, max_age=24):
             "publish":  "on" if publish else "off",
         }
 
+    gives_up = time.monotonic() + _SSL_MAX_WAIT_SECS
+
+    def _waited_too_long():
+        if time.monotonic() < gives_up:
+            return False
+        _tprint(c(RED, f"  ✘ SSL Labs had no result after {_SSL_MAX_WAIT_SECS // 60} minutes; going on without a grade"))
+        return True
+
     while True:
         try:
             data, _resp_hdrs = _ssllabs_call("analyze", email=email, params=init_params)
             break
         except SslLabsRateLimitError:
+            if _waited_too_long():
+                return None
             _tprint(c(YELLOW, f"  ⚠ SSL Labs rate limit hit — waiting {_SSL_BACKOFF_SECS}s before retrying…"))
             time.sleep(_SSL_BACKOFF_SECS)
         except RuntimeError as exc:
@@ -887,6 +882,8 @@ def cmd_ssl_scan(domain, email, publish=False, from_cache=True, max_age=24):
             _tprint(c(RED, f"  ✘ SSL Labs returned an error: {status_msg}"))
             return
 
+        if _waited_too_long():
+            return None
         endpoints_in_progress = data.get("endpoints", [])
         etas = [ep.get("eta") for ep in endpoints_in_progress
                 if ep.get("eta") is not None and ep.get("eta") > 0]
@@ -1021,156 +1018,142 @@ def _bulk_progress_line(domain, row):
     return f"  {c(color, '•')} {domain}: {c(color, summary)}"
 
 
-def run_bulk(domains, outcsv_path, ssl_args=None, concurrency=None, report_dir=None):
-    """Audit multiple domains and write results to a CSV.
+class _NotRated(Exception):
+    """4.1.20: an audit with nothing to rate: (kind, message)."""
 
-    Without --ssl: domains audited in parallel (concurrency workers).
-    With --ssl:    one domain at a time, fully complete before the next starts.
 
-    DNS server and HTTP timeout must be configured globally before calling.
-
-    If report_dir is provided, a detailed text report (Markdown) is written
-    for each successfully-audited domain into that directory. The filename
-    follows the same "<domain>_<ISO-with-time>.md" pattern used for the
-    single-domain auto-named report. Errored domains are skipped — the
-    audit_txt_report module expects a populated results dict and would
-    otherwise crash mid-bulk.
-    """
-    rows       = [None] * len(domains)
-    bulk_start = time.time()
-    reports_written = 0
-    reports_failed  = 0
-
-    def _write_per_domain_report(original, report):
-        """Write one report for a successfully-audited domain. Failures
-        are counted but never re-raised — a single broken report should
-        not abort the whole bulk run. Returns True on success."""
-        nonlocal reports_written, reports_failed
-        if not report_dir:
-            return False
-        try:
-            filename = _auto_report_name(original, in_default_dir=False)
-            path = os.path.join(report_dir, filename)
-            audit_txt_report.write_md_report(report, path)
-            reports_written += 1
-            return True
-        except Exception as e:
-            reports_failed += 1
-            _tprint(f"{c(RED, '[REPORT-ERROR]')} {original}: {e}")
-            return False
-
+def _audit_one(raw, ssl_args=None):
+    """Audit one domain and return its Report. Raises _NotRated for something
+    that isn't a domain, a domain that doesn't exist and one DNS gave no
+    answer for. Until 4.1.20 all three were rated, with a Critical for each
+    record they didn't have."""
+    problem = audit.input_problem(audit.normalize_domain(raw))
+    if problem:
+        raise _NotRated("validation", f"not a domain: {raw.strip()[:80]!r}")
+    outcome = audit.run_audit(raw, ssl_active=bool(ssl_args))
+    nothing = audit.unresolved(outcome["results"], outcome["domain"])
+    if nothing:
+        raise _NotRated(*nothing)
     if ssl_args:
-        # Sequential when --ssl is on: each domain fully complete before the next.
-        for idx, raw in enumerate(domains):
-            try:
-                _outcome = audit.run_audit(raw, ssl_active=True)
-                original, audit_domain, results, ts = (
-                    _outcome["domain"], _outcome["audit_domain"],
-                    _outcome["results"], _outcome["timestamp"],
-                )
-                ssl_result = cmd_ssl_scan(
-                    audit_domain,
-                    email=ssl_args["email"],
-                    publish=ssl_args.get("publish", False),
-                    from_cache=ssl_args.get("from_cache", True),
-                    max_age=ssl_args.get("max_age", 24),
-                )
-                if ssl_result:
-                    results["ssl_labs"] = ssl_result
-                report = Report(original, audit_domain, results, ts)
-                rows[idx] = results_to_csv_row(report)
-                line = _bulk_progress_line(original, rows[idx])
-                if line:
-                    _tprint(line)
-                _write_per_domain_report(original, report)
-            except Exception as e:
-                ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                rows[idx] = error_csv_row(raw, str(e), ts)
-                _tprint(f"{c(RED, '[ERROR]')} {raw}: {e}")
-    else:
-        # Parallel: standard checks only.
-        workers = concurrency if concurrency is not None else DOMAIN_WORKERS
+        # Before the Report, so the grade is rated with everything else.
+        result = cmd_ssl_scan(outcome["audit_domain"], **ssl_args)
+        if result:
+            outcome["results"]["ssl_labs"] = result
+    return Report(outcome["domain"], outcome["audit_domain"], outcome["results"], outcome["timestamp"])
 
-        def _worker(idx, raw):
-            try:
-                _outcome = audit.run_audit(raw)
-                original, audit_domain, results, ts = (
-                    _outcome["domain"], _outcome["audit_domain"],
-                    _outcome["results"], _outcome["timestamp"],
-                )
-                report = Report(original, audit_domain, results, ts)
-                rows[idx] = results_to_csv_row(report)
-                line = _bulk_progress_line(original, rows[idx])
-                if line:
-                    _tprint(line)
-                _write_per_domain_report(original, report)
-            except Exception as e:
-                ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                rows[idx] = error_csv_row(raw, str(e), ts)
-                raise
 
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            futures = {ex.submit(_worker, i, d): d for i, d in enumerate(domains)}
-            for future in as_completed(futures):
-                try:
-                    future.result()
-                except Exception as e:
-                    _tprint(f"{c(RED, '[ERROR]')} {futures[future]}: {e}")
+def _csv_problem(path):
+    """4.1.20: why rows can't be added to the CSV at `path`, or None. Asked
+    before the first audit, not after the last."""
+    folder = os.path.dirname(path) or "."
+    if not os.path.isdir(folder):
+        return f"there is no folder {folder!r}"
+    if not os.path.exists(path):
+        return None if os.access(folder, os.W_OK) else f"{folder!r} can't be written to"
+    try:
+        with open(path, newline="", encoding="utf-8") as fh:
+            header = next(csv.reader(fh), None)
+    except (OSError, ValueError) as e:
+        return str(e)
+    if header not in (None, CSV_FIELDS):
+        return (f"{path!r} has other columns: it was written by another version of vendor-audit. "
+                "Rename or remove it first")
+    return None if os.access(path, os.W_OK) else f"{path!r} can't be written to"
 
-    written = sum(1 for r in rows if r is not None)
-    errored = sum(1 for r in rows
-                  if r is not None and str(r.get("verdict_spf", "")).startswith("audit_error:"))
-    file_exists = os.path.isfile(outcsv_path)
 
-    # Schema-compatibility guard: if the file exists, verify the header matches.
-    # A mismatch means the file was produced by a different version of the
-    # script — appending would silently misalign columns.
-    if file_exists:
-        try:
-            with open(outcsv_path, newline="", encoding="utf-8") as _fh:
-                existing_fields = next(csv.reader(_fh), [])
-            if existing_fields != CSV_FIELDS:
-                raise SystemExit(
-                    f"[!] CSV schema mismatch: {outcsv_path!r} was created with a "
-                    f"different version of vendor-audit.\n"
-                    f"    Rename or remove the existing file before appending new results."
-                )
-        except (OSError, StopIteration):
-            pass  # unreadable or empty — let the open() below surface real errors
-
-    with open(outcsv_path, "a", newline="", encoding="utf-8") as fh:
+def _append_csv(path, rows):
+    new = not os.path.exists(path) or not os.path.getsize(path)
+    with open(path, "a", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS)
-        if not file_exists:
+        if new:
             writer.writeheader()
-        for row in rows:
-            if row is not None:
-                writer.writerow(row)
+        writer.writerows(rows)
 
-    elapsed   = time.time() - bulk_start
-    minutes   = int(elapsed // 60)
-    seconds   = int(elapsed % 60)
-    time_str  = f"{minutes} minute{'s' if minutes != 1 else ''} and {seconds} second{'s' if seconds != 1 else ''}"
-    domain_str = f"{written} domain{'s' if written != 1 else ''} audited in {time_str}."
 
-    summary = f"({written} / {len(domains)} domains"
-    if errored:
-        summary += f", {errored} errored"
-    summary += ")"
-    _tprint(
-        f"\n{c(BOLD, domain_str)}"
-        f"\n{c(GREEN, '✔')} Results written to {c(BOLD, outcsv_path)}  {summary}"
-    )
+def _read_domains(path):
+    """(the domains a --file lists, each once, how many repeats were left out)."""
+    with open(path, encoding="utf-8-sig") as fh:
+        lines = [x.strip() for x in fh]
+    seen, repeats = {}, 0
+    for line in lines:
+        if not line or line.startswith("#"):
+            continue
+        name = audit.normalize_domain(line)
+        repeats += name in seen
+        seen.setdefault(name, line)
+    return list(seen.values()), repeats
+
+
+def run_bulk(domains, outcsv_path, ssl_args=None, concurrency=None, report_dir=None):
+    """Audit several domains, add a row for each to a CSV, and write a text
+    report for each into report_dir when given. Returns how many were rated.
+
+    Without ssl_args, `concurrency` at a time; with them one at a time, since
+    each SSL Labs assessment has to finish before the next starts.
+
+    A domain that couldn't be rated gets a row that says why, and no report.
+    DNS server and HTTP timeout must be configured globally before calling.
+    """
+    rows = [None] * len(domains)
+    started = time.time()
+    reports = {"written": 0, "failed": 0}
+
+    def one(index, raw):
+        try:
+            report = _audit_one(raw, ssl_args)
+            rows[index] = results_to_csv_row(report)
+        except Exception as e:                      # noqa: BLE001 — one domain must not end the run
+            message = e.args[1] if isinstance(e, _NotRated) else f"{type(e).__name__}: {e}"
+            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rows[index] = error_csv_row(raw, message, now)
+            _tprint(f"  {c(RED, '✘')} {raw}: {message}")
+            return False
+        _tprint(_bulk_progress_line(report.original_domain, rows[index]))
+        if report_dir:
+            try:
+                name = _auto_report_name(report.original_domain, in_default_dir=False)
+                audit_txt_report.write_md_report(report, os.path.join(report_dir, name))
+                reports["written"] += 1
+            except OSError as e:
+                reports["failed"] += 1
+                _tprint(f"  {c(RED, '✘')} {raw}: the report couldn't be written: {e}")
+        return True
+
+    workers = 1 if ssl_args else concurrency or DOMAIN_WORKERS
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        rated = sum(ex.map(one, range(len(domains)), domains))
+
+    _append_csv(outcsv_path, rows)
+    minutes, seconds = divmod(int(time.time() - started), 60)
+    not_rated = len(domains) - rated
+    _tprint(f"\n{c(BOLD, f'{rated} of {len(domains)} domains rated in {minutes} min {seconds} s.')}"
+            + (f" {not_rated} couldn't be; the CSV says why." if not_rated else "")
+            + f"\n{c(GREEN, '✔')} Results written to {c(BOLD, outcsv_path)}")
     if report_dir:
-        report_summary = f"({reports_written} report{'s' if reports_written != 1 else ''} written"
-        if reports_failed:
-            report_summary += f", {reports_failed} failed"
-        report_summary += ")"
-        _tprint(
-            f"{c(GREEN, '✔')} Reports written to {c(BOLD, report_dir)}  {report_summary}"
-        )
+        failed = f", {reports['failed']} failed" if reports["failed"] else ""
+        _tprint(f"{c(GREEN, '✔')} Reports written to {c(BOLD, report_dir)}  ({reports['written']} written{failed})")
+    return rated
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
+
+def _whole_number(text):
+    """An option's value, 1 or more."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a whole number of 1 or more")
+    return value
+
+
+def _ip_address(text):
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't an IP address") from None
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -1479,13 +1462,10 @@ PROJECT
     # without it, argparse would produce None for both and a bare --outcsv
     # would silently drop the CSV in single-domain mode.
     parser.add_argument("--outcsv", metavar="CSV", nargs="?", const="__AUTO__",
-                        help="CSV output path. With --file, defaults to "
-                             "vendor_audit_YYYY-MM-DDTHH-MM-SS.csv in the current "
-                             "directory if --outcsv is given without a value. "
-                             "Same auto-naming applies in single-domain mode: "
-                             "bare --outcsv produces a timestamped CSV. Pass an "
-                             "explicit path to override.")
-    parser.add_argument("--concurrency", metavar="N", type=int, default=None,
+                        help="Add the results to this CSV file, or to a new file in this folder. "
+                             "Without a value, and always with --file, the default is "
+                             "reports/vendor_audit_YYYY-MM-DDTHH-MM-SS.csv.")
+    parser.add_argument("--concurrency", metavar="N", type=_whole_number, default=None,
                         help=f"Number of domains audited in parallel during --file bulk runs "
                              f"(default: {DOMAIN_WORKERS}). Ignored when --ssl is set: "
                              f"--ssl forces sequential execution (one domain at a time) "
@@ -1502,19 +1482,16 @@ PROJECT
     # *directory* — one file per domain is written into it.
     parser.add_argument("--report", metavar="MD_OR_DIR", nargs="?", const="__AUTO__",
                         help="Write a detailed technical report as a Markdown text file. "
-                             "Single-domain: with no value, the report is written to "
-                             "<domain>_<ISO-with-time>.md in the current directory; "
-                             "pass an explicit path to override. "
-                             "Bulk (with --file): one report per successfully-audited "
-                             "domain. With no value the reports are written to the "
-                             "current directory; pass a directory path to override "
-                             "(it will be created if it does not exist). The files are "
+                             "One domain: to this file, or to a new file in this folder; "
+                             "without a value, to reports/<domain>_<ISO-with-time>.md. "
+                             "With --file: one report for each domain rated, into this folder, "
+                             "which is created if needed; without a value, into reports/. The files are "
                              "UTF-8 encoded, one finding per line.")
 
     # ── DNS / network ─────────────────────────────────────────────────────────
-    parser.add_argument("--dns-server", metavar="IP",
+    parser.add_argument("--dns-server", metavar="IP", type=_ip_address,
                         help="DNS resolver IP for all queries, e.g. 1.1.1.1 or 8.8.8.8 (default: system resolver)")
-    parser.add_argument("--http-timeout", metavar="SECONDS", type=int, default=5,
+    parser.add_argument("--http-timeout", metavar="SECONDS", type=_whole_number, default=5,
                         help="Per-operation socket timeout in seconds (default: 5); a dead host may take 2-3x this value before moving on")
 
     # ── SSL Labs ──────────────────────────────────────────────────────────────
@@ -1531,7 +1508,7 @@ PROJECT
                         help="Force a fresh SSL Labs assessment even if a cached result is available. "
                              "Note: Qualys may evict their own cache before maxAge — a fresh "
                              "assessment can be triggered automatically even without this flag.")
-    parser.add_argument("--ssl-max-age", metavar="HOURS", type=int, default=24,
+    parser.add_argument("--ssl-max-age", metavar="HOURS", type=_whole_number, default=24,
                         help="Client-side filter on cached SSL Labs reports — reports older than "
                              "this are treated as a miss, triggering a fresh scan "
                              "(default: 24 hours). Does not extend Qualys's retention. "
@@ -1587,6 +1564,9 @@ PROJECT
         cmd_sslregistration()
         return
 
+    if args.json and args.file:
+        parser.error("--json works with one domain, not with --file; the CSV holds the results of each")
+
     flags = []
     if args.deep:
         flags.append("--deep")
@@ -1609,6 +1589,10 @@ PROJECT
     if args.dns_server:
         set_dns_server(args.dns_server)
     set_deep(args.deep)
+
+    exit_code = 0
+    ssl_args = {"email": args.ssl, "publish": args.ssl_publish, "from_cache": not args.ssl_no_cache,
+                "max_age": args.ssl_max_age} if args.ssl else None
 
     # ── Validation / dispatch ────────────────────────────────────────────────
     if args.file:
@@ -1639,32 +1623,21 @@ PROJECT
             print(c(GREY, f"  Reports will be written to {c(BOLD, report_dir)}"))
 
         try:
-            with open(args.file, encoding="utf-8") as fh:
-                domains = [
-                    ln.strip() for ln in fh
-                    if ln.strip() and not ln.lstrip().startswith("#")
-                ]
-        except OSError as e:
+            domains, repeats = _read_domains(args.file)
+        except (OSError, UnicodeDecodeError) as e:
             parser.error(f"cannot read --file: {e}")
-
         if not domains:
             parser.error(f"--file {args.file!r} contains no domains")
-
-        ssl_args = None
-        if args.ssl:
-            ssl_args = {
-                "email":      args.ssl,
-                "publish":    getattr(args, "ssl_publish", False),
-                "from_cache": not getattr(args, "ssl_no_cache", False),
-                "max_age":    getattr(args, "ssl_max_age", 24),
-            }
-
-        concurrency = args.concurrency if args.concurrency is not None else DOMAIN_WORKERS
-
+        if repeats:
+            print(c(GREY, f"  {repeats} repeated line{'s' if repeats != 1 else ''} left out"))
+        problem = _csv_problem(outcsv_path)
+        if problem:
+            parser.error(f"--outcsv: {problem}")
         if ssl_args:
             print(c(GREY, "  SSL Labs bulk mode: one domain at a time — backs off 60s if rate limited"))
 
-        run_bulk(domains, outcsv_path, ssl_args=ssl_args, concurrency=concurrency, report_dir=report_dir)
+        if not run_bulk(domains, outcsv_path, ssl_args=ssl_args, concurrency=args.concurrency, report_dir=report_dir):
+            exit_code = 1
 
     else:
         domain = args.domain_flag or args.domain
@@ -1672,28 +1645,27 @@ PROJECT
             parser.error(
                 "a domain is required — pass it positionally, via --domain, or use --file"
             )
+        # Resolve --outcsv: explicit path, AUTO sentinel (bare --outcsv),
+        # or None (flag omitted). Sentinel becomes a timestamped filename;
+        # None means "don't write a CSV".
+        outcsv_path = _resolve_outcsv(args.outcsv)
+        problem = _csv_problem(outcsv_path) if outcsv_path else None
+        if problem:
+            parser.error(f"--outcsv: {problem}")
 
-        _outcome = audit.run_audit(domain, ssl_active=bool(args.ssl))
-        original, audit_domain, results, timestamp = (
-            _outcome["domain"], _outcome["audit_domain"],
-            _outcome["results"], _outcome["timestamp"],
-        )
+        try:
+            report = _audit_one(domain, ssl_args)
+        except _NotRated as e:
+            kind, message = e.args
+            if args.json:
+                # With "error" in place of the results, so a script can tell.
+                from .schema import SCHEMA
+                print(json.dumps({"schema": SCHEMA, "error": {"kind": kind, "message": message}}, indent=2))
+            else:
+                print(f"  {c(RED, '✘')} {message}")
+            sys.exit(1)
 
-        # SSL Labs runs before render so the grade feeds into the score.
-        if args.ssl:
-            ssl_result = cmd_ssl_scan(
-                audit_domain,
-                email=args.ssl,
-                publish=getattr(args, "ssl_publish", False),
-                from_cache=not getattr(args, "ssl_no_cache", False),
-                max_age=getattr(args, "ssl_max_age", 24),
-            )
-            if ssl_result:
-                results["ssl_labs"] = ssl_result
-
-        # 3.7.0: one Report for every output below.
-        report = Report(original, audit_domain, results, timestamp)
-
+        results, timestamp = report.results, report.timestamp
         if args.json:
             # Strip non-serialisable internals before dumping. We keep
             # _scan (timing + version metadata) since it's useful to
@@ -1712,45 +1684,21 @@ PROJECT
         else:
             render(report, dns_server=args.dns_server)
 
-        # Resolve --outcsv: explicit path, AUTO sentinel (bare --outcsv),
-        # or None (flag omitted). Sentinel becomes a timestamped filename;
-        # None means "don't write a CSV".
-        outcsv_path = _resolve_outcsv(args.outcsv)
         if outcsv_path:
-            row = results_to_csv_row(report)
-            file_exists = os.path.isfile(outcsv_path)
-            if file_exists:
-                try:
-                    with open(outcsv_path, newline="", encoding="utf-8") as _fh:
-                        existing_fields = next(csv.reader(_fh), [])
-                    if existing_fields != CSV_FIELDS:
-                        raise SystemExit(
-                            f"[!] CSV schema mismatch: {outcsv_path!r} was created with a "
-                            f"different version of vendor-audit.\n"
-                            f"    Rename or remove the existing file before appending new results."
-                        )
-                except (OSError, StopIteration):
-                    pass
-            with open(outcsv_path, "a", newline="", encoding="utf-8") as fh:
-                writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS)
-                if not file_exists:
-                    writer.writeheader()
-                writer.writerow(row)
+            _append_csv(outcsv_path, [results_to_csv_row(report)])
             print(f"\n{c(GREEN, '✔')} Result written to {c(BOLD, outcsv_path)}", file=banner_to)
 
-        # ── Text report (--report) ───────────────────────────────────────────
         # In single-domain mode --report writes one detailed .md at the
-        # given path (or auto-named if the flag is bare). Bulk-mode
-        # report writing is handled inside run_bulk(). Module is already
-        # imported at module load (for the version-mismatch guard), so
-        # this is just a function call.
-        report_path = _resolve_report(args.report, original)
+        # given path (or auto-named if the flag is bare); run_bulk() writes
+        # its own.
+        report_path = _resolve_report(args.report, report.original_domain)
         if report_path:
             try:
                 audit_txt_report.write_md_report(report, report_path)
                 print(f"{c(GREEN, '✔')} Report written to {c(BOLD, report_path)}", file=banner_to)
             except OSError as e:
                 print(f"{c(RED, '✘')} Failed to write report: {e}", file=banner_to)
+                exit_code = 1
 
     # ── Footer ───────────────────────────────────────────────────────────────
     # Printed after every real audit run (not after --version or
@@ -1758,6 +1706,8 @@ PROJECT
     # with --json it goes to stderr like the banner, so stdout stays JSON.
     print(file=banner_to)
     print(c(GREY, "https://github.com/chrono1313/Vendor-Audit"), file=banner_to)
+    if exit_code:
+        sys.exit(exit_code)
 
 
 if __name__ == "__main__":

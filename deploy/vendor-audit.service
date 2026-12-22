@@ -268,13 +268,14 @@ MemoryDenyWriteExecute=yes
 # Resource limits (defense against runaway audits / memory leaks)
 # ─────────────────────────────────────────────────────────────────────────
 
-# Memory cap. Sized for 16 workers (~80MB resident each, ~1.3GB total)
-# plus the FastAPI parent, the unified result cache (entries are stored
-# compressed, ~50KB each, so up to ~250MB at 5000 entries), and headroom
-# for transients. 4 GiB is comfortable on
-# any host with ≥4GB RAM and forces a kill-and-restart if the service
-# leaks, rather than letting it swap the host into oblivion.
-MemoryMax=4G
+# Memory cap, as a share of the host's memory (4.1.20: before, 4G, which is
+# more than a 4 GB host has, so it could never apply). 16 workers at
+# 105-180MB each, the FastAPI parent and the result cache (~100KB an entry,
+# compressed) fit on 4GB. Past MemoryHigh the kernel slows the service and
+# reclaims its memory; past MemoryMax it ends a process. When that is a
+# worker, the service replaces its workers and repeats the audits they had.
+MemoryHigh=70%
+MemoryMax=80%
 
 # CPU quota. 800% means up to 8 full cores; the audit workload is mixed
 # CPU+I/O (TLS handshakes and JSON parsing are real CPU work). On a

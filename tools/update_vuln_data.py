@@ -85,7 +85,7 @@ def main(argv=None):
 
     libs = build(repo)
     # Every pattern must compile the way the audit will use it.
-    for name, lib in libs.items():
+    for lib in libs.values():
         for p in lib["uri"] + lib["filename"]:
             re.compile(p.replace("§§version§§", r"[0-9][0-9.a-z_\-]+"))
 

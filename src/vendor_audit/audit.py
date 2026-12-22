@@ -114,7 +114,7 @@ from .audit_checks import (  # noqa: F401
     check_www_apex_unification,
 )
 
-__version__ = "4.1.19"
+from . import __version__  # noqa: E402,F401
 
 log = logging.getLogger(__name__)
 
@@ -294,16 +294,35 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
 
 # ── Safe wrapper: classifies failures into the unified error envelope ────────
 
+def input_problem(name: str) -> str | None:
+    """4.1.20: why `name` (from normalize_domain) isn't a domain to audit, or
+    None. The website and the command line both ask this."""
+    if re.search(r"[@\s,;<>]", name):
+        return "Please enter one domain or one email address (e.g. example.com)."
+    if "." not in name:
+        return "Please enter a full domain name (e.g. example.com)."
+    return None
+
+
+def unresolved(results: dict, name: str) -> tuple[str, str] | None:
+    """4.1.20: (kind, message) when an audit found nothing at `name` to rate,
+    else None: "resolution" when DNS says it has no address and no mail
+    server, "lookup_failed" when DNS didn't answer. Its results must not be
+    rated: every missing record would count against a domain that may not
+    exist."""
+    if not results.get("_unresolvable"):
+        return None
+    if audit_checks.lookups_unanswered(results):
+        return "lookup_failed", audit_checks.lookup_failed_message(name)
+    return "resolution", f"{name} did not resolve to any IPv4 or IPv6 address."
+
+
 class _ValidationError(Exception):
     """Internal marker — input failed normalization or basic shape checks."""
 
 
-class _ResolutionError(Exception):
-    """Internal marker — domain doesn't resolve to anything."""
-
-
-class _LookupFailedError(Exception):
-    """Internal marker — DNS gave no answer, so the domain may well exist (4.1.16)."""
+class _NothingThereError(Exception):
+    """Internal marker — nothing to rate: (kind, message) from unresolved()."""
 
 
 # 3.5.75: where run_audit notes its progress; a no-op unless the web
@@ -399,12 +418,9 @@ def safe_run_audit(
 
         # 4. Detect "domain doesn't resolve" — distinct from internal
         # errors because it's a normal user-facing outcome, not a bug.
-        if outcome["results"].get("_unresolvable"):
-            if audit_checks.lookups_unanswered(outcome["results"]):
-                raise _LookupFailedError(audit_checks.lookup_failed_message(normalized))
-            raise _ResolutionError(
-                f"{normalized} did not resolve to any IPv4 or IPv6 address."
-            )
+        nothing = unresolved(outcome["results"], normalized)
+        if nothing:
+            raise _NothingThereError(*nothing)
 
         return {
             "ok":             True,
@@ -422,15 +438,11 @@ def safe_run_audit(
             original_input, started_iso, started_mono,
             kind="validation", message=str(exc), detail=None,
         )
-    except _ResolutionError as exc:
+    except _NothingThereError as exc:
+        kind, message = exc.args
         return _err_envelope(
             original_input, started_iso, started_mono,
-            kind="resolution", message=str(exc), detail=None,
-        )
-    except _LookupFailedError as exc:
-        return _err_envelope(
-            original_input, started_iso, started_mono,
-            kind="lookup_failed", message=str(exc), detail=None,
+            kind=kind, message=message, detail=None,
         )
     except TimeoutError as exc:
         # Currently unreachable — run_audit doesn't raise TimeoutError today.

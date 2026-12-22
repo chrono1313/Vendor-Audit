@@ -60,13 +60,12 @@ from __future__ import annotations
 import contextvars
 import re
 from datetime import datetime, timezone
-from collections import defaultdict
 from urllib.parse import urlparse
 
 from . import checks as _checks
 
 
-__version__ = "4.1.19"
+from . import __version__  # noqa: E402,F401
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -970,16 +969,6 @@ def _section_explanation_lines(explanation_key):
 
 # ── Generic helpers ──────────────────────────────────────────────────────────
 
-def _fmt_int_or_float(v):
-    """Render a points value as int when integer-valued, else as-is."""
-    try:
-        if v == int(v):
-            return int(v)
-    except (TypeError, ValueError):
-        pass
-    return v
-
-
 def _fmt_kb_or_mb(n):
     if n is None:
         return ""
@@ -1161,7 +1150,7 @@ _STATUS_WORD_W = 8
 # label -> severity for the report being rendered; set by
 # render_detail_sections. A context variable, so concurrent renders in
 # threads or tasks each see their own report.
-_CHECK_SEVERITIES = contextvars.ContextVar("vendor_audit_check_severities", default={})
+_CHECK_SEVERITIES = contextvars.ContextVar("vendor_audit_check_severities", default=None)
 
 
 # 3.7.1: status lines whose reading disagrees with the rating of the check
@@ -1170,7 +1159,7 @@ _CHECK_SEVERITIES = contextvars.ContextVar("vendor_audit_check_severities", defa
 _DISAGREEMENTS = contextvars.ContextVar("vendor_audit_disagreements", default=None)
 # 3.7.1: label -> outcome for the report being rendered, so a section prints
 # the line for the outcome the rating reached instead of deciding again.
-_CHECK_OUTCOMES = contextvars.ContextVar("vendor_audit_check_outcomes", default={})
+_CHECK_OUTCOMES = contextvars.ContextVar("vendor_audit_check_outcomes", default=None)
 # 3.7.6: the checks the detail sections printed a status line for, and the
 # report being rendered (for _default_lines).
 _SHOWN = contextvars.ContextVar("vendor_audit_shown", default=None)
@@ -1210,12 +1199,12 @@ def _default_lines(*labels, evidence=False):
 
 def _outcome(check):
     """The outcome the rating reached for `check`, or None when unrated."""
-    return _CHECK_OUTCOMES.get().get(check)
+    return (_CHECK_OUTCOMES.get() or {}).get(check)
 
 
 def _rated(check):
     """The severity the rating gave `check`, or None when unrated."""
-    return _CHECK_SEVERITIES.get().get(check)
+    return (_CHECK_SEVERITIES.get() or {}).get(check)
 
 
 def _decided(check, fallback=None):
@@ -1228,7 +1217,7 @@ def _decided(check, fallback=None):
 
 
 def _note_disagreement(severity, check):
-    found = _CHECK_SEVERITIES.get().get(check) if check else None
+    found = (_CHECK_SEVERITIES.get() or {}).get(check) if check else None
     seen = _DISAGREEMENTS.get()
     if seen is None or found is None:
         return
@@ -1238,7 +1227,7 @@ def _note_disagreement(severity, check):
 
 def _status_word(severity, check):
     """'' or a key of _STATUS_WORDS for one status line."""
-    found = _CHECK_SEVERITIES.get().get(check) if check else None
+    found = (_CHECK_SEVERITIES.get() or {}).get(check) if check else None
     if severity == "pass":
         # 3.5.61: a pass the assessment made Informational (a bot challenge
         # answered) prints as INFO.
@@ -2916,7 +2905,7 @@ def _infra_rows(infra, chk=""):
                        if checked else None)
             noun = "mail server" if len(hosts) == 1 else "mail servers"
             if _decided(chk + "Mail servers on IPv6",
-                        lambda: "all" if len(n6) == len(hosts) else "partial" if n6 else "none") == "all":
+                        lambda n6=n6, hosts=hosts: "all" if len(n6) == len(hosts) else "partial" if n6 else "none") == "all":
                 head = ("The mail server has an IPv6 address" if len(hosts) == 1
                         else f"All {len(hosts)} mail servers{checked} have an IPv6 address")
                 rows.append(_status("pass", head, note_lines=sampled, check=chk + "Mail servers on IPv6"))
@@ -4049,7 +4038,7 @@ def _render_kev_lines(data):
     by_product = {}
     for h in m["hits"]:
         by_product.setdefault((h["product"], h["kind"]), []).append(h)
-    for (product, kind), hs in by_product.items():
+    for (product, _kind), hs in by_product.items():
         sub = [f'{h["cve"]}' + (f' — {h["name"]}' if h.get("name") else "") + f' (added {h["added"]}'
                + (", used in ransomware" if h.get("ransomware") else "") + ")" for h in hs]
         out.append(_status("fail", f"{product}: {len(hs)} vulnerabilit{'y' if len(hs) == 1 else 'ies'} attackers are "
@@ -4497,7 +4486,7 @@ def _render_browser_security_headers_section(data):
             parts.append(f"       {name}")
             parts.append(f"         {' · '.join(flags)}")
             if infra:
-                parts.append(f"         (CDN/WAF cookie)")
+                parts.append("         (CDN/WAF cookie)")
             if issues:
                 parts.append(f"         Issues: {', '.join(issues)}")
             parts.append("")

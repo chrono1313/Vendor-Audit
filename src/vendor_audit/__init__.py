@@ -5,10 +5,10 @@ live inside the submodules and are only loaded when the CLI actually runs,
 so `import vendor_audit` stays cheap.
 """
 
-# Mirrors cli.__version__. The cross-module version sanity check inside cli.py
-# is the source of truth; this constant is just a convenience for tooling that
-# inspects vendor_audit.__version__.
-__version__ = "4.1.19"
+# The one place the version is written (4.1.20). Every module takes it from
+# here, pyproject.toml reads it from this file, and tools/build_rubric.py
+# copies it into rubric.json.
+__version__ = "4.1.20"
 
 
 def main():

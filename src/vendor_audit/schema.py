@@ -467,8 +467,6 @@ class Redirect:
     error: str | None = None
     final: str | None = None
     final_url: str | None = None
-    first_hop_https: bool | None = None
-    first_hop_same_host: bool | None = None
     first_hop_url: str | None = None
     original: str | None = None
     redirected: bool | None = None

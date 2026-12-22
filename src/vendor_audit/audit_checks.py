@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.19"
+from . import __version__  # noqa: E402,F401
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -59,7 +59,6 @@ import threading
 import contextlib
 import urllib.parse
 from html.parser import HTMLParser
-from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
@@ -252,21 +251,6 @@ def set_http_timeout(seconds: int) -> None:
     global _http_timeout
     _http_timeout = seconds
     socket.setdefaulttimeout(seconds)
-
-
-def get_http_timeout() -> int:
-    """Public accessor — used by other modules that need the configured timeout."""
-    return _http_timeout
-
-
-# ── Deep mode gate ────────────────────────────────────────────────────────────
-# In 2.2.0 the only checks that remain behind --deep are DANE TLSA on MX hosts
-# and the STARTTLS-MX probe. Both are slow on networks where the relevant
-# upstream service (recursive DNS for TLSA, port 25 for STARTTLS) doesn't
-# answer quickly, and there's no fast workaround we can apply that doesn't
-# trade away accuracy. set_deep(True) opts in to running them; the default is
-# off so a typical scan stays fast.
-_deep_mode = False
 
 
 def set_deep(enabled: bool) -> None:
@@ -3149,14 +3133,14 @@ def _ripe_db():
     return con
 
 
-def _ripe_db_get(key):
+def _ripe_db_get(key, max_age=None):
     """(value, fetched_at) from the shared file, or None."""
     try:
         con = _ripe_db()
         if con is None:
             return None
         row = con.execute("SELECT value, fetched_at FROM ripe WHERE key = ? AND fetched_at > ?",
-                          (key, time.time() - RIPE_CACHE_TTL)).fetchone()
+                          (key, time.time() - (max_age or RIPE_CACHE_TTL))).fetchone()
         return (json.loads(row[0]), row[1]) if row else None
     except Exception as e:              # noqa: BLE001 — the cache is optional
         log.debug("RIPEstat cache read skipped: %s", e)
@@ -3171,9 +3155,26 @@ def _ripe_db_put(key, value, fetched_at):
         con.execute("INSERT OR REPLACE INTO ripe (key, value, fetched_at) VALUES (?, ?, ?)",
                     (key, json.dumps(value, separators=(",", ":")), fetched_at))
         if random.random() < 0.01:      # now and then, drop what has expired
-            con.execute("DELETE FROM ripe WHERE fetched_at <= ?", (time.time() - RIPE_CACHE_TTL,))
+            con.execute("DELETE FROM ripe WHERE fetched_at <= ?", (time.time() - RIPE_STALE_MAX,))
     except Exception as e:              # noqa: BLE001
         log.debug("RIPEstat cache write skipped: %s", e)
+
+
+# 4.1.20: how old an answer may be when RIPEstat is slow or down. Routes and
+# ROAs seldom change within a day, and the report says when it was looked up.
+RIPE_STALE_MAX = max(RIPE_CACHE_TTL, 86400)
+
+
+def ripe_resource(ip):
+    """4.1.20: the address to ask RIPEstat about for `ip`: the first of its
+    /24, or /48 for IPv6. Nothing smaller is routed on the internet, so the
+    announced prefix and its RPKI state are the same for every address in it,
+    and sites on the same hosting network share one answer."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network(f"{ip}/{24 if a.version == 4 else 48}", strict=False).network_address)
 
 
 def ripestat_json(endpoint, params, timeout, fresh=False):
@@ -3183,7 +3184,11 @@ def ripestat_json(endpoint, params, timeout, fresh=False):
     cache). cached_at is when a cached answer was fetched (Unix time), or
     None for a live one. fresh=True skips the cache (3.5.78), and still
     stores the new answer. Raises the last error when no copy succeeded
-    within RIPE_HEDGE_AFTER + timeout seconds."""
+    within RIPE_HEDGE_AFTER + timeout seconds.
+
+    4.1.20: without fresh, an answer up to RIPE_STALE_MAX old is used when
+    RIPEstat hasn't replied within RIPE_HEDGE_AFTER, or fails. The request
+    already sent still updates the cache when its answer comes."""
     import queue
     params = {**params, "sourceapp": RIPESTAT_SOURCEAPP}
     key = (endpoint, tuple(sorted((k, str(v)) for k, v in params.items())))
@@ -3208,6 +3213,28 @@ def ripestat_json(endpoint, params, timeout, fresh=False):
     went_out = threading.Event()
     went_out_at = []
 
+    def keep(value):
+        fetched_at = time.time()
+        with _ripe_cache_lock:
+            if len(_ripe_cache) >= RIPE_CACHE_MAX:
+                oldest = sorted(_ripe_cache, key=lambda k: _ripe_cache[k][0])
+                for k in oldest[:RIPE_CACHE_MAX // 4]:
+                    del _ripe_cache[k]
+            _ripe_cache[key] = (fetched_at + RIPE_CACHE_TTL, value, fetched_at)
+        _ripe_db_put(db_key, value, fetched_at)
+
+    def older():
+        """(value, fetched_at) of an answer past its time but not too old."""
+        if fresh:
+            return None
+        with _ripe_cache_lock:
+            hit = _ripe_cache.get(key)
+        found = (hit[1], hit[2]) if hit and hit[2] > time.time() - RIPE_STALE_MAX else \
+            _ripe_db_get(db_key, RIPE_STALE_MAX)
+        if found and _ripe_db_path:
+            _note_cache_use("ripestat", found[1])
+        return found
+
     def attempt(shared):
         slots = _ripe_slots
         held = slots.acquire(timeout=RIPE_SLOT_WAIT)
@@ -3227,9 +3254,12 @@ def ripestat_json(endpoint, params, timeout, fresh=False):
             finally:
                 _ripe_return(client)
             resp.raise_for_status()
-            answers.put((True, resp.json(), len(resp.content)))
+            value = resp.json()
+            if len(resp.content) <= _RIPE_CACHE_MAX_BYTES:
+                keep(value)
+            answers.put((True, value))
         except Exception as e:          # noqa: BLE001 — reported below
-            answers.put((False, e, 0))
+            answers.put((False, e))
         finally:
             if held:
                 slots.release()
@@ -3248,29 +3278,24 @@ def ripestat_json(endpoint, params, timeout, fresh=False):
         else:
             wait = deadline - time.monotonic()
         try:
-            ok, value, size = answers.get(timeout=max(0.01, wait))
+            ok, value = answers.get(timeout=max(0.01, wait))
         except queue.Empty:
-            if sent == 1:               # no answer yet: send the second copy
+            if sent == 1:               # no answer yet: an older one, or send the second copy
+                if (old := older()) is not None:
+                    return old[0], sent, old[1]
                 start(False)
                 sent, outstanding = 2, outstanding + 1
                 continue
             break                       # both copies out of time
         outstanding -= 1
         if ok:
-            if size <= _RIPE_CACHE_MAX_BYTES:
-                fetched_at = time.time()
-                with _ripe_cache_lock:
-                    if len(_ripe_cache) >= RIPE_CACHE_MAX:
-                        oldest = sorted(_ripe_cache, key=lambda k: _ripe_cache[k][0])
-                        for k in oldest[:RIPE_CACHE_MAX // 4]:
-                            del _ripe_cache[k]
-                    _ripe_cache[key] = (fetched_at + RIPE_CACHE_TTL, value, fetched_at)
-                _ripe_db_put(db_key, value, fetched_at)
             return value, sent, None
         last_exc = value
         if sent == 1:                   # failed outright: retry at once
             start(False)
             sent, outstanding = 2, outstanding + 1
+    if (old := older()) is not None:
+        return old[0], sent, old[1]
     raise last_exc or TimeoutError(f"RIPEstat {endpoint} did not answer in time")
 
 
@@ -3439,7 +3464,7 @@ def check_ip_routing(domain):
         try:
             resp = _ripe_get(
                 f"{RIPESTAT}/prefix-overview/data.json",
-                params={"resource": ip},
+                params={"resource": ripe_resource(ip)},
             )
             data = resp.json().get("data", {})
             r["prefix"] = data.get("resource")
@@ -3644,7 +3669,7 @@ def _ripe_prefix_rpki(ip):
         return data.get("data", {})
 
     try:
-        data = get("prefix-overview", {"resource": ip})
+        data = get("prefix-overview", {"resource": ripe_resource(ip)})
         out["prefix"] = data.get("resource")
         asns = data.get("asns") or []
         if asns:
@@ -3678,12 +3703,14 @@ def check_infra_routing(domain):
            "max_lookups": _INFRA_MAX_LOOKUPS}
 
     # 3.5.74: nameservers are the zone's; MX records belong to the name.
-    out["ns"]["zone"] = zone_apex(domain) or domain
-    ns = resolve(out["ns"]["zone"], "NS")
+    with ThreadPoolExecutor(max_workers=1) as ex:        # 4.1.20: both at once
+        mx_answer = ex.submit(resolve, domain, "MX")
+        out["ns"]["zone"] = zone_apex(domain) or domain
+        ns = resolve(out["ns"]["zone"], "NS")
+        mx = mx_answer.result()
     if resolve_error(ns):
         out["ns"]["error"] = resolve_error(ns)
         ns = []
-    mx = resolve(domain, "MX")
     if resolve_error(mx):
         out["mx"]["error"] = resolve_error(mx)
         mx = []
@@ -3896,7 +3923,7 @@ def check_dnssec(domain):
     ns = _dns_server or "8.8.8.8"
     # 3.5.74: keys, DS, CDS and NSEC3PARAM live at the zone's apex; the AD
     # flag is read for the name itself.
-    name, zone = domain, zone_apex(domain) or domain
+    zone = zone_apex(domain) or domain
     result["domain"]["zone"] = zone
 
     def _check_tld():
@@ -4751,7 +4778,7 @@ def _check_tls_once(domain, port=443):
         try:
             sock = _run_with_hard_timeout(_connect, timeout=_http_timeout, on_timeout=_close_sock)
         except TimeoutError:
-            raise socket.timeout(f"TLS connect timeout after {_http_timeout}s")
+            raise socket.timeout(f"TLS connect timeout after {_http_timeout}s") from None
 
         sock.settimeout(_http_timeout)
         with sock:
@@ -4997,7 +5024,7 @@ def _check_redirect_once(domain, body_cap=None, connect_timeout=None):
     Also captures:
       - elapsed_ms: total wall time for the GET incl. redirects (used as a
         free ping estimate)
-      - first_hop_url / first_hop_https / first_hop_same_host: from
+      - first_hop_url: from
         resp.history[0]; lets callers score Mozilla-style "first redirect
         goes to HTTPS on same host" without a second fetch
       - body_truncated: True if the body was larger than body_cap and got
@@ -5067,23 +5094,8 @@ def _check_redirect_once(domain, body_cap=None, connect_timeout=None):
                 or "<body" in head_text
             )
 
-            # First-hop hygiene: did the very first response point to HTTPS on
-            # the same host? Mozilla penalises off-host first hops because they
-            # leak the original URL via Referer and bypass HSTS for the apex.
-            first_hop_url       = None
-            first_hop_https     = None
-            first_hop_same_host = None
             history             = list(resp.history)
-            if history:
-                first_resp           = history[0]
-                first_hop_url        = first_resp.headers.get("Location") or str(first_resp.url)
-                try:
-                    first_parsed = urlparse(first_hop_url)
-                    first_hop_https     = first_parsed.scheme.lower() == "https"
-                    first_host          = first_parsed.netloc.lower().split(":")[0].lstrip("www.")
-                    first_hop_same_host = first_host == domain.lower().lstrip("www.")
-                except Exception:
-                    pass
+            first_hop_url       = (history[0].headers.get("Location") or str(history[0].url)) if history else None
 
             final = urlparse(str(resp.url)).netloc.lower().rstrip(".")
             final = final.split(":")[0]
@@ -5106,8 +5118,6 @@ def _check_redirect_once(domain, body_cap=None, connect_timeout=None):
                 "final":                  final if redirected else domain,
                 "elapsed_ms":             round(elapsed_ms, 1),
                 "first_hop_url":          first_hop_url,
-                "first_hop_https":        first_hop_https,
-                "first_hop_same_host":    first_hop_same_host,
                 # 3.5.36: the scheme it started on and the address it ended at.
                 "start_url":              f"{scheme}://{domain}",
                 "final_url":              str(resp.url),
@@ -6874,9 +6884,6 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
     directives = _parse_csp_header(csp_header)
     result["directives"] = directives
 
-    def _severity(s):
-        return s  # simple passthrough; render layer chooses colour
-
     # ── script-src analysis ───────────────────────────────────────────────────
     # Order of preference (highest to lowest):
     #   strict           = strict-dynamic + nonce/hash
@@ -8047,7 +8054,7 @@ def _rhel_php_judgement(php_mm: str, banner: str, today=None):
     os_key = None
     for paren in _DISTRO_PARENS_RE.finditer(banner or ""):
         inner = paren.group(1).lower()
-        for tok, key, fam in _DISTRO_TOKENS:
+        for tok, key, _fam in _DISTRO_TOKENS:
             if tok in inner:
                 os_key = key
                 break

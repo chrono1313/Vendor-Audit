@@ -18,7 +18,9 @@ working session needs.
    …), in the shape `schema.py` declares for that key. Keys that start
    with `_` are internal (`_scan`, `_audit_domain`, `_deep_mode`,
    `_partial`, `_no_web_note`). `tls_hello.py` builds the TLS hellos that
-   Python's `ssl` module can't send.
+   Python's `ssl` module can't send. `page_tags.py` (4.1.17) reads tags from
+   a page in one pass; see its docstring before writing a search that runs
+   over a page, and add the search to `tests/test_4_1_17.py`.
 3. **Rating.** `audit_checks.assess_results(results)` turns the results
    into findings: label, outcome, severity, text, category. Severities and
    texts come from `rubric.json` (`findings[label][outcome] = [severity, text]`),
@@ -40,6 +42,21 @@ working session needs.
      (`results_to_csv_row(report)`).
    - `compare.py`: the difference between two `--json` audits.
    - `progress.py`: the waiting page's live progress.
+
+**What a domain controls (4.1.17, 4.1.18).** Its page, headers and DNS decide
+what an audit reads, so they mustn't decide how much work it does. Anything
+that follows names a domain publishes has a limit (`SPF_MAX_RECORDS`,
+`MAX_SERVERS_ASKED`, `_MAX_SCRIPTS`), and anything sent straight to an address
+from DNS, past the guard in `netguard.py`, checks it with `_is_public_ip`
+first. In the web service a worker that dies or gets stuck is replaced, and
+the audits it had run again (`web/app.py`, `_replace_pool`).
+
+**Nothing to rate (4.1.20).** `audit.unresolved(results, name)` says why an
+audit found nothing at a name. The website and the command line both ask it
+before rating.
+
+**The version** is written once, in `vendor_audit/__init__.py`. Then run
+`python3 tools/build_rubric.py`, which copies it into `rubric.json`.
 
 ### Check declarations (from 3.6.0)
 

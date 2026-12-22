@@ -174,18 +174,10 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
             "Please enter a domain name, not an IP address.",
             code="not_a_domain",
         )
-    # 4.1.14: several addresses or domains at once, or words. No host name
-    # holds these characters, so nothing that does goes any further.
-    if re.search(r"[@\s,;<>]", normalized):
-        raise ValidationError(
-            "Please enter one domain or one email address (e.g. example.com).",
-            code="not_a_domain",
-        )
-    if "." not in normalized:
-        raise ValidationError(
-            "Please enter a full domain name (e.g. example.com).",
-            code="not_a_domain",
-        )
+    # 4.1.14: several addresses or domains at once, words, or one label.
+    problem = audit.input_problem(normalized)
+    if problem:
+        raise ValidationError(problem, code="not_a_domain")
 
     # 4.1.14: a person's email address is only a way to name the domain. The
     # rest of it isn't kept: `original` goes to the service's log.
@@ -305,7 +297,7 @@ def _resolve_all(domain: str, failed: list[str] | None = None) -> list[str]:
         return []
     seen: set[str] = set()
     out: list[str] = []
-    for fam, _socktype, _proto, _canon, sockaddr in infos:
+    for _fam, _socktype, _proto, _canon, sockaddr in infos:
         addr = sockaddr[0]
         # IPv6 sockaddr is (host, port, flowinfo, scopeid); host is what we want.
         if addr in seen:

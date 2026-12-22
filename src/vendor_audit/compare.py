@@ -61,6 +61,8 @@ def load_scan(path):
         data, _end = json.JSONDecoder().raw_decode(raw.lstrip())
     except ValueError as e:
         raise CompareError(f"{path}: not valid JSON ({e})") from None
+    if isinstance(data, dict) and isinstance(data.get("error"), dict) and "message" in data["error"]:
+        raise CompareError(f"{path}: that audit rated nothing: {data['error']['message']}")     # 4.1.20
     if not isinstance(data, dict) or "redirect" not in data:
         raise CompareError(f"{path}: not a Vendor Audit scan (save one with --json)")
     # 3.9.0: scans carry the schema their results follow. 4.0 reads only
