@@ -669,6 +669,10 @@ def _glance_cards(data, records):
                      else "not published")
         sev = {label: by_label[label]["severity"] for label in ("SPF policy", "DMARC policy")
                if label in by_label}
+        # 4.1.14: with no SPF record, DKIM and DMARC still block spoofed email;
+        # that finding is about your own email getting through.
+        if by_label.get("SPF policy", {}).get("outcome") == "missing_dkim_dmarc":
+            sev["SPF policy"] = "low"
         worst = next((s for s in ISSUE_SEVERITIES if s in sev.values()), "pass")
         value = {"pass": "Enforced", "low": "Mostly enforced"}.get(worst, "Not enforced")
         # A policy that receivers discard (two records, an include with no

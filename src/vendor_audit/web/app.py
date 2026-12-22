@@ -969,7 +969,7 @@ async def audit_get(
     # keeping this endpoint network-free preserves the "instant
     # response" property we want.
     try:
-        validate_domain_input(domain, dns_check=False)
+        name = validate_domain_input(domain, dns_check=False).domain
     except ValidationError as exc:
         return templates.TemplateResponse(
             request=request,
@@ -983,11 +983,20 @@ async def audit_get(
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
+    # 4.1.14: an email address was typed. Go to this page's own address for the
+    # domain, so the address bar, the browser's history and a link copied from
+    # it don't carry the person's address.
+    from urllib.parse import quote
+    if "@" in domain:
+        return RedirectResponse(url=f"/audit?domain={quote(name)}" + ("&fresh=1" if fresh else "")
+                                + ("&deep=1" if deep else ""),
+                                status_code=status.HTTP_303_SEE_OTHER, headers={"Cache-Control": "no-store"})
+
     # Pass the domain (and the fresh / deep flags if set) through. We
     # URL-encode the domain to be safe against any character that might
-    # survive shape validation but confuse the URL parser.
-    from urllib.parse import quote
-    result_url = f"/audit/result?domain={quote(domain.strip())}"
+    # survive shape validation but confuse the URL parser. 4.1.14: the name
+    # that will be audited, not the web address it was typed as.
+    result_url = f"/audit/result?domain={quote(name)}"
     if fresh:
         result_url += "&fresh=1"
     if deep:
@@ -1001,11 +1010,11 @@ async def audit_get(
         request=request,
         name="loading.html",
         context={
-            "display_domain": domain.strip(),
+            "display_domain": name,
             "result_url": result_url,
             "status_url": f"/progress?p={token}",
             # 3.5.76: the list's lines, all waiting, for the first paint.
-            "lines": audit_progress.lines(None, domain.strip(), bool(deep)),
+            "lines": audit_progress.lines(None, name, bool(deep)),
         },
         # Each copy carries its own token, so no cache may keep or share it.
         headers={"Cache-Control": "no-store"},
@@ -1043,7 +1052,11 @@ async def audit_result(request: Request, domain: str = "", fresh: int = 0, deep:
     waiting_url = None
     if not _take_issued_token(p):
         from urllib.parse import quote
-        waiting_url = (f"/audit?domain={quote(domain.strip())}" + ("&fresh=1" if fresh else "")
+        try:
+            name = validate_domain_input(domain, dns_check=False).domain
+        except ValidationError:
+            name = domain.strip()       # refused below, with the reason
+        waiting_url = (f"/audit?domain={quote(name)}" + ("&fresh=1" if fresh else "")
                        + ("&deep=1" if deep else ""))
     return await _run_audit_and_render(request, domain,
                                         fresh=bool(fresh), deep=bool(deep), waiting_url=waiting_url,
@@ -1675,8 +1688,10 @@ _MD_TYPE = "text/markdown"
 def _render_report(validated, envelope):
     """(report, headers): the Markdown text report for one audit, and the
     Content-Disposition that names it <domain>_<ISO time>.md."""
+    # 4.1.14: the domain audited, not what was typed: a report asked for as
+    # https://example.com/ said "on https://example.com/" where it named it.
     md = audit_txt_report.markdown_report(Report(
-        validated.original, envelope["audit_domain"],
+        validated.domain, envelope["audit_domain"],
         envelope["results"], envelope["timestamp"],
     ))
     headers = {

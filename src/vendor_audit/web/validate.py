@@ -87,7 +87,7 @@ class ValidationError(ValueError):
 class ValidatedDomain:
     """The result of a successful validation."""
     domain: str             # normalized ASCII (Punycode) domain
-    original: str           # the raw input as received
+    original: str           # the raw input as received; just the domain when it held an @
     addresses: tuple[str, ...]  # IPs the domain resolved to, for logging
 
 
@@ -172,11 +172,23 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
             "Please enter a domain name, not an IP address.",
             code="not_a_domain",
         )
+    # 4.1.14: several addresses or domains at once, or words. No host name
+    # holds these characters, so nothing that does goes any further.
+    if re.search(r"[@\s,;<>]", normalized):
+        raise ValidationError(
+            "Please enter one domain or one email address (e.g. example.com).",
+            code="not_a_domain",
+        )
     if "." not in normalized:
         raise ValidationError(
             "Please enter a full domain name (e.g. example.com).",
             code="not_a_domain",
         )
+
+    # 4.1.14: a person's email address is only a way to name the domain. The
+    # rest of it isn't kept: `original` goes to the service's log.
+    if "@" in raw:
+        raw = normalized
 
     # Layer 4: SSRF guard. Resolve the domain HERE and reject if any answer
     # is a non-public address. This is a pre-flight resolution; the audit

@@ -194,6 +194,8 @@ def _ev_spf(G):
     # 3.4.10: a subdomain covered by an enforcing DMARC policy.
     from .audit_checks import _spf_covered_by_dmarc
     covered = _spf_covered_by_dmarc(spf, G("dmarc"), mx)
+    from .audit_checks import spf_policy_outcome
+    backed = spf_policy_outcome(spf, G("dmarc"), G("dkim")) == "missing_dkim_dmarc" and not covered     # 4.1.14
     covered_by = f"{covered[0]}'s DMARC policy ({covered[1]})" if covered else None
     if covered:
         no_mail = None
@@ -205,7 +207,10 @@ def _ev_spf(G):
                 ("Lookups that failed", ", ".join(spf.get("failed_lookups") or [])),
                 ("Lookup error", spf.get("error")),
                 ("Mail", no_mail),
-                ("Spoofing covered by", covered_by))
+                ("Spoofing covered by", covered_by),
+                ("Still protecting your domain", f"DKIM key at {', '.join(G('dkim').get('found') or [])}, and DMARC "
+                 f"at {(G('dmarc').get('inherited_from') and G('dmarc').get('sp')) or G('dmarc').get('policy')}"
+                 if backed else None))
             + _code("SPF record published", spf.get("record"))
             # 3.5.8: each term with the lookups it costs, nested ones indented.
             + _code("DNS lookups by term", "\n".join(_t.spf_lookup_lines(spf.get("lookup_tree")))))

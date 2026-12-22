@@ -56,6 +56,10 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
+An email address or a web address works in place of a domain, here and on the
+website: `sam.spade@example.com` and `https://www.example.com/about` both audit
+`example.com`. The rest of an email address isn't logged or put in the report.
+
 A default run makes 149 checks in one to two seconds. `--deep` adds 28 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
@@ -104,7 +108,7 @@ Every check ends in one outcome, and each outcome has a severity, set in
 
 | Severity | Meaning |
 | --- | --- |
-| Critical | Broken or unsupported today: end-of-life OS or server software, no SPF or DMARC, no working HTTPS |
+| Critical | Broken or unsupported today: end-of-life OS or server software, no DMARC, no SPF (unless DKIM and an enforcing DMARC policy do its work), no working HTTPS |
 | High | An important protection is missing or weak: no HSTS, TLS 1.0/1.1, SPF that doesn't work, an end-of-life library |
 | Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates |
 | Low | A refinement: SPF `~all` without an enforcing DMARC policy, version disclosure, minor headers |

@@ -34,6 +34,7 @@ versioning policy.
 from __future__ import annotations
 
 import logging
+import re
 import time
 import traceback
 from datetime import datetime, timezone
@@ -113,7 +114,7 @@ from .audit_checks import (  # noqa: F401
     check_www_apex_unification,
 )
 
-__version__ = "4.1.13"
+__version__ = "4.1.14"
 
 log = logging.getLogger(__name__)
 
@@ -169,6 +170,32 @@ def _partial_reason(keys, total, deadline, follow_up=False):
     return (f"{len(keys)} of {total} {which} did not complete within {deadline}s: {names}. "
             f"{cause} Checks that did not finish are not rated.")
 
+def _email_domain(raw: str) -> str | None:
+    """4.1.14: the part after the @ when `raw` is one email address, else None.
+
+    Takes a bare address, a mailto: link and "Name <address>". Text with more
+    than one address is left alone, so it's refused instead of one address
+    being picked, and so is a web address with an @ in its path
+    (medium.com/@name)."""
+    s = raw.strip()
+    if "@" not in s or "://" in s:
+        return None
+    if s.lower().startswith("mailto:"):
+        s = s[7:].split("?", 1)[0]
+    m = re.search(r"<([^<>\s]+)>[\s,;.]*$", s)
+    if m:
+        if "@" in s[:m.start()]:
+            return None
+        s = m.group(1)
+    s = s.strip().rstrip(",;.")
+    if re.search(r"[\s,;<>]", s):
+        return None
+    before_path = re.split(r"[/?#]", s, maxsplit=1)[0]
+    if "@" not in before_path and "." in before_path:
+        return None
+    return s.rsplit("@", 1)[-1] or None
+
+
 def normalize_domain(raw: str) -> str:
     """Convert a URL or messy input into a bare ASCII (Punycode) domain name.
 
@@ -176,6 +203,7 @@ def normalize_domain(raw: str) -> str:
       https://www.co.coos.or.us/foo/bar  →  co.coos.or.us
       https://例え.jp                    →  xn--r8jz45g.jp
       WWW.EXAMPLE.com.                   →  example.com
+      sam.spade@example.com              →  example.com    (4.1.14)
 
     IDNA encoding (RFC 5891): non-ASCII labels are converted to their A-label
     Punycode form. Domain checks (DNS, TLS handshake, HTTP) all need ASCII.
@@ -188,10 +216,14 @@ def normalize_domain(raw: str) -> str:
     bulk mode can keep going on a per-domain basis.
     """
     raw = raw.strip()
-    if "://" not in raw:
+    raw = _email_domain(raw) or raw
+    typed_url = "://" in raw
+    if not typed_url:
         raw = "https://" + raw
     parsed = urlparse(raw)
     domain = parsed.netloc.lower()
+    if typed_url:
+        domain = domain.rsplit("@", 1)[-1]      # 4.1.14: https://name@example.com/ is example.com
     domain = domain.split(":")[0]    # strip port
     if domain.startswith("www."):
         domain = domain[4:]

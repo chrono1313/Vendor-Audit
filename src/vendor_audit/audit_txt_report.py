@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.13"
+__version__ = "4.1.14"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -1555,6 +1555,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("fail",
                 "SPF redirects to a domain with no SPF record, so it doesn't work — email you send may land in spam or be rejected",
                 check=chk + "SPF policy"))
+        elif spf_o == "missing_dkim_dmarc":
+            out.append(_rubric_status("SPF policy", spf_o, chk=chk))             # 4.1.14
         elif spf_o == "missing_covered":
             # 3.4.10: a subdomain that sends no mail, under an enforcing DMARC policy.
             source, tag = _spf_covered_by_dmarc(spf, dmarc, mx)

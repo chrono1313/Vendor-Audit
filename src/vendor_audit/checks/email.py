@@ -66,6 +66,17 @@ class SpfPolicy:
                                        "send email as you"),
         "missing": Critical("No SPF record — email you send may land in spam or be rejected, and others "
                             "can send email that looks like yours"),
+        "missing_dkim_dmarc": Medium("No SPF record — DKIM and DMARC still block email that pretends to be from "
+                                     "you, but some email systems may reject or filter email you send",
+                                     what="Your domain has no SPF record. It does have a DKIM key, and a DMARC policy "
+                                          "of quarantine or reject.",
+                                     why="Email passes DMARC when either SPF or DKIM passes for your domain, so email "
+                                         "you sign is accepted, and email pretending to be from you is still blocked. "
+                                         "But RFC 9989 §4.5 recommends both. Without SPF, nothing backs up a signature "
+                                         "that is missing or gets broken on the way, so DMARC then blocks your own "
+                                         "email. Some large mail providers require both from anyone who sends in bulk.",
+                                     fix="Publish one v=spf1 record that lists every service that sends email for you, "
+                                         "ending in ~all. If the domain sends no email, publish v=spf1 -all."),
         "missing_covered": Info("No SPF on this subdomain, which sends no mail — spoofing is covered by "
                                 "the parent domain's DMARC policy",
                                 what="SPF lists the servers allowed to send mail for one exact name; "

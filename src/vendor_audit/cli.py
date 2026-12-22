@@ -54,7 +54,7 @@ Needs Python 3.14 or later; dependencies are in pyproject.toml.
 """
 from __future__ import annotations
 
-__version__ = "4.1.13"
+__version__ = "4.1.14"
 
 import os
 import sys
@@ -1463,7 +1463,8 @@ PROJECT
     # ── Input — mutually exclusive ───────────────────────────────────────────
     input_group = parser.add_mutually_exclusive_group()
     input_group.add_argument("domain", nargs="?",
-                             help="Domain to audit, e.g. example.com")
+                             help="Domain to audit, e.g. example.com; an email address or a web address "
+                                  "works too, and its domain is audited")
     input_group.add_argument("--domain", dest="domain_flag", metavar="DOMAIN",
                              help="Domain to audit (named alternative to positional argument)")
     input_group.add_argument("--file", metavar="FILE",

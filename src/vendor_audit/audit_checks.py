@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.13"
+__version__ = "4.1.14"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -10430,11 +10430,32 @@ def dmarc_enforcing(dmarc):
     return dmarc_in_effect(d) and (d.get("policy") or "").lower() in ("quarantine", "reject")
 
 
+def dmarc_covers_all_mail(dmarc):
+    """4.1.14: True when the DMARC policy that applies to this name is
+    quarantine or reject for all of its mail: no pct= under 100, not in test
+    mode, and sp= rather than p= when the record is a parent's."""
+    d = dmarc or {}
+    if not dmarc_in_effect(d) or d.get("error") or d.get("testing") or d.get("pct") not in (None, 100):
+        return False
+    policy = (d.get("sp") if d.get("inherited_from") else None) or d.get("policy") or ""
+    return policy.lower() in ("quarantine", "reject")
+
+
+def _signing_dkim_keys(dkim):
+    """4.1.14: the published DKIM keys that make a signature count: not
+    revoked, unreadable or under 1024 bits (RFC 8301 §3.2), and not in test
+    mode, where signed mail is treated as unsigned (RFC 6376 §3.6.1)."""
+    return [k for k in _live_dkim_keys(dkim)
+            if k.get("strength") not in ("broken", "unparseable") and not k.get("testing")]
+
+
 def spf_policy_outcome(spf, dmarc, dkim=None):
     """The SPF policy outcome: the record's own ending, refined by whether
     the domain sends mail (3.5.38), whether DMARC is at quarantine or
     reject, and whether a DKIM key is published (3.5.55, 3.5.56):
 
+      no SPF record (4.1.14): Medium when a DKIM key and a DMARC policy that
+      applies to all mail do the work without it, else Critical
       DMARC not enforcing (none, p=none, discarded): -all pass, ~all Low
       DMARC enforcing, DKIM key found:                -all Low,  ~all pass
       DMARC enforcing, no DKIM key found:             -all pass, ~all pass
@@ -10451,6 +10472,8 @@ def spf_policy_outcome(spf, dmarc, dkim=None):
     d = dmarc or {}
     if (spf or {}).get("include_pass_all") and s != "pass_all_DANGEROUS":
         return "include_pass_all"        # 4.1.13: an included record lets anyone in
+    if s == "missing" and dmarc_covers_all_mail(d) and _signing_dkim_keys(dkim):
+        return "missing_dkim_dmarc"      # 4.1.14
     if s == "hardfail" and dmarc_enforcing(d) and _live_dkim_keys(dkim):
         return "hardfail_with_dmarc"
     if s == "softfail" and spf_sends_no_mail((spf or {}).get("record")):

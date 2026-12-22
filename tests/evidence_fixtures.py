@@ -806,4 +806,8 @@ FIXTURES = {
     ("DANE record match", "match"): _dane(True, "aa"),
     ("DANE record match", "mismatch"): _dane(True, "bb"),
     ("DANE record match", "not_used"): _dane(False, "aa"),
+    # 4.1.14
+    ("SPF policy", "missing_dkim_dmarc"): _set(("spf",), {
+        "status": "missing", "record": None, "lookup_count": None, "redirect_target": None, "record_count": 0,
+        "domain": "sample-vendor.example"}),
 }
