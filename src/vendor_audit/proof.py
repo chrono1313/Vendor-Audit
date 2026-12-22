@@ -25,7 +25,7 @@ _HEADERS = {
     "Cross-Origin-Opener-Policy": ("cross-origin-opener-policy",),
     "Cross-Origin-Resource-Policy": ("cross-origin-resource-policy",),
     "X-XSS-Protection deprecated": ("x-xss-protection",), "Compression": ("content-encoding", "vary"),
-    "Server clock accuracy": ("date",), "HPKP absent": ("public-key-pins",), "Expect-CT absent": ("expect-ct",),
+    "Server clock accuracy": ("date", "age"), "HPKP absent": ("public-key-pins",), "Expect-CT absent": ("expect-ct",),
     "Integrity-Policy": ("integrity-policy", "integrity-policy-report-only"),
     "Obsolete CSP headers": ("x-content-security-policy", "x-webkit-csp"),
     "Cache-Control on cookie responses": ("cache-control", "expires", "set-cookie"),
@@ -44,7 +44,7 @@ _PAGE = {"Subresource Integrity", "Mixed content (in-page)", "Page language decl
          "Privacy policy link", "Password paste allowed", "Source maps", "Script source domains"}
 
 # Checks of the certificate the site presents.
-_CERT = {"Certificate lifetime", "Certificate renewal", "Certificate name match", "Cert covers www variant",
+_CERT = {"Certificate lifetime", "Certificate renewal", "Certificate name match",
          "Cert chain completeness", "Certificate key size", "Certificate signature", "Certificate CA key",
          "Certificate in browser root store", "Wildcard certificate", "Certificate Transparency",
          "CAA allows current CA"}
@@ -333,7 +333,7 @@ def _dns(base, T, r, k):
         walked = [e for i in range(len(labels) - 1) for e in T.dns("CAA", ".".join(labels[i:]))]
         return walked
     if base == "DNSSEC":
-        return T.dns("DNSKEY", zone) + T.dns("DS", zone) + T.dns("A, DNSSEC asked for", T.site)
+        return T.dns("DNSKEY", zone) + T.dns("DS", zone) + T.dns("SOA, DNSSEC asked for", zone)
     if base == "DNSSEC TLD signed":
         return T.dns("DNSKEY, DNSSEC asked for", (dom.get("tld") or {}).get("tld"))
     if base in ("DNSSEC algorithm", "DNSSEC RSA key size"):
@@ -557,6 +557,11 @@ def _items(base, T, results, k, shown):
     if base in _MAIL_TLS:
         extra = _dns_proof(_email(base, T, results, k) or [], shown) if base in ("DANE record match", "MTA-STS certificate names") else []
         return extra + _mail_items(base, T, k("starttls_mx"))
+    if base == "Cert covers www variant":
+        host = (results.get("cert_variant") or {}).get("host")
+        rows = [(f'{e["host"]} offered {e["offered"]}', e["reply"]) for e in T.tls_all if e["host"] == f"{host}:443"]
+        return ([("kv", rows)] + _kv(("Check it yourself", _sh("openssl", "s_client", "-connect", f"{host}:443",
+                                                               "-servername", host) + " </dev/null"))) if rows else []
     if base == "Mail server legacy TLS":
         rows = [(f'{e["host"]} offered {e["offered"]}', e["reply"]) for e in T.tls_all if e["host"].endswith(":25")]
         return [("kv", rows[:12])] if rows else []

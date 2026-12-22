@@ -85,7 +85,6 @@ def sev(results, label):
 
 # Outcomes the code emits on purpose with no rubric entry: nothing to report.
 _NO_FINDING = {
-    ("Cert covers www variant", "no_redirect"),
     ("Cert chain completeness", "unsupported"), ("Cookie name prefixes", "no_prefixed"),
     ("Redirect first-hop hygiene", "no_redirect"), ("www and apex unified", "not_scored"),
     ("Server clock accuracy", "no_date"), ("DKIM key strength", "not_found"),

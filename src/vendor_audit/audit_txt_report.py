@@ -3425,15 +3425,16 @@ def _render_tls_section(data):
         if renewal:
             parts.append(_status(renewal[0], renewal[1], check="Certificate renewal"))
 
-        cv_outcome = cert_var.get("outcome")
+        cv_outcome = _outcome("Cert covers www variant")
         if cv_outcome == "covers":
             parts.append(_status("pass",
-                "Certificate covers both your bare and www names", check="Cert covers www variant"))
+                f"{cert_var.get('host') or 'The other form of your name'} has a certificate that covers it",
+                check="Cert covers www variant"))
         elif cv_outcome == "missing_variant":
             missing = cert_var.get("missing", []) or []
             parts.append(_status("warn",
-                f"Certificate doesn't cover: {', '.join(missing)} — visitors who type that name get a certificate warning "
-                "before your redirect can run", check="Cert covers www variant"))
+                f"{', '.join(missing)} has a certificate that doesn't cover it — visitors who type that name can get a "
+                "certificate warning, and apps and scripts fail", check="Cert covers www variant"))
 
         # Chain completeness — only emit a row when both chains were read.
         # When either couldn't be (chain_status='unsupported') stay silent

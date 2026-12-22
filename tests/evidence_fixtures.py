@@ -264,6 +264,7 @@ FIXTURES = {
        for o, h in (("none", "default-src 'none'"), ("strict", "script-src 'nonce-abc' 'strict-dynamic'"),
                     ("unsafe_inline", "script-src 'self' 'unsafe-inline'"), ("wildcard_or_scheme", "script-src *"))},
     ("Cert covers www variant", "missing_variant"): _merge("cert_variant", outcome="missing_variant",
+                                                           names=["sample-vendor.example"],
                                                            missing=["www.sample-vendor.example"]),
     ("Change-password URL", "present"): _merge("change_password", outcome="present", status=302,
                                                location="https://sample-vendor.example/account/password"),

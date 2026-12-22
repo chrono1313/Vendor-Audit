@@ -338,10 +338,10 @@ def test_vulnerable_libraries():
     check(r["worst"] == "medium", f"worst is medium: {r['worst']}")
     check(v('<script src="https://code.jquery.com/jquery-3.5.0.min.js"></script>')["libraries"] == [],
           "jQuery 3.5.0 fixed them")
-    check(v("", {"jquery": "1.9.1"})["libraries"], "versions from the page patterns count too")
-    check(v("", {"underscore": "1.12.0"})["libraries"][0]["library"] == "underscore.js", "names mapped to retire.js's")
-    check(v("", {"ckeditor": "41.0.0"})["libraries"] == [] or
-          v("", {"ckeditor": "41.0.0"})["libraries"][0]["library"] == "ckeditor5", "CKEditor 5 judged as ckeditor5")
+    check(v("", [("jquery", "1.9.1")])["libraries"], "versions from the page patterns count too")
+    check(v("", [("underscore", "1.12.0")])["libraries"][0]["library"] == "underscore.js", "names mapped to retire.js's")
+    check(v("", [("ckeditor", "41.0.0")])["libraries"] == [] or
+          v("", [("ckeditor", "41.0.0")])["libraries"][0]["library"] == "ckeditor5", "CKEditor 5 judged as ckeditor5")
     check(v("<p>no scripts</p>") == {"libraries": [], "worst": None}, "nothing found")
     c = ac._version_cmp
     check(c("1.9.0b1", "1.9.0") < 0 and c("3.5", "3.5.0") == 0 and c("3.10.0", "3.9.9") > 0
@@ -1219,6 +1219,7 @@ def test_checks_3_5_35():
         class Validated:                    # a validating resolver's answer
             flags = dns.flags.AD
             answer = []
+            rcode = staticmethod(lambda: 0)
         with mock.patch.object(ac, "resolve", side_effect=fake), mock.patch.object(ac, "udp_query", return_value=Validated()):
             return ac.check_dnssec("example.com")
     for param, outcome in (([], "ok"), (["1 0 0 -"], "ok"), (["1 0 0 AB12"], "salt"), (["1 0 10 -"], "iterations"),

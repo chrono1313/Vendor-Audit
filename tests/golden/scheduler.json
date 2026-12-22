@@ -8,6 +8,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -49,6 +50,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -92,7 +94,7 @@
    "_audit_domain": "acme.com",
    "_deep_mode": true,
    "_partial": true,
-   "_partial_reason": "1 of 35 checks did not complete within 1s: gpc. The host may be unreachable (packets dropped rather than refused). Checks that did not finish are not rated.",
+   "_partial_reason": "1 of 36 checks did not complete within 1s: gpc. The host may be unreachable (packets dropped rather than refused). Checks that did not finish are not rated.",
    "bimi": {
     "args": [
      "acme.com"
@@ -106,7 +108,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "outcome": "no_redirect"
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -512,6 +517,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -561,6 +567,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -604,6 +611,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -659,7 +667,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "outcome": "no_redirect"
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -1072,6 +1083,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -1121,6 +1133,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -1160,6 +1173,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -1211,7 +1225,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "outcome": "no_redirect"
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -1594,6 +1611,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -1639,6 +1657,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -1673,6 +1692,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -1721,7 +1741,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "outcome": "no_redirect"
+    "args": [
+     "gone.acme.com"
+    ],
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -1999,6 +2022,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -2039,6 +2063,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -2076,6 +2101,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -2125,7 +2151,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "outcome": "no_redirect"
+    "args": [
+     "acme.example.com"
+    ],
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -2499,6 +2528,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -2542,6 +2572,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -2596,6 +2627,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -2662,14 +2694,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "missing": [
-     "acme.com"
+    "args": [
+     "acme-corp.net"
     ],
-    "needed": [
-     "acme-corp.net",
-     "acme.com"
-    ],
-    "outcome": "missing_variant"
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -3151,6 +3179,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -3211,6 +3240,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -3260,6 +3290,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -3321,14 +3352,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "missing": [
-     "acme.com"
-    ],
-    "needed": [
-     "acme.com",
+    "args": [
      "www.acme.com"
     ],
-    "outcome": "missing_variant"
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -3774,6 +3801,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dane",
@@ -3829,6 +3857,7 @@
   "finished": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -3866,6 +3895,7 @@
   "planned": [
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",
@@ -3915,14 +3945,10 @@
     "fake": "check_caa"
    },
    "cert_variant": {
-    "missing": [
-     "acme.com"
-    ],
-    "needed": [
-     "acme.com",
+    "args": [
      "www.acme.com"
     ],
-    "outcome": "missing_variant"
+    "fake": "check_cert_covers_variant"
    },
    "change_password": {
     "args": [
@@ -4298,6 +4324,7 @@
    "_pool_wall",
    "bimi",
    "caa",
+   "cert_variant",
    "change_password",
    "cors",
    "dangling_cname",

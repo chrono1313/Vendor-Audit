@@ -41,7 +41,7 @@ FAKED = ["check_spf", "check_dmarc", "check_mta_sts", "check_tls_rpt", "check_bi
          "check_http_redirect_other", "check_security_txt", "check_change_password", "check_gpc",
          "check_error_page", "check_cors", "check_caa", "check_ns_soa", "check_https_rr",
          "check_www_apex_unification", "check_unregistered_domains", "check_page_security_signals",
-         "check_script_domains", "check_source_maps"]
+         "check_script_domains", "check_source_maps", "check_cert_covers_variant"]
 
 
 def check(cond, msg):

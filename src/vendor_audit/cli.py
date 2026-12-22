@@ -589,22 +589,23 @@ def _extract_ssllabs_findings(host_data):
                 add(message)
 
         # ── Named vulnerabilities (status integers) ──────────────────────────
-        # Convention: 1 = not vulnerable, 0 = unknown, -1 = test failed,
-        # ≥2 = vulnerable in some form.
+        # 1 = not vulnerable, 0 or less = not known. 4.1.23: above that each
+        # field has its own values; ticketbleed 3 is "not vulnerable, but a
+        # similar bug", and bleichenbacher 4 is "inconsistent results".
         status_vulns = [
-            ("openSslCcs",              "Vulnerable to OpenSSL CCS injection (CVE-2014-0224)"),
-            ("openSSLLuckyMinus20",     "Vulnerable to Lucky Minus 20 (CVE-2016-2107)"),
-            ("ticketbleed",             "Vulnerable to Ticketbleed (CVE-2016-9244)"),
-            ("bleichenbacher",          "Vulnerable to ROBOT (Bleichenbacher's oracle)"),
-            ("zombiePoodle",            "Vulnerable to Zombie POODLE"),
-            ("goldenDoodle",            "Vulnerable to GOLDENDOODLE"),
-            ("zeroLengthPaddingOracle", "Vulnerable to 0-Length Padding Oracle (CVE-2019-1559)"),
-            ("sleepingPoodle",          "Vulnerable to Sleeping POODLE"),
-            ("poodleTls",               "Vulnerable to POODLE TLS"),
+            ("openSslCcs", (3,),        "Vulnerable to OpenSSL CCS injection (CVE-2014-0224)"),
+            ("openSslCcs", (2,),        "Possibly vulnerable to OpenSSL CCS injection (CVE-2014-0224), but not exploitable"),
+            ("openSSLLuckyMinus20", (2,), "Vulnerable to Lucky Minus 20 (CVE-2016-2107)"),
+            ("ticketbleed", (2,), "Vulnerable to Ticketbleed (CVE-2016-9244)"),
+            ("bleichenbacher", (2, 3), "Vulnerable to ROBOT (Bleichenbacher's oracle)"),
+            ("zombiePoodle", (2, 3), "Vulnerable to Zombie POODLE"),
+            ("goldenDoodle", (4, 5), "Vulnerable to GOLDENDOODLE"),
+            ("zeroLengthPaddingOracle", (6, 7), "Vulnerable to 0-Length Padding Oracle (CVE-2019-1559)"),
+            ("sleepingPoodle", (10, 11), "Vulnerable to Sleeping POODLE"),
+            ("poodleTls", (2,), "Vulnerable to POODLE TLS"),
         ]
-        for field, message in status_vulns:
-            v = details.get(field)
-            if isinstance(v, int) and v >= 2:
+        for field, bad, message in status_vulns:
+            if details.get(field) in bad:
                 add(message)
 
         # ── Cipher / key-exchange posture ────────────────────────────────────
@@ -705,21 +706,19 @@ def _extract_ssllabs_findings(host_data):
             add("TLS session tickets not enabled")
 
         # ── Weak cipher suites offered ───────────────────────────────────────
-        # Each suite in the suites list has a 'q' flag — non-zero = weak per
-        # SSL Labs' own classification (CBC mode, RSA key exchange without
-        # forward secrecy, etc.).
-        weak_suite_names = []
+        # A suite SSL Labs calls weak (CBC mode, RSA key exchange without
+        # forward secrecy, etc.) has q = 1, an insecure one q = 0, and a
+        # strong one has no q. 4.1.23: the insecure ones were left out.
+        weak_suite_names, insecure_suite_names = [], []
         for suite_grp in details.get("suites") or []:
             for s in suite_grp.get("list") or []:
-                if s.get("q"):
-                    name = s.get("name")
-                    if name and name not in weak_suite_names:
-                        weak_suite_names.append(name)
-        if weak_suite_names:
-            count = len(weak_suite_names)
-            sample = ", ".join(weak_suite_names[:3])
-            more = f" + {count - 3} more" if count > 3 else ""
-            add(f"{count} weak cipher suite(s) offered: {sample}{more}")
+                names = {0: insecure_suite_names, 1: weak_suite_names}.get(s.get("q"))
+                if names is not None and s.get("name") and s["name"] not in names:
+                    names.append(s["name"])
+        for word, names in (("insecure", insecure_suite_names), ("weak", weak_suite_names)):
+            if names:
+                more = f" + {len(names) - 3} more" if len(names) > 3 else ""
+                add(f"{len(names)} {word} cipher suite(s) offered: {', '.join(names[:3])}{more}")
 
     # ── Cert-level checks (run once on the leaf cert across endpoints) ──────
     leaf = _ssllabs_leaf_cert(host_data)

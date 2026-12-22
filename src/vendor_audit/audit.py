@@ -138,7 +138,8 @@ if not log.handlers:
 # them depend on an outside data source rather than the audited host.
 _JOB_NAMES = {
     "ip_routing": "routing lookup (RIPEstat)", "infra_routing": "nameserver and mail server routing (RIPEstat)",
-    "tls": "TLS connection", "tls_legacy": "legacy TLS probes", "hsts": "HSTS",
+    "tls": "TLS connection", "tls_legacy": "legacy TLS probes",
+    "cert_variant": "certificate on the other form of the name", "hsts": "HSTS",
     "server_header": "home page headers", "redirect": "redirect check", "http_redirect": "HTTP redirect",
     "http_redirect_other": "HTTP redirect on the other form of the name",
     "security_txt": "security.txt", "error_page": "error page", "cors": "CORS", "http_version": "HTTP version",

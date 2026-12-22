@@ -82,7 +82,7 @@ def _page_url(au):
 # The website checks that contact the site, which the old pool ran before
 # any follow-up. The source-map fetches wait for them, so the site still
 # gets the same requests at a time as before.
-_SITE_CHECKS = ("tls", "tls_legacy", "http_version", "hsts", "http_redirect", "http_redirect_other",
+_SITE_CHECKS = ("tls", "tls_legacy", "cert_variant", "http_version", "hsts", "http_redirect", "http_redirect_other",
                 "server_header", "security_txt", "change_password", "gpc", "error_page", "cors",
                 "www_apex_unified")
 
@@ -157,10 +157,10 @@ COLLECTORS = (
     Collector("csp_nonce", lambda au: _a.check_csp_nonce(au.results.get("server_header")), needs=("server_header",),
               when=lambda au: bool(_a.csp_nonces((au.results.get("server_header") or {}).get("csp"))
                                    and not (au.results.get("server_header") or {}).get("bot_challenge"))),
-    Collector("clock", lambda au: _a.check_clock_skew((au.results.get("server_header") or {}).get("date")),
+    Collector("clock", lambda au: _a.check_clock_skew((au.results.get("server_header") or {}).get("date"),
+                                                      (au.results.get("server_header") or {}).get("age")),
               needs=("server_header",)),
-    Collector("cert_variant", lambda au: _a.check_cert_covers_variant(
-        au.audit_domain, au.domain, (au.results.get("tls") or {}).get("cert_san_names") or []), needs=("tls",)),
+    Collector("cert_variant", lambda au: _a.check_cert_covers_variant(au.audit_domain), needs=(REDIRECT,)),
     Collector("_unresolvable", lambda au: au.mark_unresolvable(), needs=("ip_routing", "mx"), store=False),
     Collector("_https_downgrade", lambda au: audit_checks.note_https_downgrade(au.results),
               needs=(REDIRECT, "http_redirect", "_unresolvable"), when=_resolvable, store=False),
@@ -204,7 +204,7 @@ COLLECTORS = (
 
 # Steps that aren't checks: not timed in "Slowest checks", not counted in
 # the partial-audit banner, never cut off by a deadline (they take no time).
-_STEPS = {"csp_analysis", "clock", "cert_variant", "_unresolvable", "_https_downgrade"}
+_STEPS = {"csp_analysis", "clock", "_unresolvable", "_https_downgrade"}
 # The old pool timed these two after the follow-ups, outside both pools.
 _AFTER = {"os_eol", "tech_eol"}
 # Jobs the waiting page lists as soon as MX answers with hosts, before MX is

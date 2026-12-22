@@ -80,8 +80,9 @@ class Caa:
 @dataclass
 class CertVariant:
     error: str | None = None
+    host: str | None = None
     missing: list | None = None
-    needed: list | None = None
+    names: list | None = None
     outcome: str | None = None
 
 
@@ -509,6 +510,7 @@ class SecurityTxt:
 @result('server_header')
 @dataclass
 class ServerHeader:
+    age: str | None = None
     alt_svc: str | None = None
     atlassian_product: Any = None
     atlassian_version: Any = None

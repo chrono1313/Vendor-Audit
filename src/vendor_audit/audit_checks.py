@@ -278,7 +278,20 @@ DKIM_COMMON_SELECTORS = list(RUBRIC.get("dkim_common_selectors", [
 # check_hostname is disabled globally to tolerate www/apex mismatches; we
 # inspect the cert ourselves and report mismatches as findings rather than
 # refusing the handshake.
-_TLS_CTX = ssl.create_default_context()
+def browser_like_context():
+    """4.1.23: a verifying TLS context that accepts the certificates browsers
+    do. Since Python 3.13 create_default_context() also turns on OpenSSL's
+    strict reading of RFC 5280, which refuses a chain over details no browser
+    refuses it for: a root without a Subject Key Identifier (one in the
+    trusted set, TWCA Global Root CA, has none), or a CA certificate whose
+    basic constraints aren't marked critical. Those sites were rated Critical
+    for a certificate that works."""
+    ctx = ssl.create_default_context()
+    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return ctx
+
+
+_TLS_CTX = browser_like_context()
 _TLS_CTX.check_hostname = False
 _TLS_CTX.verify_mode    = ssl.CERT_REQUIRED
 _TLS_CTX.set_alpn_protocols(["h2", "http/1.1"])
@@ -1929,7 +1942,7 @@ def check_mta_sts_policy(domain):
     try:
         # RFC 8461 §3.3: no redirects, and the certificate must validate —
         # so this one fetch uses a verifying client, unlike the shared one.
-        with httpx.Client(http2=True, verify=True, follow_redirects=False,
+        with httpx.Client(http2=True, verify=browser_like_context(), follow_redirects=False,
                           headers={"User-Agent": USER_AGENT},
                           timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout)) as client:
             resp = _request_capped(client, "GET", url)
@@ -3980,8 +3993,7 @@ def check_dnssec(domain):
     tld = parts[-1] if len(parts) >= 2 else domain
     result["tld"]["tld"] = tld
     ns = _dns_server or "8.8.8.8"
-    # 3.5.74: keys, DS, CDS and NSEC3PARAM live at the zone's apex; the AD
-    # flag is read for the name itself.
+    # 3.5.74: keys, DS, CDS and NSEC3PARAM live at the zone's apex.
     zone = zone_apex(domain) or domain
     result["domain"]["zone"] = zone
 
@@ -3989,6 +4001,8 @@ def check_dnssec(domain):
         resp = udp_query(tld, dns.rdatatype.DNSKEY, ns)
         if resp is None:
             return {"error": "timeout_or_unreachable"}
+        if resp.rcode() not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
+            return {"error": dns.rcode.to_text(resp.rcode())}       # 4.1.23: not an answer
         has_dnskey = any(
             rrset.rdtype == dns.rdatatype.DNSKEY
             for rrset in resp.answer
@@ -4019,9 +4033,14 @@ def check_dnssec(domain):
         return {"dnskey": bool(records), "error": None}
 
     def _check_domain_ad():
-        resp = udp_query(domain, dns.rdatatype.A, ns)
+        # 4.1.23: asked of the zone's SOA. The A record of a name inside it,
+        # or of www, can be a CNAME to a provider that doesn't sign its zone,
+        # and then the answer isn't validated though this zone is fine.
+        resp = udp_query(zone, dns.rdatatype.SOA, ns)
         if resp is None:
             return {"ad_error": "timeout_or_unreachable"}
+        if resp.rcode() != dns.rcode.NOERROR:
+            return {"ad_error": dns.rcode.to_text(resp.rcode())}
         return {"ad_flag": bool(resp.flags & dns.flags.AD)}
 
     def _check_domain_ds():
@@ -4564,8 +4583,10 @@ def _cert_details(der):
 # OpenSSL X509_V_ERR codes → why verification failed.
 _CERT_VERIFY_REASONS = {
     10: "expired", 9: "not_yet_valid",
-    18: "self_signed", 19: "self_signed",              # leaf / chain self-signed
-    20: "untrusted", 21: "untrusted", 2: "untrusted",  # issuer missing or unknown
+    18: "self_signed",
+    # 4.1.23: 19 is a chain that ends at a root we don't trust, sent by the
+    # server: a private CA's certificate, not one the server signed itself.
+    19: "untrusted", 20: "untrusted", 21: "untrusted", 2: "untrusted",  # issuer missing or unknown
 }
 
 
@@ -4590,6 +4611,10 @@ def _cert_failure(domain, port, err):
             details = _cert_details(der)
             details.update(_cert_key_info(der))
             out["cert_failed_details"] = details
+            # 4.1.23: the expired certificate is one above the site's own.
+            if out["cert_error_reason"] == "expired" and \
+                    details["not_after"] > datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"):
+                out["cert_error_reason"] = "chain_expired"
     except Exception:                   # noqa: BLE001 — details are a bonus
         pass
     return out
@@ -6319,6 +6344,21 @@ def check_cors(domain):
 
 # ── Cookies ───────────────────────────────────────────────────────────────────
 
+def _cookie_expired(max_age, expires):
+    """4.1.23: whether a Set-Cookie header deletes its cookie: Max-Age of 0 or
+    less, or, without Max-Age, an Expires date in the past (RFC 6265 §5.3)."""
+    if max_age is not None:
+        return max_age <= 0
+    if not expires:
+        return False
+    try:
+        from email.utils import parsedate_to_datetime
+        when = parsedate_to_datetime(expires)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return False
+    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc)
+
+
 def _parse_set_cookies(resp):
     """Extract every Set-Cookie header from an httpx.Response.
 
@@ -6356,15 +6396,22 @@ def _parse_set_cookies(resp):
         httponly = False
         samesite = None
         path     = "/"   # default per RFC 6265 §5.2.4
-        domain_attr = None
+        path_set = False
+        domain_attr = max_age = expires = None
         for attr in parts[1:]:
-            low = attr.lower()
+            # 4.1.23: browsers go by the attribute's name, whatever follows it
+            # ("Secure=true") and with spaces around the "=".
+            low, _eq, val = attr.partition("=")
+            low, val = low.strip().lower(), val.strip()
             if low == "secure":
                 secure = True
             elif low == "httponly":
                 httponly = True
-            elif low.startswith("samesite="):
-                val = attr.split("=", 1)[1].strip()
+            elif low == "max-age":
+                max_age = int(val) if re.fullmatch(r"-?\d{1,18}", val) else max_age
+            elif low == "expires":
+                expires = val
+            elif low == "samesite":
                 v_low = val.lower()
                 if v_low == "strict":
                     samesite = "Strict"
@@ -6374,10 +6421,17 @@ def _parse_set_cookies(resp):
                     samesite = "None"
                 else:
                     samesite = val
-            elif low.startswith("path="):
-                path = attr.split("=", 1)[1].strip() or "/"
-            elif low.startswith("domain="):
-                domain_attr = attr.split("=", 1)[1].strip().lstrip(".") or None
+            elif low == "path":
+                path, path_set = (val if val.startswith("/") else "/"), val.startswith("/")
+            elif low == "domain":
+                domain_attr = val.lstrip(".") or None
+
+        # 4.1.23: one name, domain and path is one cookie, and the last header
+        # decides (RFC 6265 §5.3). One that has already expired deletes it, as
+        # sites do with an old session: the browser stores nothing to protect.
+        cookies = [ck for ck in cookies if (ck["name"], ck["domain"], ck["path"]) != (name, domain_attr, path)]
+        if _cookie_expired(max_age, expires):
+            continue
 
         infra = any(name.startswith(p) for p in _INFRA_COOKIE_PREFIXES)
 
@@ -6397,7 +6451,8 @@ def _parse_set_cookies(resp):
         if name.startswith("__Secure-") and not secure:
             issues.append("invalid_secure_prefix")
         if name.startswith("__Host-"):
-            if not secure or path != "/" or domain_attr:
+            # 4.1.23: Path=/ has to be written out; the default isn't enough.
+            if not secure or path != "/" or not path_set or domain_attr:
                 issues.append("invalid_host_prefix")
 
         cookies.append({
@@ -6703,6 +6758,7 @@ def check_server_header(domain, _cached_response=None):
             "public_key_pins":     h.get("Public-Key-Pins") or h.get("Public-Key-Pins-Report-Only"),
             "expect_ct":           h.get("Expect-CT"),
             "date":                h.get("Date"),
+            "age":                 h.get("Age"),                    # 4.1.23
             # 3.5.62: debugging headers, and the declared character encoding.
             "debug_headers":       {n: h.get(n) for n in _DEBUG_HEADERS if h.get(n) is not None},
             # 4.1.5
@@ -7272,8 +7328,13 @@ def check_csp_nonce(server_header):
 
 # ── Server clock accuracy ─────────────────────────────────────────────────────
 
-def check_clock_skew(server_date_header):
+def check_clock_skew(server_date_header, age_header=None):
     """Compare the HTTP Date header to local UTC and report the skew.
+
+    age_header (4.1.23): a copy from a CDN's cache keeps the Date it was made
+    with, and its Age says how many seconds ago that was (RFC 9111 §4.2.3, §5.1).
+    Without it, a home page cached for ten minutes read as a clock ten minutes
+    slow.
 
     server_date_header: the raw 'Date:' header string from a response.
     Returns dict with skew_seconds, outcome (in_sync / minor_skew / bad_skew / no_date).
@@ -7288,6 +7349,8 @@ def check_clock_skew(server_date_header):
         server_dt = parsedate_to_datetime(server_date_header)
         if server_dt.tzinfo is None:
             server_dt = server_dt.replace(tzinfo=timezone.utc)
+        age = str(age_header or "").split(",")[0].strip()
+        server_dt += timedelta(seconds=int(age) if re.fullmatch(r"\d{1,9}", age) else 0)
         skew = (datetime.now(timezone.utc) - server_dt).total_seconds()
     except Exception:
         return {"skew_seconds": None, "server_time": None, "outcome": "no_date"}
@@ -7310,35 +7373,38 @@ def check_clock_skew(server_date_header):
 
 # ── Cert SAN coverage of the variant we redirected to/from ───────────────────
 
-def check_cert_covers_variant(audit_domain, original_domain, cert_san_names):
-    """Was the source domain redirected, and if so does the cert cover both?
+def check_cert_covers_variant(domain):
+    """The certificate the other form of the audited name (with or without
+    www) presents, and whether it covers that form. One TLS connection to it,
+    as a browser opens when someone types it.
 
-    Catches a common config error: cert covers www.example.com only, the apex
-    redirects to www, but the user typed example.com directly so they get a
-    cert mismatch on the first hop. Or the inverse.
-    """
-    if audit_domain == original_domain:
-        return {"outcome": "no_redirect"}
-    sans_lower = [n.lower() for n in (cert_san_names or [])]
-    needed = {audit_domain.lower(), original_domain.lower()}
+    outcome: "covers", "missing_variant", or None when the other form has no
+    address or no working HTTPS, or its certificate fails for another reason.
 
-    def _cert_covers(name):
-        for san in sans_lower:
-            if san == name:
-                return True
-            if san.startswith("*."):
-                suffix = san[2:]
-                parts = name.split(".", 1)
-                if len(parts) == 2 and parts[1] == suffix:
-                    return True
-        return False
-
-    missing = [n for n in needed if not _cert_covers(n)]
-    return {
-        "outcome":  "covers" if not missing else "missing_variant",
-        "missing":  missing,
-        "needed":   sorted(needed),
-    }
+    Until 4.1.23 this compared the audited site's certificate with the name
+    typed, and only when that name redirected to a different domain: a server
+    of its own, with a certificate of its own. The www and bare forms, which
+    the check is about, were never compared."""
+    other = other_form(domain)
+    out = {"outcome": None, "host": other, "names": [], "missing": [], "error": None}
+    if not _has_a_or_aaaa(other):
+        out["error"] = "no address"
+        return out
+    log = transcript.current()
+    try:
+        with socket.create_connection((other, 443), timeout=_http_timeout) as sock:
+            sock.settimeout(_http_timeout)
+            with _TLS_CTX.wrap_socket(sock, server_hostname=other) as tls:
+                covered, out["names"] = _cert_matches_domain(other, tls.getpeercert() or {})
+                note = f"{tls.version()}, a certificate for {', '.join(out['names'][:10])}"
+    except Exception as e:                              # noqa: BLE001 — no answer: not determined
+        out["error"] = _plain_error(e)
+        transcript.note_tls(log, f"{other}:443", "TLS 1.2 and 1.3, as a browser does", f"failed: {e}")
+        return out
+    transcript.note_tls(log, f"{other}:443", "TLS 1.2 and 1.3, as a browser does", note)
+    out["outcome"] = "covers" if covered else "missing_variant"
+    out["missing"] = [] if covered else [other]
+    return out
 
 
 # ── Versioned library detection (default mode) ────────────────────────────────
@@ -7407,12 +7473,14 @@ _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("jquery",       re.compile(r'/jquery[-./](\d+\.\d+(?:\.\d+)?)(?:\.min)?\.js',                re.IGNORECASE)),
     ("jquery",       re.compile(r'/jquery@(\d+\.\d+(?:\.\d+)?)/',                                 re.IGNORECASE)),  # 2.9.0: jsdelivr @-form
     ("jquery",       re.compile(r'/(?:libs/)?jquery/(\d+\.\d+(?:\.\d+)?)/jquery',                 re.IGNORECASE)),  # 2.9.0: cdnjs / Google CDN form
-    ("jquery-ui",    re.compile(r'/jquery[-.]ui[-./](\d+\.\d+(?:\.\d+)?)(?:[/.]|\.min\.)',        re.IGNORECASE)),
+    # 4.1.23: the version is read whole (?+), and may be followed by a word:
+    # "/bootstrap-4.3.1-dist/", the folder Bootstrap downloads as, read as 4.3.
+    ("jquery-ui",    re.compile(r'/jquery[-.]ui[-./](\d+\.\d+(?:\.\d+)?+)[-_/.]',                 re.IGNORECASE)),
     ("jquery-ui",    re.compile(r'/jqueryui/(\d+\.\d+(?:\.\d+)?)/',                               re.IGNORECASE)),  # Google CDN style
     ("jquery-ui",    re.compile(r'/jquery-ui@(\d+\.\d+(?:\.\d+)?)/',                              re.IGNORECASE)),  # 2.9.0: jsdelivr @-form
-    ("bootstrap",    re.compile(r'/bootstrap[-./](\d+\.\d+(?:\.\d+)?)(?:[/.]|\.min\.)',           re.IGNORECASE)),
+    ("bootstrap",    re.compile(r'/bootstrap[-./](\d+\.\d+(?:\.\d+)?+)[-_/.]',                    re.IGNORECASE)),
     ("bootstrap",    re.compile(r'/bootstrap@(\d+\.\d+(?:\.\d+)?)/',                              re.IGNORECASE)),  # 2.9.0: jsdelivr @-form
-    ("font-awesome", re.compile(r'/font[-]?awesome[-./](\d+\.\d+(?:\.\d+)?)(?:[/.]|\.min\.)',     re.IGNORECASE)),
+    ("font-awesome", re.compile(r'/font[-]?awesome[-./](\d+\.\d+(?:\.\d+)?+)[-_/.]',              re.IGNORECASE)),
     ("font-awesome", re.compile(r'/fontawesome/(\d+\.\d+(?:\.\d+)?)/',                            re.IGNORECASE)),
     ("font-awesome", re.compile(r'/font-?awesome@(\d+\.\d+(?:\.\d+)?)/',                          re.IGNORECASE)),  # 2.9.0: jsdelivr @-form
     ("modernizr",    re.compile(r'/modernizr[-.](\d+\.\d+(?:\.\d+)?)(?:\.min)?\.js',              re.IGNORECASE)),
@@ -7939,6 +8007,9 @@ def _annotate_library_eol(library: str, version: str, today=None) -> dict:
     return out
 
 
+_MAX_COPIES = 5                     # versions of one library listed from a page
+
+
 def check_versioned_libraries(html: str) -> dict:
     """Detect versioned client-side libraries in static HTML.
 
@@ -7961,16 +8032,17 @@ def check_versioned_libraries(html: str) -> dict:
     if not html:
         return {"libraries": [], "any_eol": False}
 
-    # Run every pattern, collect (library, version) pairs. Same library
-    # detected by multiple patterns produces multiple hits — we dedupe by
-    # keeping the longest version string per library, which heuristically
-    # corresponds to the most specific version (3.6.4 > 3.6).
-    raw_hits: dict[str, str] = {}
+    # Run every pattern, collect (library, version) pairs. Several patterns
+    # can match one library: "3.6" beside "3.6.4" is the same copy, less
+    # exactly named, and is dropped. 4.1.23: two different versions are two
+    # copies, and each is listed. Before, only the one with the longest
+    # version text was, so an old copy beside a new one could go unseen.
+    raw_hits: dict[str, list[str]] = {}
 
     def _hit(library, version):
-        existing = raw_hits.get(library)
-        if existing is None or len(version) > len(existing):
-            raw_hits[library] = version
+        kept = raw_hits.setdefault(library, [])
+        if not any(v == version or v.startswith(version + ".") for v in kept) and len(kept) < _MAX_COPIES:
+            kept[:] = [v for v in kept if not version.startswith(v + ".")] + [version]
 
     for library, pattern in _LIB_PATTERNS:
         for match in pattern.finditer(html):
@@ -7980,10 +8052,11 @@ def check_versioned_libraries(html: str) -> dict:
             if match := pattern.match(content.lstrip()):
                 _hit(library, match.group(1))
 
-    libraries = [_annotate_library_eol(lib, ver) for lib, ver in sorted(raw_hits.items())]
+    copies = [(lib, ver) for lib in sorted(raw_hits) for ver in sorted(raw_hits[lib], key=_version_parts)]
+    libraries = [_annotate_library_eol(lib, ver) for lib, ver in copies]
     any_eol = any(item.get("eol_status") == "eol" for item in libraries)
     return {"libraries": libraries, "any_eol": any_eol,
-            "vulnerable": check_vulnerable_libraries(html, raw_hits)}
+            "vulnerable": check_vulnerable_libraries(html, copies)}
 
 
 # ── Known-vulnerable libraries (3.5.25) ──────────────────────────────────────
@@ -8036,11 +8109,21 @@ _VULN_SEVERITY = {"critical": "high", "high": "high", "medium": "medium", "low":
 _SEV_ORDER = {"low": 1, "medium": 2, "high": 3}
 
 
+_PRERELEASE = re.compile(r"(?:alpha|beta|rc|pre|preview|dev|next|canary|nightly|snapshot|milestone|[abm])(?:\d|$)")
+
+
 def _version_parts(v):
     out = []
     for part in re.split(r"[.\-+]", str(v).lower()):
         m = re.match(r"(\d*)(.*)", part)
         num, rest = m.group(1), m.group(2)
+        # 4.1.23: only a pre-release word makes a version older than its
+        # number. "3.5.0-custom", "4.7.8.runtime" and "2.29.4-with-locales"
+        # name a build of that release.
+        if rest and not _PRERELEASE.match(rest):
+            if not num:
+                break
+            rest = ""
         out.append((int(num) if num else 0, 0 if rest else 1, rest))
     return out
 
@@ -8081,11 +8164,11 @@ def _retire_name(library, version):
 def check_vulnerable_libraries(html, detected=None):
     """Library versions on the page with known vulnerabilities.
 
-    `detected` is {library: version} from check_versioned_libraries.
+    `detected` is [(library, version)] from check_versioned_libraries.
     Returns {"libraries": [{"library", "version", "worst", "vulnerabilities":
     [{"severity", "id", "cve", "summary", "url"}]}], "worst": severity or None}."""
     found = {}
-    for lib, ver in (detected or {}).items():
+    for lib, ver in detected or ():
         name = _retire_name(lib, ver)
         if name in LIBRARY_VULNS:
             found[(name, ver)] = True
@@ -9830,7 +9913,7 @@ def check_starttls_mx(mx_entries):
         # is why earlier versions of this check captured no cert detail at
         # all. If chain validation fails, we retry with CERT_NONE.
         def _do_probe(verify):
-            ctx = ssl.create_default_context()
+            ctx = browser_like_context()
             ctx.check_hostname = False
             if not verify:
                 ctx.verify_mode = ssl.CERT_NONE
@@ -12571,7 +12654,7 @@ def _collect_outcomes(results):
                 if ck["name"].startswith("__Secure-") and not ck["secure"]:
                     invalid.append(ck["name"])
                 elif ck["name"].startswith("__Host-"):
-                    if (not ck["secure"] or
+                    if ("invalid_host_prefix" in (ck.get("issues") or ()) or not ck["secure"] or
                             ck.get("path", "/") != "/" or
                             ck.get("domain")):
                         invalid.append(ck["name"])
@@ -12621,7 +12704,10 @@ def _collect_outcomes(results):
 
     # ── Cert covers redirect variant ──────────────────────────────────────────
     cert_var = results.get("cert_variant", {})
-    if cert_var.get("outcome") in ("covers", "missing_variant") and not no_web_presence:
+    # 4.1.23: one cause, one finding: a certificate that covers neither form
+    # is rated by "Certificate name match".
+    if cert_var.get("outcome") in ("covers", "missing_variant") and not no_web_presence \
+            and not (cert_var["outcome"] == "missing_variant" and tls.get("cert_names_match") is False):
         _p("Cert covers www variant", cert_var["outcome"])
 
     # ── Deep-mode: page-level ─────────────────────────────────────────────────

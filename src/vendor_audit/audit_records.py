@@ -500,7 +500,9 @@ def _ev_family(family):
 
 
 _CERT_REASON_WORDS = {
-    "expired": "the certificate has expired", "not_yet_valid": "the certificate is not valid yet",
+    "expired": "the certificate has expired",
+    "chain_expired": "a certificate in the chain above the site's own has expired",
+    "not_yet_valid": "the certificate is not valid yet",
     "self_signed": "the certificate is self-signed", "untrusted": "the issuer is not trusted (missing intermediate or private CA)",
 }
 
@@ -618,7 +620,7 @@ def _why_browser_fine(G, t, landing):
 
 
 def _ev_cert_names(G):
-    t, v = G("tls"), G("cert_variant")
+    t = G("tls")
     # 3.4.6: a wrong certificate on the bare name of a site that lives on www.
     wau, landing = G("www_apex_unified"), None
     if t.get("cert_names_match") is False:
@@ -630,11 +632,16 @@ def _ev_cert_names(G):
                  else _yn(t.get("cert_names_match"))),
                 ("Site lands on", landing),
                 ("Why a browser may look fine", _why_browser_fine(G, t, landing)),
-                ("www / apex coverage", {"covers": "both names are on the certificate",
-                                         "missing_variant": "one of the two names is missing",
-                                         "no_redirect": None}.get(v.get("outcome"), v.get("outcome"))),
-                ("Missing name", ", ".join(v.get("missing") or []) or None))   # 3.9.0: a list, not its repr
-            + _list("Names on the certificate", t.get("cert_san_names")))
+                ) + _list("Names on the certificate", t.get("cert_san_names")))
+
+
+def _ev_cert_other_form(G):
+    """4.1.23: the other form of the name, and the certificate it presents."""
+    v = G("cert_variant")
+    return (_kv(("Connected to", f'{v["host"]}:443' if v.get("host") else None),
+                ("Its certificate covers it", {"covers": "yes", "missing_variant": "no"}.get(v.get("outcome"))),
+                ("Not checked", v.get("error")))
+            + _list("Names on that certificate", v.get("names")))
 
 
 def _ev_chain(G):
@@ -1639,7 +1646,7 @@ _EVIDENCE = {
     "IPv6 RPKI": _ev_family("v6"), "IPv6 IRR/RIS": _ev_family("v6"),
     "TLS connection": _ev_tls, "TLS 1.3": _ev_tls,
     "Certificate lifetime": _ev_cert, "Certificate renewal": _ev_cert,
-    "Certificate name match": _ev_cert_names, "Cert covers www variant": _ev_cert_names,
+    "Certificate name match": _ev_cert_names, "Cert covers www variant": _ev_cert_other_form,
     "Cert chain completeness": _ev_chain,
     "HSTS": _ev_hsts, "HSTS max-age": _ev_hsts, "HSTS includeSubDomains": _ev_hsts,
     "HSTS preload": _ev_hsts,

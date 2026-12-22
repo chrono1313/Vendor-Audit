@@ -385,15 +385,17 @@ class CertificateNameMatch:
 @check("Cert covers www variant", category="TLS", topic="tls", standard="RFC 9110 §4.3", rank=46)
 class CertCoversWwwVariant:
     outcomes = {
-        "covers": Pass("Certificate covers both your bare and www names"),
-        "missing_variant": Medium("Your certificate doesn't cover the other form of your name (www or "
-                                  "bare) — visitors who type that form get a certificate warning before "
-                                  "any redirect"),
+        "covers": Pass("The other form of your name (www or bare) has a certificate that covers it"),
+        "missing_variant": Medium("The other form of your name (www or bare) has a certificate that doesn't "
+                                  "cover it — visitors who type that form can get a certificate warning, and "
+                                  "apps and scripts fail"),
     }
-    what = "The certificate should cover both the bare domain and its www form."
-    why = ("A visitor who types the form that isn't covered gets a certificate warning before your "
-           "redirect can run, because the encrypted connection is set up first.")
-    fix = "Reissue the certificate with both names."
+    what = ("Both the bare domain and its www form need a certificate that lists them, even when one only "
+            "redirects to the other. This connects to the form you don't use and reads its certificate.")
+    why = ("The encrypted connection is set up before your server can redirect, so the certificate comes "
+           "first. Some browsers switch to the other form without a warning; other browsers, apps and "
+           "scripts stop there.")
+    fix = "Reissue the certificate that form uses with both names on it."
 
 
 @check("Cert chain completeness", category="TLS", topic="tls", standard="RFC 8446 §4.4.2", rank=45)

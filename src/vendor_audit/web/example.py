@@ -214,7 +214,8 @@ def results(now: datetime | None = None) -> dict:
                        "classic": "chosen", "classic_group": "X25519", "reneg": "secure",
                        "dhe": "refused",                                                 # 3.5.90
                        "ems": "yes", "sha1_sig": "refused"},                              # 4.1.13
-        "cert_variant": {"outcome": "covers"},
+        "cert_variant": {"outcome": "covers", "host": f"www.{d}", "names": [d, f"www.{d}"], "missing": [],
+                         "error": None},                                                 # 4.1.23
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
                  "preload_directive": False, "preloaded": False},
         # ── HTTP ──
@@ -323,7 +324,7 @@ def _transcript(r, now):
            q(d, "CNAME"), q(www, "CNAME"), q(d, "DNSKEY"), q(d, "DS"),
            q("example", "DNSKEY, DNSSEC asked for", "status: NOERROR; flags: qr rd ra ad; EDNS version 0",
              "example DNSKEY 257 3 13 mdsswUyr3DPW132mOi8V9xESWE8jTo0dxCjjnopKl+GqJxpVXckHAeF+KkxLbxILfDLUT0rAK9iUzy1L53eKGQ=="),
-           q(d, "A, DNSSEC asked for", "status: NOERROR; flags: qr rd ra; EDNS version 0", f"{d} A {v4}"),
+           q(d, "SOA, DNSSEC asked for", "status: NOERROR; flags: qr rd ra; EDNS version 0", f"{d} SOA {soa_text}"),
            q(r["wildcard_dns"]["name"], "A", **nx), q(r["wildcard_dns"]["name"], "AAAA", **nx)]
     dns += [q(n, "NS", *a) for n, a in (("mailhost.example", _NS[:2]), ("dnshost.example", _NS[:2]))]
     for h, (a4, a6) in _MX.items():
@@ -378,6 +379,8 @@ def _transcript(r, now):
     tls = [{"host": f"{d}:443", "offered": TLS_OFFERS[k], "reply": v} for k, v in replies.items()]
     tls += [{"host": f"{h}:25", "offered": o, "reply": "handshake refused"} for h in _MX
             for o in ("TLS 1.0 and 1.1 only, after STARTTLS", "only RC4 and 3DES cipher suites, after STARTTLS")]
+    tls.append({"host": f"{www}:443", "offered": "TLS 1.2 and 1.3, as a browser does",
+                "reply": f"TLSv1.3, a certificate for {d}, {www}"})
     return {"domain": d, "site": d, "dns": dns, "http": http, "tls": tls}
 
 
