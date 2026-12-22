@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.18"
+__version__ = "4.1.19"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -1701,6 +1701,8 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             out.append(_status("fail", "Your DMARC record doesn't start with v=DMARC1 — email systems ignore the whole "
                                "record, so you have no DMARC (RFC 9989 §4.7)",
                                sub_lines=[dmarc["not_first"]], check=chk + "DMARC policy"))
+        elif not dmarc.get("present") and dmarc.get("wrong_version"):
+            out.append(_rubric_status("DMARC policy", "wrong_version", sub_lines=[dmarc["wrong_version"]], chk=chk))
         elif not dmarc.get("present"):
             out.append(_status("fail", "No DMARC record — email that pretends to be from you is likely to be delivered (RFC 9989)",
                                note_lines=no_mail_note, check=chk + "DMARC policy"))
@@ -2034,6 +2036,9 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             if mta_sts.get("error"):
                 items.append(_status("info",
                     f"MTA-STS DNS lookup failed: {mta_sts['error']}", check=chk + "MTA-STS"))
+            elif mta_sts.get("invalid"):                         # 4.1.19
+                items.append(_rubric_status("MTA-STS", "record_invalid", sub_lines=[f"Found: {mta_sts['invalid']}"],
+                                            chk=chk))
             elif mta_sts.get("present"):
                 id_str = (f" (id={mta_sts.get('id')})"
                           if mta_sts.get("id") else "")
@@ -2117,6 +2122,9 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             if tls_rpt.get("error"):
                 items.append(_status("info",
                     f"TLS-RPT DNS lookup failed: {tls_rpt['error']}", check=chk + "TLS-RPT"))
+            elif (tls_rpt.get("record_count") or 1) > 1:         # 4.1.19
+                items.append(_rubric_status("TLS-RPT", "multiple",
+                                            sub_lines=[f"Records found: {tls_rpt['record_count']}"], chk=chk))
             elif tls_rpt.get("present") and _decided(chk + "TLS-RPT", lambda: tls_rpt_outcome(tls_rpt)) == "bad_address":
                 rua, bad = tls_rpt_addresses(tls_rpt)
                 items.append(_status("warn",
@@ -2302,7 +2310,10 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                         "BIMI record present but malformed — no logo (l=) URL", check=chk + "BIMI"))
             else:
                 logo = bimi.get("logo_url") or ""
-                if not enforcing:
+                if dmarc.get("error"):                           # 4.1.19
+                    bimi_items.append(_rubric_status("BIMI", "dmarc_unchecked",
+                                                     note_lines=[f"Logo: {logo}"] if logo else None, chk=chk))
+                elif not enforcing:
                     bimi_items.append(_status("warn",
                         f"BIMI logo published, but {blocker} — the logo won't display until DMARC is at "
                         "p=quarantine or p=reject, with no sp=none (BIMI draft §7.1)",
@@ -3045,6 +3056,8 @@ def _render_routing_section(data):
 
         if af.get("irr_in_ris"):
             sub.append(_status("pass", "RIS: prefix seen announced by its own network", check=af_label + " IRR/RIS"))
+        elif prefix and af.get("irr_in_ris") is None:            # 4.1.19
+            sub.append(_status("info", "RIS: the lookup failed", check=af_label + " IRR/RIS"))
         elif prefix:
             sub.append(_status("info",
                 "RIS: prefix not seen announced by its own network (it may be filtered, or newly announced)",
@@ -4297,8 +4310,9 @@ def _render_browser_security_headers_section(data):
     # Referrer-Policy
     rp = srv.get("referrer_policy")
     if rp:
-        rp_first = rp.split(",")[0].strip().lower()
-        dupe = " — header sent multiple times" if "," in rp else ""
+        from .audit_checks import referrer_policy_in_use
+        rp_first = referrer_policy_in_use(rp)                    # 4.1.19: the one browsers go by
+        dupe = " (the last of several values)" if "," in rp else ""
         if _outcome("Referrer-Policy") == "strong":      # 3.7.1: the rating's list, not a second one
             parts.append(_status("pass",
                 f"Referrer-Policy: {rp_first}{dupe}", check="Referrer-Policy"))

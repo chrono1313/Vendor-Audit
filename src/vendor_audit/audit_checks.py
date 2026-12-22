@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.18"
+__version__ = "4.1.19"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -1360,41 +1360,40 @@ def _parse_dmarc_record(record):
         part = part.strip()
         if not part:
             continue
-        tag = part.split("=", 1)[0].strip().lower()
-        value = part.split("=", 1)[1].strip().lower() if "=" in part else None
+        # 4.1.19: spaces are allowed on either side of the "=" (RFC 9989
+        # §4.8: equals = *WSP "=" *WSP). Before, "p = reject" read as no p=.
+        name, eq, raw = part.partition("=")
+        tag, raw = name.strip().lower(), raw.strip()
+        value = raw.lower() if eq else None
         if tag not in _DMARC_TAGS or value is None:
             bad_tags.append(part)
-        elif tag in _DMARC_TAG_VALUES and not _DMARC_TAG_VALUES[tag](value):
+            continue
+        if tag in _DMARC_TAG_VALUES and not _DMARC_TAG_VALUES[tag](value):
             bad_tags.append(part)
-        # Tags are case-insensitive per spec; check on lowercased form but
-        # extract value from the original-cased part.
-        tag_low = part.lower()
-        if tag_low.startswith("p="):
-            policy = part[2:].strip().lower()
-            p_raw = policy
-        elif tag_low.startswith("pct="):
+        if tag == "p":
+            policy = p_raw = value
+        elif tag == "pct":
             # 3.5.41: kept as written when it isn't a number, so it is
             # still reported (anything but 100 is a misconfiguration).
-            raw = part[4:].strip()
             try:
                 pct = int(raw)
             except ValueError:
                 pct = raw
-        elif tag_low.startswith("sp="):
-            sp = part[3:].strip().lower()
-        elif tag_low.startswith("np="):
-            np = part[3:].strip().lower()
-        elif tag_low.startswith("rua="):
+        elif tag == "sp":
+            sp = value
+        elif tag == "np":
+            np = value
+        elif tag == "rua":
             # Comma-separated list of mailto:/https: URIs
-            rua = [u.strip() for u in part[4:].split(",") if u.strip()]
-        elif tag_low.startswith("ruf="):
-            ruf = [u.strip() for u in part[4:].split(",") if u.strip()]
-        elif tag_low.startswith("t="):
-            testing = part[2:].strip().lower() == "y"      # 3.5.87: RFC 9989 §4.7
-        elif tag_low.startswith("adkim="):
-            adkim = "s" if part[6:].strip().lower() == "s" else "r"
-        elif tag_low.startswith("aspf="):
-            aspf = "s" if part[5:].strip().lower() == "s" else "r"
+            rua = [u.strip() for u in raw.split(",") if u.strip()]
+        elif tag == "ruf":
+            ruf = [u.strip() for u in raw.split(",") if u.strip()]
+        elif tag == "t":
+            testing = value == "y"      # 3.5.87: RFC 9989 §4.7
+        elif tag == "adkim":
+            adkim = "s" if value == "s" else "r"
+        elif tag == "aspf":
+            aspf = "s" if value == "s" else "r"
     # 3.5.62: RFC 9989 §4.10.1: a record that "does not contain a valid "p"
     # tag, or contains an "sp" or "np" tag that is not valid" is acted on
     # as p=none when it has a valid reporting URI, else not at all.
@@ -1473,7 +1472,13 @@ def check_dmarc(domain):
         err  = resolve_error(recs)
         if err:
             return {"present": False, "policy": None, "record": None, "error": err}
-        found = [rec for rec in recs if rec.replace(" ", "").lower().startswith("v=dmarc1")]
+        found = [rec for rec in recs if re.match(r"\s*v\s*=\s*DMARC1\s*(?:;|$)", rec, re.I)]
+        # 4.1.19: "DMARC1" is the one case-sensitive value (RFC 9989 §4.7).
+        exact = [rec for rec in found if "DMARC1" in rec.split(";", 1)[0]]
+        if found and not exact:
+            return {"present": False, "policy": None, "record": found[0], "wrong_version": found[0],
+                    "rua": [], "ruf": [], "record_count": 0}
+        found = exact
         if found:
             parsed = _parse_dmarc_record(found[0])
             parsed["record_count"] = len(found)
@@ -1496,7 +1501,7 @@ def check_dmarc(domain):
             result = first
         elif first.get("error"):
             return {**first, "inherited_from": None}
-        elif first.get("not_first"):
+        elif first.get("not_first") or first.get("wrong_version"):
             # 3.5.62: ignored by email systems, so the domain has no DMARC
             # record of its own; reported as such.
             return {**first, "pct": None, "sp": None, "inherited_from": None}
@@ -1797,8 +1802,10 @@ def check_caa(domain):
     for name in candidates:
         recs, err = _query(name)
         if err:
+            # 4.1.19: this name's own records come before a parent's (RFC
+            # 8659 §3), so without them the answer isn't known.
             last_err = err
-            continue
+            break
         if not recs:
             continue
         issue, issue_wild, iodef = [], [], []
@@ -1851,15 +1858,16 @@ def check_mta_sts(domain):
     err  = resolve_error(recs)
     if err:
         return {"present": False, "id": None, "error": err}
-    for r in recs:
-        if "v=STSv1" in r:
-            id_match = re.search(r"id=([A-Za-z0-9]+)", r)
-            return {
-                "present":  True,
-                "id":       id_match.group(1) if id_match else None,
-                "record":   r,
-            }
-    return {"present": False, "id": None, "record": None}
+    # 4.1.19: RFC 8461 §3.1: records that don't begin with v=STSv1 are
+    # discarded, and when the number left isn't one, or the one left isn't
+    # valid, sending servers act as if there were none.
+    found = [r for r in recs if re.match(r"\s*v=STSv1\s*(?:;|$)", r)]
+    if not found:
+        return {"present": False, "id": None, "record": None}
+    id_match = re.search(r";\s*id\s*=\s*([^;\s]+)", found[0])
+    invalid = (f"{len(found)} records, where one is allowed" if len(found) > 1
+               else None if id_match else "no id= tag")
+    return {"present": True, "id": id_match.group(1) if id_match else None, "record": found[0], "invalid": invalid}
 
 
 # check_mta_sts_policy failures that mean sending servers can't use the
@@ -1957,15 +1965,13 @@ def check_tls_rpt(domain):
     err  = resolve_error(recs)
     if err:
         return {"present": False, "rua": None, "error": err}
-    for r in recs:
-        if "v=TLSRPTv1" in r:
-            rua_match = re.search(r"rua=([^;]+)", r)
-            return {
-                "present":  True,
-                "rua":      rua_match.group(1).strip() if rua_match else None,
-                "record":   r,
-            }
-    return {"present": False, "rua": None, "record": None}
+    # 4.1.19: RFC 8460 §3: as for MTA-STS, more than one record counts as none.
+    found = [r for r in recs if re.match(r"\s*v=TLSRPTv1\s*(?:;|$)", r)]
+    if not found:
+        return {"present": False, "rua": None, "record": None}
+    rua_match = re.search(r"rua\s*=\s*([^;]+)", found[0])
+    return {"present": True, "rua": rua_match.group(1).strip() if rua_match else None, "record": found[0],
+            "record_count": len(found)}
 
 
 # ── Mail client settings: SRV records (RFC 6186, RFC 8314) ───────────────────
@@ -2324,6 +2330,18 @@ def dkim_selector_outcome(dkim, mx):
     return "found" if found else "unchecked" if failed else "not_found"
 
 
+def is_dkim_key(record):
+    """4.1.19: whether a TXT record is a DKIM key: it has a p= tag, and v= is
+    DKIM1 or left out (RFC 6376 §3.6.1: v= is only recommended). Before, a
+    key without v= wasn't found."""
+    tags = {}
+    for part in (record or "").split(";"):
+        name, eq, value = part.partition("=")
+        if eq:
+            tags.setdefault(name.strip().lower(), value.strip())
+    return "p" in tags and tags.get("v", "DKIM1") == "DKIM1"
+
+
 def check_dkim_common(domain):
     """Probe a small list of common DKIM selectors.
 
@@ -2353,7 +2371,7 @@ def check_dkim_common(domain):
         if resolve_error(result):
             return selector, False
         for r in result:
-            if "v=DKIM1" in r:
+            if is_dkim_key(r):
                 return selector, r
         return selector, None
 
@@ -3412,7 +3430,7 @@ def check_ip_routing(domain):
             originating = prefixes.get(orig_key, {}).get("originating", [])
             return prefix in originating
         except Exception:
-            return False
+            return None                 # 4.1.19: not known; before, "not seen"
 
     def _lookup(ip, afi):
         r = _empty_addr()
@@ -3699,8 +3717,11 @@ def check_infra_routing(domain):
         if v6_failed:
             out[kind]["hosts"][host]["v6_failed"] = True         # 4.1.13: not known, rather than none
         for ip in v4[:1] + v6[:1]:
-            if ip not in seen:
-                seen.add(ip)
+            # 4.1.19: once for the nameservers and once for the mail servers
+            # (one RIPEstat lookup serves both, below). Before, a mail
+            # server on a nameserver's address was left out.
+            if (kind, ip) not in seen:
+                seen.add((kind, ip))
                 targets.append((kind, host, ip))
 
     # 3.4.4: one RIPEstat lookup per /24 (IPv4) or /48 (IPv6). Nothing more
@@ -3997,16 +4018,17 @@ def check_dnssec(domain):
 def _cert_matches_domain(domain, cert):
     """Return (match: bool, names: list[str]) where names are all SANs + CN found.
 
-    Modern browsers (Chrome, Firefox) ignore CN entirely when SANs are present.
-    We include CN as a fallback in `names` for visibility but the same matching
-    rules apply: exact match (case-insensitive) or single-label wildcard
-    (RFC 6125 §6.4.3).
+    Browsers read only the SANs (RFC 9525 §2: the common name is not used), so
+    4.1.19 matches only those; the CN is in `names` so the report shows it.
+    A name matches exactly, whatever its case, or as a wildcard for one label
+    (RFC 9525 §6.3).
     """
     names = []
 
     for typ, val in cert.get("subjectAltName", ()):
         if typ.lower() == "dns":
             names.append(val.lower())
+    sans = list(names)
 
     subject_dict = dict(x[0] for x in cert.get("subject", []))
     cn = subject_dict.get("commonName", "").lower()
@@ -4025,7 +4047,7 @@ def _cert_matches_domain(domain, cert):
                 return True
         return False
 
-    matched = any(_matches_one(n) for n in names)
+    matched = any(_matches_one(n) for n in sans)
     return matched, names
 
 
@@ -4845,6 +4867,20 @@ def _check_tls_once(domain, port=443):
 
 # ── HSTS ──────────────────────────────────────────────────────────────────────
 
+def hsts_directives(header):
+    """4.1.19: {"max_age", "includes_subdomains", "preload_directive"} from one
+    Strict-Transport-Security header. RFC 6797 §6.1: names in any case,
+    values with or without quotes, spaces allowed around both; a server that
+    joined two headers with a comma is read as the first."""
+    found = {}
+    for part in header.split(",", 1)[0].split(";"):
+        name, _, value = part.partition("=")
+        found.setdefault(name.strip().lower(), value.strip().strip('"').strip())
+    age = found.get("max-age", "")
+    return {"max_age": int(age) if age.isascii() and age.isdigit() else None,
+            "includes_subdomains": "includesubdomains" in found, "preload_directive": "preload" in found}
+
+
 def check_hsts(domain, _cached_response=None):
     """Fetch HTTPS response and inspect Strict-Transport-Security header.
     Also checks HSTS preload status via the hstspreload.org API.
@@ -4861,19 +4897,14 @@ def check_hsts(domain, _cached_response=None):
     def _parse_hsts_header(resp):
         out = {}
         try:
-            hsts = resp.headers.get("Strict-Transport-Security", "")
-            if hsts:
+            # 4.1.19: of several headers, browsers read the first (RFC 6797
+            # §8.1). Before, they ran together, and two copies of one
+            # max-age read as none.
+            sent = resp.headers.get_list("Strict-Transport-Security")
+            if sent and sent[0]:
                 out["present"] = True
-                out["header"] = hsts        # 3.9.0: the header as sent, for the report and evidence
-                for part in hsts.split(";"):
-                    part = part.strip()
-                    if part.lower().startswith("max-age="):
-                        try:
-                            out["max_age"] = int(part.split("=")[1])
-                        except ValueError:
-                            pass
-                out["includes_subdomains"] = "includesubdomains" in hsts.lower()
-                out["preload_directive"]   = "preload" in hsts.lower()
+                out["header"] = "\n".join(sent)     # 3.9.0: as sent, for the report and evidence
+                out.update(hsts_directives(sent[0]))
         except Exception as e:
             out["error"] = str(e)
         return out
@@ -6100,10 +6131,11 @@ def check_cors(domain):
     try:
         resp2 = _http_get(url, headers={"Origin": attacker_origin},
                           follow_redirects=True)
-    except Exception:
-        # Reflection probe failed but we got a response on the first probe;
-        # report what we have. No outcome change — CORS isn't broken in the
-        # ways we can detect.
+    except Exception as e:
+        # 4.1.19: whether the server echoes any origin isn't known. Before,
+        # this passed as "no CORS headers".
+        result["outcome"] = "error"
+        result["error"] = _plain_error(e)
         return result
 
     acao2 = resp2.headers.get("Access-Control-Allow-Origin")
@@ -6325,6 +6357,19 @@ def integrity_policy_outcome(srv):
     if integrity_policy_blocks(srv.get("integrity_policy")):
         return "enforced"
     return "report_only" if integrity_policy_blocks(srv.get("integrity_policy_report_only")) else "missing"
+
+
+_REFERRER_POLICIES = frozenset((
+    "no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin",
+    "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"))
+
+
+def referrer_policy_in_use(header):
+    """4.1.19: the value of a Referrer-Policy header browsers go by: the last
+    one they know (Referrer Policy §8.1), so a newer value can follow an older
+    one as a fallback. The header itself when none is known."""
+    values = [v.strip().lower() for v in (header or "").split(",") if v.strip()]
+    return next((v for v in reversed(values) if v in _REFERRER_POLICIES), values[0] if values else "")
 
 
 def session_cookie_software(name):
@@ -6685,9 +6730,17 @@ def _parse_csp_header(header):
         tokens = directive.strip().split()
         if not tokens:
             continue
-        name = tokens[0].lower()
-        out[name] = tokens[1:]
+        # 4.1.19: a repeated directive is ignored (CSP Level 3 §2.2.1), so the
+        # first one counts. Before, the last did.
+        out.setdefault(tokens[0].lower(), tokens[1:])
     return out
+
+
+def _csp_any_site(values):
+    """4.1.19: the sources that let in any site, or anything at all: * and
+    whole schemes, also as https://*."""
+    return [v for v in (x.lower() for x in values or [])
+            if v == "*" or v in _CSP_DANGEROUS_SCHEMES or v in ("https://*", "http://*")]
 
 
 # 3.5.93: how well a policy's outcome protects, best first, for a header
@@ -6838,8 +6891,11 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
     #     nonce_or_hash, let down by a short nonce or 'unsafe-eval'
     #   wildcard_or_scheme = * or http:/https:/data: in script-src AND no
     #     nonce/hash to gate inline scripts
-    script_dir = directives.get("script-src") or directives.get("default-src", [])
-    if not script_dir:
+    # 4.1.19: an empty script-src is 'none' (CSP Level 3 §6.7.2.7), not absent.
+    script_dir = directives.get("script-src", directives.get("default-src"))
+    if script_dir == []:
+        script_dir = ["'none'"]
+    if script_dir is None:
         result["findings"].append(("high",
             "No script-src or default-src — XSS protection ineffective"))
         result["script_src_outcome"] = "missing"
@@ -6850,7 +6906,8 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
         has_strict_dyn   = "'strict-dynamic'" in sd_low
         has_unsafe_inl   = "'unsafe-inline'" in sd_low
         has_unsafe_eval  = "'unsafe-eval'" in sd_low
-        has_wildcard     = "*" in sd_low
+        any_site         = _csp_any_site(sd_low)
+        has_wildcard     = any(v == "*" or v.endswith("://*") for v in any_site)
         # Dangerous schemes check — exact scheme strings (with the colon)
         has_dangerous_scheme = any(v in _CSP_DANGEROUS_SCHEMES for v in sd_low)
         host_only        = all(
@@ -6874,11 +6931,14 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
             result["script_src_outcome"] = "strict"
             # Surface the legacy fallback explicitly so the user knows what's
             # happening on CSP1/2 browsers — but it's not a finding.
-        elif has_wildcard and not (has_nonce or has_hash):
+        elif has_wildcard:
+            # 4.1.19: with a nonce or hash too. They stop inline scripts; an
+            # injected <script src> still loads from any site the list lets
+            # in, unless 'strict-dynamic' makes browsers ignore the list.
             result["findings"].append(("high",
                 "CSP script-src includes '*' — any origin can run scripts"))
             result["script_src_outcome"] = "wildcard_or_scheme"
-        elif has_dangerous_scheme and not (has_nonce or has_hash):
+        elif has_dangerous_scheme:
             bad = [v for v in sd_low if v in _CSP_DANGEROUS_SCHEMES]
             result["findings"].append(("high",
                 f"CSP script-src includes dangerous schemes ({', '.join(bad)}) — bypasses the policy"))
@@ -6959,11 +7019,9 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
         result["base_uri_outcome"] = "missing"
     else:
         bv = [v.lower() for v in base_dir]
-        if "'none'" in bv or "'self'" in bv:
-            result["base_uri_outcome"] = "set"
-        elif "*" in bv:
+        if _csp_any_site(bv):                    # 4.1.19: https: as well as *
             result["findings"].append(("medium",
-                "CSP base-uri allows '*' — equivalent to no protection"))
+                f"CSP base-uri allows {_csp_any_site(bv)[0]} — equivalent to no protection"))
             result["base_uri_outcome"] = "missing"
         else:
             result["base_uri_outcome"] = "set"
@@ -6972,7 +7030,7 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
     # form-action doesn't fall back to default-src (CSP Level 3), so
     # without it an injected <form> can send what's typed anywhere.
     fa = directives.get("form-action")
-    result["form_action_outcome"] = "set" if fa is not None and "*" not in [v.lower() for v in fa] else "missing"
+    result["form_action_outcome"] = "set" if fa is not None and not _csp_any_site(fa) else "missing"
 
     # ── frame-ancestors ───────────────────────────────────────────────────────
     # Modern clickjacking defence; supersedes X-Frame-Options.
@@ -6982,9 +7040,9 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
         result["frame_ancestors_outcome"] = "missing"
     else:
         fv = [v.lower() for v in fa_dir]
-        if "*" in fv:
+        if _csp_any_site(fv):                    # 4.1.19: https: as well as *
             result["findings"].append(("medium",
-                "CSP frame-ancestors '*' — site can be framed by anyone (clickjacking)"))
+                f"CSP frame-ancestors {_csp_any_site(fv)[0]} — site can be framed by anyone (clickjacking)"))
             result["frame_ancestors_outcome"] = "missing"
         else:
             result["frame_ancestors_outcome"] = "set"
@@ -11137,6 +11195,9 @@ def _score_mta_sts(record, policy, pts, prefix="", mx=None):
     if not record.get("present"):
         pts.append((f"{prefix}MTA-STS", "missing"))
         return
+    if record.get("invalid"):
+        pts.append((f"{prefix}MTA-STS", "record_invalid"))       # 4.1.19
+        return
     mode = policy.get("mode") if policy.get("fetched") else None
     if policy.get("problems") or policy.get("failure") in _MTA_STS_BROKEN:
         # The policy file is missing or unusable, so sending servers ignore
@@ -11326,6 +11387,8 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
         if not present and dmarc.get("not_first"):
             # 3.5.62: a record not starting with v=DMARC1 is ignored.
             _p("DMARC policy", "not_first")
+        elif not present and dmarc.get("wrong_version"):
+            _p("DMARC policy", "wrong_version")                  # 4.1.19
         elif not present:
             _p("DMARC policy", "missing")
         elif dmarc.get("policy_error"):
@@ -11555,7 +11618,8 @@ def _collect_outcomes(results):
             # IRR/RIS only meaningful when the RPKI/prefix lookup actually
             # ran. If RPKI returned a recognized state, the prefix
             # resolution worked, so IRR is a real signal.
-            _p("IPv4 IRR/RIS", "in_ris" if v4.get("irr_in_ris") else "not_in_ris")
+            _p("IPv4 IRR/RIS", "lookup_failed" if v4.get("irr_in_ris") is None
+               else "in_ris" if v4["irr_in_ris"] else "not_in_ris")
         elif v4.get("address"):
             # Lookup failed (RIPEstat error, missing prefix, missing ASN,
             # transient network blip). Surface as info rows so the user
@@ -11572,7 +11636,8 @@ def _collect_outcomes(results):
         rpki6 = v6.get("rpki_status")
         if rpki6 in ("valid", "not-found", "invalid"):
             _p("IPv6 RPKI", rpki6)
-            _p("IPv6 IRR/RIS", "in_ris" if v6.get("irr_in_ris") else "not_in_ris")
+            _p("IPv6 IRR/RIS", "lookup_failed" if v6.get("irr_in_ris") is None
+               else "in_ris" if v6["irr_in_ris"] else "not_in_ris")
         else:
             # Same fall-through as v4: lookup failed, surface as info
             # rather than silently drop.
@@ -11835,10 +11900,12 @@ def _collect_outcomes(results):
         else:
             _p("X-Frame-Options", "set" if xfo in ("DENY", "SAMEORIGIN") else "unset")
 
-        xcto = (srv.get("x_content_type") or "").lower()
+        # 4.1.19: the first of several values counts (Fetch §3.6), so a header
+        # sent twice is still nosniff.
+        xcto = (srv.get("x_content_type") or "").split(",")[0].strip().lower()
         _p("X-Content-Type-Options", "nosniff" if xcto == "nosniff" else "missing")
 
-        rp = (srv.get("referrer_policy") or "").split(",")[0].strip().lower()
+        rp = referrer_policy_in_use(srv.get("referrer_policy"))
         if rp in STRONG_REFERRER_POLICIES:
             _p("Referrer-Policy", "strong")
         elif rp:
@@ -12109,6 +12176,8 @@ def _collect_outcomes(results):
                 _p("BIMI", "missing")
             elif not bimi.get("has_logo"):
                 _p("BIMI", "malformed")
+            elif (dmarc or {}).get("error"):
+                _p("BIMI", "dmarc_unchecked")                    # 4.1.19
             elif not dmarc_enforcing:
                 _p("BIMI", "dmarc_weak")
             else:
@@ -12765,6 +12834,8 @@ def tls_rpt_outcome(tls_rpt):
     mailto: or https: address, so reports can't all be sent), "missing"."""
     if not (tls_rpt or {}).get("present"):
         return "missing"
+    if (tls_rpt.get("record_count") or 1) > 1:
+        return "multiple"                                        # 4.1.19
     rua, bad = tls_rpt_addresses(tls_rpt)
     return "bad_address" if bad or not rua else "present"
 

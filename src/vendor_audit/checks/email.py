@@ -262,6 +262,15 @@ class DmarcPolicy:
                                   "from you is likely to be delivered, and you get no reports.",
                               fix="Move v=DMARC1 to the start of the record, for example v=DMARC1; "
                                   "p=reject; rua=mailto:dmarc@yourdomain.com."),
+        "wrong_version": Critical("Your DMARC record's version isn't written DMARC1 in capitals — email "
+                                  "systems ignore the whole record, so you have no DMARC",
+                                  what="Your DMARC record starts with v= and DMARC1 in another mix of "
+                                       "capitals.",
+                                  why="RFC 9989 §4.7: this value is case-sensitive, and a record with any "
+                                      "other \"MUST be ignored\". Some email systems accept it anyway, but "
+                                      "those that follow the standard treat your domain as having no DMARC "
+                                      "record.",
+                                  fix="Write the start of the record as v=DMARC1, with DMARC in capitals."),
         "unchecked": LookupFailed("Your DMARC record",
                                   "your domain's _dmarc TXT record"),
     }
@@ -650,6 +659,15 @@ class MtaSts:
                           "connection and read or changed in transit"),
         "policy_broken": Medium("MTA-STS record published but the policy file is missing or unusable — "
                                 "sending servers ignore it, so email sent to you isn't protected"),
+        "record_invalid": Medium("Your MTA-STS record isn't valid — sending servers ignore it, so email sent "
+                                 "to you can be forced onto an unencrypted connection",
+                                 what="Sending servers need exactly one _mta-sts TXT record, with an id= tag. "
+                                      "You publish more than one, or the id= is missing.",
+                                 why="With any other number of records, or one that isn't valid, sending "
+                                     "servers act as if you had no MTA-STS policy (RFC 8461 §3.1). The policy "
+                                     "file isn't read at all.",
+                                 fix="Publish one record at _mta-sts.<your domain>, for example v=STSv1; "
+                                     "id=20260101, and change the id whenever you change the policy file."),
         "unchecked": LookupFailed("Your MTA-STS record",
                                   "your domain's _mta-sts TXT record"),
     }
@@ -728,6 +746,12 @@ class TlsRpt:
                                "to you can't be encrypted, as if there were no record.",
                            fix="Set rua= to an address that reads the reports, for example v=TLSRPTv1; "
                                "rua=mailto:tlsrpt@yourdomain.com. Separate two addresses with a comma."),
+        "multiple": Low("You publish more than one TLS-RPT record — sending servers ignore them all, so you "
+                        "won't hear when email sent to you can't be encrypted",
+                        what="Your domain has more than one TXT record that starts with v=TLSRPTv1.",
+                        why="With any number of records other than one, sending servers act as if you had none "
+                            "(RFC 8460 §3), so no reports are sent.",
+                        fix="Keep one record, with every address in its rua=, separated by commas."),
         "missing": Low("No TLS-RPT reporting address — you won't hear when email sent to you can't be "
                        "encrypted, or is refused under your MTA-STS policy"),
         "unchecked": LookupFailed("Your TLS-RPT record",
@@ -1083,6 +1107,13 @@ class Bimi:
                           "needs p=quarantine or p=reject, and no sp=none"),
         "malformed": Low("BIMI record is malformed — no logo can display"),
         "missing": Info("No BIMI record (optional) — no brand logo displays beside email you send"),
+        "dmarc_unchecked": Info("BIMI logo published, but Vendor Audit can't tell whether it displays — the "
+                                "DNS lookup for your DMARC record failed",
+                                what="A logo displays only when DMARC is at quarantine or reject, and that "
+                                     "lookup failed or didn't finish in time.",
+                                why="Vendor Audit doesn't know the answer, so this says nothing good or bad "
+                                    "about your setup, and it doesn't affect your grade.",
+                                fix="Run the audit again."),
         "unchecked": LookupFailed("Your BIMI record",
                                   "your domain's BIMI record"),
     }

@@ -211,6 +211,7 @@ class Dmarc:
     sp: str | None = None
     testing: bool | None = None
     walked: list | None = None
+    wrong_version: str | None = None
 
 
 @result('dnssec')
@@ -341,6 +342,7 @@ class MailSrv:
 class MtaSts:
     error: str | None = None
     id: str | None = None
+    invalid: str | None = None
     present: bool | None = None
     record: str | None = None
 
@@ -692,6 +694,7 @@ class TlsRpt:
     error: str | None = None
     present: bool | None = None
     record: str | None = None
+    record_count: int | None = None
     rua: str | None = None
 
 

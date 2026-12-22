@@ -224,7 +224,7 @@ def _ev_dmarc(G):
                       f"publish {NO_MAIL_DMARC}")]
             if d.get("policy") != "reject" and sends_and_receives_no_mail(G("spf"), G("dkim"), G("mx")) else [])
     if not d.get("present"):
-        return note + _kv(("DMARC record", None if d.get("error") else "none published"),
+        return note + _kv(("DMARC record", None if d.get("error") else d.get("wrong_version") or "none published"),
                           ("Lookup error", d.get("error")))
     return note + (_kv(("Policy", f'p={d.get("policy")}' if d.get("policy") else None),
                 ("Subdomain policy", f'sp={d["sp"]}' if d.get("sp") else "not set (subdomains follow p=)"),
@@ -257,7 +257,7 @@ def _ev_mta_sts(G):
     if rec.get("error"):
         return _kv(("Lookup error", rec["error"]))               # 4.1.13
     out = _kv(("TXT record at _mta-sts", rec.get("record") or "none published"),
-              ("Policy id", rec.get("id")))
+              ("Policy id", rec.get("id")), ("Not valid", rec.get("invalid")))
     if pol.get("fetched"):
         out += _kv(("Policy mode", pol.get("mode")), ("Policy max_age", pol.get("max_age")),
                    ("Problems", "; ".join(pol.get("problems") or []) or None))
@@ -276,7 +276,8 @@ def _ev_tls_rpt(G):
         return _kv(("TXT record at _smtp._tls", "none published"))
     from .audit_checks import tls_rpt_addresses
     rua, bad = tls_rpt_addresses(t)          # 3.5.86
-    return (_kv(("Reports go to", ", ".join(rua) or "no rua= address"),
+    return (_kv(("Records found", t["record_count"] if (t.get("record_count") or 1) > 1 else None),
+                ("Reports go to", ", ".join(rua) or "no rua= address"),
                 ("Not a mailto: or https: address", ", ".join(bad) or None))
             + _code("TLS-RPT record published", t.get("record")))
 
@@ -487,7 +488,8 @@ def _ev_family(family):
         return _kv(("Address", af.get("address")), ("Other addresses", ", ".join(extra)),
                    ("Announced prefix", af.get("prefix")), ("Origin network", asn),
                    ("RPKI status", rpki),
-                   ("Seen in the RIS routing table", _yn(af.get("irr_in_ris"))),
+                   ("Seen in the RIS routing table", "lookup failed" if af.get("prefix") and af.get("irr_in_ris") is None
+                    else _yn(af.get("irr_in_ris"))),
                    ("Routing data", ripe_source_text(ipr.get("ripe_cached_at"), ipr.get("ripe_fresh"))
                     if af.get("prefix") else None),
                    ("Lookup error", af.get("error")))
