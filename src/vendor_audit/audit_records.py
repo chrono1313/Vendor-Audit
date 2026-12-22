@@ -110,7 +110,15 @@ def outcome_explanation(label, outcome):
 
 def explanation_for(label, outcome=None):
     """(what, why, fix) for a check: text for its outcome where that has its
-    own, else the check's own text, else its topic's."""
+    own, else the check's own text, else its topic's. With an outcome, why
+    ends with who had to fix it by when, where the check has such deadlines
+    (4.1.24, checks/deadlines.py)."""
+    what, why, fix = _explanation(label, outcome)
+    deadline = _checks.deadline_for(_base_label(label), outcome)
+    return what, f"{why} {deadline}".strip() if deadline else why, fix
+
+
+def _explanation(label, outcome):
     by_outcome = _OUTCOME_TEXT.get((_base_label(label), outcome))
     if by_outcome:
         return by_outcome
@@ -638,10 +646,27 @@ def _ev_cert_names(G):
 def _ev_cert_other_form(G):
     """4.1.23: the other form of the name, and the certificate it presents."""
     v = G("cert_variant")
+    return _ev_other_cert(v, {"covers": "yes", "missing_variant": "no"}.get(v.get("outcome")))
+
+
+def _ev_other_cert(v, covers):
+    failed = v.get("outcome") in ("expired", "untrusted", "no_https")
+    days = _days_from_now(v.get("not_after"))
+    ends = None if days is None else f'{v["not_after"][:10]} ({abs(days)} day{"" if abs(days) == 1 else "s"} ' + (
+        "ago)" if days < 0 else "from now)")
     return (_kv(("Connected to", f'{v["host"]}:443' if v.get("host") else None),
-                ("Its certificate covers it", {"covers": "yes", "missing_variant": "no"}.get(v.get("outcome"))),
-                ("Not checked", v.get("error")))
+                ("Its certificate covers it", covers),
+                ("Why it failed" if failed else "Not checked", v.get("error")),
+                ("Issued by", v.get("issuer")), ("Valid until", ends))
             + _list("Names on that certificate", v.get("names")))
+
+
+def _ev_redirecting_cert(G):
+    """4.1.24: the domain that redirects, and the certificate it presents."""
+    v = G("redirecting_cert")
+    redirect = G("redirect")
+    return _kv(("Redirects to", redirect.get("final") or G("_audit_domain") or None)) + _ev_other_cert(
+        v, {"valid": "yes", "no_match": "no"}.get(v.get("outcome")))
 
 
 def _ev_chain(G):
@@ -649,6 +674,7 @@ def _ev_chain(G):
     status = {"unsupported": "not checked (the certificate chain could not be read)"}.get(
         t.get("chain_status"), t.get("chain_status"))
     return _kv(("Chain status", status), ("Certificates sent", t.get("chain_sent_count")),
+               ("Missing certificate", t.get("chain_missing")),                          # 4.1.24
                ("Certificates in the verified chain", t.get("chain_verified_count")))
 
 
@@ -1647,6 +1673,7 @@ _EVIDENCE = {
     "TLS connection": _ev_tls, "TLS 1.3": _ev_tls,
     "Certificate lifetime": _ev_cert, "Certificate renewal": _ev_cert,
     "Certificate name match": _ev_cert_names, "Cert covers www variant": _ev_cert_other_form,
+    "Redirecting domain certificate": _ev_redirecting_cert,
     "Cert chain completeness": _ev_chain,
     "HSTS": _ev_hsts, "HSTS max-age": _ev_hsts, "HSTS includeSubDomains": _ev_hsts,
     "HSTS preload": _ev_hsts,
@@ -1799,8 +1826,23 @@ def _ev_eol(label, results):
     return []
 
 
-def evidence_for(label, results):
-    """Evidence items for one check. Never raises."""
+def clue_for(label, outcome, results):
+    """4.1.24: what a finding suggests about the age of the software behind
+    it (software_age.py), or None. Never raises."""
+    try:
+        from .software_age import clue
+        if label.startswith(_REDIRECT_PREFIX):
+            n = "redirect_target_"
+            results = {k[len(n):]: v for k, v in results.items() if k.startswith(n)}
+        return clue(_base_label(label), outcome, results)
+    except Exception:                                   # noqa: BLE001
+        log.exception("no clue for %s", label)
+        return None
+
+
+def evidence_for(label, results, outcome=None):
+    """Evidence items for one check. Never raises. With the outcome, they
+    include what it suggests about the software's age (4.1.24)."""
     redirect_target = label.startswith(_REDIRECT_PREFIX)
     base = _base_label(label)
 
@@ -1825,6 +1867,9 @@ def evidence_for(label, results):
             items = items or _raw_evidence(builder, G)
     except Exception:                                   # noqa: BLE001
         items = []
+    note = clue_for(label, outcome, results)
+    if note:
+        items = items + [("note", note)]
     # 4.1.21: what was asked and exactly what came back.
     try:
         from .proof import proof_for
@@ -1897,6 +1942,6 @@ def build_records(data):
             "what":     what,
             "why":      why,
             "fix":      fix,
-            "evidence": evidence_for(label, data.results),
+            "evidence": evidence_for(label, data.results, r["outcome"]),
         })
     return records

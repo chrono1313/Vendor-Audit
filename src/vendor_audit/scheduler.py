@@ -82,7 +82,7 @@ def _page_url(au):
 # The website checks that contact the site, which the old pool ran before
 # any follow-up. The source-map fetches wait for them, so the site still
 # gets the same requests at a time as before.
-_SITE_CHECKS = ("tls", "tls_legacy", "cert_variant", "http_version", "hsts", "http_redirect", "http_redirect_other",
+_SITE_CHECKS = ("tls", "tls_legacy", "cert_variant", "redirecting_cert", "http_version", "hsts", "http_redirect", "http_redirect_other",
                 "server_header", "security_txt", "change_password", "gpc", "error_page", "cors",
                 "www_apex_unified")
 
@@ -161,6 +161,9 @@ COLLECTORS = (
                                                       (au.results.get("server_header") or {}).get("age")),
               needs=("server_header",)),
     Collector("cert_variant", lambda au: _a.check_cert_covers_variant(au.audit_domain), needs=(REDIRECT,)),
+    # 4.1.24: only when the domain redirects to one that isn't its own www or bare form.
+    Collector("redirecting_cert", lambda au: _a.check_redirecting_cert(au.domain), needs=(REDIRECT,),
+              when=lambda au: _redirected(au) and au.audit_domain not in (au.domain, audit_checks.other_form(au.domain))),
     Collector("_unresolvable", lambda au: au.mark_unresolvable(), needs=("ip_routing", "mx"), store=False),
     Collector("_https_downgrade", lambda au: audit_checks.note_https_downgrade(au.results),
               needs=(REDIRECT, "http_redirect", "_unresolvable"), when=_resolvable, store=False),

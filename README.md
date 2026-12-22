@@ -64,7 +64,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 149 checks in one to two seconds. `--deep` adds 28 more
+A default run makes 150 checks in one to two seconds. `--deep` adds 28 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -167,13 +167,17 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 178 checks in six categories: 149 run on every scan, 28 more
+Vendor Audit has 179 checks in six categories: 150 run on every scan, 28 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
 domain that receives no mail, for example), so a report usually lists fewer.
 Every check maps to a published standard (RFC, W3C spec, OWASP, or CA/Browser
-Forum baseline requirement) — no made-up checks.
+Forum baseline requirement) — no made-up checks. Where a government or industry
+body set a deadline for the practice, the finding says who had to do it and by
+when. Where a result dates the software behind it, the evidence names the
+versions it points to and when they reached end of life; that is a clue, and
+never changes a rating.
 
 **Email** — SPF (one record, ending, lookup count, lookups that return
 nothing, `ptr`, includes with no SPF record or one that ends in `+all`,

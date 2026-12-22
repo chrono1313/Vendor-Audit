@@ -128,7 +128,7 @@ LINES = [
      "the domain's nameservers"),
     ("Network routes (RPKI) and IPv6", ("ip_routing", "infra_routing", "redirect_target_infra_routing"),
      "RIPEstat routing data"),
-    ("TLS certificate, versions and ciphers", ("tls", "tls_legacy", "cert_variant"), "{domain}'s web server"),
+    ("TLS certificate, versions and ciphers", ("tls", "tls_legacy", "cert_variant", "redirecting_cert"), "{domain}'s web server"),
     ("HTTP headers and redirects",
      ("http_version", "hsts", "http_redirect", "http_redirect_other", "server_header", "www_apex_unified",
       "error_page", "cors", "csp_nonce"),

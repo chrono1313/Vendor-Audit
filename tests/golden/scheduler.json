@@ -2610,6 +2610,7 @@
    "redirect_target_spf",
    "redirect_target_starttls_mx",
    "redirect_target_tls_rpt",
+   "redirecting_cert",
    "script_domains",
    "security_txt",
    "server_header",
@@ -2664,6 +2665,7 @@
    "redirect_target_spf",
    "redirect_target_starttls_mx",
    "redirect_target_tls_rpt",
+   "redirecting_cert",
    "script_domains",
    "security_txt",
    "server_header",
@@ -2994,6 +2996,12 @@
     ],
     "fake": "check_tls_rpt"
    },
+   "redirecting_cert": {
+    "args": [
+     "acme.com"
+    ],
+    "fake": "check_redirecting_cert"
+   },
    "script_domains": {
     "args": [
      "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
@@ -3218,6 +3226,7 @@
    "redirect_target_spf",
    "redirect_target_starttls_mx",
    "redirect_target_tls_rpt",
+   "redirecting_cert",
    "script_domains",
    "security_txt",
    "server_header",

@@ -649,11 +649,12 @@ def _glance_cards(data, records):
             value = f"Expired {-days} day{'s' if days != -1 else ''} ago" if days < 0 else "Expired"
         else:
             value = {"self_signed": "Self-signed", "untrusted": "Not trusted",
-                     "not_yet_valid": "Not valid yet"}.get(reason, "Not trusted")
+                     "not_yet_valid": "Not valid yet",
+                     "missing_intermediate": "Chain incomplete"}.get(reason, "Not trusted")
         lines = [x for x in (f'Issued by {c["issuer_cn"]}' if c.get("issuer_cn") else None,
                              f'Valid until {c["not_after"][:10]}' if c.get("not_after") else None) if x]
         cards.append(card("Certificate", value, "stat-bad", lines or ["Browsers block the site"],
-                          href_for("TLS connection")))
+                          href_for("TLS connection", "Cert chain completeness")))
 
     # Email authentication
     spf = (r.get("spf") or {}).get("status")

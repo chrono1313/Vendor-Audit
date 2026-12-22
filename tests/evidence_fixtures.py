@@ -144,7 +144,9 @@ FIXTURES = {
     ("TLS connection", "cert_error"): _merge(
         "tls", error="[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer",
         version=None, tls_cert_error=True, cert_error_reason=None),
-    ("Cert chain completeness", "incomplete"): _merge("tls", chain_status="incomplete"),
+    ("Cert chain completeness", "incomplete"): _merge(
+        "tls", chain_status="incomplete", chain_sent_count=1, chain_verified_count=None,
+        chain_missing="Example Public CA R3"),
     ("Legacy TLS disabled", "tls1_1_accepted"): _merge("tls_legacy", tls1_0="refused", tls1_1="accepted"),
     ("Legacy TLS disabled", "unprobed"): _merge("tls_legacy", tls1_0="unprobed", tls1_1="unprobed"),
     ("Forward secrecy", "null_cipher"): _merge("tls_legacy", null_cipher="accepted"),
@@ -266,6 +268,19 @@ FIXTURES = {
     ("Cert covers www variant", "missing_variant"): _merge("cert_variant", outcome="missing_variant",
                                                            names=["sample-vendor.example"],
                                                            missing=["www.sample-vendor.example"]),
+    # 4.1.24
+    **{("Cert covers www variant", o): _merge("cert_variant", outcome=o, names=[], error=e, not_after=end,
+                                              issuer="Example CA")
+       for o, e, end in (("expired", "certificate has expired", "2026-01-01T00:00:00Z"),
+                         ("untrusted", "self-signed certificate", "2036-01-01T00:00:00Z"))},
+    **{("Redirecting domain certificate", o): _all(
+        _merge("redirect", redirected=True, final="www.sample-vendor.example"),
+        _merge("redirecting_cert", outcome=o, host="old-vendor.example", names=n, error=e, not_after=end))
+       for o, n, e, end in (("valid", ["old-vendor.example"], None, None),
+                            ("expired", [], "certificate has expired", "2026-01-01T00:00:00Z"),
+                            ("untrusted", [], "self-signed certificate", "2036-01-01T00:00:00Z"),
+                            ("no_match", ["forwarding-host.example"], None, None),
+                            ("no_https", [], "connection refused", None))},
     ("Change-password URL", "present"): _merge("change_password", outcome="present", status=302,
                                                location="https://sample-vendor.example/account/password"),
     ("Global Privacy Control", "present"): _merge("gpc", outcome="present", status=200, gpc=True),
@@ -542,6 +557,13 @@ FIXTURES = {
     ("TLS connection", "handshake_refused"): _all(
         _merge("tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
                tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),
+        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="TLS error",
+               apex_final=None, apex_final_https=None, apex_error="TLS error"),
+        _merge("redirect", final_url=None, error="unreachable")),
+    ("TLS connection", "old_tls_only"): _all(
+        _merge("tls", error="[SSL: TLSV1_ALERT_PROTOCOL_VERSION] tlsv1 alert protocol version", version=None,
+               tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),
+        _merge("tls_legacy", tls1_0="accepted", tls1_1="refused"),
         _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="TLS error",
                apex_final=None, apex_final_https=None, apex_error="TLS error"),
         _merge("redirect", final_url=None, error="unreachable")),

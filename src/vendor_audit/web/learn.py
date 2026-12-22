@@ -27,7 +27,7 @@ from pathlib import Path
 
 from markupsafe import Markup, escape
 
-from .. import audit_checks, audit_records, audit_txt_report
+from .. import audit_checks, audit_records, audit_txt_report, checks
 
 SITE = os.environ.get("VENDOR_AUDIT_SERVICE_URL", "https://vendoraudit.org").rstrip("/")
 
@@ -442,6 +442,8 @@ def _check(label):
     # result's own text under it. A check with no text of its own uses its
     # topic's, which the page already shows above the checks.
     what, why, fix = audit_records.check_explanation(label) or (None, None, None)
+    # 4.1.24: who had to fix it by when (checks/deadlines.py).
+    why = " ".join(t for t in (why, checks.deadlines_for(label)) if t) or None
     return {"name": label, "anchor": audit_records.slug(label),
             "standard": standard_html(audit_records._STANDARD.get(label)),
             "what": codeify(what) if what else None, "why": codeify(why) if why else None,

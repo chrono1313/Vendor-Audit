@@ -36,6 +36,7 @@ FILENAME = "vendor-audit-example-report"
 # Checks that only apply when something this vendor doesn't have is in
 # place. Every other check in rubric.json must be rated from results().
 NOT_RATED = {
+    "Redirecting domain certificate": "only rated when the domain redirects to another one; this vendor's doesn't",
     "DMARC failure reports": "only rated when ruf= is set; this vendor asks for aggregate reports only",
     "DNSSEC signature expiry": "only rated for a DNSSEC-signed zone; this vendor's isn't signed",
     "DNSSEC RSA key size": "only rated for a DNSSEC-signed zone with an RSA key; this vendor's isn't signed",

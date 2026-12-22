@@ -99,6 +99,13 @@ To change a check's wording or severity: edit its declaration, run
 --write`, and review both diffs. `tests/test_checks.py` fails while
 `rubric.json` is out of date.
 
+Two kinds of supporting detail live beside the checks, and neither can change
+a rating. `checks/deadlines.py` holds the government and industry deadlines
+added to a finding's "Why it matters", each with its source.
+`software_age.py` says what a result suggests about the version of the
+software behind it, with end-of-life dates from `tech_eol.json` and
+`os_eol.json`.
+
 Adding a check means its declaration, plus its rating code
 (`_collect_outcomes`), its evidence builder in `audit_records.py`, its
 report line in `audit_txt_report.py`, the example report

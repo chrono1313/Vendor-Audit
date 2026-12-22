@@ -168,7 +168,7 @@ def outputs(domain, audit_domain, results, timestamp, now):
             counts = audit_checks.severity_counts(findings)
             md = audit_txt_report.markdown_report(domain, audit_domain, results, timestamp)
             row = audit_render.results_to_csv_row(domain, audit_domain, results, timestamp)
-        evidence = {f["label"]: audit_records.evidence_for(f["label"], results) for f in findings}
+        evidence = {f["label"]: audit_records.evidence_for(f["label"], results, f["outcome"]) for f in findings}
         page = render_html.render_result(envelope)
         disagreements = []                  # 3.7.1: report lines that contradict the rating
         if Report:

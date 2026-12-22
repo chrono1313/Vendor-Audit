@@ -288,7 +288,22 @@ def browser_like_context():
     for a certificate that works."""
     ctx = ssl.create_default_context()
     ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return _talks_to_old_servers(ctx)
+
+
+def _talks_to_old_servers(ctx):
+    """4.1.24: OpenSSL 3 won't connect to a server that doesn't confirm secure
+    renegotiation (RFC 5746); browsers do. Those sites were rated Critical for
+    having no HTTPS, and the Secure renegotiation check never saw one."""
+    ctx.options |= ssl.OP_LEGACY_SERVER_CONNECT
     return ctx
+
+
+def _unverified_context():
+    """The context for fetching pages: certificates are the TLS checks' job.
+    One per client, because the HTTP library sets the protocols it offers on
+    the context."""
+    return _talks_to_old_servers(httpx.create_ssl_context(verify=False))
 
 
 _TLS_CTX = browser_like_context()
@@ -381,10 +396,10 @@ def _get_client():
     if not hasattr(_tls, "client"):
         _tls.client = httpx.Client(
             # 3.5.73: the transport tallies requests to the audited site.
-            transport=_CountingTransport(http2=True, http1=True, verify=False),
+            transport=_CountingTransport(http2=True, http1=True, verify=_unverified_context()),
             http2=True,
             http1=True,
-            verify=False,
+            verify=_unverified_context(),
             follow_redirects=False,
             headers={"User-Agent": USER_AGENT},
             # Separate connect/read timeouts so we abort quickly on
@@ -4200,7 +4215,7 @@ def check_http_version(domain, _cached_response=None):
     try:
         with httpx.Client(
             http2=True,
-            verify=False,
+            verify=_unverified_context(),
             follow_redirects=True,
             headers={"User-Agent": USER_AGENT},
             timeout=_http_timeout,
@@ -4590,6 +4605,34 @@ _CERT_VERIFY_REASONS = {
 }
 
 
+def _missing_intermediate(sent):
+    """4.1.24: True when the only thing wrong with a chain that didn't verify
+    is that the server left out the certificate that issued its own, and a
+    public CA issued it. Browsers get the missing one themselves.
+
+    sent: the certificates the server sent, as DER, its own first. A public CA
+    is known by the Certificate Transparency timestamps in the certificate:
+    the logs take certificates from public CAs only."""
+    if not sent or not _cert_scts(sent[0]):
+        return False
+    aki, issuer = _cert_aki(sent[0]), _cert_details(sent[0])["issuer_cn"]
+    for der in sent[1:]:
+        if (aki and _cert_ski(der) == aki) or (issuer and _cert_subject_name(der) == issuer):
+            return False
+    return True
+
+
+def _leaf_trusting_context(der):
+    """4.1.24: a context that accepts exactly this certificate, for reading
+    everything else about a server whose chain is missing its intermediate."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_flags = (ctx.verify_flags | ssl.VERIFY_X509_PARTIAL_CHAIN) & ~ssl.VERIFY_X509_STRICT
+    ctx.load_verify_locations(cadata=der)
+    ctx.set_alpn_protocols(["h2", "http/1.1"])
+    return _talks_to_old_servers(ctx)
+
+
 def _cert_failure(domain, port, err):
     """Why certificate verification failed, and what the certificate says.
 
@@ -4600,13 +4643,14 @@ def _cert_failure(domain, port, err):
     out = {"cert_error_reason": _CERT_VERIFY_REASONS.get(getattr(err, "verify_code", None), "other"),
            "cert_failed_details": None}
     try:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx = _talks_to_old_servers(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         with socket.create_connection((domain, port), timeout=3) as sock:
             sock.settimeout(3)
             with ctx.wrap_socket(sock, server_hostname=domain) as ssock:
                 der = ssock.getpeercert(binary_form=True)
+                sent = _chain_ders(ssock, verified=False)
         if der:
             details = _cert_details(der)
             details.update(_cert_key_info(der))
@@ -4615,6 +4659,9 @@ def _cert_failure(domain, port, err):
             if out["cert_error_reason"] == "expired" and \
                     details["not_after"] > datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"):
                 out["cert_error_reason"] = "chain_expired"
+            # 4.1.24: the site's own certificate is fine; the one that issued it wasn't sent.
+            if out["cert_error_reason"] == "untrusted" and _missing_intermediate(sent):
+                out["cert_error_reason"], out["_leaf"] = "missing_intermediate", der
     except Exception:                   # noqa: BLE001 — details are a bonus
         pass
     return out
@@ -4651,7 +4698,7 @@ def _probe_context(min_v, max_v, ciphers):
             ctx.minimum_version = min_v
             ctx.maximum_version = max_v
             ctx.set_ciphers(ciphers)
-        return ctx
+        return _talks_to_old_servers(ctx)
     except (ValueError, ssl.SSLError):
         return None
 
@@ -4664,6 +4711,13 @@ TLS_OFFERS = {
     "classic": "TLS 1.3 with P-384, X25519 and P-256 key exchange", "reneg": "TLS 1.2 with only AEAD cipher suites",
     "dhe": "TLS 1.2 with only DHE key exchange", "sha1_sig": "TLS 1.2 with only SHA-1 and MD5 signatures",
 }
+
+
+# 4.1.24: errors this side raises after the server has agreed to what was
+# offered: its key or signature is too weak for OpenSSL 3 to go on. The probe
+# has its answer. Before, a server old enough for these passed the checks.
+_STOPPED_HERE = re.compile(r"KEY_TOO_SMALL|MD_TOO_WEAK|WRONG_SIGNATURE_TYPE|UNSUPPORTED_ELLIPTIC_CURVE|"
+                           r"UNSAFE_LEGACY_RENEGOTIATION", re.I)
 
 
 def _tls_refusal(e):
@@ -4698,6 +4752,9 @@ def _tls_probe(domain, port, ctx, timeout=_LEGACY_PROBE_TIMEOUT, offered=None):
     except ssl.SSLError as e:
         if "NO_PROTOCOLS_AVAILABLE" in str(e).upper() or "NO_CIPHERS_AVAILABLE" in str(e).upper():
             return "unprobed"
+        if _STOPPED_HERE.search((e.reason or str(e)).replace(" ", "_")):
+            note(f"the server accepted it; Vendor Audit ended the handshake ({_tls_refusal(e)})")
+            return "accepted"
         note(_tls_refusal(e))
         return "refused"
     except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, EOFError) as e:
@@ -4843,8 +4900,11 @@ def _note_tls(domain, label, r):
         _note_request(domain, label, _dropped_why(Exception(r["error"])) or "no answer")
 
 
-def _check_tls_once(domain, port=443):
+def _check_tls_once(domain, port=443, ctx=None):
     """Negotiate TLS, report version, and inspect the certificate.
+
+    ctx: the context to verify with, when not the usual one: the second pass
+    over a server that left out its intermediate certificate (4.1.24).
 
     Uses CERT_REQUIRED with the system CA bundle so getpeercert() returns
     structured fields. check_hostname is disabled to tolerate www/apex
@@ -4891,6 +4951,7 @@ def _check_tls_once(domain, port=443):
         "cipher":             None,               # 4.1.21: the cipher suite agreed on
         "chain_sent":         None,               # 4.1.21: each chain's certificates, by name
         "chain_verified":     None,
+        "chain_missing":      None,               # 4.1.24: the CA certificate the server left out
     }
 
     try:
@@ -4918,7 +4979,7 @@ def _check_tls_once(domain, port=443):
 
         sock.settimeout(_http_timeout)
         with sock:
-            with _TLS_CTX.wrap_socket(sock, server_hostname=domain) as ssock:
+            with (ctx or _TLS_CTX).wrap_socket(sock, server_hostname=domain) as ssock:
                 result["version"] = ssock.version()
                 result["cipher"] = (ssock.cipher() or (None,))[0]       # 4.1.21
                 result["alpn_protocol"] = ssock.selected_alpn_protocol()
@@ -5023,6 +5084,18 @@ def _check_tls_once(domain, port=443):
         result["error"]          = str(e)
         result["tls_cert_error"] = True
         result.update(_cert_failure(domain, port, e))
+        # 4.1.24: browsers connect to this site, so read the rest as usual
+        # and rate the chain, not the connection.
+        leaf = result.pop("_leaf", None)
+        if leaf:
+            again = _check_tls_once(domain, port, _leaf_trusting_context(leaf))
+            if again.get("error"):
+                return {**result, **again} if again.get("tls_cert_error") else result
+            sent = again.get("chain_sent") or []
+            again.update(chain_status="incomplete", chain_verified_count=None, chain_verified=None,
+                         chain_missing=(result.get("cert_failed_details") or {}).get("issuer_cn"),
+                         chain_sent_count=len(sent) or 1, cert_sct_logs=len({log for log, _ms in _cert_scts(leaf)}))
+            return again
     except Exception as e:
         # Hard failure: no port 443, timeout, connection refused, etc.
         result["error"]          = str(e)
@@ -7373,38 +7446,79 @@ def check_clock_skew(server_date_header, age_header=None):
 
 # ── Cert SAN coverage of the variant we redirected to/from ───────────────────
 
+def _presented_certificate(host):
+    """4.1.24: the certificate a host presents, read as a browser reads it.
+
+    {"host", "status", "names", "not_after", "issuer", "error"}; status is
+    "ok" (verified, whatever names it carries), "expired", "untrusted",
+    "missing_intermediate", "no_https" (nothing on port 443, or it refuses
+    TLS), or None when that couldn't be told (no address, a timeout)."""
+    out = {"host": host, "status": None, "names": [], "not_after": None, "issuer": None, "error": None}
+    if not _has_a_or_aaaa(host):
+        out["error"] = "no address"
+        return out
+    log = transcript.current()
+    offered = "TLS 1.2 and 1.3, as a browser does"
+    try:
+        with socket.create_connection((host, 443), timeout=_http_timeout) as sock:
+            sock.settimeout(_http_timeout)
+            with _TLS_CTX.wrap_socket(sock, server_hostname=host) as tls:
+                _covered, out["names"] = _cert_matches_domain(host, tls.getpeercert() or {})
+                out["status"] = "ok"
+                note = f"{tls.version()}, a certificate for {', '.join(out['names'][:10])}"
+    except ssl.SSLCertVerificationError as e:
+        failed = _cert_failure(host, 443, e)
+        reason, c = failed["cert_error_reason"], failed.get("cert_failed_details") or {}
+        out.update(status={"expired": "expired", "chain_expired": "expired",
+                           "missing_intermediate": "missing_intermediate"}.get(reason, "untrusted"),
+                   not_after=c.get("not_after"), issuer=c.get("issuer_cn"), error=_plain_error(e))
+        note = f"failed: {e}"
+    except (ConnectionRefusedError, ssl.SSLError) as e:
+        out.update(status="no_https", error=_plain_error(e))
+        note = f"failed: {e}"
+    except Exception as e:                              # noqa: BLE001 — no answer: not determined
+        out["error"] = _plain_error(e)
+        note = f"failed: {e}"
+    transcript.note_tls(log, f"{host}:443", offered, note)
+    return out
+
+
+def _covers(host, names):
+    return _cert_matches_domain(host, {"subjectAltName": [("DNS", n) for n in names]})[0]
+
+
 def check_cert_covers_variant(domain):
     """The certificate the other form of the audited name (with or without
     www) presents, and whether it covers that form. One TLS connection to it,
     as a browser opens when someone types it.
 
-    outcome: "covers", "missing_variant", or None when the other form has no
-    address or no working HTTPS, or its certificate fails for another reason.
+    outcome: "covers", "missing_variant", "expired" or "untrusted" (4.1.24),
+    or None when the other form has no address or no working HTTPS.
 
     Until 4.1.23 this compared the audited site's certificate with the name
     typed, and only when that name redirected to a different domain: a server
     of its own, with a certificate of its own. The www and bare forms, which
     the check is about, were never compared."""
     other = other_form(domain)
-    out = {"outcome": None, "host": other, "names": [], "missing": [], "error": None}
-    if not _has_a_or_aaaa(other):
-        out["error"] = "no address"
-        return out
-    log = transcript.current()
-    try:
-        with socket.create_connection((other, 443), timeout=_http_timeout) as sock:
-            sock.settimeout(_http_timeout)
-            with _TLS_CTX.wrap_socket(sock, server_hostname=other) as tls:
-                covered, out["names"] = _cert_matches_domain(other, tls.getpeercert() or {})
-                note = f"{tls.version()}, a certificate for {', '.join(out['names'][:10])}"
-    except Exception as e:                              # noqa: BLE001 — no answer: not determined
-        out["error"] = _plain_error(e)
-        transcript.note_tls(log, f"{other}:443", "TLS 1.2 and 1.3, as a browser does", f"failed: {e}")
-        return out
-    transcript.note_tls(log, f"{other}:443", "TLS 1.2 and 1.3, as a browser does", note)
-    out["outcome"] = "covers" if covered else "missing_variant"
-    out["missing"] = [] if covered else [other]
-    return out
+    got = _presented_certificate(other)
+    status, covered = got.pop("status"), _covers(other, got["names"])
+    outcome = ("covers" if covered else "missing_variant") if status == "ok" else \
+        status if status in ("expired", "untrusted") else None
+    return {**got, "outcome": outcome, "missing": [other] if outcome == "missing_variant" else []}
+
+
+def check_redirecting_cert(domain):
+    """4.1.24: the certificate of the audited domain when it redirects to
+    another one. The rest of the audit reads the domain it lands on, so a
+    broken certificate on the one people type went unseen.
+
+    outcome: "valid", "expired", "untrusted", "no_match", "no_https", or
+    None when it couldn't be told."""
+    got = _presented_certificate(domain)
+    status, covered = got.pop("status"), _covers(domain, got["names"])
+    outcome = ("valid" if covered else "no_match") if status == "ok" else \
+        status if status in ("expired", "untrusted", "no_https") else None
+    return {**got, "outcome": outcome}
 
 
 # ── Versioned library detection (default mode) ────────────────────────────────
@@ -12108,6 +12222,9 @@ def _collect_outcomes(results):
                 _p("TLS connection", tls_failure_outcome(results))
             elif reason in ("expired", "not_yet_valid", "self_signed", "untrusted"):
                 _p("TLS connection", f"cert_{reason}")
+            elif reason == "missing_intermediate":
+                # 4.1.24: only when the second pass, which reads the rest, got no answer.
+                _p("Cert chain completeness", "incomplete")
             else:
                 _p("TLS connection", "cert_error")
 
@@ -12706,9 +12823,15 @@ def _collect_outcomes(results):
     cert_var = results.get("cert_variant", {})
     # 4.1.23: one cause, one finding: a certificate that covers neither form
     # is rated by "Certificate name match".
-    if cert_var.get("outcome") in ("covers", "missing_variant") and not no_web_presence \
-            and not (cert_var["outcome"] == "missing_variant" and tls.get("cert_names_match") is False):
+    # 4.1.24: nor a certificate that fails for the audited name too.
+    if cert_var.get("outcome") in ("covers", "missing_variant", "expired", "untrusted") and not no_web_presence \
+            and not (cert_var["outcome"] == "missing_variant" and tls.get("cert_names_match") is False) \
+            and not (cert_var["outcome"] in ("expired", "untrusted") and tls.get("tls_cert_error")):
         _p("Cert covers www variant", cert_var["outcome"])
+    # 4.1.24: the certificate of a domain that redirects to another.
+    outcome = (results.get("redirecting_cert") or {}).get("outcome")
+    if outcome and not no_web_presence:
+        _p("Redirecting domain certificate", outcome)
 
     # ── Deep-mode: page-level ─────────────────────────────────────────────────
     page = results.get("page_signals", {})
@@ -13242,6 +13365,7 @@ def tls_failure_outcome(results):
     nothing was tried, "other_form_works" when the other form of the name
     serves the site over HTTPS (whatever the cause), "intermittent" (3.5.88)
     when another request during the audit reached this name over HTTPS,
+    "old_tls_only" (4.1.24) when it accepts TLS 1.0 or 1.1 and nothing newer,
     "handshake_refused"
     when the server answered on 443 and refused the handshake, else
     "no_tls" (nothing listening, or no answer)."""
@@ -13251,6 +13375,9 @@ def tls_failure_outcome(results):
         return "other_form_works"
     if https_got_through(results):
         return "intermittent"                   # 3.5.88
+    # 4.1.24: it does have HTTPS, only versions that browsers no longer speak.
+    if "accepted" in ((results.get("tls_legacy") or {}).get("tls1_0"), (results.get("tls_legacy") or {}).get("tls1_1")):
+        return "old_tls_only"
     if _TLS_REFUSED.search(str((results.get("tls") or {}).get("error") or "")):
         return "handshake_refused"
     return "no_tls"

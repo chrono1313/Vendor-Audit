@@ -557,8 +557,8 @@ def _items(base, T, results, k, shown):
     if base in _MAIL_TLS:
         extra = _dns_proof(_email(base, T, results, k) or [], shown) if base in ("DANE record match", "MTA-STS certificate names") else []
         return extra + _mail_items(base, T, k("starttls_mx"))
-    if base == "Cert covers www variant":
-        host = (results.get("cert_variant") or {}).get("host")
+    if base in ("Cert covers www variant", "Redirecting domain certificate"):
+        host = (results.get("cert_variant" if base == "Cert covers www variant" else "redirecting_cert") or {}).get("host")
         rows = [(f'{e["host"]} offered {e["offered"]}', e["reply"]) for e in T.tls_all if e["host"] == f"{host}:443"]
         return ([("kv", rows)] + _kv(("Check it yourself", _sh("openssl", "s_client", "-connect", f"{host}:443",
                                                                "-servername", host) + " </dev/null"))) if rows else []

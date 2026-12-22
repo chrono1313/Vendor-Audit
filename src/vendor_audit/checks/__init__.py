@@ -183,5 +183,6 @@ def build_rubric(rubric):
 
 
 from . import email, dns, routing, tls, http, website  # noqa: E402  (each declares its category's checks)
+from .deadlines import DEADLINES, deadline_for, deadlines_for  # noqa: E402,F401
 
 DECLARED_MODULES = (email, dns, routing, tls, http, website)

@@ -1164,6 +1164,8 @@ _CHECK_OUTCOMES = contextvars.ContextVar("vendor_audit_check_outcomes", default=
 # report being rendered (for _default_lines).
 _SHOWN = contextvars.ContextVar("vendor_audit_shown", default=None)
 _REPORT = contextvars.ContextVar("vendor_audit_report", default=None)
+# 4.1.24: the checks whose extra notes (_age_and_deadline) were printed.
+_NOTED = contextvars.ContextVar("vendor_audit_noted", default=None)
 _READING = {"critical": "fail", "high": "fail", "medium": "warn", "low": "warn", "info": "info"}
 
 
@@ -1259,6 +1261,19 @@ def _page_moves_notes(result):
             "crossed the network in the clear, where an attacker can change it"]
 
 
+def _age_and_deadline(check):
+    """4.1.24: the notes under a check's first line: what its finding suggests
+    about the software's age, and who had to fix it by when."""
+    data, noted = _REPORT.get(), _NOTED.get()
+    if data is None or noted is None or not check or check in noted or _rated(check) not in ISSUE_SEVERITIES:
+        return []
+    noted.add(check)
+    from .audit_records import clue_for, _base_label
+    from .checks import deadline_for
+    outcome = _outcome(check)
+    return [n for n in (clue_for(check, outcome, data.results), deadline_for(_base_label(check), outcome)) if n]
+
+
 def _rubric_status(label, outcome, sub_lines=None, note_lines=None, chk=""):
     """3.5.90: a status line in the rubric's own words for one check's
     outcome, or None when the rubric doesn't rate it."""
@@ -1292,6 +1307,7 @@ def _status(severity, body, sub_lines=None, note_lines=None, check=None, item=Fa
             why = [body] if severity == "info" and re.search(r"failed: |Could not fetch", body) else None
             severity, body, sub_lines, note_lines = "info", text, why, None
     word = _status_word(severity, check)
+    extra = [] if item or word not in ISSUE_SEVERITIES else _age_and_deadline(check)
     shown = _SHOWN.get()
     if shown is not None and check:
         shown.add(check)
@@ -1303,7 +1319,7 @@ def _status(severity, body, sub_lines=None, note_lines=None, check=None, item=Fa
         first = (f"- **{label}** {body}" if body else f"- **{label}**") if label else f"- {body}"
         out = [first.rstrip()]
         notes = [" ".join(note_lines)] if isinstance(note_lines, _OneNote) else (note_lines or [])
-        out += [f"    - {_md_inline(n)}" for n in notes]
+        out += [f"    - {_md_inline(n)}" for n in [*notes, *extra]]
         out += [f"    - {_md_inline(s)}" for s in (sub_lines or [])]
         return "\n".join(out)
     LEAD = "    "                                # 4 spaces before the word
@@ -1317,6 +1333,7 @@ def _status(severity, body, sub_lines=None, note_lines=None, check=None, item=Fa
     for cont in body_lines[1:]:
         out.append(f"{BODY_INDENT}{cont}")
 
+    note_lines = [*(note_lines or []), *extra]
     if note_lines:
         # Note lines get a "· " bullet prefix so they read as distinct
         # remarks, apart from body word-wrap continuations (which share
@@ -3175,8 +3192,11 @@ def _render_tls_section(data):
             f"Issued by {c['issuer_cn']}" if c.get("issuer_cn") else None,
             f"OpenSSL: {tls['error']}",
         ) if s]
-        parts.append(_status("fail", head + " — browsers block your site with a full-page warning", sub_lines=sub,
-                             check="TLS connection"))
+        if reason == "missing_intermediate":                                                  # 4.1.24
+            parts.append(_rubric_status("Cert chain completeness", "incomplete", sub_lines=sub))
+        else:
+            parts.append(_status("fail", head + " — browsers block your site with a full-page warning", sub_lines=sub,
+                                 check="TLS connection"))
     elif tls.get("error"):
         from .audit_checks import _transient, tls_failure_outcome, other_form_works, serves_plain_http, \
             https_got_through
@@ -3193,6 +3213,8 @@ def _render_tls_section(data):
             parts.append(_status("warn",
                 f"HTTPS fails on this name, but {other_form_works(r)} works — visitors who type this one get an error "
                 "instead of your site", sub_lines=[f"Error: {tls['error']}"], check="TLS connection"))
+        elif why == "old_tls_only":                                                           # 4.1.24
+            parts.append(_rubric_status("TLS connection", why, sub_lines=[f"Error: {tls['error']}"]))
         elif why == "handshake_refused":
             parts.append(_status("fail",
                 "Your server refuses HTTPS connections — it answers on port 443 but has no certificate or site set up "
@@ -3436,6 +3458,15 @@ def _render_tls_section(data):
                 f"{', '.join(missing)} has a certificate that doesn't cover it — visitors who type that name can get a "
                 "certificate warning, and apps and scripts fail", check="Cert covers www variant"))
 
+        elif cv_outcome in ("expired", "untrusted"):                                          # 4.1.24
+            parts.append(_rubric_status("Cert covers www variant", cv_outcome,
+                                        sub_lines=[f"{cert_var.get('host')}: {cert_var.get('error')}"]))
+
+        rc = r.get("redirecting_cert") or {}
+        if _outcome("Redirecting domain certificate"):
+            parts.append(_rubric_status("Redirecting domain certificate", _outcome("Redirecting domain certificate"),
+                                        sub_lines=[f"{rc.get('host')}: {rc['error']}"] if rc.get("error") else None))
+
         # Chain completeness — only emit a row when both chains were read.
         # When either couldn't be (chain_status='unsupported') stay silent
         # rather than adding a confusing "we couldn't check" line.
@@ -3447,7 +3478,9 @@ def _render_tls_section(data):
                 f"Server sends complete certificate chain (sent {sent}, verified {ver_n})", check="Cert chain completeness"))
         elif cs == "incomplete":
             parts.append(_status("warn",
-                f"Incomplete chain: your server sent {sent} certificate(s) but {ver_n} were needed — browsers usually "
+                (f"Incomplete chain: your server didn't send {tls['chain_missing']}, which issued its certificate — "
+                 "browsers usually " if tls.get("chain_missing") else
+                 f"Incomplete chain: your server sent {sent} certificate(s) but {ver_n} were needed — browsers usually ") +
                 "recover, but apps, scripts and some devices fail to connect (RFC 8446 §4.4.2)",
                 note_lines=_OneNote([
                     "Install the CA's full chain file: your certificate plus every intermediate.",
@@ -5528,6 +5561,7 @@ def render_detail_sections(data, disagreements=None):
     dtoken = _DISAGREEMENTS.set(disagreements)
     stoken = _SHOWN.set(set())
     rtoken = _REPORT.set(data)
+    ntoken = _NOTED.set(set())
     try:
         text = _render_detail_sections(data)
         if disagreements is not None:
@@ -5538,6 +5572,7 @@ def render_detail_sections(data, disagreements=None):
         return text
     finally:
         _REPORT.reset(rtoken)
+        _NOTED.reset(ntoken)
         _SHOWN.reset(stoken)
         _DISAGREEMENTS.reset(dtoken)
         _CHECK_OUTCOMES.reset(otoken)

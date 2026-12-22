@@ -81,8 +81,21 @@ class Caa:
 class CertVariant:
     error: str | None = None
     host: str | None = None
+    issuer: str | None = None
     missing: list | None = None
     names: list | None = None
+    not_after: str | None = None
+    outcome: str | None = None
+
+
+@result('redirecting_cert')
+@dataclass
+class RedirectingCert:
+    error: str | None = None
+    host: str | None = None
+    issuer: str | None = None
+    names: list | None = None
+    not_after: str | None = None
     outcome: str | None = None
 
 
@@ -659,6 +672,7 @@ class Tls:
     chain_root_sha256: str | None = None
     chain_sent: list | None = None
     chain_sent_count: int | None = None
+    chain_missing: str | None = None
     chain_status: str | None = None
     chain_verified: list | None = None
     chain_verified_count: int | None = None

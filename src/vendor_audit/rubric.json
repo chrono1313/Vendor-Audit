@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.23",
+  "rubric_version": "4.1.24",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -223,6 +223,7 @@
       "Certificate renewal",
       "Certificate name match",
       "Cert covers www variant",
+      "Redirecting domain certificate",
       "Cert chain completeness",
       "Certificate key size",
       "Certificate signature",
@@ -932,6 +933,10 @@
         "critical",
         "Your server refuses HTTPS connections — it answers on port 443 but has no certificate or site set up for this name"
       ],
+      "old_tls_only": [
+        "critical",
+        "Your site offers only TLS 1.0 or 1.1 — browsers dropped both in 2020, so visitors get an error instead of your site"
+      ],
       "no_tls": [
         "critical",
         "No HTTPS — the TLS connection to your site failed, so pages, passwords and cookies travel unprotected"
@@ -997,6 +1002,14 @@
       "missing_variant": [
         "medium",
         "The other form of your name (www or bare) has a certificate that doesn't cover it — visitors who type that form can get a certificate warning, and apps and scripts fail"
+      ],
+      "expired": [
+        "high",
+        "The other form of your name (www or bare) has an expired certificate — anyone who opens it over https:// gets a full-page warning instead of your site"
+      ],
+      "untrusted": [
+        "high",
+        "The other form of your name (www or bare) has a certificate browsers don't trust — anyone who opens it over https:// gets a full-page warning instead of your site"
       ]
     },
     "Cert chain completeness": {
@@ -1005,7 +1018,7 @@
         "Server sends the complete certificate chain"
       ],
       "incomplete": [
-        "medium",
+        "high",
         "Your server doesn't send its intermediate certificate — browsers usually recover, but apps, scripts and some devices fail to connect"
       ]
     },
@@ -2895,6 +2908,28 @@
       "missing": [
         "info",
         "Your security.txt doesn't link to a vulnerability disclosure policy (optional) — researchers can't see what they may test or what happens to a report"
+      ]
+    },
+    "Redirecting domain certificate": {
+      "valid": [
+        "pass",
+        "The domain you redirect from has a valid certificate"
+      ],
+      "expired": [
+        "high",
+        "The domain you redirect from has an expired certificate — anyone who opens it over https:// gets a full-page warning instead of your site"
+      ],
+      "untrusted": [
+        "high",
+        "The domain you redirect from has a certificate browsers don't trust — anyone who opens it over https:// gets a full-page warning instead of your site"
+      ],
+      "no_match": [
+        "high",
+        "The domain you redirect from has a certificate that doesn't cover its name — anyone who opens it over https:// gets a full-page warning instead of your site"
+      ],
+      "no_https": [
+        "medium",
+        "The domain you redirect from doesn't answer over HTTPS — anyone who opens it over https:// gets an error instead of your site"
       ]
     }
   }

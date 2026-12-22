@@ -91,6 +91,14 @@ class TlsConnection:
                                           "certificate or site set up for the name it was asked for.",
                                       fix="Set up a certificate for this name on the server or CDN that "
                                           "answers for it, then redirect HTTP to HTTPS."),
+        "old_tls_only": Critical("Your site offers only TLS 1.0 or 1.1 — browsers dropped both in 2020, so visitors "
+                                 "get an error instead of your site",
+                                 what="Your server supports HTTPS, but no version newer than TLS 1.1.",
+                                 why="TLS 1.2 dates from 2008, and RFC 8996 says 1.0 and 1.1 \"MUST NOT be used\". A "
+                                     "server that offers nothing newer runs very old software, which has usually "
+                                     "gone without security updates for years.",
+                                 fix="Replace or upgrade the server, or the load balancer or appliance in front of it, "
+                                     "with software that supports TLS 1.2 and 1.3."),
         "no_tls": Critical("No HTTPS — the TLS connection to your site failed, so pages, passwords and "
                            "cookies travel unprotected",
                            what="The server does not complete an HTTPS (TLS) connection on port 443.",
@@ -118,8 +126,8 @@ class Tls13:
     why = ("TLS 1.3 removed the older ciphers and key exchanges with known weaknesses, makes forward "
            "secrecy mandatory and connects faster, in one round trip. With TLS 1.2 those protections "
            "depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996).")
-    fix = ("Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (Windows Server 2022 or "
-           "later), Caddy and the major CDNs support it.")
+    fix = ("Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (on Windows "
+           "Server 2022, supported until October 14, 2031, or later), Caddy and the major CDNs support it.")
 
 
 @check("Legacy TLS disabled", category="TLS", topic="tls", standard="RFC 8996", rank=20)  # rank: TLS 1.0 / 1.1 still accepted
@@ -261,8 +269,9 @@ class PostQuantumKeyExchange:
     why = ("Traffic recorded today can be decrypted later, once its key exchange is broken: by a large "
            "quantum computer, or by an advance against elliptic curves. Hybrid key exchange protects it "
            "now, and stays as strong as today's key exchange if ML-KEM is ever broken. Modern browsers "
-           "offer it by default, and OpenSSL 3.5 supports it.")
-    fix = ("Upgrade to a TLS library that supports it (OpenSSL 3.5 or later, BoringSSL, recent Go and "
+           "offer it by default, and OpenSSL has since 3.5 (released "
+           "April 2025, supported until April 8, 2030). Every older OpenSSL is past its end of life.")
+    fix = ("Upgrade to a TLS library that supports it (a supported OpenSSL, BoringSSL, recent Go and "
            "Java), or enable it at the CDN. Most turn it on by default.")
 
 
@@ -297,7 +306,7 @@ class ExtendedMasterSecret:
            "attack, 2014). It mostly matters where visitors sign in with a certificate, so this is Low. RFC "
            "9325 §3.5 requires support for it.")
     fix = ("Update the server's TLS library, or the load balancer or appliance in front of it; OpenSSL has "
-           "supported it since 1.1.0. TLS 1.3 has the same protection built in, so connections that use it "
+           "supported it since 1.1.0 (released August 2016, end of life September 11, 2019). TLS 1.3 has the same protection built in, so connections that use it "
            "aren't affected.")
 
 
@@ -315,8 +324,9 @@ class Tls12Sha1Signatures:
            "with the same SHA-1 or MD5 hash can be made in practice, which weakens the proof that a visitor "
            "reached the real server. Current browsers ask for stronger hashes, so only old clients get these "
            "signatures, and this is Low.")
-    fix = ("Update the server's TLS library: OpenSSL 3 refuses SHA-1 signatures at its default security level. "
-           "On older versions, set the allowed signature algorithms to SHA-256 and stronger "
+    fix = ("Update the server's TLS library: OpenSSL 3.0 (released September 2021, end of life September 7, 2026) and "
+           "later refuse SHA-1 signatures by default. On OpenSSL 1.1.1 (end of life September 11, 2023) and older, set "
+           "the allowed signature algorithms to SHA-256 and stronger "
            "(ssl_conf_command SignatureAlgorithms in nginx, SSLOpenSSLConfCmd SignatureAlgorithms in Apache). "
            "Behind a CDN, this is the CDN's setting.")
 
@@ -389,6 +399,25 @@ class CertCoversWwwVariant:
         "missing_variant": Medium("The other form of your name (www or bare) has a certificate that doesn't "
                                   "cover it — visitors who type that form can get a certificate warning, and "
                                   "apps and scripts fail"),
+        "expired": High("The other form of your name (www or bare) has an expired certificate — anyone who opens "
+                        "it over https:// gets a full-page warning instead of your site",
+                        what="Both the bare domain and its www form need a working certificate, even when one only "
+                             "redirects to the other. The one on the form you don't use has expired.",
+                        why="The encrypted connection is set up before your server can redirect, so the certificate "
+                            "comes first. An expired one usually means that form was left out when renewal was "
+                            "automated, and nobody has opened it since.",
+                        fix="Renew it, and add that form to the certificate or to the automatic renewal your main "
+                            "site uses."),
+        "untrusted": High("The other form of your name (www or bare) has a certificate browsers don't trust — anyone "
+                          "who opens it over https:// gets a full-page warning instead of your site",
+                          what="Both the bare domain and its www form need a working certificate, even when one only "
+                               "redirects to the other. The one on the form you don't use is self-signed, comes from "
+                               "a private authority, or fails verification for another reason.",
+                          why="The encrypted connection is set up before your server can redirect, so the certificate "
+                              "comes first. A self-signed one is often what the server, load balancer or control "
+                              "panel came with.",
+                          fix="Install a certificate from a public certificate authority that covers both forms, and "
+                              "renew it automatically."),
     }
     what = ("Both the bare domain and its www form need a certificate that lists them, even when one only "
             "redirects to the other. This connects to the form you don't use and reads its certificate.")
@@ -398,12 +427,34 @@ class CertCoversWwwVariant:
     fix = "Reissue the certificate that form uses with both names on it."
 
 
+@check("Redirecting domain certificate", category="TLS", topic="tls", standard="RFC 9110 §4.3", rank=46)
+class RedirectingDomainCertificate:
+    outcomes = {
+        "valid": Pass("The domain you redirect from has a valid certificate"),
+        "expired": High("The domain you redirect from has an expired certificate — anyone who opens it over https:// "
+                        "gets a full-page warning instead of your site"),
+        "untrusted": High("The domain you redirect from has a certificate browsers don't trust — anyone who opens it "
+                          "over https:// gets a full-page warning instead of your site"),
+        "no_match": High("The domain you redirect from has a certificate that doesn't cover its name — anyone who "
+                         "opens it over https:// gets a full-page warning instead of your site"),
+        "no_https": Medium("The domain you redirect from doesn't answer over HTTPS — anyone who opens it over "
+                           "https:// gets an error instead of your site"),
+    }
+    what = ("The domain audited redirects to another one, and most of this report is about the one it lands on. This "
+            "connects to the first and reads its certificate.")
+    why = ("The encrypted connection is set up before your server can redirect, so the certificate comes first. A "
+           "redirect that works over http:// hides the problem from whoever set it up. A domain left behind after a "
+           "rename or a merger is easy to forget, while old links, bookmarks and email signatures still use it.")
+    fix = ("Get a certificate for the redirecting domain and renew it automatically, wherever the redirect runs: your "
+           "web server, CDN or registrar's forwarding service. Some forwarding services don't offer HTTPS.")
+
+
 @check("Cert chain completeness", category="TLS", topic="tls", standard="RFC 8446 §4.4.2", rank=45)
 class CertChainCompleteness:
     outcomes = {
         "complete": Pass("Server sends the complete certificate chain"),
-        "incomplete": Medium("Your server doesn't send its intermediate certificate — browsers usually "
-                             "recover, but apps, scripts and some devices fail to connect"),
+        "incomplete": High("Your server doesn't send its intermediate certificate — browsers usually "
+                           "recover, but apps, scripts and some devices fail to connect"),
     }
     what = ("The server should send its certificate together with the intermediate certificates that link "
             "it to a trusted root.")
