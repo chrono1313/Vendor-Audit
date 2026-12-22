@@ -203,7 +203,7 @@ def normalize_domain(raw: str) -> str:
     """Convert a URL or messy input into a bare ASCII (Punycode) domain name.
 
     Examples:
-      https://www.co.coos.or.us/foo/bar  →  co.coos.or.us
+      https://www.co.sample.or.us/foo/bar  →  co.sample.or.us
       https://例え.jp                    →  xn--r8jz45g.jp
       WWW.EXAMPLE.com.                   →  example.com
       sam.spade@example.com              →  example.com    (4.1.14)

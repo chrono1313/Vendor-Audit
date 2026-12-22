@@ -72,6 +72,7 @@ class Caa:
     iodef: list | None = None
     issue: list | None = None
     issue_wild: list | None = None
+    outside: dict | None = None
     present: bool | None = None
     records: list | None = None
 
@@ -210,6 +211,7 @@ class Dmarc:
     inherited_from: str | None = None
     not_first: str | None = None
     np: str | None = None
+    outside: dict | None = None
     pct: int | None = None
     policy: str | None = None
     policy_error: str | None = None
@@ -404,6 +406,7 @@ class NsHealth:
     ns_list: list | None = None
     ns_sets: dict | None = None
     open_resolver_ns: list | None = None
+    outside: bool | None = None
     parent: dict | None = None
     probed: int | None = None
     serials: dict | None = None
@@ -421,6 +424,7 @@ class NsSoa:
     nameservers: list | None = None
     ns_count: int | None = None
     ns_error: Any = None
+    outside: bool | None = None
     soa: dict | None = None
     soa_error: Any = None
     zone: str | None = None

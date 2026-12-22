@@ -525,6 +525,20 @@ FIXTURES = {
     ("Dangling CNAME", "dangling"): _merge("dangling_cname", names={
         "www.sample-vendor.example": {"chain": ["sample-vendor.azurewebsites.net"], "end": "nxdomain"}},
         dangling=["www.sample-vendor.example"]),
+    # 4.1.29: US locality names.
+    ("US locality domain", "in_use"): _merge("redirect", original="co.sample.or.us", final="co.sample.or.us"),
+    ("US locality domain", "redirects"): _merge("redirect", original="co.sample.or.us", redirected=True,
+                                                final="sample-vendor.example"),
+    ("DNSSEC", "outside"): _all(_set(("dnssec", "domain", "outside"), True),
+                                  _set(("dnssec", "domain", "zone"), "sample.or.us")),
+    ("Nameserver count", "outside"): _merge("ns_soa", outside=True, name="co.sample.or.us", zone="sample.or.us"),
+    ("DMARC policy", "outside"): _merge(
+        "dmarc", present=False, policy=None, record=None, rua=[], record_count=0,
+        walked=["co.sample.or.us", "sample.or.us"],
+        outside={"name": "sample.or.us", "record": "v=DMARC1; p=reject", "covers": True}),
+    ("CAA records", "outside"): _merge(
+        "caa", present=False, issue=[], issue_wild=[], iodef=[], records=[],
+        outside={"name": "sample.or.us", "records": ['0 issue "letsencrypt.org"'], "covers": True}),
     ("Wildcard DNS", "wildcard"): _merge("wildcard_dns", wildcard=True, addresses=["198.51.100.20"]),
     ("Private addresses in DNS", "private"): _merge("private_addrs", private=[["www.sample-vendor.example",
                                                                                "10.0.0.5"]]),

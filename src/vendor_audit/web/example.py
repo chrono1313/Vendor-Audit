@@ -59,6 +59,7 @@ NOT_RATED = {
     "CSP delivery": "only rated when a Content-Security-Policy is published; this vendor has none",
     "CSP Trusted Types": "only rated when a Content-Security-Policy is published; this vendor has none",  # 3.5.93
     "DNSSEC zone listing": "only rated when the domain is DNSSEC signed",
+    "US locality domain": "only rated for a name under a US state's part of .us",        # 4.1.29
     # 4.1.13
     "CSP nonce reuse": "only rated when the Content-Security-Policy uses a nonce; this vendor has no policy",
     "MTA-STS certificate names": "only rated when MTA-STS is published",

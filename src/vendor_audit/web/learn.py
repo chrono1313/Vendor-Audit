@@ -115,7 +115,7 @@ PAGES = {
         "related": ["nameservers", "starttls-dane", "caa"],
     },
     "nameservers": {
-        "group": "DNS", "name": "Nameservers",
+        "group": "DNS", "name": "Nameservers", "topics": ["nameservers", "us_locality"],
         "title": "Nameservers: redundancy, lame delegation, open resolvers and SOA",
         "h1": "Nameservers",
         "description": ("Why a domain needs more than one authoritative nameserver, lame delegations, open "

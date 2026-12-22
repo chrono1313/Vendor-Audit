@@ -64,7 +64,7 @@ TOPIC_TITLES = {
     "error_page": "Default error pages",
     "cors": "CORS", "rpki": "RPKI", "routing": "Routing", "ipv6": "IPv6",
     "page_analysis": "Page analysis",
-    "dangling_dns": "Dangling DNS records", "infra_routing": "Nameserver and mail server addresses",
+    "dangling_dns": "Dangling DNS records", "us_locality": "US locality domains", "infra_routing": "Nameserver and mail server addresses",
 }
 
 
@@ -236,7 +236,8 @@ def _ev_dmarc(G):
             if d.get("policy") != "reject" and sends_and_receives_no_mail(G("spf"), G("dkim"), G("mx")) else [])
     if not d.get("present"):
         return note + _kv(("DMARC record", None if d.get("error") else d.get("wrong_version") or "none published"),
-                          ("Lookup error", d.get("error")))
+                          ("Lookup error", d.get("error")),
+                          *_outside_row(d)) + _code("Record found there", (d.get("outside") or {}).get("record"))
     return note + (_kv(("Policy", f'p={d.get("policy")}' if d.get("policy") else None),
                 ("Subdomain policy", f'sp={d["sp"]}' if d.get("sp") else "not set (subdomains follow p=)"),
                 ("Policy for subdomains that don't exist",
@@ -410,6 +411,12 @@ def _ev_bimi(G):
             + _code("BIMI record published", b.get("record")))
 
 
+def _outside_row(result):
+    """4.1.29: the name above a US locality domain that has the records."""
+    name = (result.get("outside") or {}).get("name")
+    return [("In use from a name above yours", name)] if name else []
+
+
 def _zone_row(name, zone):
     """3.5.74: ("Zone checked", ...) when the audited name is inside a zone."""
     if zone and name and zone != name:
@@ -431,7 +438,8 @@ def _ev_dnssec(G):
 def _ev_caa(G):
     c = G("caa")
     if not c.get("present"):
-        return _kv(("CAA records", None if c.get("error") else "none published"), ("Lookup error", c.get("error")))
+        return (_kv(("CAA records", None if c.get("error") else "none published"), ("Lookup error", c.get("error")),
+                    *_outside_row(c)) + _list("Records found there", (c.get("outside") or {}).get("records")))
     return (_kv(("Inherited from", c.get("inherited_from")),
                 ("Violation reports go to", ", ".join(c.get("iodef") or [])))
             + _list("CAA records published", c.get("records")))
@@ -1066,6 +1074,14 @@ def _ev_caa_issuer(G):
                ("CAA records allow" + (" (issuewild, for a wildcard certificate)" if wild else ""),
                 ", ".join(sorted(allowed)) or "no CA"),
                ("Records found at", c.get("inherited_from")))
+
+
+def _ev_us_locality(G):
+    from .audit_checks import _org_domain, locality_name
+    r = G("redirect")
+    name = locality_name({"redirect": r, "spf": G("spf")})
+    return _kv(("Name audited", name), ("Main domain", _org_domain(name) if name else None),
+               ("Redirects to", r.get("final") if r.get("redirected") else None))
 
 
 def _ev_wildcard(G):
@@ -1745,6 +1761,7 @@ _EVIDENCE = {
     "Forms submit over HTTPS": _ev_forms, "Script source domains": _ev_script_domains,
     "Page zoom allowed": _ev_zoom, "Page title": _ev_title,
     "Cache-Control on cookie responses": _ev_cache_cookies, "Wildcard DNS": _ev_wildcard,
+    "US locality domain": _ev_us_locality,
     "CAA allows current CA": _ev_caa_issuer,
     "DMARC alignment": _ev_dmarc_alignment, "Mail server certificates": _ev_mail_certs,
     "Mail server password login": _ev_mail_login,            # 3.5.86

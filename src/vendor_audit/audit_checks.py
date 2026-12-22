@@ -931,9 +931,13 @@ def _org_domain(domain):
       www.example.com -> example.com
       example.co.uk   -> example.co.uk
       example.gov     -> example.gov  (no subdomain — already the org domain)
+      vpn.co.sample.or.us -> co.sample.or.us  (4.1.29: a US locality name)
 
     Returns None if tldextract cannot parse the domain.
     """
+    local = _locality_domain(domain)
+    if local:
+        return local
     try:
         r = _tld_extractor(domain)
         result = (getattr(r, "top_domain_under_public_suffix", None)
@@ -941,6 +945,87 @@ def _org_domain(domain):
         return result or None
     except Exception:
         return None
+
+
+# ── US locality names (4.1.29, RFC 1480) ────────────────────────────────────
+# Under .us, <state>.us and <locality>.<state>.us are run by managers, and
+# the names below them belong to others: co.<locality>.<state>.us is the
+# county's and ci.<locality>.<state>.us the city's. The Public Suffix List
+# has the states but not the localities, so it took the locality for the
+# owner's domain. The state must be a label of its own from this fixed list:
+# anyone can register sampleor.us, and co.sampleor.us is only a name in it.
+_US_STATES = frozenset((
+    "ak al ar as az ca co ct dc de fl ga gu hi ia id il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj "
+    "nm nv ny oh ok or pa pr ri sc sd tn tx ut va vi vt wa wi wv wy").split())
+_LOCALITY_GOVERNMENT = frozenset(("ci", "city", "co", "county", "parish", "township"))
+_LOCALITY_CATEGORIES = frozenset(("cog", "district", "dst", "gen", "mus", "tec"))
+
+
+def _us_state_labels(domain):
+    """The labels of a name under a US state's <state>.us, else None."""
+    labels = (domain or "").lower().rstrip(".").split(".")
+    return labels if len(labels) >= 3 and labels[-1] == "us" and labels[-2] in _US_STATES else None
+
+
+def _locality_domain(domain):
+    """co.<locality>.<state>.us and the like, or <name>.<category>.<state>.us,
+    for a name at or under one; else None. state.<state>.us is the state's
+    own, not a locality."""
+    labels = _us_state_labels(domain)
+    if not labels or len(labels) < 4 or labels[-3] == "state":
+        return None
+    if labels[-4] in _LOCALITY_GOVERNMENT or labels[-3] in _LOCALITY_CATEGORIES:
+        return ".".join(labels[-4:])
+    return None
+
+
+def locality_top(domain):
+    """For a name under <state>.us, the highest name its owner controls;
+    None for any other name. Nothing found above it is rated as the owner's.
+
+    <name>.<locality>.<state>.us can be a business's own domain or just a
+    name in the locality's. It counts as its own when it is a zone whose
+    nameservers aren't the locality's."""
+    labels = _us_state_labels(domain)
+    if not labels:
+        return None
+    main = _org_domain(domain)
+    if len(labels) >= 4 and labels[-3] != "state" and main == ".".join(labels[-3:]):
+        name = ".".join(labels[-4:])
+        if zone_apex(name) == name:
+            above, own = resolve(main, "NS"), resolve(name, "NS")
+            if not resolve_error(above) and not resolve_error(own) and \
+                    {x.lower() for x in above} != {x.lower() for x in own}:
+                return name
+    return main
+
+
+def locality_name(results):
+    """The audited name when it is a US locality name, else None."""
+    name = ((results.get("redirect") or {}).get("original") or (results.get("spf") or {}).get("domain") or "")
+    return name.lower().rstrip(".") if _us_state_labels(name) else None
+
+
+def us_locality_outcome(results):
+    """"in_use", "redirects" when the website has moved to a name outside
+    <state>.us, None for any other domain."""
+    if not locality_name(results):
+        return None
+    r = results.get("redirect") or {}
+    moved = r.get("redirected") and r.get("final") and not _us_state_labels(r["final"])
+    return "redirects" if moved else "in_use"
+
+
+def _is_above(name, top):
+    """True when `name` is above `top`: a parent, or a parent's parent."""
+    return bool(top) and top.endswith(f".{name}")
+
+
+def zone_to_check(domain):
+    """(zone `domain` is in, True when a locality name's zone belongs to
+    whoever manages the names above it, so it isn't rated)."""
+    zone = zone_apex(domain) or domain
+    return zone, _is_above(zone.rstrip(".").lower(), locality_top(domain))
 
 
 # ── SPF ───────────────────────────────────────────────────────────────────────
@@ -1558,10 +1643,21 @@ def check_dmarc(domain):
             return {**first, "pct": None, "sp": None, "inherited_from": None}
 
     walked = [domain]
+    outside = None
     if result is None:
+        top = locality_top(domain)
         for parent in dmarc_walk_targets(domain):
             walked.append(parent)
             found = _lookup(parent)
+            if _is_above(parent, top):
+                # 4.1.29: email systems use this record, but the owner of a
+                # locality name can't set it, so it isn't rated as theirs.
+                if found is not None and found.get("present"):
+                    outside = {"name": parent, "record": found.get("record"),
+                               "covers": dmarc_covers_all_mail({**found, "inherited_from": parent})}
+                if found is not None and (outside or found.get("error")):
+                    break
+                continue
             if found is not None and found.get("present"):
                 result = {**found, "inherited_from": parent}
                 break
@@ -1571,7 +1667,8 @@ def check_dmarc(domain):
     if result is None:
         return {"present": False, "policy": None, "pct": None, "sp": None,
                 "rua": [], "ruf": [], "record_count": 0,
-                "record": None, "inherited_from": None, "walked": walked}
+                "record": None, "inherited_from": None, "walked": walked,
+                **({"outside": outside} if outside else {})}
     result["walked"] = walked                  # 3.5.87: the names queried
 
     # 3.5.62: ruf= destinations need the same authorization (RFC 9991 §5).
@@ -1849,9 +1946,14 @@ def check_caa(domain):
     if org and org not in candidates:
         candidates.append(org)
 
-    last_err = None
+    last_err = outside = None
+    top = None
     for name in candidates:
         recs, err = _query(name)
+        if not recs and name == domain:
+            top = locality_top(domain)
+        if err and _is_above(name, top):
+            break
         if err:
             # 4.1.19: this name's own records come before a parent's (RFC
             # 8659 §3), so without them the answer isn't known.
@@ -1873,6 +1975,11 @@ def check_caa(domain):
                 issue_wild.append(val)
             elif tag == "iodef":
                 iodef.append(val)
+        if _is_above(name, top):
+            # 4.1.29: CAs use these records, but the owner of a locality
+            # name can't set them, so they aren't rated as theirs.
+            outside = {"name": name, "records": recs, "covers": bool(issue)}
+            break
         return {
             "present":         True,
             "issue":           issue,
@@ -1889,6 +1996,7 @@ def check_caa(domain):
         "records":        [],
         "inherited_from": None,
         "error":          last_err,
+        **({"outside": outside} if outside else {}),
     }
 
 
@@ -2471,7 +2579,7 @@ def check_ns_soa(domain):
     SOA serial is informational — useful for change tracking.
     """
     # 3.5.74: the zone's nameservers when `domain` is a name inside a zone.
-    zone = zone_apex(domain) or domain
+    zone, outside = zone_to_check(domain)
     ns_records  = resolve(zone, "NS")
     soa_records = resolve(zone, "SOA")
 
@@ -2508,6 +2616,7 @@ def check_ns_soa(domain):
         "soa_error":     soa_err,
         "zone":          zone,          # 3.5.74
         "name":          domain.rstrip(".").lower(),
+        **({"outside": True} if outside else {}),               # 4.1.29
     }
 
 
@@ -2561,7 +2670,10 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                       records), or {"error"} when it couldn't be read
     """
     # 3.5.74: probe the zone the name is in; its servers answer for the zone.
-    domain = zone_apex(domain) or domain
+    domain, outside = zone_to_check(domain)
+    if outside:                         # 4.1.29: someone else's servers, not rated or probed
+        return {"error": None, "outside": True, "lame_ns": [], "open_resolver_ns": [],
+                "probed": 0, "unprobed": [], "ns_list": []}
     # Get the NS list to probe. Caller can pre-supply (saves a DNS query
     # when check_ns_soa already ran in this audit) or we fetch it ourselves.
     if ns_list is None:
@@ -3789,8 +3901,8 @@ def check_infra_routing(domain):
     # 3.5.74: nameservers are the zone's; MX records belong to the name.
     with ThreadPoolExecutor(max_workers=1) as ex:        # 4.1.20: both at once
         mx_answer = ex.submit(resolve, domain, "MX")
-        out["ns"]["zone"] = zone_apex(domain) or domain
-        ns = resolve(out["ns"]["zone"], "NS")
+        out["ns"]["zone"], outside = zone_to_check(domain)
+        ns = [] if outside else resolve(out["ns"]["zone"], "NS")                # 4.1.29
         mx = mx_answer.result()
     if resolve_error(ns):
         out["ns"]["error"] = resolve_error(ns)
@@ -4009,8 +4121,10 @@ def check_dnssec(domain):
     result["tld"]["tld"] = tld
     ns = _dns_server or "8.8.8.8"
     # 3.5.74: keys, DS, CDS and NSEC3PARAM live at the zone's apex.
-    zone = zone_apex(domain) or domain
+    zone, outside = zone_to_check(domain)
     result["domain"]["zone"] = zone
+    if outside:
+        result["domain"]["outside"] = True                      # 4.1.29
 
     def _check_tld():
         resp = udp_query(tld, dns.rdatatype.DNSKEY, ns)
@@ -10506,7 +10620,7 @@ def _score_ns_health(ns_health, dnssec, _p, unreg=None):
     """The nameserver health checks for one domain's nameservers (3.5.86:
     also a redirect target's; `_p` adds the label with its prefix)."""
     ns_health = ns_health or {}
-    if not ns_health.get("error"):
+    if not ns_health.get("error") and not ns_health.get("outside"):
         if ns_health.get("probed", 0) > 0:
             _p("Authoritative delegation", ns_delegation_outcome(ns_health, unreg))
             _p("NS not open resolver",
@@ -11784,6 +11898,8 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
             _p("DMARC policy", "not_first")
         elif not present and dmarc.get("wrong_version"):
             _p("DMARC policy", "wrong_version")                  # 4.1.19
+        elif not present and (dmarc.get("outside") or {}).get("covers"):
+            _p("DMARC policy", "outside")                        # 4.1.29
         elif not present:
             _p("DMARC policy", "missing")
         elif dmarc.get("policy_error"):
@@ -12052,6 +12168,8 @@ def _collect_outcomes(results):
         _p("DNSSEC TLD signed", "signed" if tld_d.get("signed") else "unsigned")
     if dom_d.get("error") or dnssec.get("error"):
         _p("DNSSEC", "unchecked")                                # 4.1.13
+    elif dom_d.get("outside"):
+        _p("DNSSEC", "outside")                                  # 4.1.29
     else:
         _p("DNSSEC DNSKEY", "present" if dom_d.get("dnskey") else "missing")
         _p("DNSSEC AD flag", "set" if dom_d.get("ad_flag") else "unset")
@@ -12458,6 +12576,8 @@ def _collect_outcomes(results):
             _p("CAA records", "no_issue")
         elif caa.get("present"):
             _p("CAA records", "with_iodef" if caa.get("iodef") else "present")
+        elif (caa.get("outside") or {}).get("covers"):
+            _p("CAA records", "outside")                         # 4.1.29
         else:
             _p("CAA records", "missing")
     outcome = caa_binding_outcome(caa)        # 3.5.67
@@ -12479,6 +12599,8 @@ def _collect_outcomes(results):
     # 3.5.74: none found is not rated; "single" means exactly one.
     if ns_soa.get("ns_error") or ns_soa.get("error"):
         _p("Nameserver count", "unchecked")                      # 4.1.13
+    elif ns_soa.get("outside"):
+        _p("Nameserver count", "outside")                        # 4.1.29
     elif ns_count:
         min_ns = _THRESH.get("min_nameservers", 2)
         _p("Nameserver count", "two_or_more" if ns_count >= min_ns else "single")
@@ -12494,7 +12616,7 @@ def _collect_outcomes(results):
 
     # ── 3.4: SOA timers, dangling CNAMEs, nameserver and mail addresses ─────
     soa = ns_soa.get("soa")
-    if soa:
+    if soa and not ns_soa.get("outside"):
         _p("SOA timers", "outside_guidance" if _soa_issues(soa) else "within_guidance")
 
     dangling = results.get("dangling_cname") or {}
@@ -12503,6 +12625,10 @@ def _collect_outcomes(results):
         # 4.1.13: a name whose lookup failed isn't known to be sound.
         _p("Dangling CNAME", "dangling" if dangling.get("dangling") else
            "unchecked" if "error" in ends else "none")
+
+    outcome = us_locality_outcome(results)                       # 4.1.29
+    if outcome:
+        _p("US locality domain", outcome)
 
     # 3.5.25: wildcard records (RFC 4592).
     wild = results.get("wildcard_dns") or {}

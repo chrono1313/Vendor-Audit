@@ -64,7 +64,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 150 checks in one to two seconds. `--deep` adds 28 more
+A default run makes 151 checks in one to two seconds. `--deep` adds 28 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -119,7 +119,7 @@ direct risk alone.
 | --- | --- |
 | Critical | Broken or unsupported today: end-of-life OS or server software, no DMARC, no SPF (unless DKIM and an enforcing DMARC policy do its work), no working HTTPS |
 | High | An important protection is missing or weak: no HSTS, TLS 1.0/1.1, SPF that doesn't work, an end-of-life library; or a clear sign of neglect: no TLS 1.3, 3DES, debugging tools in production, a report address at a domain that doesn't exist |
-| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates; or a sign of old software or settings: SHA-1 signatures, nameserver lists that don't match |
+| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates; or a sign of old software or settings: SHA-1 signatures, nameserver lists that don't match; a US locality name instead of .gov |
 | Low | A refinement: SPF `~all` without an enforcing DMARC policy, version disclosure, minor headers |
 | Info | Optional (BIMI, DANE), or could not be determined: a lookup that failed is listed as that, never as a pass or a missing record. Never counted |
 
@@ -173,7 +173,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 179 checks in six categories: 150 run on every scan, 28 more
+Vendor Audit has 180 checks in six categories: 151 run on every scan, 28 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -214,7 +214,9 @@ delegation (with nameservers under a domain that doesn't exist, and lame ones at
 DNS providers where anyone can claim the zone), parent and zone listing the same nameservers, every nameserver
 serving the same SOA serial, open resolvers, SOA timers, nameservers on IPv6
 and spread over networks, CNAMEs that point at names which no longer
-exist (subdomain takeover), and wildcard records.
+exist (subdomain takeover), wildcard records, and US locality names
+(`<locality>.<state>.us`), which CISA recommends that governments replace with .gov. Records found above
+a locality name's owner are shown but not rated, because the owner can't set them.
 
 **Routing** — IPv6 reachability, IPv4 / IPv6 RPKI ROA coverage, IPv4 / IPv6
 IRR/RIS presence (via RIPEstat), ROAs no looser than the prefix announced

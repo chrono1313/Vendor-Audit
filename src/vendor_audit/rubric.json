@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.28",
+  "rubric_version": "4.1.29",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -193,6 +193,7 @@
       "Nameserver networks",
       "Dangling CNAME",
       "Unregistered domains in records",
+      "US locality domain",
       "Wildcard DNS",
       "Private addresses in DNS"
     ],
@@ -430,6 +431,10 @@
       "wrong_version": [
         "critical",
         "Your DMARC record's version isn't written DMARC1 in capitals — email systems ignore the whole record, so you have no DMARC"
+      ],
+      "outside": [
+        "info",
+        "Your DMARC policy comes from a name above your domain that you don't control — publish your own record so it can't change without you"
       ],
       "unchecked": [
         "info",
@@ -701,6 +706,10 @@
         "medium",
         "DNSSEC keys are published but the chain of trust doesn't validate (usually no DS record at your registrar) — resolvers treat your domain as unsigned"
       ],
+      "outside": [
+        "info",
+        "Your domain's DNS is run by the manager of a name above it, not by you, so DNSSEC isn't rated"
+      ],
       "unchecked": [
         "info",
         "DNSSEC couldn't be checked — the DNS lookup failed or timed out"
@@ -729,6 +738,10 @@
         "medium",
         "No CAA records — any public CA can issue certificates for your domain"
       ],
+      "outside": [
+        "info",
+        "Your CAA records come from a name above your domain that you don't control — publish your own so they can't change without you"
+      ],
       "unchecked": [
         "info",
         "Your CAA records couldn't be checked — the DNS lookup failed or timed out"
@@ -742,6 +755,10 @@
       "single": [
         "high",
         "Only one authoritative nameserver — if it fails, your website, email and everything else on your domain stop working"
+      ],
+      "outside": [
+        "info",
+        "Your domain's DNS is run by the manager of a name above it, not by you, so its nameservers aren't rated"
       ],
       "unchecked": [
         "info",
@@ -2930,6 +2947,16 @@
       "no_https": [
         "medium",
         "The domain you redirect from doesn't answer over HTTPS — anyone who opens it over https:// gets an error instead of your site"
+      ]
+    },
+    "US locality domain": {
+      "in_use": [
+        "medium",
+        "Your domain is a US locality name, which depends on whoever manages the names above it — CISA recommends that US governments move to .gov"
+      ],
+      "redirects": [
+        "info",
+        "Your US locality name redirects to a domain outside the locality system — turn it off once nothing uses it, but keep the name so nobody else can get it"
       ]
     }
   }

@@ -2,6 +2,12 @@
 from . import Critical, High, Info, LookupFailed, Low, Medium, Pass, check
 
 
+# 4.1.29: a US locality name that isn't a zone of its own.
+_OUTSIDE_ZONE_WHAT = ("In the US locality domains (<locality>.<state>.us), each level can have its own manager (RFC "
+                      "1480 §3.3). Your domain has no DNS zone of its own, so its records are in the zone of "
+                      "a name above it.")
+
+
 @check("DNSSEC", category="DNS", topic="dnssec", standard="RFC 4033", rank=44)
 class Dnssec:
     outcomes = {
@@ -11,6 +17,13 @@ class Dnssec:
         "chain_incomplete": Medium("DNSSEC keys are published but the chain of trust doesn't validate "
                                    "(usually no DS record at your registrar) — resolvers treat your "
                                    "domain as unsigned"),
+        "outside": Info("Your domain's DNS is run by the manager of a name above it, not by you, so DNSSEC "
+                        "isn't rated",
+                        what=_OUTSIDE_ZONE_WHAT,
+                        why="DNSSEC is turned on for a whole zone, so only the manager of that zone can "
+                            "sign it. Unless they do, forged DNS answers for your domain can't be detected.",
+                        fix="Ask the manager of that zone whether they sign it with DNSSEC. To control it "
+                            "yourself, ask them to delegate your domain to nameservers you choose."),
         "unchecked": LookupFailed("DNSSEC",
                                   "your domain's DNSSEC keys and a validated answer"),
     }
@@ -201,6 +214,16 @@ class CaaRecords:
                                "\"letsencrypt.org\", or 0 issue \";\" on a domain that needs no "
                                "certificates. Keep the issuewild and iodef records you have."),
         "missing": Medium("No CAA records — any public CA can issue certificates for your domain"),
+        "outside": Info("Your CAA records come from a name above your domain that you don't control — publish "
+                        "your own so they can't change without you",
+                        what="Your domain has no CAA records, so CAs use the ones they find at a name above "
+                             "it (RFC 8659 §3). In the US locality domains (<locality>.<state>.us), someone "
+                             "else manages that name.",
+                        why="Those records decide which CAs can issue certificates for your domain today, "
+                            "but their manager can change or remove them without telling you: your next "
+                            "renewal could be refused, or any CA could issue for your domain.",
+                        fix="Publish CAA records on your own domain, with an issue record for each CA you "
+                            "use, for example 0 issue \"letsencrypt.org\". CAs then use yours instead."),
         "unchecked": LookupFailed("Your CAA records",
                                   "your domain's CAA records"),
     }
@@ -266,6 +289,13 @@ class NameserverCount:
         "two_or_more": Pass("Two or more authoritative nameservers"),
         "single": High("Only one authoritative nameserver — if it fails, your website, email and "
                        "everything else on your domain stop working"),
+        "outside": Info("Your domain's DNS is run by the manager of a name above it, not by you, so its "
+                        "nameservers aren't rated",
+                        what=_OUTSIDE_ZONE_WHAT,
+                        why="You can't change those nameservers, but your website and email depend on them.",
+                        fix="Nothing to change in your own records. To control your nameservers yourself, "
+                            "ask the manager of that zone to delegate your domain to nameservers you "
+                            "choose."),
         "unchecked": LookupFailed("Your nameservers",
                                   "your domain's NS records"),
     }
@@ -520,6 +550,37 @@ class UnregisteredDomainsInRecords:
            "receives your reports, which list the servers that send email in your name.")
     fix = ("Remove the name from the record, or correct a mistyped one. If it belongs to a service you "
            "still use, ask the service for its current name.")
+
+
+@check("US locality domain", category="DNS", topic="us_locality",
+       standard="CISA .gov program; DOTGOV Act of 2020 (Pub. L. 116-260); RFC 1480", rank=45)
+class UsLocalityDomain:
+    outcomes = {
+        "in_use": Medium("Your domain is a US locality name, which depends on whoever manages the names above it — "
+                         "CISA recommends that US governments move to .gov"),
+        "redirects": Info("Your US locality name redirects to a domain outside the locality system — turn it off "
+                          "once nothing uses it, but keep the name so nobody else can get it",
+                          what="Your domain is a US locality name (RFC 1480), and its website now sends "
+                               "visitors to a domain outside that system.",
+                          why="Old links and email may still use this name, and whoever manages the names above it "
+                              "can change where it goes.",
+                          fix="Check that no website, email or other service still uses the old name, then "
+                              "turn it off: publish v=spf1 -all, a DMARC record with p=reject and a null MX "
+                              "(MX 0 .). Keep the name itself, so nobody else can get it."),
+    }
+    what = ("Whether your domain is under a US state's part of .us, such as <locality>.<state>.us. RFC 1480 (1993) "
+            "describes these names, and the US government's contract for .us calls them a \"historical aspect\" "
+            "of it. Local governments, schools and businesses still use them.")
+    why = ("You don't fully control the name: each level above it can have its own manager, who can change where "
+           "your name points or stop running it. It's also easy to imitate, because anyone in the US can register "
+           "a name such as sampleor.us and use co.sampleor.us to pass for co.sample.or.us. Only verified US "
+           "government organizations can register a .gov name, so an attacker can't simply buy a look-alike there. New "
+           ".gov domains are also on browsers' HSTS preload list from the start, so browsers always use HTTPS, "
+           "and CISA says a .gov domain is required for its state, local and tribal cybersecurity grants.")
+    fix = ("If you're a US government organization, including a county, city, special district or independent "
+           "school district, request a .gov domain at get.gov; it's free. Move your website and email to it and "
+           "redirect the old name. Once nothing uses the old name, turn off its website and email, but keep the "
+           "name so nobody else can get it. If you aren't a government, move to a domain you register yourself.")
 
 
 @check("Wildcard DNS", category="DNS", topic="dangling_dns", standard="RFC 4592", rank=91)

@@ -271,6 +271,17 @@ class DmarcPolicy:
                                       "those that follow the standard treat your domain as having no DMARC "
                                       "record.",
                                   fix="Write the start of the record as v=DMARC1, with DMARC in capitals."),
+        "outside": Info("Your DMARC policy comes from a name above your domain that you don't control — "
+                        "publish your own record so it can't change without you",
+                        what="Your domain has no DMARC record, so email systems use the one they find at a "
+                             "name above it (RFC 9989 §4.10). In the US locality domains "
+                             "(<locality>.<state>.us), someone else manages that name.",
+                        why="That policy protects your domain today, but its manager can weaken or remove "
+                            "it without telling you, and then email that pretends to be from you is likely "
+                            "to be delivered. Any reports on who sends as you go where they choose.",
+                        fix="Publish your own record at _dmarc on your domain, for example v=DMARC1; "
+                            "p=reject; rua=mailto:dmarc@yourdomain.com. Email systems then use yours "
+                            "instead."),
         "unchecked": LookupFailed("Your DMARC record",
                                   "your domain's _dmarc TXT record"),
     }
