@@ -33,13 +33,13 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.14"
+__version__ = "4.1.15"
 
 import sys
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from .audit_checks import RUBRIC, classify_server
+from .audit_checks import RUBRIC, classify_server, web_lookup_failed
 
 # ── ANSI colors (disabled when stdout is not a TTY) ───────────────────────────
 
@@ -471,7 +471,8 @@ def results_to_csv_row(report):
     # ── TLS rollup ────────────────────────────────────────────────────────────
     tls_ver = tls.get("version", "")
     if tls.get("error"):
-        tls_status = "cert_error" if tls.get("tls_cert_error") else "no_tls"
+        tls_status = ("cert_error" if tls.get("tls_cert_error")
+                      else "error" if web_lookup_failed(results) else "no_tls")      # 4.1.15
     elif tls_ver == "TLSv1.3":
         tls_status = "tls13"
     elif tls_ver == "TLSv1.2":

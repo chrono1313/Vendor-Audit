@@ -3,7 +3,7 @@
 A walkthrough for installing the web service on the Ubuntu 26.04 VM
 described in the project handoff. Assumes you already have:
 
-- The VM up (192.168.7.200, on the DMZ VLAN)
+- The VM up, at `<address>`
 - The VM's hardening done (SSH key-only, ufw default-deny, etc.)
 - `cloudflared` installed and configured to forward to `http://localhost:8000`
 - The Vendor Audit code laid out under `src/vendor_audit/` in this repo,

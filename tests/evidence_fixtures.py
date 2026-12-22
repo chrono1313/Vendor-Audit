@@ -513,6 +513,12 @@ FIXTURES = {
         _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="Connection refused",
                apex_final=None, apex_final_https=None, apex_error="Connection refused"),
         _merge("redirect", final_url=None, error="unreachable")),
+    ("TLS connection", "unchecked"): _all(
+        _merge("tls", error="[Errno -3] Temporary failure in name resolution", version=None,
+               tls_cert_error=False, host="sample-vendor.example:443", address=None),
+        _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="the name did not resolve",
+               apex_final=None, apex_final_https=None, apex_error="the name did not resolve"),
+        _merge("redirect", final_url=None, error="unreachable")),
     ("TLS connection", "handshake_refused"): _all(
         _merge("tls", error="[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error", version=None,
                tls_cert_error=False, host="sample-vendor.example:443", address="192.0.2.80"),

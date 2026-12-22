@@ -1,5 +1,5 @@
 """The TLS checks (3.6.3). See checks/__init__.py for what a declaration holds."""
-from . import Critical, High, Info, Low, Medium, Pass, check
+from . import Critical, High, Info, LookupFailed, Low, Medium, Pass, check
 
 
 @check("TLS connection", category="TLS", topic="tls", standard="RFC 8446", rank=15)  # rank: TLS broken = users can't reach site safely
@@ -100,6 +100,7 @@ class TlsConnection:
                                "all.",
                            fix="Enable HTTPS on port 443 with a certificate from a public CA, then "
                                "redirect HTTP to HTTPS."),
+        "unchecked": LookupFailed("The HTTPS connection to your site", "your website's address"),
     }
 
 

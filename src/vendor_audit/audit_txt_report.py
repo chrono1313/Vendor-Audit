@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.14"
+__version__ = "4.1.15"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -3169,7 +3169,9 @@ def _render_tls_section(data):
         from .audit_checks import _transient, tls_failure_outcome, other_form_works, serves_plain_http, \
             https_got_through
         why = _decided("TLS connection", lambda: tls_failure_outcome(r))                     # 3.7.4
-        if why == "intermittent":
+        if why == "unchecked":
+            parts.append(_rubric_status("TLS connection", why, sub_lines=[f"Error: {tls['error']}"]))   # 4.1.15
+        elif why == "intermittent":
             # 3.5.88
             parts.append(_status("warn",
                 "HTTPS to your site failed on both tries, but another connection during this audit got through — "
@@ -5373,7 +5375,7 @@ def site_down_note(results):
     HTTPS, the home page fetch failed, and port 80 didn't answer; else None.
     Said once here, so the sections' "couldn't fetch" lines need no reading
     together."""
-    from .audit_checks import auditor_cannot_reach, https_got_through, other_form_works
+    from .audit_checks import auditor_cannot_reach, https_got_through, other_form_works, web_lookup_failed
     tls = results.get("tls") or {}
     if not tls.get("error") or tls.get("tls_cert_error") or auditor_cannot_reach(results):
         return None
@@ -5383,6 +5385,12 @@ def site_down_note(results):
         return None
     if (results.get("http_redirect") or {}).get("status") not in ("unreachable", "no_answer"):
         return None
+    if web_lookup_failed(results):
+        return "Website not checked", [         # 4.1.15
+            "the DNS lookup for your website's address failed or timed out, so the",
+            "checks that read your site couldn't run and aren't rated. Run the audit",
+            "again.",
+        ]
     return "Website not reachable", [
         "your website didn't answer on port 443 (HTTPS) or port 80 (HTTP)",
         "during this audit, so the checks that read your site couldn't run and",

@@ -526,6 +526,7 @@ _TLS_ERROR_WORDS = (
     ("reset by peer", "The connection was reset during the handshake, by the server or a network in between."),
     ("timed out", "No answer within the time limit."),
     ("Connection refused", "Nothing accepts connections on port 443."),
+    ("Temporary failure in name resolution", "The DNS lookup for this name failed or timed out."),
     ("Name or service not known", "The name doesn't resolve to an address."),
     ("No address associated", "The name doesn't resolve to an address."),
     ("Network is unreachable", "The address can't be reached from the audit server."),

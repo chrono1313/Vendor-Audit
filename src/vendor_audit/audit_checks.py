@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.14"
+__version__ = "4.1.15"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -12770,14 +12770,42 @@ def hsts_other_form_outcome(results):
     return "missing"
 
 
+# 4.1.15: the operating system's words for a name lookup that failed.
+_NAME_LOOKUP_FAILED = re.compile(r"name resolution|name or service not known|nodename nor servname|"
+                                 r"no address associated", re.I)
+
+
+def web_lookup_failed(results):
+    """4.1.15: True when the HTTPS connection was never tried, because the
+    DNS lookup for the website's address failed. A name DNS says has no
+    address isn't this: its website checks are skipped, not failed."""
+    tls = results.get("tls") or {}
+    err = str(tls.get("error") or "")
+    if not err or tls.get("tls_cert_error") or tls.get("address"):
+        return False
+    if _NAME_LOOKUP_FAILED.search(err):
+        return True
+    if "timed out" not in err.lower() and "timeout" not in err.lower():
+        return False
+    # The time limit covers the lookup too. With no address from the audit's
+    # own lookups either, the wait was for DNS, not for the site.
+    ipr = results.get("ip_routing") or {}
+    found = [ipr.get(af) or {} for af in ("v4", "v6")]
+    return (not any(f.get("address") for f in found)
+            and any("record lookup failed" in str(f.get("error") or "") for f in found))
+
+
 def tls_failure_outcome(results):
     """3.5.72: why the TLS connection failed, for a failure that isn't a
-    certificate error: "other_form_works" when the other form of the name
+    certificate error: "unchecked" (4.1.15) when the name lookup failed, so
+    nothing was tried, "other_form_works" when the other form of the name
     serves the site over HTTPS (whatever the cause), "intermittent" (3.5.88)
     when another request during the audit reached this name over HTTPS,
     "handshake_refused"
     when the server answered on 443 and refused the handshake, else
     "no_tls" (nothing listening, or no answer)."""
+    if web_lookup_failed(results):
+        return "unchecked"
     if other_form_works(results):
         return "other_form_works"
     if https_got_through(results):
