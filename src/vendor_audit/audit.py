@@ -114,7 +114,7 @@ from .audit_checks import (  # noqa: F401
     check_www_apex_unification,
 )
 
-__version__ = "4.1.15"
+__version__ = "4.1.16"
 
 log = logging.getLogger(__name__)
 
@@ -302,6 +302,10 @@ class _ResolutionError(Exception):
     """Internal marker — domain doesn't resolve to anything."""
 
 
+class _LookupFailedError(Exception):
+    """Internal marker — DNS gave no answer, so the domain may well exist (4.1.16)."""
+
+
 # 3.5.75: where run_audit notes its progress; a no-op unless the web
 # waiting page is watching (safe_run_audit's progress_path).
 _progress = _progress_mod.NULL
@@ -352,6 +356,8 @@ def safe_run_audit(
       "validation"  — input failed normalization or basic shape checks
                       (no audit was attempted)
       "resolution"  — the domain does not resolve to any IP address
+      "lookup_failed" — the DNS lookups failed or timed out, so it isn't
+                      known whether the domain resolves (4.1.16)
       "timeout"     — reserved for a future wall-clock guard (currently
                       unreachable; safe_run_audit itself does not impose a
                       timeout)
@@ -394,6 +400,8 @@ def safe_run_audit(
         # 4. Detect "domain doesn't resolve" — distinct from internal
         # errors because it's a normal user-facing outcome, not a bug.
         if outcome["results"].get("_unresolvable"):
+            if audit_checks.lookups_unanswered(outcome["results"]):
+                raise _LookupFailedError(audit_checks.lookup_failed_message(normalized))
             raise _ResolutionError(
                 f"{normalized} did not resolve to any IPv4 or IPv6 address."
             )
@@ -418,6 +426,11 @@ def safe_run_audit(
         return _err_envelope(
             original_input, started_iso, started_mono,
             kind="resolution", message=str(exc), detail=None,
+        )
+    except _LookupFailedError as exc:
+        return _err_envelope(
+            original_input, started_iso, started_mono,
+            kind="lookup_failed", message=str(exc), detail=None,
         )
     except TimeoutError as exc:
         # Currently unreachable — run_audit doesn't raise TimeoutError today.

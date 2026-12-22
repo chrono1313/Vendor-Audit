@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.15"
+__version__ = "4.1.16"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────

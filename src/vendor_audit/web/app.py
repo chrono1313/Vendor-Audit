@@ -1174,16 +1174,17 @@ async def _run_audit_and_render(request: Request, domain: str, *,
         # every request on one event loop.
         validated = await asyncio.to_thread(validate_domain_input, domain)
     except ValidationError as exc:
+        no_answer = exc.code == "lookup_failed"         # 4.1.16
         return templates.TemplateResponse(
             request=request,
             name="error.html",
             context={
-                "title": "That input couldn't be audited",
+                "title": "Audit could not be completed" if no_answer else "That input couldn't be audited",
                 "message": str(exc),
                 "code": exc.code,
                 "version": audit.__version__,
             },
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=_status_for_error_kind("lookup_failed" if no_answer else "validation"),
         )
 
     log.info(
@@ -1288,7 +1289,8 @@ async def _cached_or_audit(request: Request, domain: str, deep: bool):
         # every request on one event loop.
         validated = await asyncio.to_thread(validate_domain_input, domain)
     except ValidationError as exc:
-        return None, (status.HTTP_400_BAD_REQUEST, str(exc), exc.code)
+        kind = "lookup_failed" if exc.code == "lookup_failed" else "validation"     # 4.1.16
+        return None, (_status_for_error_kind(kind), str(exc), exc.code)
 
     # 3.5.3: a download that runs an audit is logged like a page request.
     log.info(
@@ -1675,6 +1677,8 @@ def _status_for_error_kind(kind: str) -> int:
     return {
         "validation": status.HTTP_400_BAD_REQUEST,
         "resolution": status.HTTP_400_BAD_REQUEST,
+        # 4.1.16: nothing wrong with what was typed; worth another try.
+        "lookup_failed": status.HTTP_503_SERVICE_UNAVAILABLE,
         "timeout":    status.HTTP_504_GATEWAY_TIMEOUT,
         "internal":   status.HTTP_500_INTERNAL_SERVER_ERROR,
     }.get(kind, status.HTTP_500_INTERNAL_SERVER_ERROR)

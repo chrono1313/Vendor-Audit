@@ -33,13 +33,13 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.15"
+__version__ = "4.1.16"
 
 import sys
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from .audit_checks import RUBRIC, classify_server, web_lookup_failed
+from .audit_checks import RUBRIC, classify_server, lookup_failed_message, lookups_unanswered, web_lookup_failed
 
 # ── ANSI colors (disabled when stdout is not a TTY) ───────────────────────────
 
@@ -114,7 +114,9 @@ def render(report, dns_server=None):
 
     # ── Unresolvable domain — bail out early ──────────────────────────────────
     if r.get("_unresolvable"):
-        print(f"  {c(RED, '✘')} Domain did not resolve to any IP address — check the domain name is correct")
+        why = (lookup_failed_message(original_domain) if lookups_unanswered(r)                   # 4.1.16
+               else "Domain did not resolve to any IP address — check the domain name is correct")
+        print(f"  {c(RED, '✘')} {why}")
         print(f"\n{c(BOLD+CYAN, '━'*56)}\n")
         return
 

@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.15"
+__version__ = "4.1.16"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -12789,10 +12789,30 @@ def web_lookup_failed(results):
         return False
     # The time limit covers the lookup too. With no address from the audit's
     # own lookups either, the wait was for DNS, not for the site.
+    return address_unknown(results)
+
+
+def address_unknown(results):
+    """4.1.15: True when the audit found no address for the website and at
+    least one of its two lookups failed, so there may be one."""
     ipr = results.get("ip_routing") or {}
     found = [ipr.get(af) or {} for af in ("v4", "v6")]
     return (not any(f.get("address") for f in found)
             and any("record lookup failed" in str(f.get("error") or "") for f in found))
+
+
+def lookups_unanswered(results):
+    """4.1.16: for a domain with no address and no MX records: True when a
+    failed lookup is why, False when DNS answered that it has none."""
+    return (address_unknown(results) or bool((results.get("ip_routing") or {}).get("error"))
+            or bool((results.get("mx") or {}).get("error")))
+
+
+def lookup_failed_message(domain):
+    """4.1.16: said in place of "did not resolve" when DNS gave no answer, on
+    the website and on the command line."""
+    return (f"The DNS lookup for {domain} failed or timed out, so the domain couldn't be audited. Try again in "
+            "a minute. If it fails every time, its nameservers aren't answering properly.")
 
 
 def tls_failure_outcome(results):

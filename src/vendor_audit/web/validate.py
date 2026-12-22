@@ -41,6 +41,7 @@ import socket
 from dataclasses import dataclass
 
 from .. import audit  # for normalize_domain — the canonical normalizer
+from ..audit_checks import lookup_failed_message
 from ..netguard import is_public_address
 
 # ── Configuration constants ──────────────────────────────────────────────────
@@ -101,6 +102,7 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
       not_a_domain     input parsed to something that isn't a registrable domain
                        (single label, IP literal, empty after normalization, etc.)
       cannot_resolve   the DNS lookup returned no addresses
+      lookup_failed    DNS gave no answer, so the domain may have an address (4.1.16)
       non_public       the domain resolves to an internal / reserved / loopback
                        address (this is the SSRF guard)
 
@@ -208,7 +210,8 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
             addresses=tuple(),
         )
 
-    addresses = _resolve_all(normalized)
+    failed: list[str] = []          # 4.1.16: names whose lookup got no answer
+    addresses = _resolve_all(normalized, failed)
 
     # www-fallback (1.1): some domains (notably gov sites whose registrars
     # can't ALIAS the apex to a CDN — see sutherlinoregon.gov) publish A
@@ -220,7 +223,7 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
     # check flags the missing apex record as a finding.
     if not addresses and not normalized.startswith("www."):
         www_candidate = "www." + normalized
-        www_addresses = _resolve_all(www_candidate)
+        www_addresses = _resolve_all(www_candidate, failed)
         if www_addresses:
             addresses = www_addresses
 
@@ -233,12 +236,14 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
         # the audit proceed — the scorer skips the web-side rubric for a
         # no-web-presence domain and audits email / DNS / mail-transport
         # normally.
-        if _has_mx(normalized):
+        if _has_mx(normalized, failed):
             return ValidatedDomain(
                 domain=normalized,
                 original=raw,
                 addresses=(),   # mail-only: no web address, and that's fine
             )
+        if failed:
+            raise ValidationError(lookup_failed_message(normalized), code="lookup_failed")
         raise ValidationError(
             f"{normalized} did not resolve to any address.",
             code="cannot_resolve",
@@ -268,7 +273,13 @@ def _looks_like_ip(s: str) -> bool:
         return False
 
 
-def _resolve_all(domain: str) -> list[str]:
+# 4.1.16: "try again" (no answer in time, or a server error) and
+# "non-recoverable failure". Anything else is an answer: no such name, or a
+# name with no address.
+_NO_ANSWER = (socket.EAI_AGAIN, socket.EAI_FAIL)
+
+
+def _resolve_all(domain: str, failed: list[str] | None = None) -> list[str]:
     """Return all A and AAAA addresses for the domain, as strings.
 
     Uses socket.getaddrinfo with a short timeout via socket.setdefaulttimeout
@@ -279,6 +290,7 @@ def _resolve_all(domain: str) -> list[str]:
 
     Returns an empty list on NXDOMAIN / SERVFAIL / no records. Does not
     raise — the caller distinguishes empty (cannot_resolve) from non-empty.
+    A lookup that got no answer is noted in `failed` (4.1.16).
     """
     try:
         infos = socket.getaddrinfo(
@@ -287,7 +299,9 @@ def _resolve_all(domain: str) -> list[str]:
             family=socket.AF_UNSPEC,
             type=socket.SOCK_STREAM,
         )
-    except socket.gaierror:
+    except socket.gaierror as exc:
+        if failed is not None and exc.errno in _NO_ANSWER:
+            failed.append(domain)
         return []
     seen: set[str] = set()
     out: list[str] = []
@@ -301,7 +315,7 @@ def _resolve_all(domain: str) -> list[str]:
     return out
 
 
-def _has_mx(domain: str) -> bool:
+def _has_mx(domain: str, failed: list[str] | None = None) -> bool:
     """True if the domain publishes at least one usable MX record.
 
     Used to accept mail-only domains (no A/AAAA but real MX) as auditable
@@ -313,9 +327,11 @@ def _has_mx(domain: str) -> bool:
     Uses dnspython (already a project dependency) with a short timeout.
     Returns False on any error — fail-closed, so a resolver hiccup means
     the domain is rejected as unresolvable rather than accepted on a
-    maybe. That's the safe default for the validation perimeter.
+    maybe. That's the safe default for the validation perimeter. A lookup
+    that got no answer is noted in `failed` (4.1.16).
     """
     try:
+        import dns.exception
         import dns.resolver
         resolver = dns.resolver.Resolver()
         resolver.timeout = 3.0
@@ -331,7 +347,9 @@ def _has_mx(domain: str) -> bool:
             # Any non-null MX record counts.
             return True
         return False
-    except Exception:
+    except Exception as exc:
+        if failed is not None and isinstance(exc, (dns.exception.Timeout, dns.resolver.NoNameservers)):
+            failed.append(domain)
         return False
 
 
