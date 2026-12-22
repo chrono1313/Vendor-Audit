@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.16"
+__version__ = "4.1.17"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -76,7 +76,7 @@ import dns.name
 import httpx
 import tldextract as _tldextract
 
-from . import checks as _checks, netguard, tls_hello
+from . import checks as _checks, netguard, page_tags, tls_hello
 
 # ── tldextract: bundled PSL only, no network and no cache writes ──────────────
 # suffix_list_urls=() prevents tldextract from fetching the PSL over HTTP.
@@ -300,21 +300,17 @@ _TLS_CTX.set_alpn_protocols(["h2", "http/1.1"])
 
 # ── Compiled regexes / signal lists ───────────────────────────────────────────
 
-_RE_META_GENERATOR = re.compile(
-    r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']([^"\']+)["\']'
-    r'|<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']generator["\']',
-    re.IGNORECASE,
-)
-
+# 4.1.17: every search below runs over a page the audited site wrote. See
+# page_tags.py for what one must not do.
 _BODY_SIGNALS: list[tuple[re.Pattern, str]] = [
     (re.compile(r'/wp-content/',                    re.IGNORECASE), "WordPress"),
     (re.compile(r'/wp-includes/',                   re.IGNORECASE), "WordPress"),
-    (re.compile(r'Powered by <a[^>]+>WordPress',    re.IGNORECASE), "WordPress"),
+    (re.compile(r'Powered by <a[^<>]+>WordPress',   re.IGNORECASE), "WordPress"),
     (re.compile(r'/sites/default/files/',           re.IGNORECASE), "Drupal"),
     (re.compile(r'jQuery\.extend\(Drupal',          re.IGNORECASE), "Drupal"),
     (re.compile(r'/media/jui/',                     re.IGNORECASE), "Joomla"),
     (re.compile(r'var\s+Joomla\s*=',                re.IGNORECASE), "Joomla"),
-    (re.compile(r'<[^>]+class="[^"]*shopify[^"]*"', re.IGNORECASE), "Shopify"),
+    (re.compile(r'<[^<>]+class="[^"<>]*shopify',    re.IGNORECASE), "Shopify"),
     (re.compile(r'Shopify\.theme',                  re.IGNORECASE), "Shopify"),
     (re.compile(r'window\.__NEXT_DATA__',           re.IGNORECASE), "Next.js"),
     (re.compile(r'__nuxt',                          re.IGNORECASE), "Nuxt.js"),
@@ -2524,6 +2520,16 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             with results_lock:
                 unprobed.append((ns_host, "ns_unreachable"))
             return
+        if netguard.installed():
+            # 4.1.17: these queries go straight to the address, past the
+            # guard on name lookups, so the web service checks it here: a
+            # nameserver at a private address is on the service's own
+            # network, not the domain's.
+            addrs = [x for x in addrs if _is_public_ip(x)]
+            if not addrs:
+                with results_lock:
+                    unprobed.append((ns_host, "ns_unreachable"))
+                return
         ns_ip = addrs[0]
 
         # Step 2: lame-delegation probe — NS for own zone, expect AA flag.
@@ -5175,11 +5181,6 @@ def _has_a_or_aaaa(host, *, lifetime=2.0):
     return bool(a or aaaa) and not (a_err and aaaa_err)
 
 
-_CANONICAL_LINK_RE = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
-_CANONICAL_REL_RE = re.compile(r"""\brel\s*=\s*["']?\s*canonical\s*["'\s>]""", re.IGNORECASE)
-_HREF_RE = re.compile(r"""\bhref\s*=\s*["']?([^"'\s>]+)""", re.IGNORECASE)
-
-
 def _canonical_host(url, *, timeout=2.0):
     """The host a page names in <link rel="canonical" href=...>, after
     redirects; None when it names none or can't be read. Reads at most
@@ -5192,12 +5193,11 @@ def _canonical_host(url, *, timeout=2.0):
     except Exception:                        # noqa: BLE001 — no answer, no canonical
         return None
     text = body.decode("utf-8", "replace")
-    for tag in _CANONICAL_LINK_RE.findall(text):
-        if _CANONICAL_REL_RE.search(tag + ">"):
-            m = _HREF_RE.search(tag)
-            if m:
-                host = urlparse(urllib.parse.urljoin(base, m.group(1))).hostname
-                return (host or "").lower().rstrip(".") or None
+    for link in page_tags.tags(text, "link"):
+        href = link.get("href", "").strip()
+        if href and "canonical" in link.get("rel", "").lower().split():
+            host = urlparse(urllib.parse.urljoin(base, href)).hostname
+            return (host or "").lower().rstrip(".") or None
     return None
 
 
@@ -6221,7 +6221,6 @@ def _bot_defence_kind(resp, body):
 # reCAPTCHA challenge page answered port 80 for linkedin.com (2026-12-12):
 # status 200, "Checking your browser - reCAPTCHA", no redirect.
 _RECAPTCHA_CHALLENGE_MARKERS = ("/recaptcha/challengepage/", "<title>Checking your browser - reCAPTCHA</title>")
-_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 CHALLENGE_SNIFF_BYTES = 65536
 
 
@@ -6242,10 +6241,8 @@ def challenge_provider(resp, text):
 
 def page_title(text):
     """3.5.94: a page's <title>, whitespace collapsed, at most 120 characters."""
-    m = _TITLE_RE.search(text or "")
-    if not m:
-        return None
-    return " ".join(m.group(1).split())[:120] or None
+    title = page_tags.element_text(text, "title")
+    return " ".join(title[:4096].split())[:120] or None if title else None
 
 
 # 3.5.62: headers debugging tools add. Symfony's profiler (X-Debug-Token,
@@ -6368,9 +6365,9 @@ def check_server_header(domain, _cached_response=None):
             if val is not None:
                 stack.append(label.replace("{v}", val) if "{v}" in label else label)
 
-        gen_match = _RE_META_GENERATOR.search(body)
-        if gen_match:
-            stack.append(f"Generator: {(gen_match.group(1) or gen_match.group(2)).strip()}")
+        generator = next(page_tags.meta(body, "generator"), None)
+        if generator:
+            stack.append(f"Generator: {generator.strip()}")
 
         seen = set(stack)
         for pattern, label in _BODY_SIGNALS:
@@ -7119,6 +7116,18 @@ def check_cert_covers_variant(audit_domain, original_domain, cert_san_names):
 #   - are Node-only (jsonwebtoken),
 #   - or are already covered transitively (jQuery UI Datepicker,
 #     SharePoint .axd handlers, Sencha Ext JS = Ext JS, MUI = Material UI 5+).
+# 4.1.17: what a CMS writes in <meta name="generator" content="...">, matched
+# from the start of the content. TYPO3 printed its version there through the
+# 7.x line ("TYPO3 6.2 CMS"); later releases print "TYPO3 CMS" with none.
+_GENERATOR_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("wordpress", re.compile(r"WordPress\s+(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)),
+    ("drupal",    re.compile(r"Drupal\s+(\d+)", re.IGNORECASE)),
+    ("joomla",    re.compile(r"Joomla!?\s+(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)),
+    ("typo3",     re.compile(r"TYPO3\s+(\d+\.\d+(?:\.\d+)?)\s+CMS", re.IGNORECASE)),
+    ("mediawiki", re.compile(r"MediaWiki\s+(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)),
+    ("discourse", re.compile(r"Discourse\s+(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)),
+]
+
 _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
     # ── Original 11 (unchanged from 2.8.0) ──
     # Asset URL filenames
@@ -7146,18 +7155,6 @@ _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
 
     # Framework-specific markers
     ("angular",      re.compile(r'\bng-version=["\'](\d+\.\d+(?:\.\d+)?)',                        re.IGNORECASE)),
-
-    # CMS generator meta tags
-    ("wordpress",    re.compile(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']WordPress\s+(\d+\.\d+(?:\.\d+)?)', re.IGNORECASE)),
-    ("wordpress",    re.compile(r'<meta[^>]+content=["\']WordPress\s+(\d+\.\d+(?:\.\d+)?)["\'][^>]+name=["\']generator["\']', re.IGNORECASE)),
-    ("drupal",       re.compile(r'<meta[^>]+name=["\']Generator["\'][^>]+content=["\']Drupal\s+(\d+)',                     re.IGNORECASE)),
-    ("drupal",       re.compile(r'<meta[^>]+content=["\']Drupal\s+(\d+)[^"\']*["\'][^>]+name=["\']Generator["\']',         re.IGNORECASE)),
-    ("joomla",       re.compile(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']Joomla!?\s+(\d+\.\d+(?:\.\d+)?)',     re.IGNORECASE)),
-    # TYPO3 printed its version in the generator tag through the 7.x line
-    # ("TYPO3 6.2 CMS"); later releases print "TYPO3 CMS" with no version.
-    ("typo3",        re.compile(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']TYPO3\s+(\d+\.\d+(?:\.\d+)?)\s+CMS', re.IGNORECASE)),
-    ("mediawiki",    re.compile(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']MediaWiki\s+(\d+\.\d+(?:\.\d+)?)',    re.IGNORECASE)),
-    ("discourse",    re.compile(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']Discourse\s+(\d+\.\d+(?:\.\d+)?)',    re.IGNORECASE)),
 
     # AngularJS — distinct project from modern Angular. Filename-based since
     # the ng-version attribute is modern-Angular-only.
@@ -7389,7 +7386,7 @@ _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("mapbox-gl",    re.compile(r'/mapbox-gl@(\d+\.\d+(?:\.\d+)?)/',                              re.IGNORECASE)),
     ("cesium",       re.compile(r'/cesium@(\d+\.\d+(?:\.\d+)?)/',                                 re.IGNORECASE)),
     ("arcgis",       re.compile(r'/arcgis/(\d+\.\d+(?:\.\d+)?)/init\.js',                         re.IGNORECASE)),
-    ("google-maps",  re.compile(r'maps/api/js\?[^"\']*\bv=(\d+(?:\.\d+)?)',                       re.IGNORECASE)),
+    ("google-maps",  re.compile(r'maps/api/js\?[^"\'?]*\bv=(\d+(?:\.\d+)?)',                      re.IGNORECASE)),
 
     # ── Auth / SDK ──
     ("firebase",     re.compile(r'/firebasejs/(\d+\.\d+(?:\.\d+)?)/',                             re.IGNORECASE)),
@@ -7401,7 +7398,7 @@ _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("msal",         re.compile(r'/@azure/msal-browser@(\d+\.\d+(?:\.\d+)?)/',                    re.IGNORECASE)),
     ("oidc-client",  re.compile(r'/oidc-client@(\d+\.\d+(?:\.\d+)?)/',                            re.IGNORECASE)),
     ("oidc-client-ts", re.compile(r'/oidc-client-ts@(\d+\.\d+(?:\.\d+)?)/',                       re.IGNORECASE)),
-    ("keycloak",     re.compile(r'/keycloak\.js\?[^"\']*version=(\d+\.\d+(?:\.\d+)?)',            re.IGNORECASE)),
+    ("keycloak",     re.compile(r'/keycloak\.js\?[^"\'?]*version=(\d+\.\d+(?:\.\d+)?)',            re.IGNORECASE)),
     ("jose",         re.compile(r'/jose@(\d+\.\d+(?:\.\d+)?)/',                                   re.IGNORECASE)),
     ("jsrsasign",    re.compile(r'/jsrsasign@(\d+\.\d+(?:\.\d+)?)/',                              re.IGNORECASE)),
     ("jsrsasign",    re.compile(r'/\*!?\s*jsrsasign\s+(\d+\.\d+(?:\.\d+)?)',                      re.IGNORECASE)),
@@ -7440,7 +7437,7 @@ _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
     # ── WordPress plugin ?ver= detection (not WP core, but valuable) ──
     # WooCommerce ships its own ?ver= on plugin assets; we capture it as a
     # WooCommerce version even though it's the plugin version, not core.
-    ("woocommerce",  re.compile(r'/wp-content/plugins/woocommerce/[^"\']*\?ver=(\d+\.\d+(?:\.\d+)?)', re.IGNORECASE)),
+    ("woocommerce",  re.compile(r'/wp-content/plugins/woocommerce/[^"\'?]{0,300}\?ver=(\d+\.\d+(?:\.\d+)?)', re.IGNORECASE)),
 ]
 
 
@@ -7696,12 +7693,19 @@ def check_versioned_libraries(html: str) -> dict:
     # keeping the longest version string per library, which heuristically
     # corresponds to the most specific version (3.6.4 > 3.6).
     raw_hits: dict[str, str] = {}
+
+    def _hit(library, version):
+        existing = raw_hits.get(library)
+        if existing is None or len(version) > len(existing):
+            raw_hits[library] = version
+
     for library, pattern in _LIB_PATTERNS:
         for match in pattern.finditer(html):
-            version = match.group(1)
-            existing = raw_hits.get(library)
-            if existing is None or len(version) > len(existing):
-                raw_hits[library] = version
+            _hit(library, match.group(1))
+    for content in page_tags.meta(html, "generator"):
+        for library, pattern in _GENERATOR_PATTERNS:
+            if match := pattern.match(content.lstrip()):
+                _hit(library, match.group(1))
 
     libraries = [_annotate_library_eol(lib, ver) for lib, ver in sorted(raw_hits.items())]
     any_eol = any(item.get("eol_status") == "eol" for item in libraries)
@@ -7736,7 +7740,25 @@ _RETIRE_NAMES = {
     "mustache": "mustache.js", "prototype": "prototypejs", "three.js": "threejs", "tinymce": "tinyMCE",
     "underscore": "underscore.js", "yui": "YUI",
 }
-_SCRIPT_SRC_RE = re.compile(r"""<script\b[^>]*?\bsrc\s*=\s*["']?([^"'\s>]+)""", re.I)
+# 4.1.17: enough for any real page. Each script address is matched against
+# every pattern, so a page listing a million of them mustn't decide the cost.
+_MAX_SCRIPTS = 1000
+_MAX_SCRIPT_ADDRESS = 2048
+
+
+def _script_addresses(html):
+    """The distinct addresses in the page's <script src=...> tags (or
+    data-src, for scripts loaded later), in page order."""
+    out = {}
+    for a in page_tags.tags(html, "script"):
+        src = ((a.get("src") or a.get("data-src") or "").split() or [""])[0]
+        if src:
+            out[src[:_MAX_SCRIPT_ADDRESS]] = None
+            if len(out) >= _MAX_SCRIPTS:
+                break
+    return list(out)
+
+
 _VULN_SEVERITY = {"critical": "high", "high": "high", "medium": "medium", "low": "low"}
 _SEV_ORDER = {"low": 1, "medium": 2, "high": 3}
 
@@ -7794,7 +7816,7 @@ def check_vulnerable_libraries(html, detected=None):
         name = _retire_name(lib, ver)
         if name in LIBRARY_VULNS:
             found[(name, ver)] = True
-    for src in _SCRIPT_SRC_RE.findall(html or ""):
+    for src in _script_addresses(html):
         path = src.split("?", 1)[0].split("#", 1)[0]
         base = path.rsplit("/", 1)[-1]
         for name, kind, rx in _VULN_EXTRACTORS:
@@ -7982,10 +8004,7 @@ def _exchange_build(headers, body):
 # data-name="jira" data-version="8.20.10"> and a footer "(v8.20.10#...".
 # Atlassian Cloud pages carry build numbers like 1000.0.0, which are newer
 # than every tracked release and so never judged.
-_AJS_VERSION_RE = re.compile(
-    r"""<meta\s[^>]*?(?:name=["']ajs-version-number["'][^>]*?content=["'](\d+(?:\.\d+)+)["']"""
-    r"""|content=["'](\d+(?:\.\d+)+)["'][^>]*?name=["']ajs-version-number["'])""", re.IGNORECASE)
-_JIRA_APPNAME_RE = re.compile(r"""data-name=["']jira["'][^>]*?data-version=["'](\d+(?:\.\d+)+)""", re.IGNORECASE)
+_DOTTED_VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
 _JIRA_FOOTER_RE = re.compile(r"Atlassian Jira[^<(]{0,80}\(v(\d+(?:\.\d+)+)#", re.IGNORECASE)
 _CONFLUENCE_MARKERS = re.compile(
     r"confluence-request-time|ajs-is-confluence-admin|com-atlassian-confluence|"
@@ -8010,11 +8029,13 @@ def _atlassian_version(body):
     if not conf and not jira:
         return none
     product = "confluence" if conf > jira else "jira"
-    m = _AJS_VERSION_RE.search(body)
-    version = (m.group(1) or m.group(2)) if m else None
+    version = next((c for c in page_tags.meta(body, "ajs-version-number") if _DOTTED_VERSION_RE.fullmatch(c)), None)
     if version is None and product == "jira":
-        m = _JIRA_APPNAME_RE.search(body) or _JIRA_FOOTER_RE.search(body)
-        version = m.group(1) if m else None
+        named = (t.get("data-version", "") for t in page_tags.tags(body, "meta")
+                 if t.get("data-name", "").lower() == "jira")
+        m = next(filter(None, map(_DOTTED_VERSION_RE.match, named)), None)
+        footer = None if m else _JIRA_FOOTER_RE.search(body)
+        version = m.group(0) if m else footer.group(1) if footer else None
     if version is None:
         return none
     return {"atlassian_product": product, "atlassian_version": version}

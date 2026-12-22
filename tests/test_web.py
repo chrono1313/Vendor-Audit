@@ -86,7 +86,7 @@ def test_workers_guard_connections():
     if _skip():
         return
     import inspect
-    check("initializer=_worker_init" in inspect.getsource(appmod.lifespan)
+    check("initializer=_worker_init" in inspect.getsource(appmod._new_pool)
           and "netguard.install()" in inspect.getsource(appmod._worker_init),
           "the process pool should install netguard in each worker")
     check("netguard.install()" in inspect.getsource(appmod._worker_audit),

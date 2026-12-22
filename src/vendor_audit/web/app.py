@@ -58,6 +58,7 @@ import tempfile
 import time
 import zlib
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -406,16 +407,32 @@ async def lifespan(app: FastAPI):
     # 3.5.27: the workers share one limit on RIPEstat requests in flight
     # (RIPEstat allows 8 from one IP address). "spawn" is what the pool used
     # already: max_tasks_per_child rules out "fork".
-    ctx = multiprocessing.get_context("spawn")
-    ripe_slots = ctx.BoundedSemaphore(audit_checks.RIPE_MAX_IN_FLIGHT)
-    pool = ProcessPoolExecutor(max_workers=WORKERS, max_tasks_per_child=50, mp_context=ctx,
-                               initializer=_worker_init, initargs=(ripe_slots,))
-    app.state.pool = pool
+    app.state.pool = _new_pool()
     try:
         yield
     finally:
         log.info("shutting down process pool")
-        pool.shutdown(wait=False, cancel_futures=True)
+        app.state.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _new_pool() -> ProcessPoolExecutor:
+    ctx = multiprocessing.get_context("spawn")
+    ripe_slots = ctx.BoundedSemaphore(audit_checks.RIPE_MAX_IN_FLIGHT)
+    return ProcessPoolExecutor(max_workers=WORKERS, max_tasks_per_child=50, mp_context=ctx,
+                               initializer=_worker_init, initargs=(ripe_slots,))
+
+
+def _replace_pool(old: ProcessPoolExecutor, why: str) -> ProcessPoolExecutor:
+    """4.1.17: a working pool in place of `old`; the one another request
+    already put there, when it was first. Audits running in `old` end with
+    BrokenProcessPool and are run again in the new one."""
+    current = getattr(app.state, "pool", None)
+    if current is not None and current is not old:
+        return current
+    log.error("replacing the worker pool: %s", why)
+    app.state.pool = _new_pool()
+    old.kill_workers()
+    return app.state.pool
 
 
 # ── Worker entry point (runs in a child process) ─────────────────────────────
@@ -433,9 +450,9 @@ def _worker_audit(domain: str, *, deep: bool = False, progress_id: str | None = 
 
     safe_run_audit handles the per-worker config setters (set_deep,
     set_http_timeout) and returns the {ok, error, ...} envelope. Any
-    exception escaping THIS function would kill the worker; safe_run_audit
-    catches everything internally so this should never happen, but the
-    pool will recover if it does.
+    exception escaping THIS function reaches the caller as an exception;
+    safe_run_audit catches everything internally so this should never
+    happen. A worker that dies breaks the whole pool: see _replace_pool.
     """
     netguard.install()          # already done by the pool initializer; cheap and idempotent
     try:
@@ -1635,41 +1652,72 @@ async def _run_audit_in_pool(pool: ProcessPoolExecutor, domain: str,
     to finish; the worker will eventually return its own result, but we
     don't await it.
 
-    `deep` toggles --deep-mode checks. ProcessPoolExecutor.run_in_executor
-    can't pass kwargs, so we wrap _worker_audit with functools.partial to
-    bind the deep flag before submission.
+    `deep` toggles --deep-mode checks.
     """
-    loop = asyncio.get_running_loop()
     started_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     started_mono = time.monotonic()
     submit = functools.partial(_worker_audit, domain, deep=deep, progress_id=progress_id, fresh=fresh)
-    future = loop.run_in_executor(pool, submit)
     try:
-        return await asyncio.wait_for(future, timeout=AUDIT_TIMEOUT_S)
+        # 4.1.17: a pool that lost a worker (killed for memory, say) refuses
+        # every job from then on, so until 4.1.17 no audit worked again before
+        # a restart. Now the audit moves to a new pool. Twice, because the
+        # new one can be lost to the same audit while this one waits in it.
+        for _ in range(3):
+            try:
+                job = pool.submit(submit)
+                return await asyncio.wait_for(asyncio.wrap_future(job), timeout=AUDIT_TIMEOUT_S)
+            except BrokenProcessPool:
+                pool = _replace_pool(pool, "a worker process died")
+        log.error("audit lost its worker process three times: domain=%r%s", domain, " deep=1" if deep else "")
+        return _failed_envelope(domain, started_iso, started_mono, "internal",
+                                "The audit stopped unexpectedly. Try again in a minute.")
     except asyncio.TimeoutError:
         log.warning("audit timed out after %ds: domain=%r%s",
                     AUDIT_TIMEOUT_S, domain, " deep=1" if deep else "")
         # Deliberately do NOT cancel the future — ProcessPoolExecutor
         # cancellation of an already-running task isn't supported, and
         # the worker will finish its own work via internal timeouts. We
-        # just stop waiting on it.
-        return {
-            "ok": False,
-            "domain": None,
-            "original_input": domain,
-            "timestamp": started_iso,
-            "duration_ms": int((time.monotonic() - started_mono) * 1000),
-            "results": None,
-            "audit_domain": None,
-            "error": {
-                "kind": "timeout",
-                "message": (
-                    f"The audit took longer than {AUDIT_TIMEOUT_S} seconds "
-                    "and was stopped."
-                ),
-                "detail": None,
-            },
-        }
+        # just stop waiting on it, and 4.1.17: check that it does finish.
+        _keep(asyncio.ensure_future(_stop_if_stuck(pool, job, domain)))
+        return _failed_envelope(domain, started_iso, started_mono, "timeout",
+                                f"The audit took longer than {AUDIT_TIMEOUT_S} seconds and was stopped.")
+
+
+def _failed_envelope(domain: str, started_iso: str, started_mono: float, kind: str, message: str) -> dict:
+    """safe_run_audit's envelope for an audit that returned nothing."""
+    return {
+        "ok": False,
+        "domain": None,
+        "original_input": domain,
+        "timestamp": started_iso,
+        "duration_ms": int((time.monotonic() - started_mono) * 1000),
+        "results": None,
+        "audit_domain": None,
+        "error": {"kind": kind, "message": message, "detail": None},
+    }
+
+
+# 4.1.17: how long a worker may keep working on an audit nobody waits for any
+# more. Its own deadlines end it well before this; one still busy then is
+# stuck, and holds one of WORKERS places.
+STUCK_WORKER_S = 60
+_background: set = set()
+
+
+def _keep(task):
+    """asyncio holds tasks weakly; hold this one until it is done."""
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+async def _stop_if_stuck(pool: ProcessPoolExecutor, job, domain: str) -> None:
+    waited = 0.0
+    while waited < STUCK_WORKER_S:
+        await asyncio.sleep(min(1.0, STUCK_WORKER_S))
+        waited += min(1.0, STUCK_WORKER_S)
+        if job.done():
+            return
+    _replace_pool(pool, f"a worker was still busy {STUCK_WORKER_S} s after its audit of {domain!r} timed out")
 
 
 def _status_for_error_kind(kind: str) -> int:
