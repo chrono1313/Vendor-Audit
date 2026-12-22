@@ -12,7 +12,7 @@ RAISED = [
     # Very old software
     ("TLS 1.2 SHA-1 signatures", "accepted", "medium"),
     ("Extended master secret", "missing", "medium"),
-    ("TLS 1.3", "tls_1_2", "medium"),
+    ("TLS 1.3", "tls_1_2", "high"),            # Medium until 4.1.28
     ("Secure renegotiation", "insecure", "high"),
     ("Obsolete ciphers", "3des", "high"),
     ("STARTTLS-MX", "tls_legacy", "high"),

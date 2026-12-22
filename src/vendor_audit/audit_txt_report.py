@@ -598,11 +598,11 @@ EXPLANATIONS = {
         ],
     },
     "tls": {
-        "what": "TLS (RFC 8446) is the encryption under HTTPS. It protects everything between your visitors and your website, and its certificate proves to them that they've reached your real site.",
+        "what": "TLS (RFC 9846) is the encryption under HTTPS. It protects everything between your visitors and your website, and its certificate proves to them that they've reached your real site.",
         "why":  "Old TLS versions and weak ciphers let someone on the network path (public Wi-Fi, a compromised router or internet provider) read or change what your visitors send and receive: passwords, session cookies, payment details. A certificate problem makes browsers block your site, or lets an impostor pass as you.",
-        "fix":  "Use TLS 1.3 and 1.2 only, with the cipher suites in Mozilla's intermediate configuration, and a certificate from a public CA that renews automatically.",
+        "fix":  "Turn on TLS 1.3. If you keep TLS 1.2 on for older clients, harden it: its defaults allow weak ciphers and key exchange, so use the cipher suites in Mozilla's intermediate configuration. Turn off TLS 1.0 and 1.1, and use a certificate from a public CA that renews automatically.",
         "details": [
-            "Transport Layer Security (TLS) is the encryption layer underneath HTTPS. TLS 1.3 (RFC 8446, 2018) is the current standard — it removed every cipher suite the older versions had cryptographic weaknesses in, simplified the handshake to a single round-trip, and made forward secrecy mandatory. TLS 1.2 (RFC 5246) is still widely deployed and acceptable; TLS 1.0 and 1.1 are formally deprecated by RFC 8996 and should be disabled.",
+            "Transport Layer Security (TLS) is the encryption layer underneath HTTPS. TLS 1.3 (2018, now RFC 9846) is the current standard — it removed every cipher suite the older versions had cryptographic weaknesses in, simplified the handshake to a single round-trip, and made forward secrecy mandatory. TLS 1.2 (2008) is frozen: RFC 9851 (July 2026) allows it only urgent security fixes, and post-quantum key exchange is specified only for TLS 1.3. It can stay on for older clients if it's hardened from its defaults: RFC 10015 (July 2026) forbids static RSA and finite-field Diffie-Hellman key exchange in it, and RFC 9325 §4.2 recommends only ECDHE with AES-GCM. TLS 1.0 and 1.1 are formally deprecated by RFC 8996 and should be disabled.",
             "Vendor Audit checks the TLS version negotiated, whether TLS 1.0 and 1.1 are still accepted, forward secrecy, whether RC4, 3DES or CBC cipher suites are accepted, whether post-quantum key exchange is offered, and the certificate: name match, key size, signature, lifetime, renewal headroom and chain. Each cipher question is one connection that offers only the suites being asked about. A full inventory of cipher suites and named vulnerabilities (POODLE, ROBOT and the like) is left to the Qualys SSL Labs assessment, which a deep scan can include.",
             "If you want a comprehensive TLS configuration review, run the SSL Labs assessment at https://ssllabs.com/ssltest/. It probes every cipher suite the server accepts, reports forward-secrecy support, flags named vulnerabilities, and gives a letter grade. Modern stacks (recent nginx, Apache, Cloudflare, Caddy, AWS ALB) configured with the Mozilla Intermediate or Modern profile typically score A or A+ without further tuning.",
             "Certificate lifetime is now an enforcement point in its own right. Under the CA/Browser Forum's Ballot SC081v3, the maximum lifetime stepped down from 398 days to 200 days on March 15, 2026; it drops to 100 days on March 15, 2027 and to 47 days on March 15, 2029. Short-lived certificates with automated renewal (ACME / Let's Encrypt) are the only path that scales at the 47-day endpoint; manually-renewed certificates are already strained at 200 days and won't be viable at 100.",
@@ -1646,7 +1646,7 @@ def _render_tls_section(data):
         lines.append(_status("", "TLS 1.0 and 1.1 not determined — the probe got no answer"))
     if not lines:
         return ""
-    parts = ["", _heading("TLS (RFC 8446)"), "", *_section_explanation_lines("tls"), *lines]
+    parts = ["", _heading("TLS (RFC 9846)"), "", *_section_explanation_lines("tls"), *lines]
     san = tls.get("cert_san_names") or []
     if san and not tls.get("error"):
         parts += ["", _code_list(f"Names on the certificate ({len(san)}):", san)]
@@ -1851,7 +1851,7 @@ def _render_ssl_labs_section(data):
     ssl = data.results.get("ssl_labs")
     if ssl is None:
         return ""
-    parts = ["", _heading("SSL LABS (Qualys SSL Labs API · --ssl) (RFC 8446 + CA/Browser BR)"), "",
+    parts = ["", _heading("SSL LABS (Qualys SSL Labs API · --ssl) (RFC 9846 + CA/Browser BR)"), "",
              *_check_lines(_rows(only=("SSL Labs grade",)))]
     if ssl.get("worst_grade") is None:
         parts.append(_status("", "No grade returned from SSL Labs"))

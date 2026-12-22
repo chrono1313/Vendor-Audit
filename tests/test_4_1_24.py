@@ -271,7 +271,8 @@ def test_deadlines_name_real_outcomes_and_their_source():
 
 def test_a_deadline_ends_why_it_matters():
     why = ar.explanation_for("TLS 1.3", "tls_1_2")[1]
-    assert why.endswith("US federal agencies had to support TLS 1.3 by January 1, 2024 (NIST SP 800-52 Rev. 2).")
+    assert why.endswith("In December 2026 the NSA told US national security systems to move to TLS 1.3 where possible.")
+    assert "January 1, 2024 (SP 800-52 Rev. 2)" in why and "January 2, 2030 (OMB M-26-15)" in why
     assert "January 1, 2024" not in ar.explanation_for("TLS 1.3", "negotiated")[1]
     assert "p=reject by October 16, 2018" in ar.explanation_for("DMARC policy", "none")[1]
     assert "5,000" not in ar.explanation_for("DMARC policy", "none")[1]       # p=none meets that one

@@ -118,8 +118,8 @@ direct risk alone.
 | Severity | Meaning |
 | --- | --- |
 | Critical | Broken or unsupported today: end-of-life OS or server software, no DMARC, no SPF (unless DKIM and an enforcing DMARC policy do its work), no working HTTPS |
-| High | An important protection is missing or weak: no HSTS, TLS 1.0/1.1, SPF that doesn't work, an end-of-life library; or a clear sign of neglect: 3DES, debugging tools in production, a report address at a domain that doesn't exist |
-| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates; or a sign of old software or settings: no TLS 1.3, SHA-1 signatures, nameserver lists that don't match |
+| High | An important protection is missing or weak: no HSTS, TLS 1.0/1.1, SPF that doesn't work, an end-of-life library; or a clear sign of neglect: no TLS 1.3, 3DES, debugging tools in production, a report address at a domain that doesn't exist |
+| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates; or a sign of old software or settings: SHA-1 signatures, nameserver lists that don't match |
 | Low | A refinement: SPF `~all` without an enforcing DMARC policy, version disclosure, minor headers |
 | Info | Optional (BIMI, DANE), or could not be determined: a lookup that failed is listed as that, never as a pass or a missing record. Never counted |
 

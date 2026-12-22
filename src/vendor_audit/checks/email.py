@@ -824,8 +824,8 @@ class DaneRecordMatch:
 class StarttlsMx:
     outcomes = {
         "tls_1_3": Pass("Every MX host offers STARTTLS with TLS 1.3"),
-        "tls_1_2": Low("An MX host offers STARTTLS with TLS 1.2 at best — email sent to you is encrypted, "
-                       "but not with the current TLS 1.3"),
+        "tls_1_2": Low("An MX host doesn't support TLS 1.3 — email sent to you is encrypted, but with TLS 1.2, "
+                       "which will never get post-quantum protection"),
         "tls_legacy": High("An MX host negotiates TLS 1.0 or 1.1 — retired versions with known "
                            "weaknesses (RFC 8996), so email sent to you is less well protected"),
         "no_starttls": High("An MX host doesn't offer STARTTLS — email sent to it travels unencrypted and "
@@ -838,7 +838,8 @@ class StarttlsMx:
             "version it negotiates.")
     why = ("Without STARTTLS, email sent to you crosses the internet unencrypted, so anyone on the path "
            "can read or change it. TLS 1.0 and 1.1 are retired: RFC 8996 says they \"MUST NOT be used\". "
-           "TLS 1.3 (RFC 8446) is the current version.")
+           "TLS 1.3 (RFC 9846) is the current version, and the only one that will get post-quantum protection "
+           "(RFC 9851).")
     fix = ("Turn on STARTTLS with TLS 1.2 and 1.3 on every MX host, and turn off TLS 1.0 and 1.1. If a "
            "provider runs your email, this is its setting, not yours; a host that fails this may be an old "
            "server still listed in your MX records.")

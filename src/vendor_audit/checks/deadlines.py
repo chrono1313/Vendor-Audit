@@ -20,6 +20,10 @@ class Deadline:
 _BOD_18_01 = "https://www.cisa.gov/news-events/directives/bod-18-01-enhance-email-and-web-security"
 _BOD_20_01 = "https://www.cisa.gov/binding-operational-directive-20-01"
 _SP_800_52 = "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-52r2.pdf"
+_M_26_15 = ("https://www.whitehouse.gov/wp-content/uploads/2026/06/"
+            "M-26-15-Execution-of-the-Migration-to-Post-Quantum-Cryptography.pdf")
+_EO_14412 = "https://www.govinfo.gov/content/pkg/FR-2026-06-25/pdf/2026-12909.pdf"
+_NSA_PQC = "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
 _SP_800_67 = "https://csrc.nist.gov/News/2023/nist-to-withdraw-sp-800-67-rev-2"
 _M_08_23 = "https://www.whitehouse.gov/wp-content/uploads/legacy_drupal_files/omb/memoranda/2008/m08-23.pdf"
 _M_15_13 = "https://https.cio.gov/"
@@ -72,8 +76,15 @@ DEADLINES = {
     "TLS connection": _https("no_tls", "handshake_refused") + (
         Deadline("US federal agencies had to support TLS 1.3 by January 1, 2024 (NIST SP 800-52 Rev. 2).",
                  ("old_tls_only",), _SP_800_52),),
-    "TLS 1.3": (Deadline("US federal agencies had to support TLS 1.3 by January 1, 2024 (NIST SP 800-52 Rev. 2).",
-                         ("tls_1_2", "older"), _SP_800_52),),
+    "TLS 1.3": (
+        Deadline("NIST's date for US federal agencies to support TLS 1.3 was January 1, 2024 (SP 800-52 Rev. 2), and the "
+                 "White House's final date is January 2, 2030 (OMB M-26-15).", ("tls_1_2", "older"),
+                 f"{_SP_800_52} {_M_26_15}"),
+        Deadline("In December 2026 the NSA told US national security systems to move to TLS 1.3 where possible.",
+                 ("tls_1_2", "older"), _NSA_PQC)),
+    "Post-quantum key exchange": (
+        Deadline("US federal agencies have until December 31, 2030 to move their most sensitive systems to it (Executive "
+                 "Order 14412).", ("not_offered", "not_offered_p256", "not_offered_x25519"), _EO_14412),),
     "Legacy TLS disabled": (Deadline("The payment card industry set June 30, 2018 as its deadline to stop relying on "
                                      "TLS 1.0 (PCI DSS).", ("tls1_0_accepted",), _PCI_TLS),),
     "Obsolete ciphers": (

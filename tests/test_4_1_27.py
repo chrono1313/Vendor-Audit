@@ -87,7 +87,7 @@ def test_an_issue_has_its_own_why_fix_and_standard():
     # A deadline that Why ends with isn't said twice.
     old_tls = _finding(_md(_results(("Legacy TLS disabled", "tls1_0_accepted"))), "Your site still accepts TLS 1.0")
     assert old_tls.count("June 30, 2018") == 1
-    assert "Standard: " not in _finding(md, "TLS 1.3 negotiated")
+    assert "Standard: " not in _finding(md, "Your site supports TLS 1.3")
 
 
 def test_software_age_is_under_its_finding():

@@ -2,7 +2,7 @@
 from . import Critical, High, Info, LookupFailed, Low, Medium, Pass, check
 
 
-@check("TLS connection", category="TLS", topic="tls", standard="RFC 8446", rank=15)  # rank: TLS broken = users can't reach site safely
+@check("TLS connection", category="TLS", topic="tls", standard="RFC 9846", rank=15)  # rank: TLS broken = users can't reach site safely
 class TlsConnection:
     outcomes = {
         "ok": Pass("HTTPS connection works, with a valid certificate"),
@@ -112,23 +112,44 @@ class TlsConnection:
     }
 
 
-@check("TLS 1.3", category="TLS", topic="tls", standard="RFC 8446", rank=55)
+@check("TLS 1.3", category="TLS", topic="tls", standard="RFC 9325 §3.1.1; RFC 9846; RFC 9851", rank=55)
 class Tls13:
     outcomes = {
-        "negotiated": Pass("TLS 1.3 negotiated"),
-        "tls_1_2": Medium("Your site uses TLS 1.2 at best — still secure with good ciphers, but not the "
-                          "current TLS 1.3"),
+        "negotiated": Pass("Your site supports TLS 1.3"),
+        # 4.1.28: High. Seven years on, it says more about the server's age than its visitors.
+        "tls_1_2": High("Your site doesn't support TLS 1.3, which every major browser has had since January "
+                        "2020 — a sign of older software, and TLS 1.2 will never get post-quantum protection",
+                        what="The newest TLS version your site agrees to is TLS 1.2, from 2008. TLS 1.3 "
+                             "replaced it in 2018. With strong ciphers, TLS 1.2 still holds up against "
+                             "today's known attacks.",
+                        why="A server without TLS 1.3 usually runs old software, or settings nobody has "
+                            "looked at in years. TLS 1.2 is frozen: it gets urgent security fixes and nothing "
+                            "else, and post-quantum key exchange is only for TLS 1.3 (RFC 9851). Without that, "
+                            "traffic recorded from your site today, including passwords and session cookies, "
+                            "can be decrypted once its key exchange is broken. TLS 1.2 also isn't safe as it "
+                            "comes: the default settings of common web servers still allow key exchange without "
+                            "forward secrecy and older CBC ciphers, which TLS 1.3 removed.",
+                        fix="Turn on TLS 1.3 in your web server or CDN, then post-quantum key exchange "
+                            "(X25519MLKEM768). If TLS 1.3 isn't available, upgrade the software: it needs "
+                            "OpenSSL 1.1.1 or later (use a supported version; 1.1.1 reached end of life "
+                            "September 11, 2023) or Windows Server 2022 (supported until October 14, 2031) or "
+                            "later. You can keep TLS 1.2 on for older clients, but harden it: allow only ECDHE "
+                            "key exchange with AES-GCM or ChaCha20-Poly1305. RFC 10015 (July 2026) forbids "
+                            "static RSA and DHE key exchange in it."),
         "older": High("Your site negotiates TLS 1.0 or 1.1 — retired versions with known weaknesses (RFC "
                       "8996), so visitors' traffic is poorly protected"),
     }
-    what = ("The highest TLS version your site agrees to. TLS 1.3 (RFC 8446) is current; TLS 1.2 is still "
-            "secure when it's set up well.")
+    what = ("The newest TLS version your site agrees to. TLS 1.3 (RFC 9846) is current. TLS 1.2 is frozen (RFC "
+            "9851), and is only as safe as its settings.")
     why = ("TLS 1.3 removed the older ciphers and key exchanges with known weaknesses, makes forward "
-           "secrecy mandatory and connects faster, in one round trip. With TLS 1.2 those protections "
-           "depend on how the server is configured, and TLS 1.0 and 1.1 \"MUST NOT be used\" (RFC 8996). "
-           "TLS 1.3 dates from 2018, so a server without it usually runs old software.")
+           "secrecy mandatory, connects faster, in one round trip, and is the only version that will get "
+           "post-quantum protection. With TLS 1.2 you have to turn the weak options off yourself, and TLS 1.0 "
+           "and 1.1 \"MUST NOT be used\" (RFC 8996). TLS 1.3 dates from 2018 and every major browser has "
+           "supported it since January 2020, so a server without it usually runs old software.")
     fix = ("Turn on TLS 1.3 in your web server or CDN; current nginx, Apache, IIS (on Windows "
-           "Server 2022, supported until October 14, 2031, or later), Caddy and the major CDNs support it.")
+           "Server 2022, supported until October 14, 2031, or later), Caddy and the major CDNs support it. If "
+           "you keep TLS 1.2 on for older clients, allow only ECDHE key exchange with AES-GCM or "
+           "ChaCha20-Poly1305.")
 
 
 @check("Legacy TLS disabled", category="TLS", topic="tls", standard="RFC 8996", rank=20)  # rank: TLS 1.0 / 1.1 still accepted
@@ -145,10 +166,11 @@ class LegacyTlsDisabled:
     why = ("Both \"MUST NOT be used\" (RFC 8996), and accepting them fails PCI DSS. Current browsers no "
            "longer offer them, so the clients still connecting this way are old devices and software, and "
            "their traffic gets weak protection.")
-    fix = "Set the server's minimum TLS version to 1.2."
+    fix = ("Set the server's minimum TLS version to 1.2, and turn on TLS 1.3. TLS 1.2 needs hardening too: allow "
+           "only ECDHE key exchange with AES-GCM or ChaCha20-Poly1305.")
 
 
-@check("Forward secrecy", category="TLS", topic="tls", standard="RFC 9325 §4.1", rank=40)
+@check("Forward secrecy", category="TLS", topic="tls", standard="RFC 10015 §4; RFC 9325 §4.1", rank=40)
 class ForwardSecrecy:
     outcomes = {
         "required": Pass("Forward secrecy required for every connection"),
@@ -161,8 +183,9 @@ class ForwardSecrecy:
             "encryption.")
     why = ("With static RSA key exchange, anyone who later obtains your server's private key, from a "
            "breach or an old backup, can decrypt traffic recorded today, including passwords and session "
-           "cookies. RFC 9325 §4.1 says these cipher suites should not be used.")
-    fix = ("Allow only ECDHE (or DHE) key exchange with AES-GCM or ChaCha20-Poly1305 for TLS 1.2, and "
+           "cookies. RFC 10015 §4 (July 2026) says servers \"MUST NOT select\" these cipher suites in TLS 1.2, but "
+           "common web servers still allow them by default.")
+    fix = ("Allow only ECDHE key exchange with AES-GCM or ChaCha20-Poly1305 for TLS 1.2, and "
            "remove NULL ciphers.")
 
 
@@ -450,7 +473,7 @@ class RedirectingDomainCertificate:
            "web server, CDN or registrar's forwarding service. Some forwarding services don't offer HTTPS.")
 
 
-@check("Cert chain completeness", category="TLS", topic="tls", standard="RFC 8446 §4.4.2", rank=45)
+@check("Cert chain completeness", category="TLS", topic="tls", standard="RFC 9846 §4.5.1", rank=45)
 class CertChainCompleteness:
     outcomes = {
         "complete": Pass("Server sends the complete certificate chain"),
@@ -460,7 +483,7 @@ class CertChainCompleteness:
     what = ("The server should send its certificate together with the intermediate certificates that link "
             "it to a trusted root.")
     why = ("Browsers usually fetch or remember a missing intermediate, so your site looks fine in them, "
-           "but apps, scripts, API clients and some devices can't, and refuse to connect. RFC 8446 §4.4.2 "
+           "but apps, scripts, API clients and some devices can't, and refuse to connect. RFC 9846 §4.5.1 "
            "has the server send the chain itself.")
     fix = "Install the full chain file from the certificate authority, not only the site's own certificate."
 
