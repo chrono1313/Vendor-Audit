@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.21",
+  "rubric_version": "4.1.22",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -1025,6 +1025,14 @@
       "missing": [
         "high",
         "No HSTS — an attacker on the network can intercept a visitor's first plain-HTTP request and keep them on an unencrypted copy of your site"
+      ],
+      "no_max_age_login": [
+        "critical",
+        "Your HSTS header has no valid max-age, so browsers ignore it, on a page that asks for a password — an attacker on the network can capture the passwords visitors type"
+      ],
+      "no_max_age": [
+        "high",
+        "Your HSTS header has no valid max-age, so browsers ignore it — an attacker on the network can keep visitors on an unencrypted copy of your site"
       ]
     },
     "HSTS max-age": {
@@ -1450,6 +1458,10 @@
         "pass",
         "All cookies set HttpOnly"
       ],
+      "all_but_csrf": [
+        "pass",
+        "Every cookie that should set HttpOnly does — your anti-forgery (CSRF) cookie is meant to be read by your own scripts"
+      ],
       "some_not": [
         "medium",
         "Some cookies are missing HttpOnly — a script injected into your page can read them and steal visitors' sessions"
@@ -1559,16 +1571,24 @@
         "CORS allows a fixed origin and does not trust arbitrary ones"
       ],
       "weak_wildcard_with_credentials": [
-        "high",
+        "low",
         "Your CORS setup combines a wildcard origin with credentials — browsers refuse it, but it shows your server is set up to share logged-in responses with other sites"
       ],
       "weak_null_origin": [
         "high",
-        "Your site trusts the 'null' origin in CORS — a page on any site can read your responses, including what logged-in visitors see if credentials are allowed"
+        "Your site trusts the 'null' origin in CORS, with credentials — a page on any site can read what your logged-in visitors see"
       ],
       "weak_reflective": [
         "high",
-        "Your site echoes back any Origin in CORS — any website can read your responses, including what logged-in visitors see if credentials are allowed"
+        "Your site echoes back any Origin in CORS, with credentials — any website can read what your logged-in visitors see"
+      ],
+      "null_no_credentials": [
+        "low",
+        "Your site trusts the 'null' origin in CORS, without credentials — other sites can read only your public responses, but allowing credentials later would expose what logged-in visitors see"
+      ],
+      "reflective_no_credentials": [
+        "low",
+        "Your site echoes back any Origin in CORS, without credentials — other sites can read only your public responses, but allowing credentials later would expose what logged-in visitors see"
       ],
       "error": [
         "info",

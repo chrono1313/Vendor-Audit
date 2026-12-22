@@ -5008,6 +5008,11 @@ def _check_tls_once(domain, port=443):
 
 # ── HSTS ──────────────────────────────────────────────────────────────────────
 
+def hsts_ignored(hsts):
+    """4.1.22: True for an HSTS header sent without a valid max-age."""
+    return bool((hsts or {}).get("present")) and hsts.get("max_age") is None
+
+
 def hsts_directives(header):
     """4.1.19: {"max_age", "includes_subdomains", "preload_directive"} from one
     Strict-Transport-Security header. RFC 6797 §6.1: names in any case,
@@ -6216,6 +6221,19 @@ def check_error_page(domain):
 # CORS headers are only emitted in response to an Origin request header, and
 # the audit's normal fetches don't send one.
 
+def cors_outcome(cors):
+    """4.1.22: the result check_cors found, with a trusted null or any echoed
+    Origin told apart by whether credentials are allowed too: only then do
+    browsers send cookies and let the other site read the answer. The value
+    counts only as exactly "true" (Fetch §4.10, the CORS check)."""
+    outcome, details = (cors or {}).get("outcome"), (cors or {}).get("details") or {}
+    probe = {"weak_null_origin": ("acac_same_origin_probe", "null_no_credentials"),
+             "weak_reflective": ("acac_attacker_probe", "reflective_no_credentials")}.get(outcome)
+    if probe and probe[0] in details and (details[probe[0]] or "").strip() != "true":
+        return probe[1]
+    return outcome
+
+
 def check_cors(domain):
     """Probe for broken CORS configurations.
 
@@ -6366,7 +6384,7 @@ def _parse_set_cookies(resp):
         issues = []
         if not secure:
             issues.append("missing_secure")
-        if not httponly:
+        if not httponly and not csrf_cookie_software(name):
             issues.append("missing_httponly")
         if samesite is None:
             issues.append("missing_samesite")
@@ -6516,6 +6534,19 @@ def referrer_policy_in_use(header):
     one as a fallback. The header itself when none is known."""
     values = [v.strip().lower() for v in (header or "").split(",") if v.strip()]
     return next((v for v in reversed(values) if v in _REFERRER_POLICIES), values[0] if values else "")
+
+
+# 4.1.22: CSRF cookies that work only when the page's own scripts can read
+# them and send the value back in a request header. By default name: Angular
+# reads XSRF-TOKEN and Laravel sets it; Django's documentation has scripts
+# read csrftoken.
+_SCRIPT_CSRF_COOKIES = {"xsrf-token": "Angular and Laravel", "csrftoken": "Django"}
+
+
+def csrf_cookie_software(name):
+    """4.1.22: whose default name for a script-readable CSRF cookie `name`
+    is, or None. A __Host- or __Secure- prefix is allowed."""
+    return _SCRIPT_CSRF_COOKIES.get(re.sub(r"(?i)^__(?:host|secure)-", "", (name or "").strip()).lower())
 
 
 def session_cookie_software(name):
@@ -12017,9 +12048,11 @@ def _collect_outcomes(results):
         # SSL stripping is after.
         # 4.1.3: max-age=0 tells browsers to forget HSTS (RFC 6797 §6.1.1),
         # so it's the same as no header.
-        on = hsts.get("present") and hsts.get("max_age") != 0
+        # 4.1.22: nor does a header without a valid max-age, which browsers
+        # must ignore (§6.1.1, §8.1).
+        on, invalid = bool(hsts.get("present") and hsts.get("max_age")), hsts_ignored(hsts)
         _p("HSTS present", "present" if on else
-           ("missing_login" if page_has_password(results) else "missing"))
+           ("no_max_age" if invalid else "missing") + ("_login" if page_has_password(results) else ""))
         _p("HSTS includeSubDomains",
            "set" if hsts.get("includes_subdomains") else "unset")
         if not hsts.get("preload_error"):
@@ -12089,12 +12122,14 @@ def _collect_outcomes(results):
         cookies = [ck for ck in (srv.get("cookies") or []) if not ck.get("infra")]
         if cookies:
             all_secure   = all(ck["secure"]   for ck in cookies)
-            all_httponly = all(ck["httponly"] for ck in cookies)
+            # 4.1.22: a CSRF cookie the site's own scripts read isn't counted.
+            open_to_scripts = [ck for ck in cookies if not ck["httponly"]]
             _p("Cookie Secure",   "all_secure"   if all_secure   else "some_insecure")
             # 4.1.5: a framework's default session cookie name.
             _p("Session cookie name",
                "default_name" if any(session_cookie_software(ck.get("name")) for ck in cookies) else "generic")
-            _p("Cookie HttpOnly", "all_httponly" if all_httponly else "some_not")
+            _p("Cookie HttpOnly", "all_httponly" if not open_to_scripts else "all_but_csrf"
+               if all(csrf_cookie_software(ck.get("name")) for ck in open_to_scripts) else "some_not")
 
             # SameSite worst-cookie-wins:
             # Strict/Lax → 1.0 (strict_or_lax)
@@ -12189,7 +12224,7 @@ def _collect_outcomes(results):
     if not no_web_presence and co_outcome in ("no_cors", "public_wildcard", "allow_listed",
                       "weak_wildcard_with_credentials",
                       "weak_null_origin", "weak_reflective", "error"):
-        _p("CORS configuration", co_outcome)
+        _p("CORS configuration", cors_outcome(cors))
 
     # ── SSL Labs grade ────────────────────────────────────────────────────────
     ssl_result = results.get("ssl_labs")
@@ -12436,7 +12471,7 @@ def _collect_outcomes(results):
     if not hsts.get("error") and hsts.get("present") and not no_web_presence:
         ma = hsts.get("max_age")
         if ma is None:
-            _p("HSTS max-age strength", "missing")
+            pass                                 # 4.1.22: rated as no HSTS, above
         elif ma >= _THRESH["hsts_max_age_min_seconds"]:
             _p("HSTS max-age strength", "one_year")
         elif ma >= _THRESH["hsts_max_age_low_seconds"]:
@@ -12749,11 +12784,10 @@ def _merge_outcomes(raw):
     if "HSTS present" in by:
         drop |= {"HSTS present", "HSTS includeSubDomains", "HSTS max-age strength", "HSTS preloaded"}
         if by["HSTS present"] != "present":
-            extra.append(("HSTS", "missing_login" if by["HSTS present"] == "missing_login" else "missing",
-                          "HSTS present"))
+            extra.append(("HSTS", by["HSTS present"], "HSTS present"))
         else:
             strength = by.get("HSTS max-age strength")
-            short = strength in ("under_six_months", "missing")
+            short = strength == "under_six_months"
             nosub = by.get("HSTS includeSubDomains") == "unset"
             pre   = by.get("HSTS preloaded")
             extra.append(("HSTS", "ok_preloaded" if pre == "preloaded" else "ok", "HSTS present"))

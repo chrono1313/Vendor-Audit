@@ -538,6 +538,12 @@ class WildcardCertificate:
            "keep wildcard keys on as few servers as possible.")
 
 
+_NO_MAX_AGE_WHAT = ("Your site sends Strict-Transport-Security without a valid max-age. That directive is required "
+                    "(RFC 6797 §6.1.1), and browsers ignore a header that doesn't follow the rules (§8.1).")
+_NO_MAX_AGE_FIX = ("Send max-age as a whole number of seconds: Strict-Transport-Security: max-age=31536000; "
+                   "includeSubDomains.")
+
+
 @check("HSTS", category="TLS", topic="hsts", standard="RFC 6797", rank=30)
 class Hsts:
     outcomes = {
@@ -556,6 +562,23 @@ class Hsts:
                                       "includeSubDomains on your HTTPS responses."),
         "missing": High("No HSTS — an attacker on the network can intercept a visitor's first plain-HTTP "
                         "request and keep them on an unencrypted copy of your site"),
+        # 4.1.22: a header browsers must ignore protects no one.
+        "no_max_age_login": Critical("Your HSTS header has no valid max-age, so browsers ignore it, on a page "
+                                     "that asks for a password — an attacker on the network can capture the "
+                                     "passwords visitors type",
+                                     what=_NO_MAX_AGE_WHAT + " This page has a password field.",
+                                     why="The page has the same protection as one without HSTS: none. An "
+                                         "attacker on the same network (public Wi-Fi, for example) can answer "
+                                         "a visitor's first plain-HTTP request, keep them on an unencrypted "
+                                         "copy of your site, and read the password they type (SSL stripping).",
+                                     fix=_NO_MAX_AGE_FIX),
+        "no_max_age": High("Your HSTS header has no valid max-age, so browsers ignore it — an attacker on the "
+                           "network can keep visitors on an unencrypted copy of your site",
+                           what=_NO_MAX_AGE_WHAT,
+                           why="The site has the same protection as one without HSTS: none. An attacker on the "
+                               "network can intercept a visitor's first plain-HTTP request and keep them on an "
+                               "unencrypted copy of your site.",
+                           fix=_NO_MAX_AGE_FIX),
     }
 
 

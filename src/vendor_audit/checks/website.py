@@ -417,6 +417,9 @@ class CookieSecure:
 class CookieHttponly:
     outcomes = {
         "all_httponly": Pass("All cookies set HttpOnly"),
+        # 4.1.22
+        "all_but_csrf": Pass("Every cookie that should set HttpOnly does — your anti-forgery (CSRF) cookie "
+                             "is meant to be read by your own scripts"),
         "some_not": Medium("Some cookies are missing HttpOnly — a script injected into your page can read "
                            "them and steal visitors' sessions"),
     }
@@ -691,23 +694,29 @@ class CorsConfiguration:
         "public_wildcard": Pass("CORS allows any origin without credentials (ACAO: *) — public responses "
                                 "only, no cookies sent"),
         "allow_listed": Pass("CORS allows a fixed origin and does not trust arbitrary ones"),
-        "weak_wildcard_with_credentials": High("Your CORS setup combines a wildcard origin with "
-                                               "credentials — browsers refuse it, but it shows your "
-                                               "server is set up to share logged-in responses with other "
-                                               "sites"),
-        "weak_null_origin": High("Your site trusts the 'null' origin in CORS — a page on any site can "
-                                 "read your responses, including what logged-in visitors see if "
-                                 "credentials are allowed"),
-        "weak_reflective": High("Your site echoes back any Origin in CORS — any website can read your "
-                                "responses, including what logged-in visitors see if credentials are "
-                                "allowed"),
+        "weak_wildcard_with_credentials": Low("Your CORS setup combines a wildcard origin with "
+                                              "credentials — browsers refuse it, but it shows your "
+                                              "server is set up to share logged-in responses with other "
+                                              "sites"),
+        "weak_null_origin": High("Your site trusts the 'null' origin in CORS, with credentials — a page on "
+                                 "any site can read what your logged-in visitors see"),
+        "weak_reflective": High("Your site echoes back any Origin in CORS, with credentials — any website "
+                                "can read what your logged-in visitors see"),
+        # 4.1.22: without credentials browsers send no cookies, so these share
+        # what * alone does.
+        "null_no_credentials": Low("Your site trusts the 'null' origin in CORS, without credentials — other "
+                                   "sites can read only your public responses, but allowing credentials "
+                                   "later would expose what logged-in visitors see"),
+        "reflective_no_credentials": Low("Your site echoes back any Origin in CORS, without credentials — "
+                                         "other sites can read only your public responses, but allowing "
+                                         "credentials later would expose what logged-in visitors see"),
         "error": Info("CORS check couldn't run"),
     }
     what = ("CORS headers (Access-Control-Allow-Origin and Access-Control-Allow-Credentials, WHATWG Fetch) "
             "tell browsers which other sites may read your site's responses.")
     why = ("If your site trusts any origin, the 'null' origin, or echoes back whatever origin asks, a page "
-           "on an attacker's site can read what your site returns to a visitor, and with credentials "
-           "allowed, what it returns to a logged-in one: account details, messages, tokens. Browsers "
+           "on an attacker's site can read what your site returns to any visitor. With credentials "
+           "allowed, it can also read what a logged-in one gets: account details, messages, tokens. Browsers "
            "refuse a wildcard with credentials, but sending it shows the server is set up to share "
            "logged-in data with other sites.")
     fix = ("List the exact origins that need access, check each request's Origin against that list, and "

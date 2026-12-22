@@ -3750,6 +3750,7 @@ def _render_hsts_section(data):
     hsts = data.results.get("hsts", {}) or {}
     if not hsts:
         return ""
+    from .audit_checks import hsts_ignored
 
     parts = ["", _heading("HSTS (RFC 6797)"), ""]
     parts.extend(_section_explanation_lines("hsts"))
@@ -3757,12 +3758,17 @@ def _render_hsts_section(data):
     if hsts.get("error"):
         parts.append(_status("info",
             f"Could not fetch HTTPS response: {hsts['error']}", check="HSTS"))
-    elif _decided("HSTS", lambda: "ok" if hsts.get("present") else "missing") in ("missing", "missing_login"):
+    elif _decided("HSTS", lambda: "no_max_age" if hsts_ignored(hsts) else
+                  "ok" if hsts.get("present") else "missing").removesuffix("_login") in ("missing", "no_max_age"):
         # 3.5.90: worse on a page that asks for a password.
         from .audit_checks import page_has_password
         login = ["Your page has a password field — this is what an attacker on the network is after"] \
             if page_has_password(data.results) else None
-        parts.append(_status("fail", "Strict-Transport-Security header not set — a visitor's first plain-HTTP request "
+        # 4.1.22: a header that's there but protects no one is named as such.
+        what = ("Strict-Transport-Security has no valid max-age, so browsers ignore it" if hsts_ignored(hsts)
+                else "Strict-Transport-Security has max-age=0, which turns HSTS off" if hsts.get("present")
+                else "Strict-Transport-Security header not set")
+        parts.append(_status("fail", f"{what} — a visitor's first plain-HTTP request "
                              "can be intercepted, and they can be kept on an unencrypted copy of your site (RFC 6797)",
                              sub_lines=login, check="HSTS"))
     else:
@@ -3771,10 +3777,7 @@ def _render_hsts_section(data):
         ma = hsts.get("max_age")
         # 4.1.4: one year passes, six months to a year is Low, less is Medium.
         year, half = _hsts_thresholds()
-        if ma is None:
-            parts.append(_status("warn",
-                "max-age missing — browsers ignore an HSTS header without it (RFC 6797 §6.1.1)", check="HSTS max-age"))
-        elif ma >= year:
+        if ma >= year:
             days = ma // 86400
             parts.append(_status("pass",
                 f"max-age={int(ma):,} ({days} days)", check="HSTS max-age"))
@@ -4651,7 +4654,8 @@ def _render_cors_section(data):
 
     parts = ["", _heading("CORS CONFIGURATION"), ""]
 
-    co_outcome = _decided("CORS configuration", lambda: cors.get("outcome"))                   # 3.7.5
+    from .audit_checks import cors_outcome
+    co_outcome = _decided("CORS configuration", lambda: cors_outcome(cors))                    # 3.7.5
     details = cors.get("details") or {}
     if co_outcome == "no_cors":
         parts.append(_status("pass",
@@ -4666,22 +4670,35 @@ def _render_cors_section(data):
             f"CORS allows one fixed origin ({details.get('acao_same_origin_probe') or '?'}) and "
             "did not echo a foreign one", check="CORS configuration"))
     elif co_outcome == "weak_wildcard_with_credentials":
-        parts.append(_status("fail",
+        parts.append(_status("warn",
             "ACAO=* combined with Allow-Credentials=true — a pairing the Fetch standard forbids",
             note_lines=_OneNote([
                 "Browsers refuse it, but it shows your server is set up to share logged-in responses with other sites.",
             ]), check="CORS configuration"))
     elif co_outcome == "weak_null_origin":
         parts.append(_status("fail",
-            "ACAO=null — trusts the 'null' origin, which any site can produce with a sandboxed frame, so any site can "
-            "read your responses", check="CORS configuration"))
+            "ACAO=null with credentials — trusts the 'null' origin, which any site can produce with a sandboxed frame, "
+            "so any site can read what your logged-in visitors see", check="CORS configuration"))
+    elif co_outcome == "null_no_credentials":                                                  # 4.1.22
+        parts.append(_status("warn",
+            "ACAO=null without credentials — trusts the 'null' origin, which any site can produce with a sandboxed "
+            "frame. Browsers send no cookies, so other sites can read only your public responses",
+            check="CORS configuration"))
     elif co_outcome == "weak_reflective":
         parts.append(_status("fail",
-            "Reflective ACAO — server echoes whatever Origin: the client sends",
+            "Reflective ACAO with credentials — server echoes whatever Origin: the client sends",
             note_lines=_OneNote([
                 "Verified by sending Origin: https://vendor-audit-cors-probe.example",
                 "and observing the same value returned in Access-Control-Allow-Origin.",
-                "Any website can read your responses, including what logged-in visitors see if credentials are allowed.",
+                "Any website can read what your logged-in visitors see.",
+            ]), check="CORS configuration"))
+    elif co_outcome == "reflective_no_credentials":                                            # 4.1.22
+        parts.append(_status("warn",
+            "Reflective ACAO without credentials — server echoes whatever Origin: the client sends",
+            note_lines=_OneNote([
+                "Verified by sending Origin: https://vendor-audit-cors-probe.example",
+                "and observing the same value returned in Access-Control-Allow-Origin.",
+                "Browsers send no cookies, so other sites can read only your public responses.",
             ]), check="CORS configuration"))
     elif co_outcome == "error":
         parts.append(_status("info",

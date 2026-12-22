@@ -39,7 +39,9 @@ import sys
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from .audit_checks import RUBRIC, classify_server, lookup_failed_message, lookups_unanswered, web_lookup_failed
+from .audit_checks import (
+    RUBRIC, classify_server, cors_outcome, hsts_ignored, lookup_failed_message, lookups_unanswered, web_lookup_failed,
+)
 
 # ── ANSI colors (disabled when stdout is not a TTY) ───────────────────────────
 
@@ -486,6 +488,8 @@ def results_to_csv_row(report):
         hsts_status = "error"
     elif hsts.get("preloaded"):
         hsts_status = "preloaded"
+    elif hsts_ignored(hsts):
+        hsts_status = "invalid"             # 4.1.22: no valid max-age, so browsers ignore it
     elif hsts.get("present"):
         hsts_status = "present"
     else:
@@ -742,7 +746,7 @@ def results_to_csv_row(report):
         "web_error_page_status":       _str_or_blank(error_page.get("status")),
 
         # CORS configuration (3.0.0)
-        "web_cors_outcome":            cors.get("outcome") or "",
+        "web_cors_outcome":            cors_outcome(cors) or "",
 
         "web_clock_skew_seconds":      _str_or_blank(clock.get("skew_seconds")),
         "web_clock_outcome":           clock.get("outcome", ""),

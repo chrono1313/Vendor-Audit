@@ -654,8 +654,9 @@ def _ev_hsts(G):
                    ("Preload list", _preload_status(h) if h.get("preloaded") else None),
                    ("Covered by the list entry for", _preload_entry(h)))
     age = h.get("max_age")
-    age_txt = None if age is None else f"{age} seconds ({age // 86400} days)"
-    return _kv(("max-age", age_txt), ("includeSubDomains", _yn(h.get("includes_subdomains"))),
+    age_txt = f"{age} seconds ({age // 86400} days)" if age is not None else "none that browsers accept"
+    return _kv(("Strict-Transport-Security header", h.get("header") if age is None else None),       # 4.1.22
+               ("max-age", age_txt), ("includeSubDomains", _yn(h.get("includes_subdomains"))),
                ("preload directive", _yn(h.get("preload_directive"))),
                ("Browser preload list", _preload_status(h)),
                ("Covered by the list entry for", _preload_entry(h)))
@@ -827,7 +828,10 @@ def _cookie_attr(which):
         if which == "secure":
             return "Secure" if c.get("secure") else "no Secure"
         if which == "httponly":
-            return "HttpOnly" if c.get("httponly") else "no HttpOnly"
+            from .audit_checks import csrf_cookie_software
+            own = csrf_cookie_software(c.get("name"))                                       # 4.1.22
+            return "HttpOnly" if c.get("httponly") else "no HttpOnly" + (
+                f" · not counted: a CSRF cookie for your own scripts ({own}'s default name)" if own else "")
         if which == "samesite":
             return f'SameSite={c["samesite"]}' if c.get("samesite") else "no SameSite"
         name = c.get("name") or ""

@@ -243,11 +243,17 @@ FIXTURES = {
        for o, inc, exp in (("expired", 1000000000, 1000086400), ("valid", 1700000000, 4102444800))},
     # ── Website ─────────────────────────────────────────────────────────────
     **{("CORS configuration", o): _merge("cors", outcome=o,
-                                         details={"acao_same_origin_probe": None, "acao_attacker_probe": acao,
-                                                  "acac_attacker_probe": acac})
+                                         details={"acao_same_origin_probe": acao, "acac_same_origin_probe": acac,
+                                                  "acao_attacker_probe": acao, "acac_attacker_probe": acac})
        for o, acao, acac in (("allow_listed", "https://partner.example", None), ("public_wildcard", "*", None),
                              ("weak_null_origin", "null", "true"),
                              ("weak_wildcard_with_credentials", "*", "true"))},
+    # 4.1.22
+    ("CORS configuration", "null_no_credentials"): _merge("cors", outcome="weak_null_origin", details={
+        "acao_same_origin_probe": "null", "acac_same_origin_probe": None}),
+    ("CORS configuration", "reflective_no_credentials"): _merge("cors", outcome="weak_reflective", details={
+        "acao_same_origin_probe": "https://sample-vendor.example", "acac_same_origin_probe": None,
+        "acao_attacker_probe": "https://vendor-audit-cors-probe.example", "acac_attacker_probe": None}),
     ("CORS configuration", "error"): _merge("cors", outcome="error", error="timed out"),
     ("CSP base-uri", "set"): _csp("script-src 'self'; base-uri 'none'",
                                     base_uri_outcome="set", object_src_outcome="none", script_src_outcome="strict"),
@@ -267,6 +273,7 @@ FIXTURES = {
     **{(f"Cookie {k}", o): _merge("server_header", cookies=[ck]) for k, o, ck in (
         ("Secure", "some_insecure", _cookie("sid", secure=False, issues=["missing_secure"])),
         ("HttpOnly", "some_not", _cookie("sid", httponly=False, issues=["missing_httponly"])),
+        ("HttpOnly", "all_but_csrf", _cookie("XSRF-TOKEN", httponly=False)),                   # 4.1.22
         ("SameSite", "none_with_secure", _cookie("sid", samesite="None")))},
     ("Cookie name prefixes", "invalid_prefix"): _merge("server_header", cookies=[
         _cookie("__Host-sid", path="/app", issues=["invalid_host_prefix"])]),
@@ -727,6 +734,13 @@ FIXTURES = {
                               _set(("page_signals", "a11y", "password_forms"), []),
                               _set(("page_signals", "a11y", "password_fields"), 0)),
     ("HSTS", "missing_login"): _set(("hsts",), {"present": False, "header": None}),
+    # 4.1.22
+    ("HSTS", "no_max_age"): _all(_set(("hsts",), {"present": True, "header": "includeSubDomains", "max_age": None,
+                                                  "includes_subdomains": True, "preload_directive": False}),
+                                 _set(("page_signals", "a11y", "password_forms"), []),
+                                 _set(("page_signals", "a11y", "password_fields"), 0)),
+    ("HSTS", "no_max_age_login"): _set(("hsts",), {"present": True, "header": "max-age=\u201c31536000\u201d", "max_age": None,
+                                                   "includes_subdomains": False, "preload_directive": False}),
     ("Mail server certificate key", "weak_key"): _merge_mx("mx1.mailhost.example", cert_key_bits=1024),
     ("Mail server certificate key", "weak_signature"): _merge_mx("mx2.mailhost.example",
                                                                  cert_sig_alg="sha1WithRSAEncryption"),
