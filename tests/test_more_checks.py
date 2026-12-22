@@ -1187,8 +1187,8 @@ def test_checks_3_5_35():
                  "missing": ["gone-cdn-test.com"], "unknown": []}, f"script domains: {sd}")
     check(ac.script_domains_outcome(sd) == "untrusted_cdn", "the polyfill operator ranks first")
     check(ac.script_domains_outcome({**sd, "untrusted": []}) == "missing", "then a domain that doesn't exist")
-    check(ac.script_domains_outcome({"checked": ["a.com"], "untrusted": [], "missing": [], "unknown": ["a.com"]}) is None,
-          "nothing could be looked up: not rated")
+    check(ac.script_domains_outcome({"checked": ["a.com"], "untrusted": [], "missing": [], "unknown": ["a.com"]}) == "unchecked",
+          "4.1.13: nothing could be looked up, so it isn't a pass")
     check(ac.script_domains_outcome({"checked": [], "untrusted": [], "missing": [], "unknown": []}) == "ok", "no other sites")
 
     class R:

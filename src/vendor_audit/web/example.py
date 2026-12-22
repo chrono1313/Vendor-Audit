@@ -58,6 +58,10 @@ NOT_RATED = {
     "CSP delivery": "only rated when a Content-Security-Policy is published; this vendor has none",
     "CSP Trusted Types": "only rated when a Content-Security-Policy is published; this vendor has none",  # 3.5.93
     "DNSSEC zone listing": "only rated when the domain is DNSSEC signed",
+    # 4.1.13
+    "CSP nonce reuse": "only rated when the Content-Security-Policy uses a nonce; this vendor has no policy",
+    "MTA-STS certificate names": "only rated when MTA-STS is published",
+    "DANE record match": "only rated when a mail server has TLSA records; this vendor's don't",
     "Mail server software": "only listed when a mail server greets as Exchange Server on the domain's own servers",
 }
 
@@ -90,7 +94,7 @@ def results(now: datetime | None = None) -> dict:
         # 3.5.60
         "status_code": 200, "content_type": "text/html; charset=UTF-8", "content_encoding": None, "body_bytes": 61234,
         # 3.5.62
-        "debug_headers": {}, "obsolete_csp_headers": {}, "charset": "utf-8", "charset_source": "Content-Type header",
+        "debug_headers": {}, "obsolete_csp_headers": {}, "integrity_policy": None, "charset": "utf-8", "charset_source": "Content-Type header",
     }
     tls = {
         "error": None, "version": "TLSv1.3", "cert_names_match": True,
@@ -107,7 +111,7 @@ def results(now: datetime | None = None) -> dict:
         "cert_san_names": [d, f"www.{d}"],
         "chain_root_sha256": "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6",
         "chain_root_name": "ISRG Root X1", "chain_key_ids": [],
-        "cert_earliest_sct": issued.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "cert_earliest_sct": issued.strftime("%Y-%m-%dT%H:%M:%SZ"), "cert_sct_logs": 2,
     }
     # 3.5.74: the fields the real check returns, so the card shows them.
     error_page = {"outcome": "custom_404", "status": 404, "detected": None, "version": None, "banner": None,
@@ -191,7 +195,8 @@ def results(now: datetime | None = None) -> dict:
                        "rc4": "refused", "des3": "refused", "cbc": "accepted",
                        "cbc_suite": "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "pq": "not_offered",
                        "classic": "chosen", "classic_group": "X25519", "reneg": "secure",
-                       "dhe": "refused"},                                                # 3.5.90
+                       "dhe": "refused",                                                 # 3.5.90
+                       "ems": "yes", "sha1_sig": "refused"},                              # 4.1.13
         "cert_variant": {"outcome": "covers"},
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
                  "preload_directive": False, "preloaded": False},

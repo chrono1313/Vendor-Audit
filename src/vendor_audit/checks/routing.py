@@ -1,5 +1,5 @@
 """The Routing checks (3.6.2). See checks/__init__.py for what a declaration holds."""
-from . import High, Info, Low, Medium, Pass, check
+from . import High, Info, LookupFailed, Low, Medium, Pass, check
 
 
 @check("IPv6", category="Routing", topic="ipv6", standard="RFC 8200", rank=84)
@@ -24,6 +24,8 @@ class Ipv6:
                               "slower and less reliable.",
                           fix="Turn on IPv6 with your hosting or CDN provider, and publish the AAAA "
                               "record it gives you for both yourdomain.com and www."),
+        "unchecked": LookupFailed("Whether your website has an IPv6 address",
+                                  "your website's AAAA record"),
     }
     what = ("Your website's domain should have an IPv6 address (an AAAA record) that is routed on the "
             "internet, as well as an IPv4 one.")
@@ -151,6 +153,8 @@ class MailServersOnIpv6:
                        "use the others"),
         "none": Low("No mail server has an IPv6 address — senders that only have IPv6 can't deliver email "
                     "to you"),
+        "unchecked": LookupFailed("Your mail servers' IPv6 addresses",
+                                  "the AAAA record of each mail server"),
     }
     what = ("Each mail server (the hosts your MX records name) should have an IPv6 address, an AAAA "
             "record, as well as an IPv4 one.")

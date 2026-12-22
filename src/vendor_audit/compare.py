@@ -87,13 +87,23 @@ def _rows(scan):
     return data, {r["label"]: r for r in data.finding_rows}
 
 
+# 4.1.13: outcomes that say a check got no answer. Against a finding in the
+# other scan that is neither a fix nor a new problem, so the check counts as
+# not reported in that scan.
+_NO_ANSWER = {"unchecked", "unprobed", "lookup_failed"}
+
+
+def _known(row):
+    return None if row and row["outcome"] in _NO_ANSWER else row
+
+
 def compare(before, after):
     """The grouped differences between two loaded scans (see load_scan)."""
     b_data, b = _rows(before)
     a_data, a = _rows(after)
     groups = {g: [] for g in GROUPS}
     for label in list(b) + [x for x in a if x not in b]:
-        old, new = b.get(label), a.get(label)
+        old, new = _known(b.get(label)), _known(a.get(label))
         old_sev = old["severity"] if old else None
         new_sev = new["severity"] if new else None
         old_issue = old_sev in ISSUE_SEVERITIES

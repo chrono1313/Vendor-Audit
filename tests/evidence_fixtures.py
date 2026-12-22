@@ -71,6 +71,31 @@ def _all(*fns):
     return f
 
 
+def _real_csp(header):
+    """4.1.13: a CSP header with the analysis the real code makes of it."""
+    from vendor_audit.audit_checks import analyze_csp
+    return _all(_csp(header), _set(("csp_analysis",), analyze_csp(header)))
+
+
+def _sts_names(mode, name):
+    """4.1.13: an MTA-STS policy, and mail server certificates for `name`."""
+    return _all(_set(("mta_sts",), {"present": True, "record": "v=STSv1; id=1", "id": "1"}),
+                _set(("mta_sts_policy",), {"fetched": True, "mode": mode, "max_age": 1209600, "problems": [],
+                                           "mx": ["*.mailhost.example"]}),
+                _merge_mx("mx1.mailhost.example", cert_names=[name]),
+                _merge_mx("mx2.mailhost.example", cert_names=[name]))
+
+
+def _dane(signed, key):
+    """4.1.13: a 3 1 1 TLSA record on both MX hosts, holding `key`; the
+    servers' public key hashes to "aa…"."""
+    hosts = ["mx1.mailhost.example", "mx2.mailhost.example"]
+    digests = [{"0": ["cc" * 32, "cc" * 64], "1": ["aa" * 32, "aa" * 64]}]
+    return _all(_merge("dane", mx_count=2, with_tlsa=hosts, without_tlsa=[], failed=[],
+                       secure={h: signed for h in hosts}, records={h: [f"3 1 1 {key * 32}"] for h in hosts}),
+                *(_merge_mx(h, cert_digests=digests) for h in hosts))
+
+
 FIXTURES = {
     # ── Email ───────────────────────────────────────────────────────────────
     ("SPF policy", "no_all_mechanism"): _merge("spf", status="no_all_mechanism",
@@ -709,4 +734,76 @@ FIXTURES = {
     ("www and apex unified", "split"): _merge("www_apex_unified", outcome="split",
                                               apex_final="sample-vendor.example",
                                               www_final="www.sample-vendor.example"),
+    # ── 4.1.13 ──────────────────────────────────────────────────────────────
+    # A lookup that failed is reported as that, never as a pass or a missing record.
+    ("SPF policy", "include_pass_all"): _merge("spf", include_pass_all=["_spf.mailhost.example", "open.example"]),
+    ("SPF policy", "unchecked"): _set(("spf",), {"status": "error", "error": "timeout", "record": None,
+                                                 "lookup_count": None}),
+    ("SPF lookup count", "unchecked"): _merge("spf", failed_lookups=["_spf.mailhost.example"]),
+    ("SPF mechanisms", "unchecked"): _merge("spf", failed_lookups=["_spf.mailhost.example"]),
+    ("DMARC policy", "unchecked"): _set(("dmarc",), {"present": False, "policy": None, "record": None,
+                                                     "error": "timeout", "inherited_from": None}),
+    ("DMARC external reports", "unchecked"): _merge(
+        "dmarc", rua=["mailto:r@reports.example"],
+        rua_external=[{"address": "mailto:r@reports.example", "domain": "reports.example", "authorized": None}]),
+    ("MX hosts resolve", "unchecked"): _set(("mx", "mx_hosts", "mx2.mailhost.example"),
+                                            {"v4": [], "v6": [], "resolves": None, "ptr": []}),
+    ("MX reverse DNS", "unchecked"): _set(("mx", "mx_hosts", "mx2.mailhost.example", "ptr"),
+                                          [{"address": "198.51.100.26", "name": None, "confirmed": None}]),
+    ("MX reverse DNS matches", "unchecked"): _set(("mx", "mx_hosts", "mx2.mailhost.example", "ptr"), [
+        {"address": "198.51.100.26", "name": "mx2.mailhost.example", "confirmed": None}]),
+    ("DKIM (common selectors)", "unchecked"): _merge("dkim", found=[], keys={}, worst_strength=None,
+                                                     failed=["selector1", "google"]),
+    ("BIMI", "unchecked"): _set(("bimi",), {"present": False, "error": "timeout"}),
+    ("MTA-STS", "unchecked"): _set(("mta_sts",), {"present": False, "error": "timeout"}),
+    ("TLS-RPT", "unchecked"): _set(("tls_rpt",), {"present": False, "error": "timeout"}),
+    ("DANE TLSA on MX", "unchecked"): _merge("dane", without_tlsa=["mx1.mailhost.example"],
+                                             failed=["mx2.mailhost.example"]),
+    ("DNSSEC", "unchecked"): _set(("dnssec", "domain"), {"dnskey": False, "ad_flag": False, "error": "timeout"}),
+    ("CAA records", "unchecked"): _set(("caa",), {"present": False, "issue": [], "issue_wild": [], "iodef": [],
+                                                  "records": [], "error": "timeout"}),
+    ("Nameserver count", "unchecked"): _set(("ns_soa",), {"nameservers": [], "ns_count": 0, "ns_error": "timeout",
+                                                          "soa": None, "soa_error": "timeout"}),
+    ("Authoritative delegation", "unprobed"): _merge("ns_health", probed=0, unprobed=[
+        "ns1.dnshost.example", "ns2.dnshost.example", "ns3.dnshost.example"]),
+    ("Nameservers on IPv6", "unchecked"): _set(("infra_routing", "ns", "hosts"), {
+        "ns1.dnshost.example": {"v4": ["203.0.113.1"], "v6": ["2001:db8:53::1"]},
+        "ns2.dnshost.example": {"v4": ["203.0.113.2"], "v6": [], "v6_failed": True}}),
+    ("Mail servers on IPv6", "unchecked"): _set(("infra_routing", "mx", "hosts", "mx2.mailhost.example"),
+                                                {"v4": ["198.51.100.26"], "v6": [], "v6_failed": True}),
+    ("Dangling CNAME", "unchecked"): _set(("dangling_cname", "names", "www.sample-vendor.example"),
+                                          {"chain": [], "end": "error"}),
+    ("Unregistered domains in records", "unchecked"): _merge("unregistered_domains", unknown=["mailhost.example"]),
+    ("Wildcard DNS", "unchecked"): _merge("wildcard_dns", wildcard=None, error="timeout"),
+    ("Private addresses in DNS", "unchecked"): _merge("private_addrs", error="timeout"),
+    ("HTTPS DNS record", "unchecked"): _merge("https_rr", present=None, error="timeout"),
+    ("IPv6", "unchecked"): _set(("ip_routing", "v6"), {"address": None, "error": "AAAA record lookup failed: timeout"}),
+    ("Script source domains", "unchecked"): _merge("script_domains", unknown=["jsdelivr.net"]),
+    ("Known-vulnerable libraries", "unchecked"): _merge("redirect", body_truncated=True, body_cap_used=262144),
+    ("security.txt", "unchecked"): _set(("security_txt",), {"present": False, "contact": [], "error": "timed out"}),
+    ("security.txt", "no_contact"): _merge("security_txt", contact=["security@sample-vendor.example"]),
+    ("security.txt Policy", "present"): _merge("security_txt", policy="https://sample-vendor.example/security-policy"),
+    ("security.txt Policy", "not_https"): _merge("security_txt", policy="http://sample-vendor.example/security-policy"),
+    ("CSP script-src safety", "short_nonce"): _real_csp("script-src 'nonce-YWJj'"),
+    ("CSP script-src safety", "nonce_under_128"): _real_csp("script-src 'nonce-YWJjZGVmZ2hpams='"),
+    ("CSP script-src safety", "unsafe_eval"): _real_csp(
+        "script-src 'nonce-MDEyMzQ1Njc4OWFiY2RlZg==' 'strict-dynamic' 'unsafe-eval'; base-uri 'none'"),
+    ("CSP nonce reuse", "fresh"): _all(_real_csp("script-src 'nonce-MDEyMzQ1Njc4OWFiY2RlZg=='"), _set(("csp_nonce",), {
+        "outcome": "fresh", "url": "https://sample-vendor.example/", "first": ["MDEyMzQ1Njc4OWFiY2RlZg=="],
+        "second": ["ZmVkY2JhOTg3NjU0MzIxMA=="], "repeated": [], "error": None})),
+    ("CSP nonce reuse", "reused"): _all(_real_csp("script-src 'nonce-MDEyMzQ1Njc4OWFiY2RlZg=='"), _set(("csp_nonce",), {
+        "outcome": "reused", "url": "https://sample-vendor.example/", "first": ["MDEyMzQ1Njc4OWFiY2RlZg=="],
+        "second": ["MDEyMzQ1Njc4OWFiY2RlZg=="], "repeated": ["MDEyMzQ1Njc4OWFiY2RlZg=="], "error": None})),
+    ("Integrity-Policy", "enforced"): _merge("server_header", integrity_policy="blocked-destinations=(script)"),
+    ("Integrity-Policy", "report_only"): _merge(
+        "server_header", integrity_policy_report_only="blocked-destinations=(script), endpoints=(default)"),
+    ("Certificate Transparency", "too_few"): _merge("tls", cert_sct_logs=1),
+    ("Extended master secret", "missing"): _merge("tls_legacy", ems="no"),
+    ("TLS 1.2 SHA-1 signatures", "accepted"): _merge("tls_legacy", sha1_sig="accepted", sha1_sig_alg="SHA-1"),
+    ("MTA-STS certificate names", "match"): _sts_names("enforce", "*.mailhost.example"),
+    ("MTA-STS certificate names", "mismatch_enforce"): _sts_names("enforce", "mail.other.example"),
+    ("MTA-STS certificate names", "mismatch_testing"): _sts_names("testing", "mail.other.example"),
+    ("DANE record match", "match"): _dane(True, "aa"),
+    ("DANE record match", "mismatch"): _dane(True, "bb"),
+    ("DANE record match", "not_used"): _dane(False, "aa"),
 }

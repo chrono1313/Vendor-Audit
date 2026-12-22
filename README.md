@@ -19,7 +19,7 @@ image to see it full size.*
 [vendoraudit.org](https://vendoraudit.org) runs the same audit as the
 command-line tool. The report is one page:
 
-- a summary with the share of checks passed and the findings by severity
+- a summary with the grade, the findings by severity and the share of checks passed
 - the categories, each with its findings and passed checks
 - a table of every check, showing the findings (with the informational items
   after them), all checks or the passes
@@ -56,7 +56,7 @@ vendor-audit example.com --deep --report
 vendor-audit --file domains.txt --outcsv results.csv
 ```
 
-A default run makes 143 checks in one to two seconds. `--deep` adds 26 more
+A default run makes 149 checks in one to two seconds. `--deep` adds 28 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -105,14 +105,14 @@ Every check ends in one outcome, and each outcome has a severity, set in
 | Severity | Meaning |
 | --- | --- |
 | Critical | Broken or unsupported today: end-of-life OS or server software, no SPF or DMARC, no working HTTPS |
-| High | An important protection is missing or weak: no HSTS, no CSP, TLS 1.0/1.1, an end-of-life library |
-| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, automated certificates |
-| Low | A refinement: SPF `~all`, version disclosure, minor headers |
-| Info | Optional, or could not be determined (BIMI, DANE). Listed, never counted |
+| High | An important protection is missing or weak: no HSTS, TLS 1.0/1.1, SPF that doesn't work, an end-of-life library |
+| Medium | An expected practice is missing: DNSSEC, CAA, IPv6, MTA-STS, a CSP, automated certificates |
+| Low | A refinement: SPF `~all` without an enforcing DMARC policy, version disclosure, minor headers |
+| Info | Optional (BIMI, DANE), or could not be determined: a lookup that failed is listed as that, never as a pass or a missing record. Never counted |
 
 A report leads with a grade, the counts ("2 critical, 4 high, 11 medium, 10
-low") and a one-line verdict taken from the worst severity present. Nothing
-is added up, and one cause is one finding: a missing HSTS header is a single
+low") and, in the text and terminal reports, a one-line verdict taken from
+the worst severity present. Nothing is added up, and one cause is one finding: a missing HSTS header is a single
 High finding, not three.
 
 The grade, from A+ to F, also comes from the worst severity present: it
@@ -159,7 +159,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 170 checks in six categories: 143 run on every scan, 26 more
+Vendor Audit has 178 checks in six categories: 149 run on every scan, 28 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -168,8 +168,8 @@ Every check maps to a published standard (RFC, W3C spec, OWASP, or CA/Browser
 Forum baseline requirement) — no made-up checks.
 
 **Email** — SPF (one record, ending, lookup count, lookups that return
-nothing, `ptr`, includes with no SPF record, `redirect=` resolution, very wide
-address ranges, domains it names that don't exist), DKIM (common-selector probe, providers' fixed selectors for Microsoft 365, Fastmail and Proton, key strength, keys left in testing
+nothing, `ptr`, includes with no SPF record or one that ends in `+all`,
+`redirect=` resolution, very wide address ranges, domains it names that don't exist), DKIM (common-selector probe, providers' fixed selectors for Microsoft 365, Fastmail and Proton, key strength, keys left in testing
 mode, keys limited to SHA-1), DMARC (one record, `p=` policy, `pct=`, testing
 mode (`t=y`), `sp=`, `rua=` reporting address, authorization of reports sent
 to other domains, strict or relaxed alignment; a subdomain's policy is found
@@ -177,7 +177,9 @@ with RFC 9989's DNS Tree Walk), MX records (hygiene, hosts that don't resolve, r
 for domains that receive no mail, MTA-STS (record, policy fetch, policy
 covering every MX host, `max_age`), TLS-RPT (record and a valid reporting
 address), BIMI, mail client SRV records (RFC 6186, RFC 8314), DANE TLSA on MX
-(`--deep`), STARTTLS-MX, the mail servers' certificates and their keys, TLS 1.0 /
+and whether it matches the certificate the server presents (`--deep`),
+STARTTLS-MX, the mail servers' certificates, their keys, and the names in them when
+MTA-STS is published, TLS 1.0 /
 1.1, RC4 and 3DES still accepted over STARTTLS, Exchange Server run on your own
 servers, versions named in the SMTP greeting, and password login offered before
 encryption (RFC 4954) (`--deep`). MX hosts and report addresses (DMARC, TLS-RPT,
@@ -213,10 +215,11 @@ automated issuance), renewal headroom (under 10% of the lifetime left is
 overdue), name match, `www`-variant coverage, key size and signature, P-256
 certificate authority keys (distrusted by browsers from March 15, 2027), roots
 browsers no longer trust (checked against a bundled copy of the Chrome Root
-Store), wildcard certificates, TLS 1.3
+Store), Certificate Transparency timestamps, wildcard certificates, TLS 1.3
 support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA and NULL
 ciphers refused), RC4 and 3DES refused, CBC cipher suites in TLS 1.2, secure
-renegotiation (RFC 5746), DHE groups under 2048 bits (Logjam, RFC 9325),
+renegotiation (RFC 5746), the extended master secret (RFC 7627), handshakes
+signed with SHA-1 or MD5 (RFC 9155), DHE groups under 2048 bits (Logjam, RFC 9325),
 post-quantum key exchange (ML-KEM, RFC 10024), HSTS (presence, raised on pages that ask for a password,
 `includeSubDomains`, preload list, `max-age` strength, and sent by both the bare
 domain and www), and an optional SSL Labs grade with per-condition findings (`--ssl`).
@@ -231,15 +234,18 @@ context only.
 
 **Website** — Server / X-Powered-By header disclosure, security headers (CSP
 analyzed Google-Evaluator-style: `script-src`, `object-src`, `base-uri`,
-`form-action`, `frame-ancestors`, Trusted Types, Report-Only-only policies,
+`form-action`, `frame-ancestors`, Trusted Types, nonces that are short or sent
+twice, `unsafe-eval`, Report-Only-only policies,
 policies set only in a `<meta>` tag, and headers that carry several policies,
 each judged on its own;
 X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy,
-Cross-Origin-Opener-Policy, Cross-Origin-Resource-Policy, and the deprecated
-X-XSS-Protection, Public-Key-Pins and Expect-CT), cookie attributes (Secure,
+Cross-Origin-Opener-Policy, Cross-Origin-Resource-Policy, Integrity-Policy, and
+the deprecated X-XSS-Protection, Public-Key-Pins, Expect-CT,
+X-Content-Security-Policy and X-WebKit-CSP), cookie attributes (Secure,
 HttpOnly, SameSite, `__Host-` / `__Secure-` prefixes, whether shared caches may
-store the response that sets them), security.txt (contact,
-expiry, expiry under a year ahead, location, Canonical), change-password URL, Global Privacy Control
+store the response that sets them, framework default session names),
+security.txt (contact, expiry, expiry under a year ahead, location, Canonical,
+disclosure policy), change-password URL, Global Privacy Control
 support file, default error page, CORS, server clock,
 end-of-life detection for the operating system, server software and
 client-side libraries, library versions with known vulnerabilities (from
@@ -254,13 +260,15 @@ page runs scripts from, with a DNS check that each of those sites still exists
 and isn't a CDN run by the operator behind the 2024 polyfill.io attack.
 
 The checks that open extra connections to the audited server are the TLS
-1.0 / 1.1, cipher, key-exchange and renegotiation probes: eleven connections, in parallel,
+1.0 / 1.1, cipher, key-exchange, renegotiation and signature probes: twelve connections, in parallel,
 each capped at 1.5 seconds. OpenSSL 3 can no longer offer RC4 or 3DES, and
-Python can't choose the key-exchange groups it offers, so seven of them send a
+Python can't choose the key-exchange groups it offers, so eight of them send a
 hand-built ClientHello that offers only what is being asked about and read
-the server's first reply, or for DHE its first few messages, up to the group
-it sends (`tls_hello.py`). One connection answers one yes-or-no question;
+the server's first reply, or for DHE and signatures its first few messages, up to the group
+or signature it sends (`tls_hello.py`). One connection answers one yes-or-no question;
 listing every cipher suite a server supports, as SSL Labs does, takes dozens.
+When the site's Content-Security-Policy uses a nonce, the home page is asked for
+once more, to see whether the nonce changes.
 With `--deep`, each of up to three MX hosts gets two more STARTTLS connections
 (TLS 1.0 / 1.1, then RC4 or 3DES), one after the other, and up to five of the
 page's own scripts are fetched, as a browser would.
@@ -406,7 +414,7 @@ Vendor Audit. No new audit runs.
 positive rate on bot-mitigated sites:
 
 - DANE TLSA on each MX host (DNS queries that often time out on non-DNSSEC
-  zones)
+  zones), compared with the certificate the server presents
 - STARTTLS-MX and certificate probe (port 25 egress; blocked on most cloud
   providers and residential ISPs)
 - HTML page parse for Subresource Integrity, mixed content, third-party
@@ -414,7 +422,7 @@ positive rate on bot-mitigated sites:
   labels)
 
 Default-mode runs typically complete in 1–3 seconds per domain. `--deep` adds
-20 more checks. They run alongside the others, so they add little time unless
+28 more checks. They run alongside the others, so they add little time unless
 a mail server is slow to answer.
 
 ### SSL Labs

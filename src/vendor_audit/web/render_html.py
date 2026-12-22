@@ -662,6 +662,8 @@ def _glance_cards(data, records):
                "neutral": "?all", "pass_all_DANGEROUS": "+all", "missing": "not published",
                "no_all_mechanism": "no 'all'", "redirect_no_all": "no 'all'",
                "redirect_target_no_spf": "broken redirect"}.get(spf)
+    if spf_tag and (r.get("spf") or {}).get("include_pass_all") and spf != "pass_all_DANGEROUS":
+        spf_tag += ", but includes a record ending in +all"      # 4.1.13
     if spf_tag and not dmarc.get("error"):
         dmarc_tag = (f'p={dmarc.get("policy")}' if dmarc.get("present") and dmarc.get("policy")
                      else "not published")

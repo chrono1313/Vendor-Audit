@@ -149,8 +149,8 @@ def test_unregistered():
           f"missing: {u['missing']}")
     check(u["unknown"] == ["reports-test.com"], f"unknown: {u['unknown']}")
     check(ac.unregistered_outcome(u) == "spf", "SPF first")
-    check(ac.unregistered_outcome({"checked": ["a.example"], "missing": {}, "unknown": ["a.example"]}) is None,
-          "nothing could be looked up")
+    check(ac.unregistered_outcome({"checked": ["a.example"], "missing": {}, "unknown": ["a.example"]}) == "unchecked",
+          "4.1.13: nothing could be looked up, so it isn't a pass")
 
     # SPF mechanisms isn't rated as well for the same include.
     d = example.results()

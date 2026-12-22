@@ -1,5 +1,5 @@
 """The HTTP checks (3.6.4). See checks/__init__.py for what a declaration holds."""
-from . import High, Info, Low, Medium, Pass, check
+from . import High, Info, LookupFailed, Low, Medium, Pass, check
 
 
 @check("HTTP version", category="HTTP", topic="http_version", standard="RFC 9113, 9114", rank=89)
@@ -56,6 +56,8 @@ class HttpsDnsRecord:
         "present": Pass("HTTPS DNS record published"),
         "missing": Info("No HTTPS DNS record (optional) — browsers learn your site's HTTPS and HTTP/3 "
                         "support only after connecting"),
+        "unchecked": LookupFailed("Your HTTPS DNS record",
+                                  "your domain's HTTPS record"),
     }
     what = ("An HTTPS DNS record (RFC 9460) tells browsers, before they connect, that the site speaks "
             "HTTPS and which protocols it offers.")

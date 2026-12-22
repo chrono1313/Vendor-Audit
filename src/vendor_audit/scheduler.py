@@ -152,6 +152,10 @@ COLLECTORS = (
         (au.results.get("server_header") or {}).get("csp"),
         csp_report_only=bool((au.results.get("server_header") or {}).get("csp_report_only"))),
         needs=("server_header",), when=lambda au: not (au.results.get("server_header") or {}).get("error")),
+    # 4.1.13: one more request for the home page, only when its CSP has a nonce.
+    Collector("csp_nonce", lambda au: _a.check_csp_nonce(au.results.get("server_header")), needs=("server_header",),
+              when=lambda au: bool(_a.csp_nonces((au.results.get("server_header") or {}).get("csp"))
+                                   and not (au.results.get("server_header") or {}).get("bot_challenge"))),
     Collector("clock", lambda au: _a.check_clock_skew((au.results.get("server_header") or {}).get("date")),
               needs=("server_header",)),
     Collector("cert_variant", lambda au: _a.check_cert_covers_variant(

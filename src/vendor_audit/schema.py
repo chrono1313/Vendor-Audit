@@ -143,12 +143,25 @@ class CspAnalysis:
     trusted_types_outcome: str | None = None
 
 
+@result('csp_nonce')
+@dataclass
+class CspNonce:
+    error: str | None = None
+    first: list | None = None
+    outcome: str | None = None
+    repeated: list | None = None
+    second: list | None = None
+    url: str | None = None
+
+
 @result('dane', 'redirect_target_dane')
 @dataclass
 class Dane:
     error: str | None = None
+    failed: list | None = None
     mx_count: int | None = None
     records: dict | None = None
+    secure: dict | None = None
     with_tlsa: list | None = None
     without_tlsa: list | None = None
 
@@ -166,6 +179,7 @@ class DanglingCname:
 class Dkim:
     checked: list | None = None
     error: str | None = None
+    failed: list | None = None
     found: list | None = None
     keys: dict | None = None
     records: dict | None = None
@@ -524,6 +538,8 @@ class ServerHeader:
     final_url: str | None = None
     grafana_version: str | None = None
     http3_advertised: bool | None = None
+    integrity_policy: str | None = None
+    integrity_policy_report_only: str | None = None
     jenkins_version: Any = None
     kibana_version: str | None = None
     nel: str | None = None
@@ -563,6 +579,9 @@ class SourceMaps:
 class Spf:
     domain: str | None = None
     error: str | None = None
+    failed_lookups: list | None = None
+    include_pass_all: list | None = None
+    include_wide: list | None = None
     lookup_count: int | None = None
     lookup_tree: list | None = None
     missing_includes: list | None = None
@@ -625,6 +644,7 @@ class Tls:
     cert_remaining_pct: float | None = None
     cert_remaining_seconds: int | None = None
     cert_san_names: list | None = None
+    cert_sct_logs: int | None = None
     cert_sig_alg: str | None = None
     chain_key_ids: list | None = None
     chain_root_name: str | None = None
@@ -651,6 +671,7 @@ class TlsLegacy:
     dhe: str | None = None
     dhe_bits: int | None = None
     dhe_suite: str | None = None
+    ems: str | None = None
     error: str | None = None
     null_cipher: str | None = None
     pq: str | None = None
@@ -658,6 +679,8 @@ class TlsLegacy:
     rc4: str | None = None
     rc4_suite: str | None = None
     reneg: str | None = None
+    sha1_sig: str | None = None
+    sha1_sig_alg: str | None = None
     static_rsa: str | None = None
     tls1_0: str | None = None
     tls1_1: str | None = None

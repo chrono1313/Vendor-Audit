@@ -1,5 +1,5 @@
 """The DNS checks (3.6.1). See checks/__init__.py for what a declaration holds."""
-from . import Critical, High, Info, Low, Medium, Pass, check
+from . import Critical, High, Info, LookupFailed, Low, Medium, Pass, check
 
 
 @check("DNSSEC", category="DNS", topic="dnssec", standard="RFC 4033", rank=44)
@@ -11,6 +11,8 @@ class Dnssec:
         "chain_incomplete": Medium("DNSSEC keys are published but the chain of trust doesn't validate "
                                    "(usually no DS record at your registrar) — resolvers treat your "
                                    "domain as unsigned"),
+        "unchecked": LookupFailed("DNSSEC",
+                                  "your domain's DNSSEC keys and a validated answer"),
     }
 
 
@@ -199,6 +201,8 @@ class CaaRecords:
                                "\"letsencrypt.org\", or 0 issue \";\" on a domain that needs no "
                                "certificates. Keep the issuewild and iodef records you have."),
         "missing": Medium("No CAA records — any public CA can issue certificates for your domain"),
+        "unchecked": LookupFailed("Your CAA records",
+                                  "your domain's CAA records"),
     }
 
 
@@ -262,6 +266,8 @@ class NameserverCount:
         "two_or_more": Pass("Two or more authoritative nameservers"),
         "single": High("Only one authoritative nameserver — if it fails, your website, email and "
                        "everything else on your domain stop working"),
+        "unchecked": LookupFailed("Your nameservers",
+                                  "your domain's NS records"),
     }
     what = ("How many authoritative nameservers your domain lists. RFC 1034 §4.1: \"we require every zone "
             "to be available on at least two servers\".")
@@ -304,6 +310,15 @@ class AuthoritativeDelegation:
                                   "use it."),
         "some_lame": High("A nameserver listed at your registry doesn't answer for your domain (lame "
                           "delegation) — visitors whose lookups reach it get errors"),
+        "unprobed": Info("Vendor Audit couldn't reach any of your nameservers directly, so it couldn't check that "
+                         "they answer for your domain",
+                         what="Vendor Audit asks each nameserver directly whether it answers for your domain, and "
+                              "none of them replied.",
+                         why="Your domain still resolves, so your nameservers do answer others. Some ignore repeated "
+                             "questions from one address, and some networks intercept DNS. This doesn't affect your "
+                             "grade.",
+                         fix="Run the audit again later. If it happens every time, check that your nameservers "
+                             "accept questions from any address, over both UDP and TCP."),
     }
     what = ("Each nameserver listed for your domain at the registry must answer authoritatively for it "
             "(RFC 1034 §4.2).")
@@ -443,6 +458,8 @@ class NameserversOnIpv6:
         "two_or_more": Pass("At least two nameservers have IPv6 addresses"),
         "fewer_than_two": Low("Fewer than two nameservers have IPv6 addresses — resolvers that only have "
                               "IPv6 have one or no nameserver to ask"),
+        "unchecked": LookupFailed("Your nameservers' IPv6 addresses",
+                                  "the AAAA record of each nameserver"),
     }
     what = "Nameservers should have IPv6 addresses, at least two of them."
     why = ("Resolvers that only have IPv6 can't look up your domain if no nameserver has an IPv6 address, "
@@ -472,6 +489,8 @@ class DanglingCname:
         "none": Pass("No CNAME on the domain or its www form points at a missing name"),
         "dangling": High("A CNAME on your domain points at a name that no longer exists — someone who "
                          "claims that name can serve their own content on your domain (subdomain takeover)"),
+        "unchecked": LookupFailed("Where your CNAME records lead",
+                                  "the names your domain and its www form point at"),
     }
     what = "A CNAME on the domain or its www form should point at a name that still exists."
     why = ("When the target was a deleted cloud resource (a storage bucket, app or CDN endpoint), anyone "
@@ -489,6 +508,8 @@ class UnregisteredDomainsInRecords:
                         "send email that passes SPF as you"),
         "reports": Medium("A report address in your DMARC, TLS-RPT or CAA records is at a domain that "
                           "doesn't exist — whoever registers it gets your reports"),
+        "unchecked": LookupFailed("Some domains your records name",
+                                  "each domain that your SPF record and report addresses name"),
     }
     what = ("The domains your SPF record names (include:, a:, mx:, exists:, redirect=) and the domains of "
             "the report addresses in your DMARC, TLS-RPT and CAA records. This looks up whether each one "
@@ -507,6 +528,8 @@ class WildcardDns:
         "none": Pass("No wildcard record — names that don't exist under the domain don't resolve"),
         "wildcard": Info("A wildcard record makes every name under your domain resolve, including "
                          "mistyped and unused ones"),
+        "unchecked": LookupFailed("Whether your domain has a wildcard record",
+                                  "a made-up name under your domain"),
     }
     what = ("A wildcard record (*.example.com) answers for every name under the domain that has no record "
             "of its own. This looks up one random name.")
@@ -524,6 +547,8 @@ class PrivateAddressesInDns:
         "public": Pass("Your website's DNS records point only to public addresses"),
         "private": Low("Your website's DNS records include a private or internal address — it reveals "
                        "part of your internal network, and visitors can't reach it"),
+        "unchecked": LookupFailed("Some of your website's addresses",
+                                  "the A and AAAA records of your domain and its www form"),
     }
     what = ("Your website's public DNS records (A and AAAA for the domain and www) should point only to "
             "addresses reachable on the internet.")

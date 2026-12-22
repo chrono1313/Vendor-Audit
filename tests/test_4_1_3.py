@@ -101,4 +101,5 @@ def test_security_txt_refused():
     assert not r["present"] and not r["error"], "404 everywhere: missing"
     d = fx.base()
     d["security_txt"] = {**d["security_txt"], "present": False, "error": "the site refused the request (HTTP 403)"}
-    assert "security.txt" not in _rated(d)
+    # 4.1.13: Informational, rather than left out.
+    assert _rated(d)["security.txt"] == ("unchecked", "info")

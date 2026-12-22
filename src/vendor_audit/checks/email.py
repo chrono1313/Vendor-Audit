@@ -1,5 +1,5 @@
 """The Email checks (3.6.0). See checks/__init__.py for what a declaration holds."""
-from . import Critical, High, Info, Low, Medium, Pass, check
+from . import Critical, High, Info, LookupFailed, Low, Medium, Pass, check
 
 
 @check("SPF policy", category="Email", topic="spf", standard="RFC 7208", rank=10)  # rank: +all = anyone can spoof
@@ -76,6 +76,18 @@ class SpfPolicy:
                                     "or reject it.",
                                 fix="Nothing is required. To make the intent explicit, publish v=spf1 "
                                     "-all on the subdomain."),
+        "include_pass_all": Critical("Your SPF record includes one that ends in +all — every server on the internet "
+                                     "can send email that passes SPF as you",
+                                     what="An SPF record that yours includes, directly or through another include:, "
+                                          "ends in +all, which matches every address.",
+                                     why="An include: matches whenever the record it names passes (RFC 7208 §5.2), "
+                                         "and a record ending in +all always passes. So email from any server passes "
+                                         "your SPF check too, whatever your own record ends in, and anyone can send "
+                                         "email that looks like yours.",
+                                     fix="Remove that include:, or have whoever runs the included domain replace its "
+                                         "+all with a list of the servers it sends from."),
+        "unchecked": LookupFailed("Your SPF record",
+                                  "your domain's TXT records"),
     }
 
 
@@ -85,6 +97,8 @@ class SpfLookupCount:
         "within_limit": Pass("SPF lookup count within limit"),
         "exceeds_limit": High("SPF needs more than 10 DNS lookups, so it doesn't work — email you send "
                               "may land in spam or be rejected"),
+        "unchecked": LookupFailed("Your SPF record's lookup count",
+                                  "the SPF records that yours includes"),
     }
     what = ("Evaluating an SPF record may trigger at most 10 DNS lookups, and the lookups inside included "
             "records count too: an include: whose record includes other domains in turn uses a lookup for "
@@ -143,6 +157,8 @@ class SpfMechanisms:
                                 "for email you send"),
         "missing_include": High("SPF includes a domain that has no SPF record, so it doesn't work — email "
                                 "you send may land in spam or be rejected"),
+        "unchecked": LookupFailed("Part of your SPF record",
+                                  "the SPF records that yours includes"),
     }
     what = "Each name an SPF record looks up should exist, and the ptr mechanism should not be used."
     why = ("If an include: points at a domain with no SPF record (RFC 7208 §5.2), or more than two of the "
@@ -162,7 +178,8 @@ class SpfAddressRanges:
         "wide": High("SPF lets millions of addresses send email as you — your SPF looks in place but "
                      "barely protects you"),
     }
-    what = "SPF's ip4: and ip6: terms list the addresses allowed to send mail for the domain."
+    what = ("SPF's ip4: and ip6: terms list the addresses allowed to send mail for the domain. The IPv4 "
+            "ranges in the records yours includes count too.")
     why = ("Email from any address in an ip4: or ip6: range (RFC 7208 §5.6) passes your SPF check. A range "
            "of /8 or wider for IPv4 (16.7 million addresses) or /32 or wider for IPv6 (a provider's whole "
            "allocation), usually a typo or copied from somewhere, covers millions of servers that aren't "
@@ -234,6 +251,8 @@ class DmarcPolicy:
                                   "from you is likely to be delivered, and you get no reports.",
                               fix="Move v=DMARC1 to the start of the record, for example v=DMARC1; "
                                   "p=reject; rua=mailto:dmarc@yourdomain.com."),
+        "unchecked": LookupFailed("Your DMARC record",
+                                  "your domain's _dmarc TXT record"),
     }
 
 
@@ -423,6 +442,8 @@ class DmarcExternalReports:
         "unauthorized": Low("DMARC reports go to a domain that hasn't agreed to receive them — email "
                             "systems don't send those reports, so you may not see who sends email in your "
                             "name"),
+        "unchecked": LookupFailed("Whether your DMARC reports are authorized",
+                                  "the record that lets another domain receive your reports"),
     }
     what = ("Your rua= address can be at another organization, such as a DMARC reporting service. That "
             "organization must then publish a TXT record saying it accepts reports for your domain: "
@@ -510,6 +531,8 @@ class MxHostsResolve:
                                "delayed"),
         "all_missing": High("No MX host has an address (A or AAAA record) — email sent to you from "
                             "outside bounces"),
+        "unchecked": LookupFailed("Your MX hosts",
+                                  "your MX records and the addresses of the hosts they name"),
     }
     what = ("Every host an MX record names must have an address: an A record (IPv4) or an AAAA record "
             "(IPv6). RFC 5321 §5.1 says the name in an MX record \"MUST return at least one address "
@@ -530,6 +553,8 @@ class MxReverseDns:
         "all_present": Pass("Every mail server address has reverse DNS (a PTR record)"),
         "missing": Low("A mail server address has no reverse DNS (PTR record) — if that server also sends "
                        "your email, it can be marked as spam or not delivered"),
+        "unchecked": LookupFailed("Your mail servers' reverse DNS",
+                                  "the PTR record of each mail server's address"),
     }
     what = ("Reverse DNS maps an IP address back to a host name, using a PTR record. Each address of your "
             "mail servers (the hosts your MX records name) should have one. RFC 1912 §2.1 says: \"For "
@@ -552,6 +577,8 @@ class MxReverseDnsMatches:
         "all_confirmed": Pass("Every mail server's reverse DNS name leads back to its address"),
         "mismatch": Low("A mail server's reverse DNS name doesn't lead back to its address — if that "
                         "server also sends your email, it can be marked as spam or not delivered"),
+        "unchecked": LookupFailed("Whether your mail servers' reverse DNS leads back to them",
+                                  "the address of each mail server's reverse DNS name"),
     }
     what = ("The name a mail server's PTR record gives should have an A or AAAA record with that same "
             "address (forward-confirmed reverse DNS). RFC 1912 §2.1 says: \"Make sure your PTR and A "
@@ -612,6 +639,8 @@ class MtaSts:
                           "connection and read or changed in transit"),
         "policy_broken": Medium("MTA-STS record published but the policy file is missing or unusable — "
                                 "sending servers ignore it, so email sent to you isn't protected"),
+        "unchecked": LookupFailed("Your MTA-STS record",
+                                  "your domain's _mta-sts TXT record"),
     }
 
 
@@ -633,6 +662,28 @@ class MtaStsPolicyMxMatch:
            "receive TLS-RPT reports.")
     fix = ("Add an mx: line for each MX host your MX records name (the report lists the ones not covered), "
            "then change the id in the _mta-sts TXT record so sending servers fetch the new policy.")
+
+
+@check("MTA-STS certificate names", category="Email", topic="mta_sts", standard="RFC 8461 §4.2, §5", rank=36,
+       deep_only=True)
+class MtaStsCertificateNames:
+    outcomes = {
+        "match": Pass("Every mail server's certificate names its MX host, as MTA-STS requires"),
+        "mismatch_testing": Medium("A mail server's certificate doesn't name its MX host — once you switch "
+                                   "MTA-STS to enforce, email routed to it won't be delivered"),
+        "mismatch_enforce": High("A mail server's certificate doesn't name its MX host — servers following "
+                                 "your MTA-STS policy refuse to deliver email to it"),
+    }
+    what = ("Under MTA-STS, a mail server's certificate must list the host name in your MX record as one of "
+            "its DNS names (RFC 8461 §4.2). A wildcard such as *.yourdomain.com covers one label only. With a "
+            "deep scan, Vendor Audit reads the names in the certificate each mail server presents.")
+    why = ("Most sending servers accept any certificate, but one that follows your MTA-STS policy checks the "
+           "name. In enforce mode it must not deliver to a server whose certificate doesn't match (RFC 8461 "
+           "§5), so email sent to you is delayed and then bounced. You aren't told unless you receive TLS-RPT "
+           "reports.")
+    fix = ("Install a certificate that lists each MX host's exact name, or point your MX records at the name "
+           "the certificate already has and update the mx: lines in your MTA-STS policy. If a provider runs "
+           "your email, check that your MX records use the host names it gives you.")
 
 
 @check("MTA-STS max_age", category="Email", topic="mta_sts", standard="RFC 8461 §3.2", rank=37)
@@ -668,6 +719,8 @@ class TlsRpt:
                                "rua=mailto:tlsrpt@yourdomain.com. Separate two addresses with a comma."),
         "missing": Low("No TLS-RPT reporting address — you won't hear when email sent to you can't be "
                        "encrypted, or is refused under your MTA-STS policy"),
+        "unchecked": LookupFailed("Your TLS-RPT record",
+                                  "your domain's _smtp._tls TXT record"),
     }
 
 
@@ -688,6 +741,8 @@ class DaneTlsaOnMx:
                        fix="Publish a TLSA record for every MX host, or remove the hosts that can't have "
                            "one from your MX records."),
         "no_mx": Info("No DANE TLSA records on your MX hosts (optional; needs DNSSEC)"),
+        "unchecked": LookupFailed("Your MX hosts' DANE TLSA records",
+                                  "the TLSA record of each MX host"),
     }
     what = ("DANE (RFC 7672) publishes a fingerprint of each mail server's certificate in a TLSA record, "
             "in DNS signed with DNSSEC.")
@@ -699,6 +754,34 @@ class DaneTlsaOnMx:
     fix = ("Sign your zone with DNSSEC, then publish a TLSA record for each MX host at _25._tcp.<mx host>, "
            "usually 3 1 1 (a SHA-256 hash of the server's public key). If a provider such as Microsoft 365 "
            "runs your email, check whether it supports DANE; otherwise use MTA-STS.")
+
+
+@check("DANE record match", category="Email", topic="mail_transport",
+       standard="RFC 7672 §3; RFC 6698", rank=38, deep_only=True)
+class DaneRecordMatch:
+    outcomes = {
+        "match": Pass("Your DANE TLSA records match the certificates your mail servers use"),
+        "not_used": Info("Your DANE TLSA records aren't ones sending servers use, so they protect nothing",
+                         what="An MX host has TLSA records, but the DNS zone they're in isn't validated with "
+                              "DNSSEC, or none of them is of a kind sending servers use (DANE-EE, 3, or "
+                              "DANE-TA, 2).",
+                         why="Sending servers use only TLSA records that DNSSEC validates (RFC 7672 §2.2), "
+                             "because anyone who can forge a DNS answer could forge the record too. They "
+                             "treat the others as if they weren't there, so email is still delivered, without "
+                             "the protection DANE is meant to give.",
+                         fix="Sign the zone your MX hosts are in with DNSSEC, and publish 3 1 1 records. If a "
+                             "provider runs your email, that zone is the provider's."),
+        "mismatch": High("A DANE TLSA record doesn't match your mail server's certificate — sending servers "
+                         "that check DANE refuse to deliver email to it"),
+    }
+    what = ("A TLSA record holds a fingerprint of the certificate or key a mail server uses. With a deep scan, "
+            "Vendor Audit compares each MX host's records with the certificate the server presents.")
+    why = ("A sending server that checks DANE must not deliver to a mail server whose certificate matches none "
+           "of its TLSA records (RFC 7672 §3), so email sent to you is delayed and then bounced. It usually "
+           "happens when a certificate is renewed with a new key and the record isn't updated.")
+    fix = ("Publish a TLSA record for the key in use now. Before the next key change, publish the new key's "
+           "record beside the old one and wait for the old answer's TTL to pass (RFC 7672 §4), or renew with "
+           "the same key so a 3 1 1 record stays right.")
 
 
 @check("STARTTLS-MX", category="Email", topic="mail_transport",
@@ -901,6 +984,8 @@ class DkimCommonSelectors:
                                        "for selector1._domainkey and selector2._domainkey. Create both at "
                                        "your DNS host (in Cloudflare, set them to DNS only). Once they're "
                                        "found, turn on Sign messages for this domain with DKIM signatures."),
+        "unchecked": LookupFailed("Your DKIM keys",
+                                  "DKIM keys at the usual selector names"),
     }
     what = ("DKIM keys are published at <selector>._domainkey.yourdomain.com, and each sending service "
             "picks its own selector name. Vendor Audit looks up the names common services use, such as "
@@ -987,4 +1072,6 @@ class Bimi:
                           "needs p=quarantine or p=reject, and no sp=none"),
         "malformed": Low("BIMI record is malformed — no logo can display"),
         "missing": Info("No BIMI record (optional) — no brand logo displays beside email you send"),
+        "unchecked": LookupFailed("Your BIMI record",
+                                  "your domain's BIMI record"),
     }

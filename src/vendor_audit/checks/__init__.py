@@ -86,6 +86,19 @@ def Pass(text, **explain):
     return Outcome("pass", text, **explain)
 
 
+def LookupFailed(subject, looked_up):
+    """4.1.13: the result of a check whose DNS lookup failed, so a missing
+    answer never reads as a pass or as a missing record. `subject` starts
+    the sentence ("Your SPF record"), `looked_up` names what was asked for."""
+    return Info(
+        f"{subject} couldn't be checked — the DNS lookup failed or timed out",
+        what=f"Vendor Audit asked DNS for {looked_up}, and the lookup failed or didn't finish in time.",
+        why="Vendor Audit doesn't know the answer, so this says nothing good or bad about your setup, and it "
+            "doesn't affect your grade. The usual cause is a slow nameserver or a brief network problem.",
+        fix="Run the audit again. If this lookup fails every time, the nameservers for that name aren't "
+            "answering properly; tell whoever runs them.")
+
+
 @dataclass(frozen=True)
 class Check:
     """A check's declaration, as REGISTRY holds it."""

@@ -36,7 +36,7 @@ at startup. See vendor_audit.py for the full versioning policy.
 """
 from __future__ import annotations
 
-__version__ = "4.1.12"
+__version__ = "4.1.13"
 
 # Every request the audit sends names the tool and where to find out about
 # it, so an operator who sees it in their logs can tell who is checking
@@ -868,6 +868,16 @@ def udp_query(qname, rtype, nameserver, timeout=None):
         return None
 
 
+def _dnssec_validated(name, rtype):
+    """4.1.13: True when a validating resolver marks its answer for `name` as
+    DNSSEC-validated (the AD flag, RFC 4035 §3.2.3), False when it doesn't,
+    None when it didn't answer or answered with an error."""
+    resp = udp_query(name, rtype, _dns_server or "8.8.8.8", timeout=3.0)
+    if resp is None or resp.rcode() != dns.rcode.NOERROR:
+        return None
+    return bool(resp.flags & dns.flags.AD)
+
+
 def _org_domain(domain):
     """Return the organisational domain for `domain` using the PSL snapshot.
 
@@ -913,6 +923,27 @@ def _spf_void(name, rtypes):
     return True
 
 
+def spf_passes_all(record):
+    """4.1.13: True when an SPF record ends in +all, or in all with no
+    qualifier, which means the same (RFC 7208 §4.6.2: "The qualifier is
+    optional and defaults to "+""), so every address passes."""
+    ending = next((t for t in (record or "").lower().split()[1:] if t.lstrip("+~-?") == "all"), None)
+    return ending in ("+all", "all")
+
+
+def _spf_granting_includes(record):
+    """4.1.13: the include: targets whose pass makes this record pass: with
+    no qualifier or +, and before any all, since "Mechanisms after "all"
+    will never be tested" (RFC 7208 §5.1)."""
+    out = set()
+    for term in (record or "").lower().split()[1:]:
+        if term.lstrip("+~-?") == "all":
+            break
+        if term.lstrip("+").startswith("include:"):
+            out.add(term.split(":", 1)[1].split("/")[0])
+    return out
+
+
 def _spf_stats(record, domain=None, visited=None):
     """Walk an SPF record and the records it includes.
 
@@ -932,6 +963,14 @@ def _spf_stats(record, domain=None, visited=None):
                         lookups includes the term's own and every nested
                         one, and children is an include's or redirect's own
                         tree. Shows which term uses up the limit.
+      failed            (4.1.13) include: and redirect= targets whose lookup
+                        failed, so the other numbers may be too low
+      open              (4.1.13) the include: targets, outermost first, that
+                        lead to a record ending in +all; [] when none does.
+                        RFC 7208 §5.2: an include matches when the included
+                        record passes, so anyone then passes this one too
+      wide              (4.1.13) ["ip4:… (in <included name>)"]: very wide
+                        IPv4 ranges the included records authorize
 
     exists: and macro (%{...}) targets are counted as lookups but not
     resolved, since their names depend on the message being checked.
@@ -939,7 +978,9 @@ def _spf_stats(record, domain=None, visited=None):
     """
     if visited is None:
         visited = set()
-    stats = {"lookups": 0, "void": 0, "ptr": False, "missing_includes": [], "tree": []}
+    stats = {"lookups": 0, "void": 0, "ptr": False, "missing_includes": [], "tree": [],
+             "failed": [], "open": [], "wide": []}
+    grants = _spf_granting_includes(record)      # 4.1.13
 
     def _node(raw):
         node = {"term": raw, "lookups": 1, "note": None, "children": []}
@@ -989,7 +1030,7 @@ def _spf_stats(record, domain=None, visited=None):
         sub = resolve(target, "TXT")
         if resolve_error(sub):
             return {"lookups": 0, "void": 0, "ptr": False, "missing_includes": [], "tree": [],
-                    "error": resolve_error(sub)}
+                    "failed": [target], "open": [], "wide": [], "error": resolve_error(sub)}
         for r in sub:
             if r.lower().startswith("v=spf1"):
                 key = (r, target)
@@ -998,8 +1039,17 @@ def _spf_stats(record, domain=None, visited=None):
                 if cached is not None:
                     return cached
                 computed = _spf_stats(r, target, set(visited))
-                with _spf_cache_lock:
-                    _spf_cache[key] = computed
+                # 4.1.13: what this record itself lets through, for the
+                # record that includes it.
+                if spf_passes_all(r):
+                    computed["open"] = [target]
+                elif computed["open"]:
+                    computed["open"] = [target, *computed["open"]]
+                computed["wide"] = [f"{t} (in {target})" for t in spf_wide_ranges(r)
+                                    if "ip4:" in t.lower()] + computed["wide"]
+                if not computed["failed"]:       # 4.1.13: a failed lookup may work next time
+                    with _spf_cache_lock:
+                        _spf_cache[key] = computed
                 return computed
         return None
 
@@ -1027,6 +1077,10 @@ def _spf_stats(record, domain=None, visited=None):
         stats["void"] += sub["void"]
         stats["ptr"] = stats["ptr"] or sub["ptr"]
         stats["missing_includes"] += sub["missing_includes"]
+        stats["failed"] += sub["failed"]
+        if kind == "redirect" or target in grants:      # 4.1.13: a -include: refuses, it doesn't let in
+            stats["open"] = stats["open"] or sub["open"]
+            stats["wide"] += sub["wide"]
         node["lookups"] += sub["lookups"]
         node["children"] = sub.get("tree") or []
     for node, fut in void_futs:
@@ -1125,7 +1179,7 @@ def _parse_spf_record(record, domain=None):
         result["status"] = "null_sender" if not other else "hardfail"
     elif "~all" in tokens:
         result["status"] = "softfail"
-    elif "+all" in tokens:
+    elif spf_passes_all(record):                 # 4.1.13: a bare "all" too
         result["status"] = "pass_all_DANGEROUS"
     elif "?all" in tokens:
         result["status"] = "neutral"
@@ -1137,6 +1191,10 @@ def _parse_spf_record(record, domain=None):
     result["uses_ptr"] = stats["ptr"]
     result["missing_includes"] = sorted(set(stats["missing_includes"]))
     result["lookup_tree"] = stats["tree"]
+    # 4.1.13
+    result["failed_lookups"] = sorted(set(stats["failed"]))
+    result["include_pass_all"] = stats["open"]
+    result["include_wide"] = stats["wide"]
     return result
 
 
@@ -1186,7 +1244,10 @@ def _check_spf_records(domain, records):
         return {"void_lookups": parsed.get("void_lookups", 0),
                 "uses_ptr": parsed.get("uses_ptr", False),
                 "missing_includes": parsed.get("missing_includes", []),
-                "lookup_tree": parsed.get("lookup_tree", [])}
+                "lookup_tree": parsed.get("lookup_tree", []),
+                "failed_lookups": parsed.get("failed_lookups", []),            # 4.1.13
+                "include_pass_all": parsed.get("include_pass_all", []),
+                "include_wide": parsed.get("include_wide", [])}
 
     for record in spf_records:
         parsed = _parse_spf_record(record, domain)
@@ -1219,6 +1280,10 @@ def _check_spf_records(domain, records):
                     # 3.5.8: the tree starts at the domain's own record, whose
                     # redirect= term carries the target's tree as children.
                     merged["lookup_tree"] = parsed.get("lookup_tree", [])
+                    # 4.1.13: these too come from the domain's own walk,
+                    # which followed the redirect.
+                    for k in ("failed_lookups", "include_pass_all", "include_wide"):
+                        merged[k] = parsed.get(k, [])
                     return {
                         "status":          status,
                         "record":          record,
@@ -2008,10 +2073,15 @@ def check_dane(domain, mx_entries):
       mx_count:     total MX hosts checked
       with_tlsa:    list of MX hosts that returned TLSA records
       without_tlsa: list of MX hosts that did not
+      failed:       (4.1.13) MX hosts whose lookup failed: in neither list
+      secure:       (4.1.13) dict mx_host -> whether a validating resolver
+                    says the host's TLSA records are DNSSEC-signed (None
+                    when it didn't answer). Senders ignore records that
+                    aren't (RFC 7672 §2.2)
       records:      dict mx_host -> list of TLSA record strings
     """
     if not mx_entries:
-        return {"mx_count": 0, "with_tlsa": [], "without_tlsa": [], "records": {}}
+        return {"mx_count": 0, "with_tlsa": [], "without_tlsa": [], "failed": [], "secure": {}, "records": {}}
 
     # Cap concurrency at 8 — a domain with hundreds of MX hosts is exotic but
     # we don't want to blow up the thread pool.
@@ -2027,24 +2097,29 @@ def check_dane(domain, mx_entries):
         # heavy probe by passing --deep.
         recs = resolve(f"_25._tcp.{host}", "TLSA", lifetime=5.0)
         if resolve_error(recs):
-            return host, []
+            return host, None, None              # 4.1.13: not known, rather than none
         # Filter to only records that look like TLSA (4 fields: usage, selector,
         # matching-type, certificate-association-data). dnspython returns them
         # already formatted but DNS errors elsewhere could leak through.
         tlsa = [r for r in recs if len(r.split()) >= 4]
-        return host, tlsa
+        return host, tlsa, _dnssec_validated(f"_25._tcp.{host}", "TLSA") if tlsa else None
 
+    secure = {}
     with ThreadPoolExecutor(max_workers=min(8, len(hosts))) as ex:
-        for host, tlsa in ex.map(_check_one, hosts):
+        for host, tlsa, signed in ex.map(_check_one, hosts):
             results[host] = tlsa
+            if tlsa:
+                secure[host] = signed
 
     with_tlsa    = [h for h, t in results.items() if t]
-    without_tlsa = [h for h, t in results.items() if not t]
+    without_tlsa = [h for h, t in results.items() if t == []]
     return {
         "mx_count":      len(hosts),
         "with_tlsa":     with_tlsa,
         "without_tlsa":  without_tlsa,
-        "records":       results,
+        "failed":        [h for h, t in results.items() if t is None],
+        "secure":        secure,
+        "records":       {h: t or [] for h, t in results.items()},
     }
 
 
@@ -2208,12 +2283,15 @@ def dkim_provider(mx):
 
 def dkim_selector_outcome(dkim, mx):
     """"found", "not_found", or "provider_missing" (3.5.67): the MX shows a
-    provider with fixed selectors, and none of them has a key."""
+    provider with fixed selectors, and none of them has a key. "unchecked"
+    (4.1.13) when no key was found and a lookup that could have found one
+    failed."""
     provider, selectors = dkim_provider(mx)
     found = set(dkim.get("found") or [])
+    failed = set(dkim.get("failed") or [])               # 4.1.13
     if provider and not found & set(selectors):
-        return "provider_missing"
-    return "found" if found else "not_found"
+        return "unchecked" if failed & set(selectors) else "provider_missing"
+    return "found" if found else "unchecked" if failed else "not_found"
 
 
 def check_dkim_common(domain):
@@ -2231,8 +2309,9 @@ def check_dkim_common(domain):
       keys:        dict selector -> parsed key info (algorithm, bits, strength)
       worst_strength: 'good' | 'weak' | 'broken' | 'unparseable' | 'revoked'
                       | None (if no keys found)
+      failed:      (4.1.13) selectors whose lookup failed
     """
-    found, recs, keys = [], {}, {}
+    found, recs, keys, failed = [], {}, {}, []
 
     def _probe(selector):
         # 2s lifetime — DKIM common-selector probes are NXDOMAIN-likely for
@@ -2242,7 +2321,7 @@ def check_dkim_common(domain):
         # already explicitly labelled as partial in the report.
         result = resolve(f"{selector}._domainkey.{domain}", "TXT", lifetime=2.0)
         if resolve_error(result):
-            return selector, None
+            return selector, False
         for r in result:
             if "v=DKIM1" in r:
                 return selector, r
@@ -2254,6 +2333,8 @@ def check_dkim_common(domain):
                 found.append(selector)
                 recs[selector] = rec
                 keys[selector] = _parse_dkim_record(rec)
+            elif rec is False:
+                failed.append(selector)
 
     # Aggregate worst observed strength across found selectors. Severity
     # ordering (worst → best): broken > weak > unparseable > revoked > good.
@@ -2274,6 +2355,7 @@ def check_dkim_common(domain):
         "records":        recs,
         "keys":           keys,
         "worst_strength": worst,
+        "failed":         failed,
     }
 
 
@@ -3553,7 +3635,8 @@ def check_infra_routing(domain):
 
     def addrs(host):
         a, aaaa = resolve(host, "A", lifetime=1.5), resolve(host, "AAAA", lifetime=1.5)
-        return host, ([] if resolve_error(a) else a), ([] if resolve_error(aaaa) else aaaa)
+        return (host, ([] if resolve_error(a) else a), ([] if resolve_error(aaaa) else aaaa),
+                bool(resolve_error(aaaa)))
 
     jobs = [("ns", h) for h in ns_hosts] + [("mx", h) for h in mx_hosts]
     if not jobs:
@@ -3564,8 +3647,10 @@ def check_infra_routing(domain):
         res = got.get((kind, h))
         if not isinstance(res, tuple):
             continue                    # timed out: host left out rather than guessed
-        host, v4, v6 = res
+        host, v4, v6, v6_failed = res
         out[kind]["hosts"][host] = {"v4": v4, "v6": v6}
+        if v6_failed:
+            out[kind]["hosts"][host]["v6_failed"] = True         # 4.1.13: not known, rather than none
         for ip in v4[:1] + v6[:1]:
             if ip not in seen:
                 seen.add(ip)
@@ -4135,13 +4220,12 @@ def _cert_ski(der):
     return v[s:e].hex().upper()
 
 
-def _cert_earliest_sct(der):
-    """3.5.90: the earliest embedded Signed Certificate Timestamp
-    (RFC 6962 §3.3) as "YYYY-MM-DDTHH:MM:SSZ", or None when the
-    certificate embeds none."""
+def _cert_scts(der):
+    """The certificate's embedded Signed Certificate Timestamps (RFC 6962
+    §3.3): [(log ID in hex, milliseconds since 1970)]."""
     v = _cert_extension(der, _OID_SCT_LIST)
     if not v:
-        return None
+        return []
     _t, s, e = _der(v, 0)                               # OCTET STRING
     data = v[s:e]
     i, end, stamps = 2, 2 + int.from_bytes(data[:2], "big"), []
@@ -4149,8 +4233,15 @@ def _cert_earliest_sct(der):
         n = int.from_bytes(data[i:i + 2], "big")
         sct = data[i + 2:i + 2 + n]
         if len(sct) >= 41:                              # version, log id (32), timestamp (8)
-            stamps.append(int.from_bytes(sct[33:41], "big"))
+            stamps.append((sct[1:33].hex(), int.from_bytes(sct[33:41], "big")))
         i += 2 + n
+    return stamps
+
+
+def _cert_earliest_sct(der):
+    """3.5.90: the earliest embedded Signed Certificate Timestamp as
+    "YYYY-MM-DDTHH:MM:SSZ", or None when the certificate embeds none."""
+    stamps = [ms for _log, ms in _cert_scts(der)]
     if not stamps:
         return None
     return datetime.fromtimestamp(min(stamps) / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -4180,6 +4271,7 @@ def _chrome_root_info(ders, sent):
     out["chain_key_ids"] = sorted(ids)
     try:
         out["cert_earliest_sct"] = _cert_earliest_sct(ders[0])
+        out["cert_sct_logs"] = len({log for log, _ms in _cert_scts(ders[0])})     # 4.1.13
     except Exception:                   # noqa: BLE001
         out["cert_earliest_sct"] = None
     return out
@@ -4214,6 +4306,23 @@ def chrome_trust(tls):
         return None, None, None
     last = max(cands, key=lambda c: roots[c]["sct_not_after"])
     return "distrusted", roots[last]["name"], roots[last]["sct_not_after"]
+
+
+def ct_logs_needed(tls):
+    """4.1.13: how many different Certificate Transparency logs a
+    certificate's embedded timestamps must come from (Chrome Certificate
+    Transparency Policy: two up to 180 days of lifetime, three above)."""
+    return 3 if (tls.get("cert_lifetime_days") or 0) > 180 else 2
+
+
+def ct_outcome(tls):
+    """4.1.13: "logged" when the certificate embeds timestamps from enough
+    different logs, "too_few" when it doesn't, None when it wasn't read.
+    Whose logs they are isn't judged."""
+    n = (tls or {}).get("cert_sct_logs")
+    if n is None:
+        return None
+    return "logged" if n >= ct_logs_needed(tls) else "too_few"
 
 
 def wildcard_cert_outcome(tls):
@@ -4389,7 +4498,11 @@ def check_tls_legacy(domain, port=443):
     "classic": the group the server picks from P-384, X25519 and P-256
     when offered in that order, named in "classic_group" (3.5.65); and
     "reneg": "secure" | "insecure" | "refused" | "unreachable", whether a
-    TLS 1.2 ServerHello confirms secure renegotiation (RFC 5746) (3.5.67)."""
+    TLS 1.2 ServerHello confirms secure renegotiation (RFC 5746) (3.5.67),
+    with "ems": "yes" | "no", whether the same ServerHello confirms the
+    extended master secret (RFC 7627) (4.1.13); and "sha1_sig":
+    "accepted" | "refused" | "unreachable", whether the server signs a TLS
+    1.2 handshake with SHA-1 or MD5, with "sha1_sig_alg" (4.1.13)."""
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -4411,6 +4524,7 @@ def check_tls_legacy(domain, port=443):
         "classic": (tls_hello.classic_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),   # 3.5.65
         "reneg": (tls_hello.reneg_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),       # 3.5.67
         "dhe":   (tls_hello.dhe_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),         # 3.5.90
+        "sha1_sig": (tls_hello.sha1_sig_probe, (domain, port, _LEGACY_PROBE_TIMEOUT)),   # 4.1.13
     }
     with ThreadPoolExecutor(max_workers=len(contexts) + len(raw)) as ex:
         futs = {k: ex.submit(_tls_probe, domain, port, ctx) for k, ctx in contexts.items()}
@@ -4428,7 +4542,25 @@ def check_tls_legacy(domain, port=443):
             out[f"{k}_group"] = r["group"]
         if r.get("bits"):
             out[f"{k}_bits"] = r["bits"]          # 3.5.90: the DHE group's size
+        if r.get("ems"):
+            out["ems"] = r["ems"]                 # 4.1.13: from the renegotiation probe's ServerHello
+        if r.get("alg"):
+            out[f"{k}_alg"] = r["alg"]            # 4.1.13: what the server signed with
     return out
+
+
+def ems_outcome(legacy):
+    """4.1.13: "supported" or "missing" (RFC 7627), from the TLS 1.2
+    ServerHello; None when the server gave none."""
+    return {"yes": "supported", "no": "missing"}.get((legacy or {}).get("ems"))
+
+
+def sha1_sig_outcome(legacy):
+    """4.1.13: "refused" when the server won't sign a TLS 1.2 handshake with
+    SHA-1 or MD5 (RFC 9155 §4), "accepted" when it did, None when not
+    determined."""
+    r = (legacy or {}).get("sha1_sig")
+    return r if r in ("refused", "accepted") else None
 
 
 def dhe_outcome(legacy):
@@ -6139,6 +6271,24 @@ _SESSION_COOKIE_PATTERNS = (
 )
 
 
+def integrity_policy_blocks(header):
+    """4.1.13: the kinds of file ("script", "style") an Integrity-Policy
+    header blocks when they carry no integrity hash (Subresource Integrity
+    Level 2: blocked-destinations=(script style))."""
+    m = re.search(r"blocked-destinations\s*=\s*\(([^)]*)\)", header or "", re.I)
+    return [w for w in (m.group(1).lower().split() if m else []) if w in ("script", "style")]
+
+
+def integrity_policy_outcome(srv):
+    """4.1.13: "enforced", "report_only" or "missing"; None when the
+    response wasn't captured with the field."""
+    if "integrity_policy" not in (srv or {}):
+        return None
+    if integrity_policy_blocks(srv.get("integrity_policy")):
+        return "enforced"
+    return "report_only" if integrity_policy_blocks(srv.get("integrity_policy_report_only")) else "missing"
+
+
 def session_cookie_software(name):
     """4.1.5: the software whose default session cookie name `name` is, or
     None."""
@@ -6297,6 +6447,9 @@ def check_server_header(domain, _cached_response=None):
             "debug_headers":       {n: h.get(n) for n in _DEBUG_HEADERS if h.get(n) is not None},
             # 4.1.5
             "obsolete_csp_headers": {n: h.get(n) for n in _OBSOLETE_CSP_HEADERS if h.get(n) is not None},
+            # 4.1.13
+            "integrity_policy":    h.get("Integrity-Policy"),
+            "integrity_policy_report_only": h.get("Integrity-Policy-Report-Only"),
             **_charset_info(h.get("Content-Type"), getattr(resp, "_body_chunk", None)),
             # 3.5.60: compression (RFC 9110 §8.4).
             "content_encoding":    h.get("Content-Encoding"),
@@ -6501,7 +6654,8 @@ def _parse_csp_header(header):
 
 # 3.5.93: how well a policy's outcome protects, best first, for a header
 # that holds several policies.
-_SCRIPT_SRC_RANK = {"strict": 0, "none": 0, "nonce_or_hash": 1, "host_allowlist": 2,
+_SCRIPT_SRC_RANK = {"strict": 0, "none": 0, "nonce_or_hash": 1, "nonce_under_128": 2, "unsafe_eval": 2,
+                    "host_allowlist": 2, "short_nonce": 3,
                     "unsafe_inline": 3, "wildcard_or_scheme": 3, "missing": 4}
 _OBJECT_SRC_RANK = {"none_or_self": 0, "missing": 1, "unrestricted": 2}
 _FINDING_TOPICS = (("script", ("script-src", "nonce", "IP source")), ("object", ("object-src",)),
@@ -6510,6 +6664,30 @@ _FINDING_TOPICS = (("script", ("script-src", "nonce", "IP source")), ("object", 
 
 def _finding_topic(message):
     return next((t for t, words in _FINDING_TOPICS if any(w in message for w in words)), "other")
+
+
+def csp_nonces_in(values):
+    """4.1.13: the nonces in a directive's values, as sent."""
+    return [v[len("'nonce-"):-1] for v in values or [] if v.lower().startswith("'nonce-") and v.endswith("'")]
+
+
+def csp_nonces(csp_header):
+    """4.1.13: the nonces a Content-Security-Policy header lists for scripts,
+    over all its policies (script-src, else default-src)."""
+    out = []
+    for policy in (csp_header or "").split(","):
+        d = _parse_csp_header(policy)
+        for n in csp_nonces_in(d.get("script-src") or d.get("default-src")):
+            if n and n not in out:
+                out.append(n)
+    return out
+
+
+def csp_nonce_bytes(nonce):
+    """4.1.13: how many bytes a nonce holds before its base64 encoding: three
+    for every four characters (CSP Level 3 §7.1 asks for "at least 128 bits
+    long (before encoding)")."""
+    return len(nonce.rstrip("=")) * 3 // 4
 
 
 def trusted_types_required(policy_header):
@@ -6576,7 +6754,8 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
     """Return a dict with per-directive findings and outcome keys for scoring.
 
     Outcome keys returned (for use by assess_results):
-      script_src_outcome    — strict / nonce_or_hash / host_allowlist / unsafe_inline / wildcard_or_scheme / missing
+      script_src_outcome    — strict / nonce_or_hash / nonce_under_128 / unsafe_eval / host_allowlist /
+                              short_nonce / unsafe_inline / wildcard_or_scheme / missing
       object_src_outcome    — none_or_self / unrestricted / missing
       base_uri_outcome      — set / missing
       frame_ancestors_outcome — set / missing
@@ -6616,7 +6795,9 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
     #   nonce_or_hash    = nonce-* or sha256/384/512 present (no strict-dynamic
     #     to ignore allowlist)
     #   host_allowlist   = host sources only, no wildcards/dangerous schemes
-    #   unsafe_inline    = 'unsafe-inline' or 'unsafe-eval' present and effective
+    #   unsafe_inline    = 'unsafe-inline' present and effective
+    #   short_nonce, unsafe_eval, nonce_under_128 (4.1.13) = strict or
+    #     nonce_or_hash, let down by a short nonce or 'unsafe-eval'
     #   wildcard_or_scheme = * or http:/https:/data: in script-src AND no
     #     nonce/hash to gate inline scripts
     script_dir = directives.get("script-src") or directives.get("default-src", [])
@@ -6671,22 +6852,6 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
                 "CSP script-src includes 'unsafe-inline' without a nonce/hash — inline scripts run"))
             result["script_src_outcome"] = "unsafe_inline"
         elif has_nonce or has_hash:
-            # Check nonce length: <8 bytes after b64 decode is too short to be unguessable
-            min_bytes = _THRESH.get("csp_nonce_min_bytes", 8)
-            short_nonce = False
-            for v in sd_low:
-                if v.startswith("'nonce-"):
-                    nonce_val = v[len("'nonce-"):-1]
-                    try:
-                        decoded = base64.urlsafe_b64decode(nonce_val + "=" * (-len(nonce_val) % 4))
-                        if len(decoded) < min_bytes:
-                            short_nonce = True
-                            break
-                    except Exception:
-                        pass
-            if short_nonce:
-                result["findings"].append(("medium",
-                    f"CSP nonce too short (< {min_bytes} bytes after decode) — guessable"))
             result["script_src_outcome"] = "nonce_or_hash"
         elif host_only:
             # 'none' is strictly stronger than any allowlist — nothing can
@@ -6704,6 +6869,23 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
         else:
             # Mixed/unknown — be conservative
             result["script_src_outcome"] = "host_allowlist"
+
+        # 4.1.13: a policy that relies on nonces or hashes is only as good
+        # as its nonces, and 'unsafe-eval' still lets text run as script.
+        # Before, both were noted and neither changed the rating. A script
+        # needs any one nonce the policy lists, so the shortest counts.
+        if result["script_src_outcome"] in ("strict", "none", "nonce_or_hash"):
+            sizes = [csp_nonce_bytes(n) for n in csp_nonces_in(script_dir)]
+            shortest = min(sizes) if sizes else None
+            low, full = _THRESH.get("csp_nonce_min_bytes", 8), _THRESH.get("csp_nonce_full_bytes", 16)
+            if shortest is not None and shortest < low:
+                result["findings"].append(("medium",
+                    f"CSP nonce too short (< {low} bytes after decode) — guessable"))
+                result["script_src_outcome"] = "short_nonce"
+            elif has_unsafe_eval:
+                result["script_src_outcome"] = "unsafe_eval"
+            elif shortest is not None and shortest < full:
+                result["script_src_outcome"] = "nonce_under_128"
 
     # ── object-src ────────────────────────────────────────────────────────────
     # Plugin content (Flash, Java applets) used to be a major XSS vector.
@@ -6784,6 +6966,38 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
             "CSP is in Report-Only mode — violations are logged but not blocked"))
 
     return result
+
+
+def check_csp_nonce(server_header):
+    """4.1.13: whether the site makes a new CSP nonce for every response
+    (CSP Level 3 §7.1: "the server MUST generate a unique value each time it
+    transmits a policy"). Asks for the home page once more, as reloading it
+    would, reads only the headers, and compares the nonces.
+
+    {"outcome": "fresh" | "reused" | None, "url", "first": [...],
+     "second": [...], "repeated": [...], "error"}; outcome None when the
+    second response couldn't be compared."""
+    srv = server_header or {}
+    url = srv.get("final_url") or ""
+    out = {"outcome": None, "url": url, "first": csp_nonces(srv.get("csp")), "second": [], "repeated": [],
+           "error": None}
+    if not url.startswith("https://") or not out["first"]:
+        return out
+    try:
+        with _http_stream(url, timeout=httpx.Timeout(float(_http_timeout), connect=_http_connect_timeout)) as resp:
+            if resp.status_code != srv.get("status_code", resp.status_code):
+                out["error"] = f"the second request was answered with HTTP {resp.status_code}"
+                return out
+            out["second"] = csp_nonces(resp.headers.get("Content-Security-Policy"))
+    except Exception as e:                               # noqa: BLE001
+        out["error"] = _plain_error(e)
+        return out
+    if not out["second"]:
+        out["error"] = "the second response's policy had no nonce"
+        return out
+    out["repeated"] = [n for n in out["first"] if n in out["second"]]
+    out["outcome"] = "reused" if out["repeated"] else "fresh"
+    return out
 
 
 # ── Server clock accuracy ─────────────────────────────────────────────────────
@@ -9178,6 +9392,101 @@ def _bounded_smtp(timeout):
     return _SMTP(timeout=timeout)
 
 
+def _sent_chain(ssl_sock):
+    """4.1.13: the DER certificates the server sent, its own first."""
+    return [c if isinstance(c, bytes) else c.public_bytes(ssl._ssl.ENCODING_DER)
+            for c in ssl_sock.get_unverified_chain() or []]
+
+
+def _cert_dns_names(der):
+    """4.1.13: the DNS names in a certificate's subjectAltName extension
+    (RFC 5280 §4.2.1.6), lower case."""
+    v = _cert_extension(der, "2.5.29.17")
+    if not v:
+        return []
+    _t, s, e = _der(v, 0)
+    return [v[a:b].decode("ascii", "replace").lower() for tag, a, b in _der_children(v, s, e) if tag == 0x82]
+
+
+def _tlsa_digests(der):
+    """4.1.13: SHA-256 and SHA-512 of a certificate ("0") and of its public
+    key ("1"), as hex, keyed by TLSA selector (RFC 6698 §2.1.2)."""
+    import hashlib
+    _t, cs, ce = _der(der, 0)
+    tbs = _der_children(der, cs, ce)[0]
+    fields = _der_children(der, tbs[1], tbs[2])
+    if fields and fields[0][0] == 0xA0:                  # [0] version
+        fields = fields[1:]
+    # The key's bytes include its own tag and length, which sit between the
+    # end of the field before it and its contents.
+    key = der[fields[4][2]:fields[5][2]]
+    return {"0": [hashlib.sha256(der).hexdigest(), hashlib.sha512(der).hexdigest()],
+            "1": [hashlib.sha256(key).hexdigest(), hashlib.sha512(key).hexdigest()]}
+
+
+def tlsa_matches(record, digests):
+    """4.1.13: whether a TLSA record ("usage selector matching-type data")
+    matches the chain a mail server sent, or None for a record senders don't
+    use. RFC 7672 §3.1: DANE-EE(3) must match the server's own certificate,
+    DANE-TA(2) any certificate it sent; PKIX-TA(0) and PKIX-EE(1) "SHOULD
+    NOT" be published for port 25."""
+    import hashlib
+    parts = record.split()
+    if len(parts) < 4 or parts[0] not in ("2", "3") or parts[1] not in ("0", "1") or parts[2] not in ("0", "1", "2"):
+        return None
+    data = "".join(parts[3:]).lower()
+    if parts[2] == "0":                                  # the full certificate or key
+        try:
+            data = hashlib.sha256(bytes.fromhex(data)).hexdigest()
+        except ValueError:
+            return None
+    certs = digests[:1] if parts[0] == "3" else digests
+    return any(data in (c.get(parts[1]) or []) for c in certs)
+
+
+def dane_match_hosts(dane, starttls_mx):
+    """4.1.13: {MX host: "match" | "mismatch" | "unsigned" | "unusable"} for
+    the hosts with TLSA records whose certificate was read in this audit.
+    A mismatch against a certificate kept from an earlier audit isn't
+    reported: the server may have changed its certificate since."""
+    dane, out = dane or {}, {}
+    probed = (starttls_mx or {}).get("results") or {}
+    for host in dane.get("with_tlsa") or []:
+        signed = (dane.get("secure") or {}).get(host)
+        if signed is False:
+            out[host] = "unsigned"
+            continue
+        res = probed.get(host) or {}
+        if signed is None or not res.get("cert_digests"):
+            continue
+        seen = [tlsa_matches(r, res["cert_digests"]) for r in (dane.get("records") or {}).get(host) or []]
+        if True in seen:
+            out[host] = "match"
+        elif False not in seen:
+            out[host] = "unusable"
+        elif not res.get("cached_at"):
+            out[host] = "mismatch"
+    return out
+
+
+def dane_match_outcome(dane, starttls_mx):
+    """4.1.13: the worst of dane_match_hosts: "mismatch", then "not_used"
+    (records senders ignore), then "match"; None when none was judged."""
+    got = set(dane_match_hosts(dane, starttls_mx).values())
+    if not got:
+        return None
+    return "mismatch" if "mismatch" in got else "match" if got == {"match"} else "not_used"
+
+
+def mail_cert_name_hosts(starttls_mx):
+    """4.1.13: {MX host: whether its certificate names it} for each mail
+    server whose certificate's names were read (RFC 8461 §4.2: the MX host
+    name must match a DNS name in the certificate, where a wildcard covers
+    the leftmost label only)."""
+    return {host: any(_mx_pattern_match(n, host) for n in res["cert_names"])
+            for host, res in ((starttls_mx or {}).get("results") or {}).items() if res.get("cert_names") is not None}
+
+
 def check_starttls_mx(mx_entries):
     """For each MX host, open TCP/25, EHLO, STARTTLS, and inspect the cert.
 
@@ -9251,6 +9560,13 @@ def check_starttls_mx(mx_entries):
                     try:
                         out.update(_cert_key_info(ssl_sock.getpeercert(binary_form=True)))
                     except Exception:   # noqa: BLE001 — an odd certificate is skipped
+                        pass
+                    # 4.1.13: the names it covers, and digests of the chain
+                    # sent, to compare with the MX host and its TLSA records.
+                    try:
+                        out["cert_names"] = _cert_dns_names(ssl_sock.getpeercert(binary_form=True))
+                        out["cert_digests"] = [_tlsa_digests(d) for d in _sent_chain(ssl_sock)]
+                    except Exception:   # noqa: BLE001
                         pass
                     if not verify and hasattr(ssl_sock, "getpeercert"):
                         # 3.5.25: unverified, getpeercert() is empty; read the
@@ -9640,14 +9956,22 @@ def null_mx_outcome(mx, spf, dkim):
     return "sends_mail" if sends or _live_dkim_keys(dkim) else "published"
 
 
+def mta_sts_mode(results):
+    """4.1.13: the mode of the domain's MTA-STS policy when senders use it
+    (a record is published, and the policy was read and is sound), else
+    None."""
+    rec = (results or {}).get("mta_sts") or {}
+    pol = (results or {}).get("mta_sts_policy") or {}
+    if rec.get("present") and pol.get("fetched") and not pol.get("problems"):
+        return pol.get("mode")
+    return None
+
+
 def mta_sts_enforcing(results):
     """3.5.47: True when the domain's MTA-STS policy was read and is in
     enforce mode, so senders must refuse a certificate that doesn't
     validate (RFC 8461 §5)."""
-    rec = (results or {}).get("mta_sts") or {}
-    pol = (results or {}).get("mta_sts_policy") or {}
-    return bool(rec.get("present")) and bool(pol.get("fetched")) and pol.get("mode") == "enforce" \
-        and not pol.get("problems")
+    return mta_sts_mode(results) == "enforce"
 
 
 def ns_delegation_outcome(ns_health, unreg=None):
@@ -9707,7 +10031,9 @@ def _score_infra(infra, has_mx_any, _p):
     ns_i = infra.get("ns") or {}
     if ns_i.get("hosts") and not ns_i.get("error"):
         with_v6 = sum(1 for h in ns_i["hosts"].values() if h.get("v6"))
-        _p("Nameservers on IPv6", "two_or_more" if with_v6 >= 2 else "fewer_than_two")
+        unread = sum(1 for h in ns_i["hosts"].values() if h.get("v6_failed"))        # 4.1.13
+        _p("Nameservers on IPv6", "two_or_more" if with_v6 >= 2
+           else "unchecked" if with_v6 + unread >= 2 else "fewer_than_two")
         asns = {l["asn"] for l in ns_i.get("lookups") or [] if l.get("asn") is not None}
         if asns:
             _p("Nameserver networks", "diverse" if len(asns) >= 2 else "single_network")
@@ -9718,17 +10044,27 @@ def _score_infra(infra, has_mx_any, _p):
     if has_mx_any and mx_i.get("hosts") and not mx_i.get("error"):
         hosts = list(mx_i["hosts"].values())
         n6 = sum(1 for h in hosts if h.get("v6"))
-        _p("Mail servers on IPv6", "all" if n6 == len(hosts) else ("partial" if n6 else "none"))
+        # 4.1.13: a host whose IPv6 lookup failed isn't known to have none.
+        unread = any(h.get("v6_failed") for h in hosts)
+        _p("Mail servers on IPv6", "all" if n6 == len(hosts) else
+           "unchecked" if unread else "partial" if n6 else "none")
         outcome = _rpki_worst(mx_i.get("lookups"))
         if outcome:
             _p("Mail server RPKI", outcome)
 
 
-def _score_starttls(starttls_mx, dane, enforcing, _p):
+def _score_starttls(starttls_mx, dane, sts_mode, _p):
     """STARTTLS-MX, Mail server certificates and (3.5.86) Mail server
     password login for one domain's mail servers; `_p` adds the label with
     the domain's prefix (3.5.86: also used for a redirect target)."""
+    outcome = dane_match_outcome(dane, starttls_mx)              # 4.1.13
+    if outcome:
+        _p("DANE record match", outcome)
     if starttls_mx and starttls_mx.get("mx_count", 0) > 0:
+        # 4.1.13: only MTA-STS makes senders check the certificate's name.
+        named = mail_cert_name_hosts(starttls_mx)
+        if named and sts_mode in ("enforce", "testing"):
+            _p("MTA-STS certificate names", "match" if all(named.values()) else f"mismatch_{sts_mode}")
         host_results = (starttls_mx.get("results") or {}).values()
 
         # Network-error classifier: distinguish "we never got a TLS
@@ -9793,7 +10129,7 @@ def _score_starttls(starttls_mx, dane, enforcing, _p):
             worst = "unprobed"
         _p("STARTTLS-MX", worst)
         # 3.5.25: the certificates those servers presented.
-        outcome = _mail_cert_outcome(starttls_mx, dane or {}, enforcing)
+        outcome = _mail_cert_outcome(starttls_mx, dane or {}, sts_mode == "enforce")
         if outcome:
             _p("Mail server certificates", outcome)
         # 3.5.86: password login offered before encryption (RFC 4954 §4).
@@ -10113,6 +10449,8 @@ def spf_policy_outcome(spf, dmarc, dkim=None):
     lookup error refines nothing."""
     s = (spf or {}).get("status", "")
     d = dmarc or {}
+    if (spf or {}).get("include_pass_all") and s != "pass_all_DANGEROUS":
+        return "include_pass_all"        # 4.1.13: an included record lets anyone in
     if s == "hardfail" and dmarc_enforcing(d) and _live_dkim_keys(dkim):
         return "hardfail_with_dmarc"
     if s == "softfail" and spf_sends_no_mail((spf or {}).get("record")):
@@ -10306,9 +10644,9 @@ def check_unregistered_domains(results, domain):
 def unregistered_outcome(unreg):
     """3.5.90: the "Unregistered domains in records" check: "spf" when SPF
     names a domain that doesn't exist, "reports" when a report address
-    does, "none" when every named domain exists; None when nothing was
-    checked or nothing could be looked up. MX hosts and nameservers are
-    rated by their own checks."""
+    does, "none" when every named domain exists, "unchecked" (4.1.13) when
+    the lookup of one failed; None when nothing was checked. MX hosts and
+    nameservers are rated by their own checks."""
     if not unreg or not unreg.get("checked"):
         return None
     m = unreg.get("missing") or {}
@@ -10316,9 +10654,7 @@ def unregistered_outcome(unreg):
         return "spf"
     if m.get("reports"):
         return "reports"
-    if len(unreg.get("unknown") or []) == len(unreg["checked"]):
-        return None
-    return "none"
+    return "unchecked" if unreg.get("unknown") else "none"
 
 
 # 3.5.90: DNS providers where anyone can create a zone for a domain whose
@@ -10389,9 +10725,7 @@ def script_domains_outcome(sd):
         return "untrusted_cdn"
     if sd.get("missing"):
         return "missing"
-    if sd["checked"] and len(sd.get("unknown") or []) == len(sd["checked"]):
-        return None                     # nothing could be looked up
-    return "ok"
+    return "unchecked" if sd.get("unknown") else "ok"            # 4.1.13
 
 
 # ── Source maps (3.5.90, --deep) ──────────────────────────────────────────────
@@ -10712,6 +11046,7 @@ def _rpki_worst(lookups):
 def _score_mta_sts(record, policy, pts, prefix="", mx=None):
     """MTA-STS outcome for one domain from its TXT record and policy fetch."""
     if record.get("error"):
+        pts.append((f"{prefix}MTA-STS", "unchecked"))            # 4.1.13
         return
     if not record.get("present"):
         pts.append((f"{prefix}MTA-STS", "missing"))
@@ -10826,6 +11161,8 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
         _p("SPF policy", "null_sender")
     elif spf_s == "missing" and _spf_covered_by_dmarc(spf, dmarc, mx):
         _p("SPF policy", "missing_covered")
+    elif spf_s == "error" or (not spf_s and spf.get("error")):
+        _p("SPF policy", "unchecked")            # 4.1.13
     elif spf_s and spf_s != "error":
         # Direct lookup: the rubric's outcome keys match the spf_s values
         # for the eight non-null-sender outcomes. Default to 'missing' for
@@ -10842,8 +11179,11 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
         if has_spf:
             lc = spf.get("lookup_count")
             if lc is not None:
+                # 4.1.13: a count at or under the limit isn't known to be
+                # right when an included record couldn't be read.
                 _p("SPF lookup count",
-                   "within_limit" if lc <= _THRESH["spf_lookup_limit"] else "exceeds_limit")
+                   "exceeds_limit" if lc > _THRESH["spf_lookup_limit"]
+                   else "unchecked" if spf.get("failed_lookups") else "within_limit")
             # 3.4: one record only (RFC 7208 §3.2), and the terms that make
             # evaluation fail or are deprecated. Worst first.
             if spf.get("record_count") is not None:
@@ -10859,11 +11199,16 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
                     _p("SPF mechanisms", "too_many_void")
                 elif spf.get("uses_ptr"):
                     _p("SPF mechanisms", "uses_ptr")
+                elif spf.get("failed_lookups"):
+                    _p("SPF mechanisms", "unchecked")            # 4.1.13
                 else:
                     _p("SPF mechanisms", "clean")
             # 3.5.35: authorizing address ranges that are very wide.
-            if spf.get("record"):
-                _p("SPF address ranges", "wide" if spf_wide_ranges(spf["record"]) else "narrow")
+            # 4.1.13: the included records' too. With an include that lets
+            # every address in, SPF policy says so, once.
+            if spf.get("record") and not spf.get("include_pass_all"):
+                _p("SPF address ranges",
+                   "wide" if spf_wide_ranges(spf["record"]) or spf.get("include_wide") else "narrow")
             # 3.5.60: the TXT answer's size (RFC 7208 §3.4).
             outcome = spf_size_outcome(spf)
             if outcome:
@@ -10877,7 +11222,9 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
         # 3.5.42: the records are all discarded (RFC 9989 §4.10), so the
         # one Critical says so and the other DMARC rows are not scored.
         _p("DMARC single record", "multiple")
-    elif not dmarc.get("error"):
+    elif dmarc.get("error"):
+        _p("DMARC policy", "unchecked")                          # 4.1.13
+    else:
         present = dmarc.get("present")
         pol = dmarc.get("policy", "") if present else ""
 
@@ -10950,12 +11297,14 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
             # another organization must be authorized there (RFC 9990 §4).
             if dmarc.get("record_count") is not None:
                 _p("DMARC single record", "multiple" if dmarc["record_count"] > 1 else "single")
-            ext = [e for e in (dmarc.get("rua_external") or []) if e.get("authorized") is not None]
+            ext = [e.get("authorized") for e in (dmarc.get("rua_external") or [])]
             if ext:
-                _p("DMARC external reports",
-                   "authorized" if all(e["authorized"] for e in ext) else "unauthorized")
+                _p("DMARC external reports", "unauthorized" if False in ext
+                   else "unchecked" if None in ext else "authorized")            # 4.1.13
 
-    if not mx.get("error") and mx.get("entries"):
+    if mx.get("error"):
+        _p("MX hosts resolve", "unchecked")                      # 4.1.13
+    elif mx.get("entries"):
         # MX targets (1.2; two checks since 3.5.10). An MX target that is
         # a CNAME breaks RFC 2181 §10.3, and one that is an IP address
         # breaks RFC 5321 §5.1. Each has its own fix, so each is its own
@@ -10971,19 +11320,26 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
         if ((unreg or {}).get("missing") or {}).get("mx"):
             _p("MX hosts resolve", "unregistered")
         elif known:
-            _p("MX hosts resolve", mx_resolve_outcome(mx))
+            outcome = mx_resolve_outcome(mx)
+            # 4.1.13: some hosts answered, and the rest weren't read.
+            _p("MX hosts resolve", "unchecked" if outcome == "all" and len(known) < len(hosts) else outcome)
+        elif hosts:
+            _p("MX hosts resolve", "unchecked")
         # 3.5.10: two checks. An address with no PTR record is fixed by
         # adding one; a PTR name that doesn't resolve back to the address is
         # fixed by correcting the name or its A/AAAA record. An address
         # with no PTR is not rated again under "matches".
-        ptrs = [p for h in hosts.values() for p in (h.get("ptr") or [])
-                if p.get("confirmed") is not None]
+        # 4.1.13: confirmed None with no name is a PTR lookup that failed;
+        # with a name, the lookup back from that name did.
+        ptrs = [p for h in hosts.values() for p in (h.get("ptr") or [])]
         if ptrs:
-            _p("MX reverse DNS", "missing" if any(not p.get("name") for p in ptrs) else "all_present")
-            named = [p for p in ptrs if p.get("name")]
+            _p("MX reverse DNS",
+               "missing" if any(not p.get("name") and p.get("confirmed") is False for p in ptrs)
+               else "unchecked" if any(not p.get("name") for p in ptrs) else "all_present")
+            named = [p.get("confirmed") for p in ptrs if p.get("name")]
             if named:
-                _p("MX reverse DNS matches", "all_confirmed" if all(p["confirmed"] for p in named)
-                   else "mismatch")
+                _p("MX reverse DNS matches", "mismatch" if False in named
+                   else "unchecked" if None in named else "all_confirmed")
 
 
 def _collect_outcomes(results):
@@ -11083,7 +11439,9 @@ def _collect_outcomes(results):
     v4_unrouted = bool(v4.get("address")) and v4.get("error") == _UNROUTED
     v6_unrouted = v6_present and v6.get("error") == _UNROUTED
     if not no_web_presence and routing_done:
-        if not v6_present:
+        if not v6_present and str(v6.get("error") or "").startswith("AAAA record lookup failed"):
+            _p("IPv6", "unchecked")                              # 4.1.13
+        elif not v6_present:
             _p("IPv6", "missing")
         elif v6_unrouted:
             _p("IPv6", "unrouted")
@@ -11095,7 +11453,9 @@ def _collect_outcomes(results):
     # 3.4: HTTPS (SVCB) DNS record, RFC 9460. Optional, so Informational
     # when absent.
     https_rr = results.get("https_rr") or {}
-    if not no_web_presence and https_rr.get("present") is not None:
+    if not no_web_presence and https_rr.get("error"):
+        _p("HTTPS DNS record", "unchecked")                      # 4.1.13
+    elif not no_web_presence and https_rr.get("present") is not None:
         _p("HTTPS DNS record", "present" if https_rr["present"] else "missing")
         # 3.5.67: Encrypted Client Hello (RFC 9849), published in the HTTPS record (RFC 9848).
         if https_rr["present"]:
@@ -11144,7 +11504,9 @@ def _collect_outcomes(results):
     dom_d = dnssec.get("domain", {})
     if not tld_d.get("error"):
         _p("DNSSEC TLD signed", "signed" if tld_d.get("signed") else "unsigned")
-    if not dom_d.get("error"):
+    if dom_d.get("error") or dnssec.get("error"):
+        _p("DNSSEC", "unchecked")                                # 4.1.13
+    else:
         _p("DNSSEC DNSKEY", "present" if dom_d.get("dnskey") else "missing")
         _p("DNSSEC AD flag", "set" if dom_d.get("ad_flag") else "unset")
         # 3.4: the signing algorithm. RFC 9905 forbids SHA-1 (5, 7) and RFC
@@ -11198,7 +11560,9 @@ def _collect_outcomes(results):
             for label, fn in (("Obsolete ciphers", _obsolete_cipher_outcome),
                               ("TLS 1.2 CBC ciphers", _cbc_outcome),
                               ("Post-quantum key exchange", _pq_outcome),
-                              ("Secure renegotiation", reneg_outcome)):
+                              ("Secure renegotiation", reneg_outcome),
+                              ("Extended master secret", ems_outcome),               # 4.1.13
+                              ("TLS 1.2 SHA-1 signatures", sha1_sig_outcome)):
                 outcome = fn(legacy)
                 if outcome:
                     _p(label, outcome)
@@ -11218,6 +11582,9 @@ def _collect_outcomes(results):
         outcome = chrome_trust(tls)[0]
         if outcome:
             _p("Certificate in browser root store", outcome)
+        outcome = ct_outcome(tls)              # 4.1.13
+        if outcome:
+            _p("Certificate Transparency", outcome)
         outcome = wildcard_cert_outcome(tls)
         if outcome:
             _p("Wildcard certificate", outcome)
@@ -11425,8 +11792,13 @@ def _collect_outcomes(results):
     # ── 3.5.62: private addresses, redirect permanence, debug headers,
     # character encoding, cookie scope ─────────────────────────────────────
     priv = results.get("private_addrs") or {}
-    if priv.get("names"):
-        _p("Private addresses in DNS", "private" if priv.get("private") else "public")
+    if priv.get("private"):
+        _p("Private addresses in DNS", "private")
+    elif priv.get("error"):
+        # 4.1.13: a lookup that failed could have held a private address.
+        _p("Private addresses in DNS", "unchecked")
+    elif priv.get("names"):
+        _p("Private addresses in DNS", "public")
     perm = redirect_permanence_outcome(results.get("http_redirect"))
     if perm and not no_web_presence:
         _p("HTTPS redirect permanent", perm)
@@ -11451,9 +11823,13 @@ def _collect_outcomes(results):
 
     # ── security.txt ──────────────────────────────────────────────────────────
     sectxt = results.get("security_txt", {})
-    if not sectxt.get("error") and not no_web_presence:
-        if sectxt.get("present") and sectxt.get("contact"):
-            if sectxt.get("expired") is False and sectxt.get("expires_far"):
+    if sectxt.get("error") and not no_web_presence:
+        _p("security.txt", "unchecked")                          # 4.1.13
+    elif not no_web_presence:
+        if sectxt.get("present"):
+            if not any(security_txt_contact_ok(c) for c in sectxt.get("contact") or []):
+                _p("security.txt", "no_contact")         # 4.1.13: RFC 9116 §2.5.3
+            elif sectxt.get("expired") is False and sectxt.get("expires_far"):
                 _p("security.txt", "expires_far")        # 3.5.87: RFC 9116 §2.5.5
             elif sectxt.get("expired") is False:
                 _p("security.txt", "present_with_expiry")
@@ -11470,6 +11846,7 @@ def _collect_outcomes(results):
             if canon:
                 here = {found, sectxt.get("final_url") or found}
                 _p("security.txt Canonical", "match" if here & set(canon) else "mismatch")
+            _p("security.txt Policy", security_txt_policy_outcome(sectxt))       # 4.1.13
         else:
             _p("security.txt", "missing")
 
@@ -11517,7 +11894,9 @@ def _collect_outcomes(results):
 
     # ── CAA records ───────────────────────────────────────────────────────────
     caa = results.get("caa", {})
-    if not caa.get("error"):
+    if caa.get("error"):
+        _p("CAA records", "unchecked")                           # 4.1.13
+    else:
         if caa.get("present") and not caa.get("issue"):
             # 3.5.49: only iodef= or issuewild= — ordinary certificates are
             # unrestricted (RFC 8659 §4.2), so as weak as no CAA at all.
@@ -11543,7 +11922,9 @@ def _collect_outcomes(results):
     ns_soa = results.get("ns_soa", {})
     ns_count = ns_soa.get("ns_count", 0)
     # 3.5.74: none found is not rated; "single" means exactly one.
-    if not ns_soa.get("ns_error") and ns_count:
+    if ns_soa.get("ns_error") or ns_soa.get("error"):
+        _p("Nameserver count", "unchecked")                      # 4.1.13
+    elif ns_count:
         min_ns = _THRESH.get("min_nameservers", 2)
         _p("Nameserver count", "two_or_more" if ns_count >= min_ns else "single")
 
@@ -11563,13 +11944,19 @@ def _collect_outcomes(results):
 
     dangling = results.get("dangling_cname") or {}
     ends = [n.get("end") for n in (dangling.get("names") or {}).values()]
-    if ends and any(e != "error" for e in ends):
-        _p("Dangling CNAME", "dangling" if dangling.get("dangling") else "none")
+    if ends:
+        # 4.1.13: a name whose lookup failed isn't known to be sound.
+        _p("Dangling CNAME", "dangling" if dangling.get("dangling") else
+           "unchecked" if "error" in ends else "none")
 
     # 3.5.25: wildcard records (RFC 4592).
     wild = results.get("wildcard_dns") or {}
-    if wild.get("wildcard") is not None:
-        _p("Wildcard DNS", "wildcard" if wild["wildcard"] else "none")
+    if wild.get("wildcard"):
+        _p("Wildcard DNS", "wildcard")
+    elif wild.get("error"):
+        _p("Wildcard DNS", "unchecked")                          # 4.1.13
+    elif wild.get("wildcard") is False:
+        _p("Wildcard DNS", "none")
 
     _score_infra(results.get("infra_routing"), has_mx_any, _p)
     # 3.5.86: the redirect target's nameservers and mail servers, when they're its own.
@@ -11597,21 +11984,21 @@ def _collect_outcomes(results):
                            results.get("redirect_target_mta_sts_policy", {}) or {},
                            pts, prefix=_REDIRECT_PREFIX, mx=rt_mx)
             rt_tls_rpt = results.get("redirect_target_tls_rpt", {}) or {}
-            if rt_tls_rpt and not rt_tls_rpt.get("error"):
-                _p(f"{_REDIRECT_PREFIX}TLS-RPT", tls_rpt_outcome(rt_tls_rpt))
+            if rt_tls_rpt:
+                _p(f"{_REDIRECT_PREFIX}TLS-RPT",
+                   "unchecked" if rt_tls_rpt.get("error") else tls_rpt_outcome(rt_tls_rpt))
             # 3.5.86: the redirect target's mail servers, probed too.
             rt = {"mta_sts": results.get("redirect_target_mta_sts"),
                   "mta_sts_policy": results.get("redirect_target_mta_sts_policy")}
             _score_starttls(results.get("redirect_target_starttls_mx", {}), results.get("redirect_target_dane"),
-                            mta_sts_enforcing(rt), lambda label, outcome: _p(f"{_REDIRECT_PREFIX}{label}", outcome))
+                            mta_sts_mode(rt), lambda label, outcome: _p(f"{_REDIRECT_PREFIX}{label}", outcome))
     # 3.5.86: mail client settings (RFC 6186, RFC 8314 §4.5.2).
     outcome = mail_srv_outcome(results.get("mail_srv"))
     if outcome:
         _p("Mail client settings", outcome)
     if has_mx:
         tls_rpt = results.get("tls_rpt", {})
-        if not tls_rpt.get("error"):
-            _p("TLS-RPT", tls_rpt_outcome(tls_rpt))
+        _p("TLS-RPT", "unchecked" if tls_rpt.get("error") else tls_rpt_outcome(tls_rpt))     # 4.1.13
 
         # ── BIMI ─────────────────────────────────────────────────────────────
         # Scored 0/1..1/1. BIMI publishes a brand logo for authenticated mail,
@@ -11627,7 +12014,9 @@ def _collect_outcomes(results):
         # treated as present-but-no-logo → malformed bucket, since it can't
         # actually display a logo.
         bimi = results.get("bimi", {})
-        if not bimi.get("error"):
+        if bimi.get("error"):
+            _p("BIMI", "unchecked")                              # 4.1.13
+        else:
             # 3.5.47: the BIMI draft's full test (§1, §7.1), not just p=.
             dmarc_enforcing = bimi_dmarc_blocker(dmarc) is None
             if not bimi.get("present"):
@@ -11646,10 +12035,14 @@ def _collect_outcomes(results):
             total  = dane["mx_count"]
             if with_t == total:
                 _p("DANE TLSA on MX", "all_mx")
-            elif with_t > 0:
+            elif with_t > 0 and with_t + len(dane.get("failed") or []) < total:
                 _p("DANE TLSA on MX", "some_mx")
+            elif dane.get("failed"):
+                _p("DANE TLSA on MX", "unchecked")       # 4.1.13: a lookup that failed isn't "no record"
             else:
                 _p("DANE TLSA on MX", "no_mx")
+        elif dane.get("error"):
+            _p("DANE TLSA on MX", "unchecked")
 
         # ── STARTTLS-MX (2.9.0) ───────────────────────────────────────────────
         # Worst-of aggregation across MX hosts. Mail delivery uses MX
@@ -11677,7 +12070,7 @@ def _collect_outcomes(results):
         # STARTTLS is fine when port 25 was simply blocked. The check only
         # runs in --deep, so STARTTLS-MX won't appear in the breakdown
         # at all when --deep wasn't requested.
-        _score_starttls(results.get("starttls_mx", {}), results.get("dane"), mta_sts_enforcing(results), _p)
+        _score_starttls(results.get("starttls_mx", {}), results.get("dane"), mta_sts_mode(results), _p)
         outcome = mail_weak_tls_outcome(results.get("mx_weak_tls"))        # 3.5.90
         if outcome:
             _p("Mail server legacy TLS", outcome)
@@ -11705,6 +12098,8 @@ def _collect_outcomes(results):
                     _p(label, outcome)
             # ws is None → no found selectors; not scored (consistent with
             # 'not_found' on the parent DKIM check).
+        elif dkim.get("error"):
+            _p("DKIM (common selectors)", "unchecked")           # 4.1.13
 
     # ── Server clock accuracy ─────────────────────────────────────────────────
     clock = results.get("clock", {})
@@ -11758,6 +12153,10 @@ def _collect_outcomes(results):
                 _p("CSP form-action", csp_a["form_action_outcome"])      # 3.5.90
             if "trusted_types_outcome" in csp_a:
                 _p("CSP Trusted Types", csp_a["trusted_types_outcome"])  # 3.5.93
+    # 4.1.13: the same nonce in two responses (CSP Level 3 §7.1).
+    outcome = (results.get("csp_nonce") or {}).get("outcome")
+    if outcome in ("fresh", "reused") and not no_web_presence:
+        _p("CSP nonce reuse", outcome)
     # 3.5.90: a CSP sent only in a <meta> tag (deep page analysis).
     outcome = csp_delivery_outcome(results)
     if outcome and not no_web_presence:
@@ -11800,6 +12199,9 @@ def _collect_outcomes(results):
         # 4.1.5: only rated when the response was captured with the field.
         if "obsolete_csp_headers" in srv:
             _p("Obsolete CSP headers", "present" if srv.get("obsolete_csp_headers") else "none")
+        outcome = integrity_policy_outcome(srv)          # 4.1.13
+        if outcome:
+            _p("Integrity-Policy", outcome)
 
     # ── Cookie name prefixes ──────────────────────────────────────────────────
     if not srv.get("error") and not no_web_presence:
@@ -11936,7 +12338,10 @@ def _collect_outcomes(results):
     # 3.5.25: library versions with known vulnerabilities (retire.js data).
     vuln = (results.get("versioned_libs") or {}).get("vulnerable")
     if vuln is not None and not no_web_presence:
-        _p("Known-vulnerable libraries", vuln.get("worst") or "none")
+        # 4.1.13: nothing found in the part that was read says nothing about
+        # the rest of a page longer than the audit reads.
+        cut = (results.get("redirect") or {}).get("body_truncated")
+        _p("Known-vulnerable libraries", vuln.get("worst") or ("unchecked" if cut else "none"))
     outcome = kev_outcome(results)               # 3.5.70: CISA KEV
     if outcome:
         _p("Known exploited vulnerabilities", outcome)
@@ -12197,6 +12602,26 @@ def https_got_through(results):
     return None
 
 
+def security_txt_contact_ok(value):
+    """4.1.13: whether a security.txt Contact value can be used: a URI
+    (RFC 9116 §2.5.3: mailto: for an email address, tel: for a phone
+    number), and "https://" when it is a web address."""
+    v = (value or "").strip()
+    if v.lower().startswith("mailto:"):
+        return bool(re.fullmatch(r"(?i)mailto:[^@\s]+@[^@\s]+", v))
+    return bool(re.match(r"(?i)[a-z][a-z0-9+.\-]*:\S", v)) and not v.lower().startswith("http:")
+
+
+def security_txt_policy_outcome(sectxt):
+    """4.1.13: "present" when security.txt links to a vulnerability
+    disclosure policy, "not_https" when that link is an http:// address
+    (RFC 9116 §2.5.7: web URIs "MUST begin with "https://""), "missing"."""
+    policy = ((sectxt or {}).get("policy") or "").strip().lower()
+    if not policy:
+        return "missing"
+    return "not_https" if policy.startswith("http:") else "present"
+
+
 def security_txt_expires_far(sectxt):
     """3.5.87: True when security.txt's Expires is more than a year ahead.
     RFC 9116 §2.5.5: "It is RECOMMENDED that the value of this field be less
@@ -12432,8 +12857,8 @@ _CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains",
 # 3.5.61: Website checks a challenge page can't pass by accident, so they
 # stay rated: security.txt must hold real Contact and Expires fields, and
 # the change-password URL must redirect somewhere a made-up address doesn't.
-_CHALLENGE_PROOF = {"security.txt", "security.txt location", "security.txt Canonical", "Change-password URL",
-                    "Global Privacy Control"}
+_CHALLENGE_PROOF = {"security.txt", "security.txt location", "security.txt Canonical", "security.txt Policy",
+                    "Change-password URL", "Global Privacy Control"}
 
 
 def severity_counts(findings):

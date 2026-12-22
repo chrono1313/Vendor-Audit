@@ -178,7 +178,7 @@ _SPF_ENDING = {
     "hardfail_with_dmarc": "-all (hard fail)", "softfail_no_mail": "~all (soft fail)",
     "softfail_no_dmarc": "~all (soft fail)",
     "softfail": "~all (soft fail)", "neutral": "?all (neutral)",
-    "pass_all_DANGEROUS": "+all (anyone may send)", "missing": "no SPF record",
+    "pass_all_DANGEROUS": "+all (anyone may send)", "error": "not read", "missing": "no SPF record",
     "no_all_mechanism": "no 'all' mechanism", "redirect_no_all": "redirect with no 'all'",
     "redirect_target_no_spf": "redirect to a domain with no SPF record",
 }
@@ -201,6 +201,8 @@ def _ev_spf(G):
                 ("DNS lookups", None if spf.get("lookup_count") is None
                  else f'{spf["lookup_count"]} of 10 allowed'),
                 ("Redirects to", spf.get("redirect_target")),
+                ("Includes a record ending in +all", " → ".join(spf.get("include_pass_all") or [])),    # 4.1.13
+                ("Lookups that failed", ", ".join(spf.get("failed_lookups") or [])),
                 ("Lookup error", spf.get("error")),
                 ("Mail", no_mail),
                 ("Spoofing covered by", covered_by))
@@ -217,7 +219,8 @@ def _ev_dmarc(G):
                       f"publish {NO_MAIL_DMARC}")]
             if d.get("policy") != "reject" and sends_and_receives_no_mail(G("spf"), G("dkim"), G("mx")) else [])
     if not d.get("present"):
-        return note + _kv(("DMARC record", "none published"), ("Lookup error", d.get("error")))
+        return note + _kv(("DMARC record", None if d.get("error") else "none published"),
+                          ("Lookup error", d.get("error")))
     return note + (_kv(("Policy", f'p={d.get("policy")}' if d.get("policy") else None),
                 ("Subdomain policy", f'sp={d["sp"]}' if d.get("sp") else "not set (subdomains follow p=)"),
                 ("Policy for subdomains that don't exist",
@@ -246,6 +249,8 @@ def _ev_mx(G):
 
 def _ev_mta_sts(G):
     rec, pol = G("mta_sts"), G("mta_sts_policy")
+    if rec.get("error"):
+        return _kv(("Lookup error", rec["error"]))               # 4.1.13
     out = _kv(("TXT record at _mta-sts", rec.get("record") or "none published"),
               ("Policy id", rec.get("id")))
     if pol.get("fetched"):
@@ -260,6 +265,8 @@ def _ev_mta_sts(G):
 
 def _ev_tls_rpt(G):
     t = G("tls_rpt")
+    if t.get("error"):
+        return _kv(("Lookup error", t["error"]))                 # 4.1.13
     if not t.get("present"):
         return _kv(("TXT record at _smtp._tls", "none published"))
     from .audit_checks import tls_rpt_addresses
@@ -275,7 +282,34 @@ def _ev_dane(G):
     count = d.get("mx_count")
     return (_kv(("MX hosts checked", "none (the domain has no MX records)" if count == 0 else count))
             + _list("MX hosts with TLSA records", d.get("with_tlsa"))
-            + _list("MX hosts without TLSA records", d.get("without_tlsa")))
+            + _list("MX hosts without TLSA records", d.get("without_tlsa"))
+            + _list("MX hosts whose lookup failed", d.get("failed")) + _kv(("Lookup error", d.get("error"))))
+
+
+def _ev_dane_match(G):
+    """4.1.13: each MX host's TLSA records, and how they compare."""
+    from .audit_checks import dane_match_hosts
+    d = G("dane")
+    word = {"match": "matches the certificate the server presented",
+            "mismatch": "doesn't match the certificate the server presented",
+            "unsigned": "not used: the zone isn't validated by DNSSEC",
+            "unusable": "not used: not a kind sending servers use"}
+    out = []
+    for host, state in dane_match_hosts(d, G("starttls_mx")).items():
+        out += _kv((host, word[state])) + _list(f"TLSA records at _25._tcp.{host}", (d.get("records") or {}).get(host))
+    return out
+
+
+def _ev_mta_sts_names(G):
+    """4.1.13: the names in each mail server's certificate."""
+    from .audit_checks import mail_cert_name_hosts
+    res = G("starttls_mx").get("results") or {}
+    rows = []
+    for host, ok in mail_cert_name_hosts(G("starttls_mx")).items():
+        names = res[host].get("cert_names") or []
+        rows.append((host, ("named" if ok else "not named") + " by its certificate: "
+                     + (", ".join(names[:10]) + (", …" if len(names) > 10 else "") if names else "it lists no host names")))
+    return ([("kv", rows)] if rows else []) + _kv(("MTA-STS mode", G("mta_sts_policy").get("mode")))
 
 
 def _ev_starttls(G):
@@ -339,7 +373,8 @@ def _ev_dkim(G):
                   if k.get("bits") else str(k.get("algorithm", "")).upper())
                  for sel, k in keys.items()]
     out = _kv(("Selectors checked", ", ".join(d.get("checked") or [])),
-              ("Keys found at", ", ".join(d.get("found") or []) or "none of them"))
+              ("Keys found at", ", ".join(d.get("found") or []) or "none of them"),
+              ("Lookups that failed", ", ".join(d.get("failed") or [])), ("Lookup error", d.get("error")))    # 4.1.13
     if strengths:
         out.append(("kv", [(f"Key at {sel}", val) for sel, val in strengths]))
     if not d.get("found"):
@@ -350,6 +385,8 @@ def _ev_dkim(G):
 
 def _ev_bimi(G):
     b = G("bimi")
+    if b.get("error"):
+        return _kv(("Lookup error", b["error"]))                 # 4.1.13
     if not b.get("present"):
         return _kv(("TXT record at default._bimi", "none published"))
     return (_kv(("Logo", b.get("logo_url")), ("Mark certificate", b.get("vmc_url") or "none"))
@@ -371,13 +408,13 @@ def _ev_dnssec(G):
                 if tld.get("tld") else None),
                ("DNSKEY published", None if dom.get("error") else _yn(dom.get("dnskey"))),
                ("Answers validate (AD flag)", None if dom.get("error") else _yn(dom.get("ad_flag"))),
-               ("Lookup error", dom.get("error") or tld.get("error")))
+               ("Lookup error", dom.get("error") or tld.get("error") or d.get("error")))
 
 
 def _ev_caa(G):
     c = G("caa")
     if not c.get("present"):
-        return _kv(("CAA records", "none published"), ("Lookup error", c.get("error")))
+        return _kv(("CAA records", None if c.get("error") else "none published"), ("Lookup error", c.get("error")))
     return (_kv(("Inherited from", c.get("inherited_from")),
                 ("Violation reports go to", ", ".join(c.get("iodef") or [])))
             + _list("CAA records published", c.get("records")))
@@ -391,7 +428,7 @@ def _ev_nameservers(G):
                 ("Nameservers found", n.get("ns_count") if "ns_count" in n else None))
             + _list("Authoritative nameservers", n.get("nameservers"))
             + _kv(("SOA primary", soa.get("primary")), ("SOA serial", soa.get("serial")),
-                  ("Lookup error", n.get("ns_error"))))
+                  ("Lookup error", n.get("ns_error") or n.get("error"))))
 
 
 def _ev_ns_health(G):
@@ -810,7 +847,7 @@ def _ev_cookies(G):
 def _ev_security_txt(G):
     s = G("security_txt")
     if not s.get("present"):
-        return _kv(("/.well-known/security.txt", "not found"), ("Error", s.get("error")))
+        return _kv(("/.well-known/security.txt", None if s.get("error") else "not found"), ("Error", s.get("error")))
     return (_kv(("Found at", s.get("found_at")), ("Contact", ", ".join(s.get("contact") or [])),
                 ("Expires", s.get("expires")), ("Policy", s.get("policy")))
             + _list("Canonical", s.get("canonical")))
@@ -874,7 +911,10 @@ def _ev_vulnerable_libs(G):
             ids = ", ".join(x.get("cve") or []) or x.get("id") or "no identifier"
             rows.append(f'{x["severity"].capitalize()}: {ids}' + (f' — {x["summary"]}' if x.get("summary") else ""))
         out += _list(f'{lib["library"]} {lib["version"]}', rows)
-    if not out:
+    if (G("redirect") or {}).get("body_truncated"):              # 4.1.13
+        cap = G("redirect").get("body_cap_used")
+        out += _kv(("Page", "longer than the audit read" + (f" (the first {cap // 1024:,} KB)" if cap else "")))
+    if not v.get("libraries"):
         out.append(("note", "Versions are read from script addresses and the page itself. "
                             "A library bundled into the site's own files is not seen."))
     out.append(("note", "Vulnerability data: retire.js (github.com/RetireJS/retire.js)."))
@@ -892,7 +932,7 @@ def _ev_third_party_scripts(G):
 def _ev_spf_ranges(G):
     from .audit_checks import spf_wide_ranges
     spf = G("spf")
-    return (_list("Very wide ranges", spf_wide_ranges(spf.get("record")))
+    return (_list("Very wide ranges", spf_wide_ranges(spf.get("record")) + (spf.get("include_wide") or []))
             + _code("SPF record published", spf.get("record")))
 
 
@@ -1024,7 +1064,8 @@ def _ev_spf_mechanisms(G):
     return (_kv(("SPF records published", spf.get("record_count")),
                 ("Lookups that return nothing", None if "void_lookups" not in spf
                  else f'{spf["void_lookups"]} (2 allowed)'),
-                ("Uses ptr", "yes" if spf.get("uses_ptr") else None))
+                ("Uses ptr", "yes" if spf.get("uses_ptr") else None),
+                ("Lookups that failed", ", ".join(spf.get("failed_lookups") or [])))         # 4.1.13
             + _list("Included domains with no SPF record", spf.get("missing_includes"))
             + _code("SPF record published", spf.get("record")))
 
@@ -1043,7 +1084,8 @@ def _ev_mx_hosts(G):
     mx = G("mx")
     rows, ptrs = [], []
     for host, info in (mx.get("mx_hosts") or {}).items():
-        addrs = ", ".join((info.get("v4") or []) + (info.get("v6") or [])) or "no A or AAAA record"
+        addrs = ", ".join((info.get("v4") or []) + (info.get("v6") or [])) or (
+            "lookup failed" if info.get("resolves") is None else "no A or AAAA record")
         rows.append(f"{host}: {addrs}")
         for p in info.get("ptr") or []:
             state = {True: "maps back", False: "does not map back" if p.get("name") else "no PTR record",
@@ -1051,7 +1093,8 @@ def _ev_mx_hosts(G):
             ptrs.append(f'{p["address"]} → {p.get("name") or "—"} ({state})')
     # 3.5.90: MX hosts under a domain that doesn't exist.
     missing = (G("unregistered_domains").get("missing") or {}).get("mx") or []
-    return (_list("MX hosts and their addresses", rows) + _list("Under a domain that doesn't exist", missing)
+    return (_kv(("Lookup error", mx.get("error")))
+            + _list("MX hosts and their addresses", rows) + _list("Under a domain that doesn't exist", missing)
             + _list("Reverse DNS", ptrs))
 
 
@@ -1119,6 +1162,8 @@ def _ev_infra(kind):
 
 def _ev_https_rr(G):
     h = G("https_rr")
+    if h.get("error"):
+        return _kv(("Lookup error", h["error"]))                 # 4.1.13
     return (_kv(("HTTPS record", "published" if h.get("present") else "none"),
                 ("Protocols (alpn)", ", ".join(h.get("alpn") or [])),
                 ("Encrypted ClientHello key", "yes" if h.get("ech") else None))
@@ -1198,6 +1243,45 @@ def _ev_chrome_trust(G):
                ("Browsers trust that root for certificates issued up to", cutoff),
                ("Certificate's earliest SCT", t.get("cert_earliest_sct")),
                ("In the browser root store", "no" if outcome == "not_in_chrome" else None))
+
+
+def _ev_ct(G):
+    """4.1.13"""
+    from .audit_checks import ct_logs_needed
+    t = G("tls")
+    n = t.get("cert_sct_logs")
+    return _kv(("Logs with a timestamp in the certificate", None if n is None else f"{n} ({ct_logs_needed(t)} needed)"),
+               ("Certificate lifetime", f'{t["cert_lifetime_days"]} days' if t.get("cert_lifetime_days") else None),
+               ("Earliest timestamp", t.get("cert_earliest_sct")))
+
+
+def _ev_ems(G):
+    """4.1.13"""
+    return _kv(("Extended master secret in TLS 1.2", {"yes": "confirmed in the ServerHello", "no": "not confirmed"}.get(
+        G("tls_legacy").get("ems"))))
+
+
+def _ev_sha1_sig(G):
+    """4.1.13"""
+    t = G("tls_legacy")
+    return _kv(("Asked for a SHA-1 or MD5 signature in TLS 1.2", {
+        "accepted": f'the server signed with {t.get("sha1_sig_alg") or "one"}', "refused": "the server didn't use one",
+        "unreachable": "no answer"}.get(t.get("sha1_sig"))))
+
+
+def _ev_csp_nonce(G):
+    """4.1.13"""
+    c = G("csp_nonce")
+    return (_kv(("Page asked for twice", c.get("url")), ("Not compared", c.get("error")))
+            + _list("Nonces in the first response", c.get("first")) + _list("Nonces in the second", c.get("second"))
+            + _list("Sent twice", c.get("repeated")))
+
+
+def _ev_integrity_policy(G):
+    """4.1.13"""
+    s = G("server_header")
+    return _kv(("Integrity-Policy", s.get("integrity_policy") or "not sent"),
+               ("Integrity-Policy-Report-Only", s.get("integrity_policy_report_only")))
 
 
 def _ev_wildcard_cert(G):
@@ -1343,7 +1427,8 @@ def _ev_ns_cname(G):
 def _ev_private(G):
     p = G("private_addrs")
     return (_list("Private or internal addresses", [f"{n}: {a}" for n, a in p.get("private") or []])
-            + _list("Addresses", [f"{n}: {', '.join(v)}" for n, v in (p.get("names") or {}).items()]))
+            + _list("Addresses", [f"{n}: {', '.join(v)}" for n, v in (p.get("names") or {}).items()])
+            + _kv(("Lookup error", p.get("error"))))
 
 
 def _ev_redirect_codes(G):
@@ -1619,6 +1704,10 @@ _EVIDENCE = {
     "HPKP absent": _ev_deprecated_headers, "Expect-CT absent": _ev_deprecated_headers,
     "Page language declared": _ev_lang,
     "Session cookie name": _ev_session_cookie_name, "Obsolete CSP headers": _ev_obsolete_csp,   # 4.1.5
+    # 4.1.13
+    "MTA-STS certificate names": _ev_mta_sts_names, "DANE record match": _ev_dane_match,
+    "Certificate Transparency": _ev_ct, "Extended master secret": _ev_ems, "TLS 1.2 SHA-1 signatures": _ev_sha1_sig,
+    "CSP nonce reuse": _ev_csp_nonce, "Integrity-Policy": _ev_integrity_policy, "security.txt Policy": _ev_security_txt,
 }
 
 

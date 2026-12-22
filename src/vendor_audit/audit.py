@@ -67,6 +67,8 @@ from .audit_checks import (  # noqa: F401
     check_cert_covers_variant,
     check_clock_skew,
     check_cors,
+    check_csp_nonce,
+    csp_nonces,
     check_dane,
     check_dkim_common,
     check_http_redirect_other,
@@ -111,7 +113,7 @@ from .audit_checks import (  # noqa: F401
     check_www_apex_unification,
 )
 
-__version__ = "4.1.12"
+__version__ = "4.1.13"
 
 log = logging.getLogger(__name__)
 

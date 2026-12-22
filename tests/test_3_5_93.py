@@ -37,10 +37,10 @@ def test_several_policies():
     check(a["trusted_types_outcome"] == "set", "Trusted Types")
     check(not any("No script-src" in f[1] for f in a["findings"]), f"no stale note: {a['findings']}")
     # 'unsafe-inline' beside a nonce is ignored by browsers that know nonces.
-    check(ac.analyze_csp("script-src 'nonce-abcdefghijkl' 'unsafe-inline'")["script_src_outcome"] == "nonce_or_hash",
+    check(ac.analyze_csp("script-src 'nonce-abcdefghijklmnopqrstuv' 'unsafe-inline'")["script_src_outcome"] == "nonce_or_hash",
           "unsafe-inline with a nonce")
     # The strictest policy wins; a note about the weaker one goes.
-    b = ac.analyze_csp("script-src *, script-src 'nonce-abcdefghijkl' 'strict-dynamic'; base-uri 'none'")
+    b = ac.analyze_csp("script-src *, script-src 'nonce-abcdefghijklmnopqrstuv' 'strict-dynamic'; base-uri 'none'")
     check(b["script_src_outcome"] == "strict" and not any("'*'" in f[1] for f in b["findings"]), f"{b}")
     c = ac.analyze_csp("frame-ancestors 'none', upgrade-insecure-requests")
     check(c["script_src_outcome"] == "missing" and c["frame_ancestors_outcome"] == "set", "nothing restricts scripts")

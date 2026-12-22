@@ -66,6 +66,14 @@ Every check is declared (3.6.0 to 3.6.5, one category a release). How a
 check rates (`audit_checks._collect_outcomes`) and its evidence
 (`audit_records._EVIDENCE`) aren't in the declarations yet ("After 4.0").
 
+**A lookup that failed (4.1.13).** A check that couldn't get its answer rates
+`unchecked` (Informational, never counted), so it can't read as a pass or as a
+missing record. Declare it with `LookupFailed("Your SPF record", "your
+domain's TXT records")`, or `Info(...)` when it isn't a DNS lookup. A
+collector must keep the failure apart from "none" for the rating to see it.
+In the text report, `_status()` prints the rating's own sentence for a check
+that rated `unchecked`, whatever line the section would have chosen.
+
 To change a check's wording or severity: edit its declaration, run
 `python3 tools/build_rubric.py` and `python3 tools/parity.py golden
 --write`, and review both diffs. `tests/test_checks.py` fails while
@@ -110,8 +118,8 @@ parity harness (below) showing what each one changed:
 Not yet in the declarations: how a check rates
 (`audit_checks._collect_outcomes`), its evidence builder
 (`audit_records._EVIDENCE`) and its report line (`audit_txt_report`).
-Moving them is a later job, one category at a time like phase 1. 4.1
-adds the probes Python can't do (HTTP/3, ECH).
+Moving them is a later job, one category at a time like phase 1. The probes
+Python can't do (HTTP/3, ECH) aren't written yet either.
 
 ## Proving nothing changed: the parity harness
 
@@ -132,8 +140,9 @@ records:
 
 Every input is rendered with the clock stopped (`frozen_clock`): test cases
 at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that
-depend on the date (end of life, certificate expiry, browsers' P-256 date)
-and dates in reports then don't drift. Every module's version number reads `9.9.9-parity` while it renders, so a
+depend on the date (end of life, certificate expiry) and dates in reports
+then don't drift. (The P-256 CA key check has no date logic yet: it needs a
+rating and wording for after March 15, 2027.) Every module's version number reads `9.9.9-parity` while it renders, so a
 version bump alone isn't a difference.
 
 `outputs()` in `tools/parity.py` is the only place the harness calls into

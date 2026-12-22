@@ -282,6 +282,44 @@ class SecureRenegotiation:
            "no renegotiation, so connections that use it aren't affected.")
 
 
+@check("Extended master secret", category="TLS", topic="tls", standard="RFC 9325 §3.5; RFC 7627", rank=61)
+class ExtendedMasterSecret:
+    outcomes = {
+        "supported": Pass("Your server supports the extended master secret in TLS 1.2"),
+        "missing": Low("Your server doesn't support the extended master secret in TLS 1.2 — its connections "
+                       "miss a protection against attacks that mix up two sessions"),
+    }
+    what = ("Whether the server confirms the extended master secret (RFC 7627) when a client connects with TLS "
+            "1.2. It ties a connection's keys to everything the two sides said while setting it up.")
+    why = ("Without it, an attacker whose own site a visitor connects to can make two TLS 1.2 connections end "
+           "up with the same keys, and use one to pose as the visitor on the other (the Triple Handshake "
+           "attack, 2014). It mostly matters where visitors sign in with a certificate, so this is Low. RFC "
+           "9325 §3.5 requires support for it.")
+    fix = ("Update the server's TLS library, or the load balancer or appliance in front of it; OpenSSL has "
+           "supported it since 1.1.0. TLS 1.3 has the same protection built in, so connections that use it "
+           "aren't affected.")
+
+
+@check("TLS 1.2 SHA-1 signatures", category="TLS", topic="tls", standard="RFC 9155 §4", rank=69)
+class Tls12Sha1Signatures:
+    outcomes = {
+        "refused": Pass("Your server doesn't sign TLS 1.2 handshakes with SHA-1 or MD5"),
+        "accepted": Low("Your server still signs TLS 1.2 handshakes with SHA-1 or MD5 when a client asks — "
+                        "both are broken, and RFC 9155 forbids them there"),
+    }
+    what = ("In TLS 1.2 the server signs part of each handshake to prove it holds the certificate's key. This "
+            "asks, in one connection, for a signature made with SHA-1 or MD5 only, and reads which one the "
+            "server uses; no keys are exchanged. The certificate's own signature is a separate check.")
+    why = ("RFC 9155 §4: \"Servers MUST NOT include MD5 and SHA-1 in ServerKeyExchange messages.\" Two inputs "
+           "with the same SHA-1 or MD5 hash can be made in practice, which weakens the proof that a visitor "
+           "reached the real server. Current browsers ask for stronger hashes, so only old clients get these "
+           "signatures, and this is Low.")
+    fix = ("Update the server's TLS library: OpenSSL 3 refuses SHA-1 signatures at its default security level. "
+           "On older versions, set the allowed signature algorithms to SHA-256 and stronger "
+           "(ssl_conf_command SignatureAlgorithms in nginx, SSLOpenSSLConfCmd SignatureAlgorithms in Apache). "
+           "Behind a CDN, this is the CDN's setting.")
+
+
 @check("Certificate lifetime", category="TLS", topic="tls", standard="CA/B Forum BR", rank=47)
 class CertificateLifetime:
     outcomes = {
@@ -460,6 +498,26 @@ class CertificateInBrowserRootStore:
            "store and may still trust it, so it can look fine when you test in one of them.")
     fix = ("Get a new certificate from a CA that browsers trust. If a CDN or hosting provider issues your "
            "certificate, ask it to reissue from a current root.")
+
+
+@check("Certificate Transparency", category="TLS", topic="tls",
+       standard="RFC 6962; Chrome Certificate Transparency Policy", rank=112)
+class CertificateTransparency:
+    outcomes = {
+        "logged": Pass("Your certificate carries proof that it's in the public Certificate Transparency logs"),
+        "too_few": Info("Your certificate carries too little proof of being in the public Certificate "
+                        "Transparency logs — browsers block your site unless your server sends the proof "
+                        "separately"),
+    }
+    what = ("Certificate authorities record the certificates they issue in public Certificate Transparency "
+            "logs, and put each log's signed timestamp in the certificate. Browsers want timestamps from two "
+            "different logs, or three for a certificate valid more than 180 days.")
+    why = ("The logs let you see every certificate issued for your domain, including one you didn't ask for. "
+           "Browsers block a site whose certificate comes without this proof. A server can also send the "
+           "timestamps during the connection, which Vendor Audit can't see, so this is Informational.")
+    fix = ("Open your site in a browser. If it loads without a warning, your server sends the proof itself. If "
+           "not, ask your certificate authority for a certificate with embedded timestamps (SCTs); public "
+           "authorities include them unless told not to.")
 
 
 @check("Wildcard certificate", category="TLS", topic="tls",

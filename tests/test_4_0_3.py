@@ -11,8 +11,8 @@ sys.path.insert(0, HERE)
 
 from vendor_audit import audit_records, checks                           # noqa: E402
 
-WELL_KNOWN = {"security.txt", "security.txt location", "security.txt Canonical", "Change-password URL",
-              "Global Privacy Control"}
+WELL_KNOWN = {"security.txt", "security.txt location", "security.txt Canonical", "security.txt Policy",
+              "Change-password URL", "Global Privacy Control"}
 
 
 def test_one_topic():

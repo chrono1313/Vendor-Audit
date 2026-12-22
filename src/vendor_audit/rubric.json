@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.12",
+  "rubric_version": "4.1.13",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -20,6 +20,7 @@
     "clock_skew_warn_seconds": 30,
     "clock_skew_bad_seconds": 300,
     "csp_nonce_min_bytes": 8,
+    "csp_nonce_full_bytes": 16,
     "response_slow_ms": 1000,
     "response_fast_ms": 200,
     "mta_sts_min_max_age": 604800
@@ -146,9 +147,11 @@
       "Null MX on no-mail domain",
       "MTA-STS",
       "MTA-STS policy MX match",
+      "MTA-STS certificate names",
       "MTA-STS max_age",
       "TLS-RPT",
       "DANE TLSA on MX",
+      "DANE record match",
       "STARTTLS-MX",
       "Mail server certificates",
       "Mail server certificate key",
@@ -214,6 +217,8 @@
       "TLS 1.2 CBC ciphers",
       "Post-quantum key exchange",
       "Secure renegotiation",
+      "Extended master secret",
+      "TLS 1.2 SHA-1 signatures",
       "Certificate lifetime",
       "Certificate renewal",
       "Certificate name match",
@@ -223,6 +228,7 @@
       "Certificate signature",
       "Certificate CA key",
       "Certificate in browser root store",
+      "Certificate Transparency",
       "Wildcard certificate",
       "HSTS",
       "HSTS max-age",
@@ -254,6 +260,7 @@
       "Referrer-Policy",
       "Permissions-Policy",
       "CSP script-src safety",
+      "CSP nonce reuse",
       "CSP object-src",
       "CSP base-uri",
       "CSP form-action",
@@ -261,6 +268,7 @@
       "CSP delivery",
       "Cross-Origin-Opener-Policy",
       "Cross-Origin-Resource-Policy",
+      "Integrity-Policy",
       "X-XSS-Protection deprecated",
       "HPKP absent",
       "Expect-CT absent",
@@ -274,6 +282,7 @@
       "security.txt",
       "security.txt location",
       "security.txt Canonical",
+      "security.txt Policy",
       "Change-password URL",
       "Global Privacy Control",
       "Default error page",
@@ -360,6 +369,14 @@
       "missing_covered": [
         "info",
         "No SPF on this subdomain, which sends no mail — spoofing is covered by the parent domain's DMARC policy"
+      ],
+      "include_pass_all": [
+        "critical",
+        "Your SPF record includes one that ends in +all — every server on the internet can send email that passes SPF as you"
+      ],
+      "unchecked": [
+        "info",
+        "Your SPF record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "SPF lookup count": {
@@ -370,6 +387,10 @@
       "exceeds_limit": [
         "high",
         "SPF needs more than 10 DNS lookups, so it doesn't work — email you send may land in spam or be rejected"
+      ],
+      "unchecked": [
+        "info",
+        "Your SPF record's lookup count couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DMARC policy": {
@@ -400,6 +421,10 @@
       "not_first": [
         "critical",
         "Your DMARC record doesn't start with v=DMARC1 — email systems ignore the whole record, so you have no DMARC"
+      ],
+      "unchecked": [
+        "info",
+        "Your DMARC record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DMARC sp": {
@@ -512,6 +537,10 @@
       "policy_broken": [
         "medium",
         "MTA-STS record published but the policy file is missing or unusable — sending servers ignore it, so email sent to you isn't protected"
+      ],
+      "unchecked": [
+        "info",
+        "Your MTA-STS record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "TLS-RPT": {
@@ -526,6 +555,10 @@
       "missing": [
         "low",
         "No TLS-RPT reporting address — you won't hear when email sent to you can't be encrypted, or is refused under your MTA-STS policy"
+      ],
+      "unchecked": [
+        "info",
+        "Your TLS-RPT record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DANE TLSA on MX": {
@@ -540,6 +573,10 @@
       "no_mx": [
         "info",
         "No DANE TLSA records on your MX hosts (optional; needs DNSSEC)"
+      ],
+      "unchecked": [
+        "info",
+        "Your MX hosts' DANE TLSA records couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "STARTTLS-MX": {
@@ -576,6 +613,10 @@
       "provider_missing": [
         "medium",
         "Your email provider's DKIM keys aren't published — the mail it sends isn't signed with your domain, so it can fail DMARC"
+      ],
+      "unchecked": [
+        "info",
+        "Your DKIM keys couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DKIM key strength": {
@@ -620,6 +661,10 @@
       "missing": [
         "info",
         "No BIMI record (optional) — no brand logo displays beside email you send"
+      ],
+      "unchecked": [
+        "info",
+        "Your BIMI record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DNSSEC": {
@@ -634,6 +679,10 @@
       "chain_incomplete": [
         "medium",
         "DNSSEC keys are published but the chain of trust doesn't validate (usually no DS record at your registrar) — resolvers treat your domain as unsigned"
+      ],
+      "unchecked": [
+        "info",
+        "DNSSEC couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DNSSEC TLD signed": {
@@ -658,6 +707,10 @@
       "missing": [
         "medium",
         "No CAA records — any public CA can issue certificates for your domain"
+      ],
+      "unchecked": [
+        "info",
+        "Your CAA records couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Nameserver count": {
@@ -668,6 +721,10 @@
       "single": [
         "high",
         "Only one authoritative nameserver — if it fails, your website, email and everything else on your domain stop working"
+      ],
+      "unchecked": [
+        "info",
+        "Your nameservers couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Authoritative delegation": {
@@ -686,6 +743,10 @@
       "some_lame": [
         "high",
         "A nameserver listed at your registry doesn't answer for your domain (lame delegation) — visitors whose lookups reach it get errors"
+      ],
+      "unprobed": [
+        "info",
+        "Vendor Audit couldn't reach any of your nameservers directly, so it couldn't check that they answer for your domain"
       ]
     },
     "Nameserver delegation match": {
@@ -734,6 +795,10 @@
       "missing": [
         "medium",
         "Your website has no IPv6 address — visitors on IPv6-only networks reach it only through translation (NAT64), which is slower and less reliable"
+      ],
+      "unchecked": [
+        "info",
+        "Whether your website has an IPv6 address couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "IPv4 RPKI": {
@@ -1294,6 +1359,18 @@
       "report_only": [
         "medium",
         "Your Content Security Policy is in report-only mode — browsers report what it would block but block nothing, so it doesn't protect your visitors from injected scripts"
+      ],
+      "short_nonce": [
+        "medium",
+        "Your CSP's nonce is short enough to guess — an attacker who can add HTML to your page could get a script past the policy"
+      ],
+      "unsafe_eval": [
+        "low",
+        "Your CSP uses nonces or hashes but also allows 'unsafe-eval' — text that reaches eval() still runs as a script"
+      ],
+      "nonce_under_128": [
+        "low",
+        "Your CSP's nonce is shorter than the 128 bits CSP Level 3 asks for"
       ]
     },
     "Cross-Origin-Opener-Policy": {
@@ -1408,6 +1485,14 @@
       "missing": [
         "low",
         "No security.txt (RFC 9116) — researchers who find a problem on your site have no clear way to tell you"
+      ],
+      "no_contact": [
+        "low",
+        "Your security.txt has no valid Contact line (required by RFC 9116) — researchers who find a problem on your site can't use it to reach you"
+      ],
+      "unchecked": [
+        "info",
+        "Whether your site has a security.txt couldn't be checked — the request for it failed or was refused"
       ]
     },
     "Default error page": {
@@ -1548,6 +1633,10 @@
       "missing_include": [
         "high",
         "SPF includes a domain that has no SPF record, so it doesn't work — email you send may land in spam or be rejected"
+      ],
+      "unchecked": [
+        "info",
+        "Part of your SPF record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DMARC single record": {
@@ -1578,6 +1667,10 @@
       "unauthorized": [
         "low",
         "DMARC reports go to a domain that hasn't agreed to receive them — email systems don't send those reports, so you may not see who sends email in your name"
+      ],
+      "unchecked": [
+        "info",
+        "Whether your DMARC reports are authorized couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DMARC failure reports": {
@@ -1606,6 +1699,10 @@
       "all_missing": [
         "high",
         "No MX host has an address (A or AAAA record) — email sent to you from outside bounces"
+      ],
+      "unchecked": [
+        "info",
+        "Your MX hosts couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "MX reverse DNS": {
@@ -1616,6 +1713,10 @@
       "missing": [
         "low",
         "A mail server address has no reverse DNS (PTR record) — if that server also sends your email, it can be marked as spam or not delivered"
+      ],
+      "unchecked": [
+        "info",
+        "Your mail servers' reverse DNS couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "MX reverse DNS matches": {
@@ -1626,6 +1727,10 @@
       "mismatch": [
         "low",
         "A mail server's reverse DNS name doesn't lead back to its address — if that server also sends your email, it can be marked as spam or not delivered"
+      ],
+      "unchecked": [
+        "info",
+        "Whether your mail servers' reverse DNS leads back to them couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Null MX on no-mail domain": {
@@ -1674,6 +1779,10 @@
       "dangling": [
         "high",
         "A CNAME on your domain points at a name that no longer exists — someone who claims that name can serve their own content on your domain (subdomain takeover)"
+      ],
+      "unchecked": [
+        "info",
+        "Where your CNAME records lead couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "DNSSEC algorithm": {
@@ -1764,6 +1873,10 @@
       "fewer_than_two": [
         "low",
         "Fewer than two nameservers have IPv6 addresses — resolvers that only have IPv6 have one or no nameserver to ask"
+      ],
+      "unchecked": [
+        "info",
+        "Your nameservers' IPv6 addresses couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Nameserver networks": {
@@ -1806,6 +1919,10 @@
       "none": [
         "low",
         "No mail server has an IPv6 address — senders that only have IPv6 can't deliver email to you"
+      ],
+      "unchecked": [
+        "info",
+        "Your mail servers' IPv6 addresses couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Mail server RPKI": {
@@ -1834,6 +1951,10 @@
       "missing": [
         "info",
         "No HTTPS DNS record (optional) — browsers learn your site's HTTPS and HTTP/3 support only after connecting"
+      ],
+      "unchecked": [
+        "info",
+        "Your HTTPS DNS record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Encrypted Client Hello": {
@@ -2070,6 +2191,10 @@
       "wildcard": [
         "info",
         "A wildcard record makes every name under your domain resolve, including mistyped and unused ones"
+      ],
+      "unchecked": [
+        "info",
+        "Whether your domain has a wildcard record couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Private addresses in DNS": {
@@ -2080,6 +2205,10 @@
       "private": [
         "low",
         "Your website's DNS records include a private or internal address — it reveals part of your internal network, and visitors can't reach it"
+      ],
+      "unchecked": [
+        "info",
+        "Some of your website's addresses couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Obsolete ciphers": {
@@ -2150,6 +2279,10 @@
       "high": [
         "high",
         "Your page loads a library version with a known high-severity vulnerability — attackers try these first"
+      ],
+      "unchecked": [
+        "info",
+        "No library with a known vulnerability in the part of your page that was read, but the page is longer than this audit reads"
       ]
     },
     "Known exploited vulnerabilities": {
@@ -2388,6 +2521,10 @@
       "untrusted_cdn": [
         "high",
         "Your page loads scripts from a CDN run by the operator behind the 2024 polyfill.io attack — it can serve malware to your visitors"
+      ],
+      "unchecked": [
+        "info",
+        "Some sites your page loads scripts from couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Page zoom allowed": {
@@ -2442,6 +2579,10 @@
       "reports": [
         "medium",
         "A report address in your DMARC, TLS-RPT or CAA records is at a domain that doesn't exist — whoever registers it gets your reports"
+      ],
+      "unchecked": [
+        "info",
+        "Some domains your records name couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Certificate in browser root store": {
@@ -2614,6 +2755,102 @@
       "present": [
         "info",
         "Your site sends an obsolete CSP header (X-Content-Security-Policy or X-WebKit-CSP) — current browsers ignore it"
+      ]
+    },
+    "MTA-STS certificate names": {
+      "match": [
+        "pass",
+        "Every mail server's certificate names its MX host, as MTA-STS requires"
+      ],
+      "mismatch_testing": [
+        "medium",
+        "A mail server's certificate doesn't name its MX host — once you switch MTA-STS to enforce, email routed to it won't be delivered"
+      ],
+      "mismatch_enforce": [
+        "high",
+        "A mail server's certificate doesn't name its MX host — servers following your MTA-STS policy refuse to deliver email to it"
+      ]
+    },
+    "DANE record match": {
+      "match": [
+        "pass",
+        "Your DANE TLSA records match the certificates your mail servers use"
+      ],
+      "not_used": [
+        "info",
+        "Your DANE TLSA records aren't ones sending servers use, so they protect nothing"
+      ],
+      "mismatch": [
+        "high",
+        "A DANE TLSA record doesn't match your mail server's certificate — sending servers that check DANE refuse to deliver email to it"
+      ]
+    },
+    "Extended master secret": {
+      "supported": [
+        "pass",
+        "Your server supports the extended master secret in TLS 1.2"
+      ],
+      "missing": [
+        "low",
+        "Your server doesn't support the extended master secret in TLS 1.2 — its connections miss a protection against attacks that mix up two sessions"
+      ]
+    },
+    "TLS 1.2 SHA-1 signatures": {
+      "refused": [
+        "pass",
+        "Your server doesn't sign TLS 1.2 handshakes with SHA-1 or MD5"
+      ],
+      "accepted": [
+        "low",
+        "Your server still signs TLS 1.2 handshakes with SHA-1 or MD5 when a client asks — both are broken, and RFC 9155 forbids them there"
+      ]
+    },
+    "Certificate Transparency": {
+      "logged": [
+        "pass",
+        "Your certificate carries proof that it's in the public Certificate Transparency logs"
+      ],
+      "too_few": [
+        "info",
+        "Your certificate carries too little proof of being in the public Certificate Transparency logs — browsers block your site unless your server sends the proof separately"
+      ]
+    },
+    "CSP nonce reuse": {
+      "fresh": [
+        "pass",
+        "Your site makes a new CSP nonce for every response"
+      ],
+      "reused": [
+        "medium",
+        "Your site sent the same CSP nonce twice — an attacker can read it from your page and use it to run their own script"
+      ]
+    },
+    "Integrity-Policy": {
+      "enforced": [
+        "pass",
+        "Your site sends an Integrity-Policy — browsers refuse files that carry no integrity hash"
+      ],
+      "report_only": [
+        "info",
+        "Your site's Integrity-Policy is in report-only mode — browsers report files that carry no integrity hash, and still load them"
+      ],
+      "missing": [
+        "info",
+        "No Integrity-Policy header (optional) — a script added without an integrity hash still loads"
+      ]
+    },
+    "security.txt Policy": {
+      "present": [
+        "pass",
+        "Your security.txt links to your vulnerability disclosure policy"
+      ],
+      "not_https": [
+        "info",
+        "Your security.txt links to your disclosure policy with an http:// address — RFC 9116 requires https://"
+      ],
+      "missing": [
+        "info",
+        "Your security.txt doesn't link to a vulnerability disclosure policy (optional) — researchers can't see what they may test or what happens to a report"
       ]
     }
   }

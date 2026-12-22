@@ -86,7 +86,7 @@ def _is_ip(host):
         return False
 
 
-def client_hello(host, suites, *, tls13=False, groups=None, random=None):
+def client_hello(host, suites, *, tls13=False, groups=None, random=None, sig_algs=None):
     """The bytes of one ClientHello record.
 
     tls13=False: a TLS 1.2 ClientHello (RFC 5246) offering `suites`; the
@@ -99,7 +99,7 @@ def client_hello(host, suites, *, tls13=False, groups=None, random=None):
         name = host.encode("idna") if not host.isascii() else host.encode()
         exts += _ext(0x0000, _vec16(_u8(0) + _vec16(name)))                       # server_name
     exts += _ext(0x000A, _vec16(b"".join(_u16(g) for g in (groups or _CLASSIC_GROUPS))))  # supported_groups
-    exts += _ext(0x000D, _vec16(b"".join(_u16(a) for a in _SIG_ALGS)))           # signature_algorithms
+    exts += _ext(0x000D, _vec16(b"".join(_u16(a) for a in (sig_algs or _SIG_ALGS))))  # signature_algorithms
     if tls13:
         exts += _ext(0x002B, _u8(2) + _u16(TLS13))                                # supported_versions
         exts += _ext(0x002D, _u8(1) + _u8(1))                                     # psk_key_exchange_modes
@@ -324,7 +324,10 @@ def reneg_probe(host, port=443, timeout=1.5):
     sends an empty renegotiation_info, and RFC 5746 §3.6 says a server that
     supports it MUST answer with one. One connection.
 
-    {"result": "secure" | "insecure" | "refused" | "unreachable"}"""
+    {"result": "secure" | "insecure" | "refused" | "unreachable",
+     "ems": "yes" | "no"} — ems (4.1.13), only with a TLS 1.2 ServerHello:
+    whether it also confirms the extended master secret, which our hello
+    offers and RFC 7627 §5.2 has a server that supports it answer."""
     got = _exchange(host, port, client_hello(host, TLS12_AEAD_SUITES), timeout)
     out = {"result": "unreachable"}
     if got[0] in ("refused", "unreachable"):
@@ -338,6 +341,7 @@ def reneg_probe(host, port=443, timeout=1.5):
             return out
         if sh["version"] == TLS12 and not sh["hrr"] and sh["cipher"] in TLS12_AEAD_SUITES:
             out["result"] = "secure" if 0xFF01 in sh["extensions"] else "insecure"
+            out["ems"] = "yes" if 0x0017 in sh["extensions"] else "no"
     return out
 
 
@@ -379,6 +383,45 @@ def dhe_probe(host, port=443, timeout=1.5):
         p = ske[2:2 + n]
         if len(p) == n and n:
             out["bits"] = int.from_bytes(p, "big").bit_length()
+    return out
+
+
+# 4.1.13: TLS 1.2 suites whose handshake the server signs with a key exchange
+# we can read, and the signature algorithms RFC 9155 forbids there.
+ECDHE_SUITES = [0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8, 0xC009, 0xC013, 0xC00A, 0xC014]
+WEAK_SIG_ALGS = [0x0201, 0x0203, 0x0101]             # rsa_pkcs1_sha1, ecdsa_sha1, rsa_pkcs1_md5
+_WEAK_HASHES = {1: "MD5", 2: "SHA-1"}                # RFC 5246 §7.4.1.4.1, HashAlgorithm
+
+
+def sha1_sig_probe(host, port=443, timeout=1.5):
+    """4.1.13: does the server sign a TLS 1.2 handshake with SHA-1 or MD5?
+    Our hello offers only those, and RFC 9155 §4 says "Servers MUST NOT
+    include MD5 and SHA-1 in ServerKeyExchange messages". One connection,
+    read up to that message; no keys are exchanged.
+
+    {"result": "accepted" | "refused" | "unreachable", "alg": "SHA-1" | "MD5" | None}
+    "refused" also covers a server that ignores the offer and signs with a
+    stronger hash."""
+    got = _exchange(host, port, client_hello(host, ECDHE_SUITES, sig_algs=WEAK_SIG_ALGS), timeout,
+                    reader=read_messages)
+    out = {"result": "unreachable", "alg": None}
+    if got[0] in ("refused", "unreachable"):
+        out["result"] = got[0]
+        return out
+    msgs = got[2]
+    if msgs[0] == "alert":
+        out["result"] = "refused"
+        return out
+    try:
+        sh = parse_server_hello(next(b for t, b in msgs if t == 2))
+        ske = next(b for t, b in msgs if t == 12)
+        if sh["version"] != TLS12 or sh["cipher"] not in ECDHE_SUITES or ske[0] != 3:     # named_curve
+            return out
+        hash_alg = ske[4 + ske[3]]                   # after the curve and the server's public key
+    except (StopIteration, IndexError, ValueError):
+        return out
+    alg = _WEAK_HASHES.get(hash_alg)
+    out.update(result="accepted" if alg else "refused", alg=alg)
     return out
 
 

@@ -131,7 +131,7 @@ LINES = [
     ("TLS certificate, versions and ciphers", ("tls", "tls_legacy"), "{domain}'s web server"),
     ("HTTP headers and redirects",
      ("http_version", "hsts", "http_redirect", "http_redirect_other", "server_header", "www_apex_unified",
-      "error_page", "cors"),
+      "error_page", "cors", "csp_nonce"),
      "{domain}'s web server"),
     ("security.txt and other well-known files", ("security_txt", "change_password", "gpc"),
      "{domain}'s web server"),

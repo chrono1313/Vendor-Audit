@@ -66,7 +66,7 @@ from urllib.parse import urlparse
 from . import checks as _checks
 
 
-__version__ = "4.1.12"
+__version__ = "4.1.13"
 
 
 # ── Layout constants ─────────────────────────────────────────────────────────
@@ -1285,6 +1285,13 @@ def _status(severity, body, sub_lines=None, note_lines=None, check=None, item=Fa
     The body is word-wrapped, with continuations indented to align under
     the body text (col 14). sub_lines and note_lines are iterables of
     strings; each is indented further under the body."""
+    # 4.1.13: a check whose lookup failed says so in the rating's words, not
+    # with the line its section would print for a missing record or a pass.
+    if check and _outcome(check) == "unchecked" and not item:
+        text = next((f["text"] for f in getattr(_REPORT.get(), "findings", None) or [] if f["label"] == check), None)
+        if text:
+            why = [body] if severity == "info" and re.search(r"failed: |Could not fetch", body) else None
+            severity, body, sub_lines, note_lines = "info", text, why, None
     word = _status_word(severity, check)
     shown = _SHOWN.get()
     if shown is not None and check:
@@ -1523,6 +1530,13 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
             else:
                 out.append(_status("pass", "Soft fail (~all) — DMARC at quarantine or reject blocks email that pretends to be from you",
                                    check=chk + "SPF policy"))
+        elif spf_o == "include_pass_all":
+            # 4.1.13: RFC 7208 §5.2.
+            via = spf.get("include_pass_all") or []
+            out.append(_status("fail",
+                "Your SPF record includes one that ends in +all — every server on the internet can send email that "
+                "passes SPF as you (RFC 7208 §5.2)",
+                sub_lines=["Included: " + " → ".join(via)] if via else None, check=chk + "SPF policy"))
         elif spf_o == "pass_all_DANGEROUS":
             out.append(_status("fail",
                 "+all — every server on the internet is allowed to send email as you", check=chk + "SPF policy"))
@@ -1639,9 +1653,9 @@ def _render_email_block(domain_label, spf, dmarc, mx, results, prefix=""):
                     check=chk + "SPF mechanisms"))
 
         # 3.5.35: very wide authorizing address ranges.
-        if record and s not in ("error", "missing"):
+        if record and s not in ("error", "missing") and not spf.get("include_pass_all"):
             from .audit_checks import SPF_WIDE_V4, SPF_WIDE_V6, spf_wide_ranges
-            wide = spf_wide_ranges(record)
+            wide = spf_wide_ranges(record) + (spf.get("include_wide") or [])       # 4.1.13: included records too
             if wide and _decided(chk + "SPF address ranges", lambda: "wide") == "wide":
                 out.append(_status("warn",
                     f"SPF authorizes very wide address ranges (/{SPF_WIDE_V4} or wider for IPv4, "
@@ -3280,6 +3294,15 @@ def _render_tls_section(data):
             parts.append(_status("warn", "Secure renegotiation not confirmed in TLS 1.2 (RFC 5746) — someone in the "
                                  "network path may be able to inject data into visitors' connections (CVE-2009-3555)",
                                  check="Secure renegotiation"))
+        # 4.1.13: the extended master secret, and SHA-1 or MD5 handshake signatures.
+        from .audit_checks import ems_outcome, sha1_sig_outcome, ct_outcome
+        for label, fn, sub in (
+                ("Extended master secret", ems_outcome, None),
+                ("TLS 1.2 SHA-1 signatures", sha1_sig_outcome,
+                 [f"Signed with {legacy['sha1_sig_alg']}"] if legacy.get("sha1_sig_alg") else None)):
+            line = _rubric_status(label, _decided(label, lambda fn=fn: fn(legacy)), sub_lines=sub)
+            if line:
+                parts.append(line)
 
         ko = _decided("Certificate key size", lambda: _cert_key_outcome(tls))               # 3.7.4
         so = _decided("Certificate signature", lambda: _cert_sig_outcome(tls))
@@ -3323,6 +3346,13 @@ def _render_tls_section(data):
             f"Chain ends at {tls.get('chain_root_name')}" if tls.get("chain_root_name") else None,
             f"Browsers trust {croot} for certificates issued up to {ccut}; this one's earliest SCT is "
             f"{tls.get('cert_earliest_sct')}" if cto == "distrusted" else None) if s])
+        if line:
+            parts.append(line)
+        n = tls.get("cert_sct_logs")                                                              # 4.1.13
+        line = _rubric_status("Certificate Transparency",
+                              _decided("Certificate Transparency", lambda: ct_outcome(tls)),
+                              sub_lines=None if n is None else
+                              [f"Embedded timestamps from {n} log{'' if n == 1 else 's'}"])
         if line:
             parts.append(line)
         line = _rubric_status("Wildcard certificate", _decided("Wildcard certificate", lambda: wildcard_cert_outcome(tls)),
@@ -4125,6 +4155,8 @@ def _render_browser_security_headers_section(data):
         elif sso == "nonce_or_hash":
             parts.append(_status("pass",
                 "CSP script-src: nonce/hash present", check="CSP script-src safety"))
+        elif sso in ("short_nonce", "unsafe_eval", "nonce_under_128"):
+            parts.append(_rubric_status("CSP script-src safety", sso))               # 4.1.13
         elif sso == "host_allowlist":
             parts.append(_status("warn",
                 "CSP script-src: host allowlist — weaker than nonces or hashes, since any script on those hosts can run",
@@ -4167,6 +4199,11 @@ def _render_browser_security_headers_section(data):
         line = _rubric_status("CSP Trusted Types", csp_a.get("trusted_types_outcome"))  # 3.5.93
         if line:
             parts.append(line)
+        cn = data.results.get("csp_nonce") or {}                                       # 4.1.13
+        line = _rubric_status("CSP nonce reuse", _decided("CSP nonce reuse", lambda: cn.get("outcome")),
+                              sub_lines=[f"Sent twice: {n}" for n in cn.get("repeated") or []] or None)
+        if line:
+            parts.append(line)
         if csp_a.get("policies"):
             parts.append(_status("info", f"{csp_a['policies']} policies in the Content-Security-Policy header — "
                                  "browsers enforce each, so each is judged on its own"))
@@ -4195,6 +4232,9 @@ def _render_browser_security_headers_section(data):
                 "report-only", "wildcard '*'", "dangerous schemes",
                 "'unsafe-inline' without",
             )):
+                continue
+            # 4.1.13: said by the script-src line above.
+            if (sso == "short_nonce" and "nonce too short" in low) or (sso == "unsafe_eval" and "'unsafe-eval'" in low):
                 continue
             sev_t = "fail" if sev_csp == "high" else "warn"
             parts.append(_status(sev_t, f"CSP: {msg}"))
@@ -4350,6 +4390,10 @@ def _render_browser_security_headers_section(data):
         else:
             parts.append(_status("pass", "No obsolete X-Content-Security-Policy or X-WebKit-CSP headers",
                                  check="Obsolete CSP headers"))
+    from .audit_checks import integrity_policy_outcome                                   # 4.1.13
+    line = _rubric_status("Integrity-Policy", _decided("Integrity-Policy", lambda: integrity_policy_outcome(srv)))
+    if line:
+        parts.append(line)
     parts += _default_lines("X-XSS-Protection deprecated", "HPKP absent", "Expect-CT absent",
                             "Obsolete CSP headers")    # 3.7.6
 
@@ -4456,7 +4500,8 @@ def _render_security_txt_section(data):
     if sectxt.get("error"):
         parts.append(_status("info",
             f"Could not fetch security.txt: {sectxt['error']}", check="security.txt"))
-    elif sectxt.get("present") and sectxt.get("contact"):
+    elif sectxt.get("present"):
+        from .audit_checks import security_txt_contact_ok, security_txt_policy_outcome
         found_at = sectxt.get("found_at", "")
         if found_at and "/security.txt" in found_at and "/.well-known/" not in found_at:
             parts.append(_status("warn",
@@ -4465,10 +4510,18 @@ def _render_security_txt_section(data):
                 check="security.txt location"))
         else:
             parts.append(_status("pass", f"Found at {found_at}", check="security.txt location"))
-        for contact in sectxt.get("contact", []) or []:
-            parts.append(_status("pass", f"Contact: {contact}", check="security.txt", item=True))
-        if sectxt.get("policy"):
-            parts.append(_status("info", f"Policy: {sectxt['policy']}"))
+        contacts = sectxt.get("contact") or []
+        if any(security_txt_contact_ok(c) for c in contacts):
+            for contact in contacts:
+                parts.append(_status("pass", f"Contact: {contact}", check="security.txt", item=True))
+        else:
+            # 4.1.13: RFC 9116 §2.5.3.
+            parts.append(_status("warn", "No valid Contact line — required by RFC 9116, so researchers who find a "
+                                 "problem on your site can't use the file to reach you",
+                                 sub_lines=[f"Not valid: {c}" for c in contacts] or None, check="security.txt"))
+        parts.append(_rubric_status(                                                              # 4.1.13
+            "security.txt Policy", _decided("security.txt Policy", lambda: security_txt_policy_outcome(sectxt)),
+            sub_lines=[f"Policy: {sectxt['policy']}"] if sectxt.get("policy") else None))
         expires = sectxt.get("expires")
         expired = sectxt.get("expired")
         st_o = _decided("security.txt", lambda: (                                                # 3.7.5
@@ -4501,9 +4554,6 @@ def _render_security_txt_section(data):
                                      "yours (RFC 9116 §2.5.2)",
                                      sub_lines=[f"Found at {found_at}"] + [f"Canonical: {c}" for c in canon],
                                      check="security.txt Canonical"))
-    elif sectxt.get("present"):
-        parts.append(_status("warn",
-            "security.txt found but it has no Contact: field, so researchers still can't reach you", check="security.txt"))
     else:
         parts.append(_status("warn", "No security.txt — researchers who find a problem on your site have no clear way "
                              "to tell you (RFC 9116)", check="security.txt"))
@@ -5079,7 +5129,7 @@ def _mail_server_lines(data, prefix):
     """3.5.25: the certificates the mail servers presented; 3.5.86: and
     whether they offered password login before encryption. `prefix` picks
     the domain ("" or "redirect_target_")."""
-    from .audit_checks import _mail_cert_outcome, mta_sts_enforcing
+    from .audit_checks import _mail_cert_outcome, dane_match_hosts, mail_cert_name_hosts, mta_sts_enforcing
     r = data.results
     chk = "redirect target: " if prefix else ""
     starttls = r.get(f"{prefix}starttls_mx") or {}
@@ -5097,6 +5147,20 @@ def _mail_server_lines(data, prefix):
                 "invalid": ("warn", "A mail server's certificate failed validation — servers following your MTA-STS policy won't deliver email to it (RFC 8461 §5)"),
                 "invalid_unenforced": ("warn", "A mail server's certificate failed validation — most senders still deliver, but email sent to you would be refused if you enforced MTA-STS (RFC 8461 §5)")}[mo]
         lines += ["", _status(line[0], line[1], sub_lines=bad or None, check=chk + "Mail server certificates")]
+    # 4.1.13: the names in those certificates (only MTA-STS makes senders
+    # check them), and the certificates against the DANE records.
+    unnamed = [h for h, ok in mail_cert_name_hosts(starttls).items() if not ok]
+    line = _rubric_status("MTA-STS certificate names", _outcome(chk + "MTA-STS certificate names"),
+                          sub_lines=[f"{h}: the certificate names {', '.join(starttls['results'][h]['cert_names'][:5]) or 'no host'}"
+                                     for h in unnamed] or None, chk=chk)
+    if line:
+        lines.append(line)
+    word = {"mismatch": "doesn't match", "unsigned": "not validated by DNSSEC", "unusable": "not a kind senders use"}
+    line = _rubric_status("DANE record match", _outcome(chk + "DANE record match"),
+                          sub_lines=[f"{h}: {word[o]}" for h, o in
+                                     dane_match_hosts(r.get(f"{prefix}dane"), starttls).items() if o in word] or None, chk=chk)
+    if line:
+        lines.append(line)
     login = _mail_login_line(starttls, check=chk + "Mail server password login")
     if login:
         lines.append(login)

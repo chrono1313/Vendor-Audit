@@ -223,6 +223,18 @@
    "Your server supports secure renegotiation in TLS 1.2"
   ],
   [
+   "Extended master secret",
+   "supported",
+   "pass",
+   "Your server supports the extended master secret in TLS 1.2"
+  ],
+  [
+   "TLS 1.2 SHA-1 signatures",
+   "refused",
+   "pass",
+   "Your server doesn't sign TLS 1.2 handshakes with SHA-1 or MD5"
+  ],
+  [
    "Certificate key size",
    "p256",
    "low",
@@ -245,6 +257,12 @@
    "trusted",
    "pass",
    "Your certificate chains to a root browsers trust for it"
+  ],
+  [
+   "Certificate Transparency",
+   "logged",
+   "pass",
+   "Your certificate carries proof that it's in the public Certificate Transparency logs"
   ],
   [
    "Wildcard certificate",
@@ -461,6 +479,12 @@
    "match",
    "pass",
    "security.txt Canonical lists where the file was found"
+  ],
+  [
+   "security.txt Policy",
+   "missing",
+   "info",
+   "Your security.txt doesn't link to a vulnerability disclosure policy (optional) — researchers can't see what they may test or what happens to a report"
   ],
   [
    "Default error page",
@@ -731,6 +755,12 @@
    "none",
    "pass",
    "No obsolete CSP headers (X-Content-Security-Policy, X-WebKit-CSP)"
+  ],
+  [
+   "Integrity-Policy",
+   "missing",
+   "info",
+   "No Integrity-Policy header (optional) — a script added without an integrity hash still loads"
   ],
   [
    "Cookie name prefixes",
@@ -1579,6 +1609,28 @@
     ]
    ]
   ],
+  "Extended master secret": [
+   [
+    "kv",
+    [
+     [
+      "Extended master secret in TLS 1.2",
+      "confirmed in the ServerHello"
+     ]
+    ]
+   ]
+  ],
+  "TLS 1.2 SHA-1 signatures": [
+   [
+    "kv",
+    [
+     [
+      "Asked for a SHA-1 or MD5 signature in TLS 1.2",
+      "the server didn't use one"
+     ]
+    ]
+   ]
+  ],
   "Certificate key size": [
    [
     "kv",
@@ -1633,6 +1685,25 @@
      ],
      [
       "Certificate's earliest SCT",
+      "2026-11-12T00:00:00Z"
+     ]
+    ]
+   ]
+  ],
+  "Certificate Transparency": [
+   [
+    "kv",
+    [
+     [
+      "Logs with a timestamp in the certificate",
+      "2 (2 needed)"
+     ],
+     [
+      "Certificate lifetime",
+      "90 days"
+     ],
+     [
+      "Earliest timestamp",
       "2026-11-12T00:00:00Z"
      ]
     ]
@@ -2198,6 +2269,32 @@
    ]
   ],
   "security.txt Canonical": [
+   [
+    "kv",
+    [
+     [
+      "Found at",
+      "https://sample-vendor.example/.well-known/security.txt"
+     ],
+     [
+      "Contact",
+      "mailto:security@sample-vendor.example"
+     ],
+     [
+      "Expires",
+      "2027-06-30T00:00:00Z"
+     ]
+    ]
+   ],
+   [
+    "list",
+    "Canonical",
+    [
+     "https://sample-vendor.example/.well-known/security.txt"
+    ]
+   ]
+  ],
+  "security.txt Policy": [
    [
     "kv",
     [
@@ -2968,6 +3065,17 @@
     ]
    ]
   ],
+  "Integrity-Policy": [
+   [
+    "kv",
+    [
+     [
+      "Integrity-Policy",
+      "not sent"
+     ]
+    ]
+   ]
+  ],
   "Cookie name prefixes": [
    [
     "kv",
@@ -3379,11 +3487,11 @@
    "high": 1,
    "medium": 5,
    "low": 20,
-   "info": 11,
-   "pass": 111
+   "info": 13,
+   "pass": 114
   },
   "verdict": "Critical issues found",
-  "passed_pct": 80,
+  "passed_pct": 81,
   "headline": "sample-vendor.example has 1 critical and 1 high findings"
  },
  "csv": {
@@ -3566,13 +3674,13 @@
   "findings_sort_key": "1001005020",
   "findings_issues": "27",
   "findings_critical_high": "2",
-  "findings_passed_pct": "80",
+  "findings_passed_pct": "81",
   "findings_critical": "1",
   "findings_high": "1",
   "findings_medium": "5",
   "findings_low": "20",
-  "findings_info": "11",
-  "findings_passed": "111",
+  "findings_info": "13",
+  "findings_passed": "114",
   "findings_verdict": "Critical issues found",
   "findings_grade": "D",
   "findings_email_issues": "4",
@@ -3604,7 +3712,7 @@
   "| Email | 1 high · 1 medium · 2 low | 28 |",
   "| DNS | 1 medium · 1 low | 17 |",
   "| Routing | 1 medium | 8 |",
-  "| TLS | 4 low | 19 |",
+  "| TLS | 4 low | 22 |",
   "| HTTP | 3 low | 6 |",
   "| Website | 1 critical · 2 medium · 10 low | 33 |",
   "",
@@ -3649,7 +3757,7 @@
   "- **LOW** DNS — Your CAA records don't restrict wildcard certificates — the CAs you allow can also issue \\*. certificates for your domain",
   "- **LOW** TLS — No post-quantum key exchange, and your server picks X25519 over P-384 — the NSA's December 2026 advisory leaves X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available",
   "",
-  "### Informational (11)",
+  "### Informational (13)",
   "",
   "- **INFO** Email — Relaxed alignment, the default — email authenticated for any of your subdomains passes DMARC for your domain",
   "- **INFO** HTTP — No HTTPS DNS record (optional) — browsers learn your site's HTTPS and HTTP/3 support only after connecting",
@@ -3658,9 +3766,11 @@
   "- **INFO** Website — A cookie uses a framework's default session name (such as PHPSESSID) — it names the software behind your site",
   "- **INFO** Website — No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password",
   "- **INFO** Website — No /.well-known/gpc.json (optional) — your site doesn't state whether it honors Global Privacy Control opt-out signals",
+  "- **INFO** Website — Your security.txt doesn't link to a vulnerability disclosure policy (optional) — researchers can't see what they may test or what happens to a report",
   "- **INFO** DNS — Your CAA records don't name your ACME account (accounturi, optional) — someone who briefly controls your DNS or web server could get a certificate from an allowed CA with their own account",
   "- **INFO** Email — No BIMI record (optional) — no brand logo displays beside email you send",
   "- **INFO** Email — No DANE TLSA records on your MX hosts (optional; needs DNSSEC)",
+  "- **INFO** Website — No Integrity-Policy header (optional) — a script added without an integrity hash still loads",
   "- **INFO** Website — Your page runs scripts from other sites — each can read what visitors type and change what they see",
   "",
   "## Email",
@@ -3905,11 +4015,15 @@
   "- **LOW** No post-quantum key exchange (X25519MLKEM768, RFC 10024), and your server picks X25519 over P-384, which the NSA's December 2026 advisory leaves out",
   "    - Offered P-384, X25519 and P-256, in the order Firefox now uses",
   "- **PASS** Secure renegotiation confirmed in TLS 1.2 (RFC 5746)",
+  "- **PASS** Your server supports the extended master secret in TLS 1.2",
+  "- **PASS** Your server doesn't sign TLS 1.2 handshakes with SHA-1 or MD5",
   "- **LOW** Certificate key EC 256-bit (P-256) — P-256 has a newly reported weakness; request a P-384 or RSA 3072-bit key at your next renewal",
   "- **PASS** Certificate signed with ecdsa-with-SHA384",
   "- **PASS** No P-256 key among the certificate authorities in your chain",
   "- **PASS** Your certificate chains to a root browsers trust for it",
   "    - Chain ends at ISRG Root X1",
+  "- **PASS** Your certificate carries proof that it's in the public Certificate Transparency logs",
+  "    - Embedded timestamps from 2 logs",
   "- **PASS** Your certificate lists its host names, with no wildcard",
   "- **PASS** DHE key exchange not offered (ECDHE only)",
   "- **PASS** Certificate name matches your domain",
@@ -4049,6 +4163,7 @@
   "- **LOW** Cross-Origin-Resource-Policy not set — any site can load your resources, which side-channel attacks such as Spectre use",
   "- **PASS** No deprecated HPKP or Expect-CT headers",
   "- **PASS** No obsolete X-Content-Security-Policy or X-WebKit-CSP headers",
+  "- **INFO** No Integrity-Policy header (optional) — a script added without an integrity hash still loads",
   "",
   "### Cookies (on homepage response) (RFC 6265)",
   "",
@@ -4071,6 +4186,7 @@
   "",
   "- **PASS** Found at https://sample-vendor.example/.well-known/security.txt",
   "- **PASS** Contact: mailto:security@sample-vendor.example",
+  "- **INFO** Your security.txt doesn't link to a vulnerability disclosure policy (optional) — researchers can't see what they may test or what happens to a report",
   "- **PASS** Expires: 2027-06-30T00:00:00Z",
   "- **PASS** Canonical: matches where the file was found",
   "- **INFO** No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password",
@@ -4156,5 +4272,5 @@
   "Generated by vendor_audit 9.9.9-parity · [vendoraudit.org](https://vendoraudit.org) · [GitHub](https://github.com/chrono1313/Vendor-Audit)",
   ""
  ],
- "html": "65e22859a601e6f1"
+ "html": "803567ab078d0eb5"
 }

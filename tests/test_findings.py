@@ -166,7 +166,8 @@ def test_spf_everywhere():
     check(sev(d, "SPF policy") == "pass", "no MX + v=spf1 -all is the recommended posture")
     for spf in ({"status": "error", "error": "SERVFAIL"}, {"error": "Skipped: audit deadline exceeded"}):
         d = sample(); d["spf"] = spf
-        check(not any(l.startswith("SPF") for l in by_label(d)),
+        # 4.1.13: one Informational line says so, and nothing is counted.
+        check({l: f["severity"] for l, f in by_label(d).items() if l.startswith("SPF")} == {"SPF policy": "info"},
               f"a failed SPF lookup is missing data, not a finding ({spf})")
     d = sample(); d["spf"] = {"status": "pass_all_DANGEROUS"}
     check(sev(d, "SPF policy") == "critical", "+all should be critical")

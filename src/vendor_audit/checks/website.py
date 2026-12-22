@@ -1,5 +1,5 @@
 """The Website checks (3.6.5). See checks/__init__.py for what a declaration holds."""
-from . import Critical, High, Info, Low, Medium, Pass, check
+from . import Critical, High, Info, LookupFailed, Low, Medium, Pass, check
 
 
 @check("Server header", category="Website", topic="server_disclosure", standard="RFC 9110 §10.2.4", rank=72)
@@ -170,6 +170,32 @@ class CspScriptSrcSafety:
                               fix="Once the reports show your own scripts pass, send the same policy as "
                                   "Content-Security-Policy. You can keep a Report-Only header alongside "
                                   "it to try out a stricter version."),
+        "short_nonce": Medium("Your CSP's nonce is short enough to guess — an attacker who can add HTML to your "
+                              "page could get a script past the policy",
+                              what="Your policy lets a script run when it carries the page's nonce, and that nonce "
+                                   "holds under 8 bytes.",
+                              why="A nonce protects a page only while nobody can predict it. CSP Level 3 §7.1 asks "
+                                  "for at least 128 bits (16 bytes) from a secure random number generator. A much "
+                                  "shorter one can be guessed, and a guessed nonce lets an injected script run.",
+                              fix="Generate the nonce from 16 or more random bytes for every response, and "
+                                  "base64-encode it."),
+        "unsafe_eval": Low("Your CSP uses nonces or hashes but also allows 'unsafe-eval' — text that reaches eval() "
+                           "still runs as a script",
+                           what="Your policy lets scripts run by nonce or hash, and lists 'unsafe-eval'.",
+                           why="With 'unsafe-eval', scripts already on your page may turn text into code with eval() "
+                               "and similar functions. If text an attacker controls reaches one of them, it runs, "
+                               "and the nonce or hash doesn't stop it.",
+                           fix="Find which script needs it: older template libraries and some tag manager features "
+                               "do. Replace it or turn that feature off, then remove 'unsafe-eval'. For "
+                               "WebAssembly alone, 'wasm-unsafe-eval' is enough."),
+        "nonce_under_128": Low("Your CSP's nonce is shorter than the 128 bits CSP Level 3 asks for",
+                               what="Your policy lets a script run when it carries the page's nonce, and that nonce "
+                                    "holds between 8 and 15 bytes.",
+                               why="A nonce protects a page only while nobody can predict it. This one is long enough "
+                                   "that guessing it isn't practical today, but it's below the 128 bits (16 bytes) "
+                                   "that CSP Level 3 §7.1 recommends.",
+                               fix="Generate the nonce from 16 or more random bytes for every response, and "
+                                   "base64-encode it."),
     }
     what = ("The script-src directive of your Content-Security-Policy (CSP Level 3) lists which scripts "
             "browsers may run on your pages.")
@@ -181,6 +207,23 @@ class CspScriptSrcSafety:
     fix = ("Use a nonce or hash for each script, with 'strict-dynamic', for example script-src "
            "'nonce-<random per page>' 'strict-dynamic'; object-src 'none'; base-uri 'none'. Test with "
            "Content-Security-Policy-Report-Only first, then switch to enforcing.")
+
+
+@check("CSP nonce reuse", category="Website", topic="csp", standard="CSP Level 3 §7.1", rank=59)
+class CspNonceReuse:
+    outcomes = {
+        "fresh": Pass("Your site makes a new CSP nonce for every response"),
+        "reused": Medium("Your site sent the same CSP nonce twice — an attacker can read it from your page and "
+                         "use it to run their own script"),
+    }
+    what = ("A nonce is a one-time value: the policy lists it, and each script the site means to run carries "
+            "it. Vendor Audit asked for the home page a second time and compared the nonces.")
+    why = ("CSP Level 3 §7.1 says the server must make a new value every time it sends a policy. When the same "
+           "one comes back, anyone can load your page, read the nonce and put it on a script they inject, so "
+           "the policy no longer stops it. The usual cause is a cache or CDN that stores the page together "
+           "with its headers, or a nonce written into the configuration.")
+    fix = ("Generate the nonce for each response, and don't cache pages that carry one. If the page has to be "
+           "cached, use hashes instead of nonces, or have the CDN put in a new nonce each time it answers.")
 
 
 @check("CSP object-src", category="Website", topic="csp", standard="CSP Level 3", rank=60)
@@ -291,6 +334,26 @@ class CrossOriginResourcePolicy:
     why = ("Without it any site can load your pages and files into its own, and side-channel attacks such "
            "as Spectre can then read data from them in the visitor's browser.")
     fix = "Send Cross-Origin-Resource-Policy: same-origin, or same-site when subdomains share resources."
+
+
+@check("Integrity-Policy", category="Website", topic="security_headers",
+       standard="W3C Subresource Integrity Level 2 (Working Draft)", rank=112)
+class IntegrityPolicy:
+    outcomes = {
+        "enforced": Pass("Your site sends an Integrity-Policy — browsers refuse files that carry no integrity "
+                         "hash"),
+        "report_only": Info("Your site's Integrity-Policy is in report-only mode — browsers report files that "
+                            "carry no integrity hash, and still load them"),
+        "missing": Info("No Integrity-Policy header (optional) — a script added without an integrity hash still "
+                        "loads"),
+    }
+    what = ("The Integrity-Policy header tells browsers to refuse scripts, or stylesheets, that carry no "
+            "integrity hash: blocked-destinations=(script).")
+    why = ("An integrity hash (Subresource Integrity) stops a changed file from running, but only on the tags "
+           "that have one. This header covers the tag someone forgets. It's new and not every browser follows "
+           "all of it, so it's optional.")
+    fix = ("Add hashes to your external scripts first. Then send Integrity-Policy-Report-Only: "
+           "blocked-destinations=(script), fix what it reports, and switch to Integrity-Policy.")
 
 
 @check("X-XSS-Protection deprecated", category="Website", topic="security_headers",
@@ -488,6 +551,23 @@ class SecurityTxt:
                            "before it passes."),
         "missing": Low("No security.txt (RFC 9116) — researchers who find a problem on your site have no "
                        "clear way to tell you"),
+        "no_contact": Low("Your security.txt has no valid Contact line (required by RFC 9116) — researchers who "
+                          "find a problem on your site can't use it to reach you",
+                          what="The Contact field says where to send a report. RFC 9116 §2.5.3 requires at least one, "
+                               "written as a web address, a mailto: address or a tel: number.",
+                          why="Without it the file doesn't do its job. A plain email address without mailto: in "
+                              "front, or an http:// web address, isn't valid either, and tools that read the file "
+                              "skip it.",
+                          fix="Add a line such as Contact: mailto:security@yourdomain.com or Contact: "
+                              "https://yourdomain.com/security."),
+        "unchecked": Info("Whether your site has a security.txt couldn't be checked — the request for it failed or "
+                          "was refused",
+                          what="Vendor Audit asked your site for /.well-known/security.txt and got no usable answer.",
+                          why="The file may be there, so this isn't reported as missing, and it doesn't affect your "
+                              "grade. A slow answer or a firewall rule is the usual cause.",
+                          fix="Open https://yourdomain.com/.well-known/security.txt in a browser. If it works there, "
+                              "allow automated requests for that address, since researchers' tools ask for it the "
+                              "same way."),
     }
     what = ("A security.txt file at /.well-known/security.txt tells researchers how to report "
             "vulnerabilities they find on your site (RFC 9116).")
@@ -524,6 +604,24 @@ class SecurityTxtCanonical:
            "the owner's or a stale copy, and RFC 9116 says to treat its contents with caution.")
     fix = ("Make Canonical list the file's real URL, for example "
            "https://example.com/.well-known/security.txt.")
+
+
+@check("security.txt Policy", category="Website", topic="well_known", standard="RFC 9116 §2.5.7", rank=112)
+class SecurityTxtPolicy:
+    outcomes = {
+        "present": Pass("Your security.txt links to your vulnerability disclosure policy"),
+        "not_https": Info("Your security.txt links to your disclosure policy with an http:// address — RFC 9116 "
+                          "requires https://"),
+        "missing": Info("Your security.txt doesn't link to a vulnerability disclosure policy (optional) — "
+                        "researchers can't see what they may test or what happens to a report"),
+    }
+    what = ("The Policy field links to your vulnerability disclosure policy: what researchers may test, how to "
+            "report, and what they can expect back.")
+    why = ("A published policy shows that reports are expected and handled, which matters to customers as well "
+           "as researchers. Without one, some researchers won't report what they find, because they can't tell "
+           "whether they'd be welcome.")
+    fix = ("Publish a short policy page, then add a line such as Policy: "
+           "https://yourdomain.com/security-policy to security.txt.")
 
 
 @check("Change-password URL", category="Website", topic="well_known",
@@ -747,6 +845,13 @@ class KnownVulnerableLibraries:
                          "these first"),
         "high": High("Your page loads a library version with a known high-severity vulnerability — "
                      "attackers try these first"),
+        "unchecked": Info("No library with a known vulnerability in the part of your page that was read, but "
+                          "the page is longer than this audit reads",
+                          what="A normal audit reads the first 256 KB of your home page, and a deep one the first 5 "
+                               "MB. Your page is longer.",
+                          why="A library loaded further down the page wasn't seen, so Vendor Audit can't say there "
+                              "is no vulnerable one. This doesn't affect your grade.",
+                          fix="Run a deep audit, which reads 20 times as much of the page."),
     }
     what = ("The version of each JavaScript library the page loads, read from the script addresses and the "
             "page itself, checked against retire.js's list of known vulnerabilities. Scripts are not "
@@ -805,6 +910,8 @@ class ScriptSourceDomains:
                         "it can run code on your page"),
         "untrusted_cdn": High("Your page loads scripts from a CDN run by the operator behind the 2024 "
                               "polyfill.io attack — it can serve malware to your visitors"),
+        "unchecked": LookupFailed("Some sites your page loads scripts from",
+                                  "each site your page loads scripts from"),
     }
     what = ("The other sites your page loads scripts from, checked in DNS, and against domains run by the "
             "operator behind the 2024 polyfill.io supply-chain attack.")
