@@ -202,20 +202,20 @@ def test_csp_allows_cloudflare_beacon():
 def test_reaudit_any_form_of_the_domain():
     """3.5.37: on a report's page, typing the same domain in any form the
     audit accepts re-audits it. The comparison used the raw text, so
-    https://www.efjohnson.com/ on the efjohnson.com report found the cached
+    https://www.sample-vendor.example/ on the sample-vendor.example report found the cached
     result instead."""
     if _skip():
         return
-    for typed, same in (("efjohnson.com", True), ("https://www.efjohnson.com/", True),
-                        ("WWW.EFJOHNSON.COM", True), ("http://efjohnson.com/products?x=1", True),
-                        ("  efjohnson.com.  ", True), ("example.com", False)):
+    for typed, same in (("sample-vendor.example", True), ("https://www.sample-vendor.example/", True),
+                        ("WWW.SAMPLE-VENDOR.EXAMPLE", True), ("http://sample-vendor.example/products?x=1", True),
+                        ("  sample-vendor.example.  ", True), ("example.com", False)):
         # Query as params: httpx encodes them once, as a browser does
         # (httpx 0.25 re-encodes a pre-encoded %3A in a URL string).
-        r = _request("GET", "/audit", params={"domain": typed, "from": "efjohnson.com"})
+        r = _request("GET", "/audit", params={"domain": typed, "from": "sample-vendor.example"})
         page = r.text.replace("&amp;", "&")
         check(r.status_code == 200 and ("fresh=1" in page) is same,
-              f"{typed!r} on the efjohnson.com report: re-audit={'fresh=1' in page}, want {same}")
-    r = _request("GET", "/audit?domain=efjohnson.com")
+              f"{typed!r} on the sample-vendor.example report: re-audit={'fresh=1' in page}, want {same}")
+    r = _request("GET", "/audit?domain=sample-vendor.example")
     check("fresh=1" not in r.text.replace("&amp;", "&"), "from the home page: the cache is used")
 
 

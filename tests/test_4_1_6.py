@@ -1,7 +1,7 @@
 """4.1.6:
 
-- Google's reCAPTCHA challenge page (linkedin.com answers its home page
-  with it, HTTP 200) counts as a bot challenge, so the Website findings
+- Google's reCAPTCHA challenge page (one large site answers its home
+  page with it, HTTP 200) counts as a bot challenge, so the Website findings
   read from it are Informational, as for Cloudflare's.
 - Browser names: check text says "browsers" or "modern browsers" instead of
   naming one. "Certificate trusted by Chrome" is now "Certificate in browser

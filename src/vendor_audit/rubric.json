@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.25",
+  "rubric_version": "4.1.26",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -2216,7 +2216,7 @@
         "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — most senders still deliver, but email sent to you would be refused if you enforced MTA-STS"
       ],
       "invalid": [
-        "medium",
+        "high",
         "A mail server's certificate failed validation (expired, self-signed or from an unknown CA) — servers following your MTA-STS policy won't deliver email to it"
       ]
     },
@@ -2700,7 +2700,7 @@
         "Your mail servers' certificate keys and signatures are strong"
       ],
       "weak_key": [
-        "medium",
+        "high",
         "A mail server's certificate key is too short (under 2048-bit RSA or 256-bit EC) — an attacker who factors it can pose as your mail server"
       ],
       "weak_signature": [

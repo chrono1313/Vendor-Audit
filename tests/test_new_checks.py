@@ -139,7 +139,7 @@ def test_dmarc_records_and_external_reports():
 def test_mx_cname_from_address_answer():
     """3.5.31: an MX host that is a CNAME is found from its A/AAAA answer;
     no CNAME query. Measured on the server, Microsoft 365's mail hosts never
-    answer a CNAME query properly (2.1 s timeout on oregon.gov)."""
+    answer a CNAME query properly (2.1 s timeout)."""
     import time
     import dns.message
     import dns.name
@@ -286,7 +286,7 @@ def test_bimi_needs_full_dmarc_enforcement():
 def test_mail_cert_invalid_split_by_mta_sts():
     """3.5.47: an invalid mail server certificate stops email only where
     senders must refuse it, under MTA-STS in enforce mode (RFC 8461 §5):
-    Medium there. 4.1.25: Medium otherwise too, because nobody renews it."""
+    High there (4.1.26), Medium otherwise."""
     st = {"results": {"mx1.example.com": {"tls_version": "TLSv1.3", "cert_verified": False,
                                           "cert_verify_reason": "self-signed certificate"}}}
     check(ac._mail_cert_outcome(st, {}, True) == "invalid", "enforce → invalid")
@@ -298,7 +298,7 @@ def test_mail_cert_invalid_split_by_mta_sts():
     check(not ac.mta_sts_enforcing(res), "testing is not enforcing")
     check(not ac.mta_sts_enforcing({"mta_sts": {"present": True}, "mta_sts_policy": {}}), "unread is not enforcing")
     r = ac.RUBRIC["findings"]["Mail server certificates"]
-    check(r["invalid"][0] == "medium" and r["invalid_unenforced"][0] == "medium", "ratings")
+    check(r["invalid"][0] == "high" and r["invalid_unenforced"][0] == "medium", "ratings")
 
 
 def test_mta_sts_mx_match_and_max_age():
@@ -783,7 +783,7 @@ def test_slow_upstreams_are_bounded():
 
 
 def test_slow_ripestat_routing():
-    """3.4.3 (douglascountyor.gov, 2026-11-21): a slow RIPEstat ran the
+    """3.4.3 (seen 2026-11-21): a slow RIPEstat ran the
     routing check past the audit deadline, and IPv6 was then reported as
     missing. Now the check is bounded, keeps the DNS addresses, and a
     check that is cut off anyway is not rated."""
@@ -1129,7 +1129,7 @@ def test_spf_no_mail_guidance():
 
 
 def test_bare_name_certificate_mismatch():
-    # 3.4.6 (rcrracing.com): the bare name serves a CDN's default certificate
+    # 3.4.6: the bare name serves a CDN's default certificate
     # but redirects to www, so a browser looks fine. The report says why.
     d = sample()
     d["tls"] = {**d["tls"], "cert_names_match": False, "cert_san_names": ["*.cloudfront.net", "cloudfront.net"]}
@@ -1160,7 +1160,7 @@ def test_bare_name_certificate_mismatch():
 
 
 def test_dkim_rotation_pair():
-    # 3.4.6 (rcrracing.com): RSA-1024 on selector1 beside RSA-2048 on
+    # 3.4.6: RSA-1024 on selector1 beside RSA-2048 on
     # selector2 is a rotation leftover (Low); 1024-bit only is Medium.
     from vendor_audit import audit_records as ar
     def dkim(*strengths):
@@ -1220,34 +1220,34 @@ def test_results_page_layout():
 
 
 def test_spf_on_subdomain_covered_by_dmarc():
-    # 3.4.10: staging.docs.lites.co.ke — no SPF, no MX, parent's DMARC at
+    # 3.4.10: staging.docs.example.co.uk — no SPF, no MX, parent's DMARC at
     # reject → Info, not Critical. The registered domain keeps Critical.
     from vendor_audit import audit_records as ar
     def case(name, dmarc, mx_entries=()):
         d = sample()
         d["spf"] = {"status": "missing", "record": None, "lookup_count": None, "redirect_target": None,
                     "record_count": 0, "domain": name}
-        d["dmarc"] = {"present": True, "pct": None, "sp": None, "rua": ["mailto:d@lites.co.ke"], "ruf": [],
+        d["dmarc"] = {"present": True, "pct": None, "sp": None, "rua": ["mailto:d@example.co.uk"], "ruf": [],
                       "record_count": 1, "record": "v=DMARC1; p=reject", "inherited_from": None, **dmarc}
         d["mx"] = {"entries": list(mx_entries), "null_mx": False, "error": None}
         return d
-    sub = "staging.docs.lites.co.ke"
-    d = case(sub, {"policy": "reject", "inherited_from": "lites.co.ke"})
+    sub = "staging.docs.example.co.uk"
+    d = case(sub, {"policy": "reject", "inherited_from": "example.co.uk"})
     check(findings(d).get("SPF policy") == "info", f"covered subdomain → info: {findings(d).get('SPF policy')}")
     txt = detail(d, sub)
-    check(line(txt, "INFO", "No SPF record on this subdomain — spoofing is covered by lites.co.ke's DMARC"),
+    check(line(txt, "INFO", "No SPF record on this subdomain — spoofing is covered by example.co.uk's DMARC"),
           "covered wording names the parent")
     check("(p=reject)" in txt, "policy tag shown")
     check(ar.explanation_for("SPF policy", "missing_covered")[2].startswith("Nothing is required"), "covered fix text")
-    d = case(sub, {"policy": "reject", "sp": "quarantine", "inherited_from": "lites.co.ke"})
+    d = case(sub, {"policy": "reject", "sp": "quarantine", "inherited_from": "example.co.uk"})
     check(findings(d).get("SPF policy") == "info" and "(sp=quarantine)" in " ".join(detail(d, sub).split()),
           "sp= wins over p=")
-    for label, dd in (("parent p=none", case(sub, {"policy": "none", "inherited_from": "lites.co.ke"})),
-                      ("parent sp=none", case(sub, {"policy": "reject", "sp": "none", "inherited_from": "lites.co.ke"})),
-                      ("pct=50", case(sub, {"policy": "reject", "pct": 50, "inherited_from": "lites.co.ke"})),
-                      ("subdomain receives mail", case(sub, {"policy": "reject", "inherited_from": "lites.co.ke"},
-                                                       [{"priority": 10, "host": "mx.lites.co.ke"}])),
-                      ("registered domain", case("lites.co.ke", {"policy": "reject"}))):
+    for label, dd in (("parent p=none", case(sub, {"policy": "none", "inherited_from": "example.co.uk"})),
+                      ("parent sp=none", case(sub, {"policy": "reject", "sp": "none", "inherited_from": "example.co.uk"})),
+                      ("pct=50", case(sub, {"policy": "reject", "pct": 50, "inherited_from": "example.co.uk"})),
+                      ("subdomain receives mail", case(sub, {"policy": "reject", "inherited_from": "example.co.uk"},
+                                                       [{"priority": 10, "host": "mx.example.co.uk"}])),
+                      ("registered domain", case("example.co.uk", {"policy": "reject"}))):
         check(findings(dd).get("SPF policy") == "critical", f"{label} → still critical: {findings(dd).get('SPF policy')}")
     d = case(sub, {"policy": "quarantine"})
     check(findings(d).get("SPF policy") == "info"
@@ -1256,12 +1256,12 @@ def test_spf_on_subdomain_covered_by_dmarc():
 
 
 def test_email_card_names_every_spf_break():
-    # 3.4.11 (galenmedical.com): 12 lookups AND an include with no SPF. The
+    # 3.4.11: 12 lookups AND an include with no SPF. The
     # overview card names both and opens the first one the findings list shows.
     from vendor_audit.web import render_html
     d = sample()
     d["spf"] = {**d["spf"], "status": "hardfail", "record": "v=spf1 include:a include:b -all", "lookup_count": 12,
-                "record_count": 1, "void_lookups": 1, "uses_ptr": False, "missing_includes": ["www.mygalenmedical.com"]}
+                "record_count": 1, "void_lookups": 1, "uses_ptr": False, "missing_includes": ["www.other-vendor.example"]}
     # DMARC enforcing, so the two SPF breaks are the card's worst findings
     # (3.5.1: the card opens the most serious one).
     d["dmarc"] = {"present": True, "policy": "reject", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
@@ -2270,7 +2270,7 @@ def test_cdn_detection_3_5_66():
                         ("Server", "unknown")):
         check(ac.classify_server(value) == kind, f"classify_server({value!r}) -> {ac.classify_server(value)}, want {kind}")
     # A CDN named by other headers makes an unrecognized, version-less value the CDN's own.
-    check(ac.classify_server("Server", "Amazon CloudFront") == "good_proxy", "amazon.com's Server: Server")
+    check(ac.classify_server("Server", "Amazon CloudFront") == "good_proxy", "a CDN's Server: Server")
     check(ac.classify_server("Apache/2.4.62", "Amazon CloudFront") == "origin_with_version", "origin passed through")
     check(ac.classify_server("Apache", "Cloudflare") == "origin_no_version", "origin name passed through")
     check(ac.classify_server("MyServer/1.2", "Fastly") == "origin_with_version", "an unknown version stays")
@@ -2438,13 +2438,13 @@ def test_evidence_detail_3_5_68():
     # TLS connection: host, address, what the error means, the other form.
     r = copy.deepcopy(res)
     r["tls"] = {"error": "[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error (_ssl.c:1081)",
-                "tls_cert_error": False, "host": "eugene-or.gov:443", "address": "192.0.2.10"}
-    r["www_apex_unified"] = {"apex_host": "eugene-or.gov", "www_host": "www.eugene-or.gov",
-                             "www_final": "www.eugene-or.gov", "www_final_https": True, "apex_error": "TLS error"}
+                "tls_cert_error": False, "host": "other-vendor.example:443", "address": "192.0.2.10"}
+    r["www_apex_unified"] = {"apex_host": "other-vendor.example", "www_host": "www.other-vendor.example",
+                             "www_final": "www.other-vendor.example", "www_final_https": True, "apex_error": "TLS error"}
     e = ev("TLS connection", r)
-    check(e.get("Host tried") == "eugene-or.gov:443 (192.0.2.10)", f"host tried: {e}")
+    check(e.get("Host tried") == "other-vendor.example:443 (192.0.2.10)", f"host tried: {e}")
     check("no certificate set up for this name" in e.get("What it means", ""), "error explained")
-    check(e.get("www.eugene-or.gov") == "works (ends at www.eugene-or.gov)", "other form shown")
+    check(e.get("www.other-vendor.example") == "works (ends at www.other-vendor.example)", "other form shown")
     check(ev("TLS connection").get("Connected to") == "sample-vendor.example:443 (192.0.2.80)", "connected to")
     # HSTS: the list entry that covers the domain.
     r["hsts"] = {"present": True, "max_age": 31536000, "preloaded": True, "preload_status": "preloaded",
@@ -2737,34 +2737,34 @@ def test_names_inside_a_zone_3_5_74():
         if canonical is not None:
             canonical.append(name)
         if rtype == "NS":
-            return zone_ns if name == "myseniorcenter.net" else []
-        if rtype == "SOA" and name == "myseniorcenter.net":
+            return zone_ns if name == "hosted-service.example" else []
+        if rtype == "SOA" and name == "hosted-service.example":
             return ["ns1.host.example. admin.host.example. 7 3600 900 1209600 300"]
-        if rtype == "DNSKEY" and name == "myseniorcenter.net":
+        if rtype == "DNSKEY" and name == "hosted-service.example":
             return ["257 3 13 AAAA"]
         return []
     ac._zone_cache.clear()
     with mock.patch.object(ac, "resolve", side_effect=fake):
-        check(ac.zone_apex("douglasor.myseniorcenter.net") == "myseniorcenter.net", "zone found")
-        check(ac.zone_apex("myseniorcenter.net") == "myseniorcenter.net", "an apex is its own zone")
-        n = ac.check_ns_soa("douglasor.myseniorcenter.net")
-    check((n["zone"], n["ns_count"], n["soa"]["serial"]) == ("myseniorcenter.net", 2, 7), f"ns_soa: {n}")
+        check(ac.zone_apex("tenant.hosted-service.example") == "hosted-service.example", "zone found")
+        check(ac.zone_apex("hosted-service.example") == "hosted-service.example", "an apex is its own zone")
+        n = ac.check_ns_soa("tenant.hosted-service.example")
+    check((n["zone"], n["ns_count"], n["soa"]["serial"]) == ("hosted-service.example", 2, 7), f"ns_soa: {n}")
     from vendor_audit import audit_records as ar
     ev = ar.evidence_for("Nameserver count", {"ns_soa": n})
     flat = json.dumps(ev)
-    check("myseniorcenter.net (douglasor.myseniorcenter.net is a name inside this zone)" in flat
+    check("hosted-service.example (tenant.hosted-service.example is a name inside this zone)" in flat
           and "ns1.host.example" in flat and "Nameservers found" in flat, f"evidence: {flat}")
     d = sample()
     d["ns_soa"] = n
     check(line(detail(d), "PASS", "2 authoritative nameservers"), "rated on the zone")
-    check("is a name inside the myseniorcenter.net zone" in " ".join(detail(d).split()), "report says which zone")
+    check("is a name inside the hosted-service.example zone" in " ".join(detail(d).split()), "report says which zone")
 
     # DNSSEC keys are read at the zone.
     ac._zone_cache.clear()
     with mock.patch.object(ac, "resolve", side_effect=fake), mock.patch.object(ac, "udp_query", return_value=None):
-        ds = ac.check_dnssec("douglasor.myseniorcenter.net")
-    check(ds["domain"]["dnskey"] and ds["domain"]["zone"] == "myseniorcenter.net", f"dnssec: {ds}")
-    check("myseniorcenter.net (douglasor.myseniorcenter.net is a name inside this zone)" in
+        ds = ac.check_dnssec("tenant.hosted-service.example")
+    check(ds["domain"]["dnskey"] and ds["domain"]["zone"] == "hosted-service.example", f"dnssec: {ds}")
+    check("hosted-service.example (tenant.hosted-service.example is a name inside this zone)" in
           json.dumps(ar.evidence_for("DNSSEC", {"dnssec": ds})), "DNSSEC evidence names the zone")
 
     # A CNAME isn't a zone apex, even when its target has NS records.
@@ -2840,8 +2840,7 @@ def test_starttls_probe_reaches_tls_3_5_79():
 
 def test_other_form_works_from_a_real_probe_3_5_85():
     """3.5.85: the www/apex check records the final host name, not a URL, so
-    the 3.5.72 rating never saw the other form working (co.douglas.or.us:
-    HTTPS reset on the bare name, www redirecting over HTTPS to another
+    the 3.5.72 rating never saw the other form working (HTTPS reset on the bare name, www redirecting over HTTPS to another
     domain, rated Critical instead of High). Runs the real check."""
     from unittest import mock
     from test_findings import sample
@@ -2857,19 +2856,19 @@ def test_other_form_works_from_a_real_probe_3_5_85():
             return False
 
     def stream(url, **kw):
-        if url == "https://co.douglas.example":
+        if url == "https://old-name.example":
             raise ConnectionResetError(104, "Connection reset by peer")
-        return Resp({"https://www.co.douglas.example": "https://www.douglascounty.example/",
+        return Resp({"https://www.old-name.example": "https://www.new-name.example/",
                      "https://plain.example": "http://www.plain.example/"}.get(url, url + "/"))
 
     with mock.patch.object(ac, "_has_a_or_aaaa", return_value=True), \
             mock.patch.object(ac, "_http_stream", side_effect=stream):
-        w = ac.check_www_apex_unification("co.douglas.example")
-    check(w["www_final"] == "www.douglascounty.example" and w["www_final_https"] is True, f"probe: {w}")
+        w = ac.check_www_apex_unification("old-name.example")
+    check(w["www_final"] == "www.new-name.example" and w["www_final_https"] is True, f"probe: {w}")
     check(w["apex_final"] is None and w["apex_final_https"] is None and w["apex_error"], f"apex failed: {w}")
     d = sample()
     d["tls"] = {"error": "[Errno 104] Connection reset by peer", "tls_cert_error": False,
-                "host": "co.douglas.example:443", "address": "192.0.2.10", "retried": True}
+                "host": "old-name.example:443", "address": "192.0.2.10", "retried": True}
     d["www_apex_unified"] = w
     d["http_redirect"] = {"status": "http_available"}
     tls = next(x for x in ac.assess_results(d) if x["label"] == "TLS connection")

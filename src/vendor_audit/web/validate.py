@@ -206,7 +206,7 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
     addresses = _resolve_all(normalized, failed)
 
     # www-fallback (1.1): some domains (notably gov sites whose registrars
-    # can't ALIAS the apex to a CDN — see sutherlinoregon.gov) publish A
+    # can't ALIAS the apex to a CDN) publish A
     # records only on the www variant. The apex still hosts MX/SPF/DMARC
     # records, so it IS a real, auditable domain — just not for the web
     # checks at the apex itself. Accept the apex as the canonical domain

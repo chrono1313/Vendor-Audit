@@ -867,8 +867,8 @@ class MailServerCertificates:
                                      fix="Install a certificate from a public certificate authority on each "
                                          "mail server and renew it automatically, before you enforce "
                                          "MTA-STS. If a provider runs your email, this is its responsibility."),
-        "invalid": Medium("A mail server's certificate failed validation (expired, self-signed or from an "
-                          "unknown CA) — servers following your MTA-STS policy won't deliver email to it"),
+        "invalid": High("A mail server's certificate failed validation (expired, self-signed or from an "
+                        "unknown CA) — servers following your MTA-STS policy won't deliver email to it"),
     }
     what = ("Each mail server presents a certificate when a sending server starts STARTTLS. With a deep "
             "scan, Vendor Audit checks that it validates against the public certificate authorities and "
@@ -886,8 +886,8 @@ class MailServerCertificates:
 class MailServerCertificateKey:
     outcomes = {
         "strong": Pass("Your mail servers' certificate keys and signatures are strong"),
-        "weak_key": Medium("A mail server's certificate key is too short (under 2048-bit RSA or 256-bit "
-                           "EC) — an attacker who factors it can pose as your mail server"),
+        "weak_key": High("A mail server's certificate key is too short (under 2048-bit RSA or 256-bit "
+                         "EC) — an attacker who factors it can pose as your mail server"),
         "weak_signature": High("A mail server's certificate is signed with SHA-1 or MD5 — such "
                                "signatures can be forged"),
     }

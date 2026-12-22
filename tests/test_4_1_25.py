@@ -1,4 +1,4 @@
-"""4.1.25: sixteen findings rated by what they say about how the vendor's IT is
+"""4.1.25, 4.1.26: findings rated by what they say about how the vendor's IT is
 run, as well as by the harm they do today."""
 import re
 
@@ -27,6 +27,9 @@ RAISED = [
     ("Forms submit over HTTPS", "http", "high"),
     ("Mail server password login", "before_tls", "high"),
     ("Unregistered domains in records", "reports", "high"),
+    # 4.1.26
+    ("Mail server certificates", "invalid", "high"),
+    ("Mail server certificate key", "weak_key", "high"),
 ]
 
 

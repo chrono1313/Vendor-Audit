@@ -21,7 +21,7 @@ def check(cond, msg):
 
 
 def _down():
-    """douglasor.myseniorcenter.net on 2026-12-10: nothing answered."""
+    """A site where nothing answered (seen 2026-12-10)."""
     d = sample()
     d["tls"] = {"error": "TLS connect timeout after 5s", "tls_cert_error": False,
                 "host": "down.example:443", "retried": True}

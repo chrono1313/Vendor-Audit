@@ -78,7 +78,7 @@ def test_www_on_subdomains():
     check(found(d, "www and apex resolve") is not None, "a registered domain still needs its www form")
     d["www_apex_unified"].update(apex_host="shop.example.co.uk", www_host="www.shop.example.co.uk")
     check(found(d, "www and apex resolve") is None, "subdomain under a two-level suffix")
-    check(ac.www_expected({"apex_host": "co.douglas.example", "www_resolves": True}),
+    check(ac.www_expected({"apex_host": "shop.sample-vendor.example", "www_resolves": True}),
           "a subdomain whose www form exists is still checked")
 
 

@@ -254,7 +254,7 @@ def test_mail_server_certificates():
     check(o(mx(a=old), {}) == "renewal_overdue", "4% left is overdue")
     check(o(mx(a=gone), {}) is None, "nothing probed: not rated")
     d = dict(sample(), starttls_mx={"mx_count": 1, "results": {"mx.example.com": dict(bad, error=None)}})
-    check(findings(d).get("Mail server certificates") == ("medium", "invalid"), "rated medium")
+    check(findings(d).get("Mail server certificates") == ("high", "invalid"), "rated high")
 
 
 def test_wildcard_dns():
@@ -474,7 +474,7 @@ def test_cert_covers_other_form():
     """3.5.22: a certificate for only www.<domain> (or only the bare name)
     is High, not Critical: some browsers switch to the covered name."""
     o = ac.cert_covers_other_form
-    check(o("efjohnson.com", ["www.efjohnson.com"]), "bare name, www on the certificate")
+    check(o("sample-vendor.example", ["www.sample-vendor.example"]), "bare name, www on the certificate")
     check(o("www.example.com", ["example.com"]), "www name, bare on the certificate")
     check(o("example.com", ["*.example.com"]), "a wildcard covers www")
     check(not o("example.com", ["shop.example.com"]), "another subdomain is not the other form")
@@ -485,13 +485,13 @@ def test_cert_covers_other_form():
         d = dict(base, _audit_domain=host,
                  tls=dict(base["tls"], cert_names_match=False, cert_san_names=sans, error=None))
         return d, findings(d).get("Certificate name match")
-    d, got = rated("efjohnson.com", ["www.efjohnson.com"])
+    d, got = rated("sample-vendor.example", ["www.sample-vendor.example"])
     check(got == ("high", "other_form_only"), f"covers www only: {got}")
-    check(rated("efjohnson.com", ["other.example.net"])[1] == ("critical", "no_match"), "covers neither: critical")
+    check(rated("sample-vendor.example", ["other.example.net"])[1] == ("critical", "no_match"), "covers neither: critical")
     from vendor_audit import audit_txt_report as atr
     text = " ".join(atr.strip_tags(atr.render_detail_sections(
-        Report("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.22"))).replace("·", " ").split())
-    check("Some browsers switch to www.efjohnson.com" in text, "the report explains the browsers' workaround")
+        Report("sample-vendor.example", "sample-vendor.example", d, "2026-11-28T00:00:00Z", "3.5.22"))).replace("·", " ").split())
+    check("Some browsers switch to www.sample-vendor.example" in text, "the report explains the browsers' workaround")
     check("stops at a certificate warning" not in text, "and no longer says browsers warn")
     what, why, fix = audit_records.explanation_for("Certificate name match", "other_form_only")
     check("workaround" in why and "curl" in why, "its own Why it matters")
@@ -781,7 +781,7 @@ def test_ripestat_shared_connection():
 
 def test_infra_routing_one_round():
     """3.5.30: the nameserver and mail server lookups run all at once. 6 at
-    a time made a second round on domains with 7-8 address blocks: zoom.us's
+    a time made a second round on domains with 7-8 address blocks: the
     last ones started at 1.5 s, measured on the server."""
     import time as _t
     ns = [f"ns{i}.example.net." for i in range(4)]
@@ -856,7 +856,7 @@ def _reply(h, code=200, body=b"ok", headers=()):
 
 
 def test_slow_site_limit():
-    """3.5.32, measured on the server: ksacademiaprep.com.sg's homepage took
+    """3.5.32, measured on the server: one WordPress site's homepage took
     1.6 s alone; the 9 requests the checks then sent it at once nearly all
     timed out, and five checks reported what our own load caused. A site
     named slow gets SLOW_SITE_IN_FLIGHT requests at a time; others don't."""
@@ -1261,7 +1261,7 @@ def test_checks_3_5_35():
 
 def test_first_hop_and_downgrade():
     """3.5.36: first-hop hygiene read from the http:// chain, where RFC 6797
-    §7.2 applies (efjohnson.com: http://efjohnson.com → http://www.efjohnson.com/
+    §7.2 applies (sample-vendor.example: http://sample-vendor.example → http://www.sample-vendor.example/
     → https://www..., missed before because it only counted a move to
     another domain); and http:// → https:// that goes back to plain http://,
     the case 3.5.32 stopped seeing, caught from the audit's first request."""
@@ -1288,26 +1288,26 @@ def test_first_hop_and_downgrade():
 
     def txt(d):
         return atr.strip_tags(atr.render_detail_sections(
-            Report("efjohnson.com", "efjohnson.com", d, "2026-11-28T00:00:00Z", "3.5.36")))
+            Report("sample-vendor.example", "sample-vendor.example", d, "2026-11-28T00:00:00Z", "3.5.36")))
     d = sample()
-    d["redirect"] = {"redirected": False, "original": "efjohnson.com", "final": "efjohnson.com"}
-    d["http_redirect"] = {"status": "https_only", "start_host": "efjohnson.com",
-                          "first_hop_url": "http://www.efjohnson.com/", "final_url": "https://www.efjohnson.com/"}
+    d["redirect"] = {"redirected": False, "original": "sample-vendor.example", "final": "sample-vendor.example"}
+    d["http_redirect"] = {"status": "https_only", "start_host": "sample-vendor.example",
+                          "first_hop_url": "http://www.sample-vendor.example/", "final_url": "https://www.sample-vendor.example/"}
     check(f(d).get("Redirect first-hop hygiene") == ("low", "off_host_first"),
-          f"efjohnson.com's first hop: {f(d).get('Redirect first-hop hygiene')}")
+          f"sample-vendor.example's first hop: {f(d).get('Redirect first-hop hygiene')}")
     t = txt(d)
     flat = " ".join(t.split())                  # the text report wraps long lines
-    check(re.search(r"^\s+LOW\s+First redirect from http://efjohnson.com goes to http://www.efjohnson.com/", t, re.M)
-          and "(another host, over plain HTTP)" in flat and "efjohnson.com never sends its HSTS header" in flat,
+    check("LOW First redirect from http://sample-vendor.example goes to http://www.sample-vendor.example/" in flat
+          and "(another host, over plain HTTP)" in flat and "sample-vendor.example never sends its HSTS header" in flat,
           "the report says where it went, and why it matters")
-    for first, want in (("https://efjohnson.com/", ("pass", "https_same_host")),
-                        ("https://www.efjohnson.com/", ("low", "off_host_first")),
-                        ("http://efjohnson.com/home", ("low", "off_host_first"))):
+    for first, want in (("https://sample-vendor.example/", ("pass", "https_same_host")),
+                        ("https://www.sample-vendor.example/", ("low", "off_host_first")),
+                        ("http://sample-vendor.example/home", ("low", "off_host_first"))):
         d["http_redirect"]["first_hop_url"] = first
         check(f(d).get("Redirect first-hop hygiene") == want, f"first hop {first}: {f(d).get('Redirect first-hop hygiene')}")
-    d["http_redirect"] = {"status": "http_available", "start_host": "efjohnson.com", "first_hop_url": "http://www.efjohnson.com/"}
+    d["http_redirect"] = {"status": "http_available", "start_host": "sample-vendor.example", "first_hop_url": "http://www.sample-vendor.example/"}
     check("Redirect first-hop hygiene" not in f(d), "no HTTPS at all: that's the other finding, not this one")
-    d["http_redirect"] = {"status": "https_only", "start_host": "efjohnson.com"}
+    d["http_redirect"] = {"status": "https_only", "start_host": "sample-vendor.example"}
     check("Redirect first-hop hygiene" not in f(d), "http:// didn't redirect: not rated")
 
     # The downgrade: https://<site> ended on plain http://.
@@ -1578,7 +1578,7 @@ def test_ns_health_and_security_txt_speed():
         check(took < 0.8, f"{what}: {took:.2f}s for two 0.5 s fetches (were one after the other)")
 
     # 3.5.26: http:// is tried only when https:// didn't connect at all.
-    # Measured on the server: oregon.gov answers 500 and 404 over https, and
+    # Measured on the server: one site answers 500 and 404 over https, and
     # the check then also fetched both http:// addresses (+1.1 s).
     def scheme_fetcher(https_fails):
         seen = []

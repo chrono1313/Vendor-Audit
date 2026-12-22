@@ -286,9 +286,9 @@ def test_page_and_server():
 
 def test_config_and_unit():
     lv = _tool()
-    cfg = lv.config_from_env({"ACCESS_TEAM_DOMAIN": "Solitary-Sun.cloudflareaccess.com", "ACCESS_AUD": AUD.upper(),
+    cfg = lv.config_from_env({"ACCESS_TEAM_DOMAIN": "Sample-Team.cloudflareaccess.com", "ACCESS_AUD": AUD.upper(),
                               "LOGVIEW_TZ": "America/Los_Angeles"})
-    check(cfg["team"] == "solitary-sun.cloudflareaccess.com" and cfg["aud"] == AUD and cfg["port"] == 8001, f"{cfg}")
+    check(cfg["team"] == "sample-team.cloudflareaccess.com" and cfg["aud"] == AUD and cfg["port"] == 8001, f"{cfg}")
     check(cfg["site"] == "https://vendoraudit.org", "View links go to the public site by default")
     check(lv.config_from_env({"ACCESS_TEAM_DOMAIN": TEAM, "ACCESS_AUD": AUD,
                               "LOGVIEW_SITE": "https://audit.example/"})["site"] == "https://audit.example",

@@ -14,11 +14,11 @@ from vendor_audit.web import example                                            
 
 _failures = []
 
-# The start of what http://linkedin.com returned on 2026-12-12, to Vendor
+# The start of what a large site returned over http:// on 2026-12-12, to Vendor
 # Audit and to a browser alike.
 RECAPTCHA = ('<!doctype html><html lang="en-US" dir="ltr"><head><base href="http://www.google.com/recaptcha/'
              'challengepage/"><title>Checking your browser - reCAPTCHA</title></head><body><div class="fBEGtb">'
-             'Checking your browser before accessing linkedin.com ...</div></body></html>')
+             'Checking your browser before accessing sample-vendor.example ...</div></body></html>')
 
 
 def check(cond, msg):
@@ -47,7 +47,7 @@ def _probe(code, headers, body):
     ac._http_stream = _fake_port80(code, headers, body)
     ac._read_capped = lambda resp, n, budget_s=None: (resp.body.encode()[:n], False)
     try:
-        return ac.check_http_redirect("linkedin.example")
+        return ac.check_http_redirect("sample-vendor.example")
     finally:
         ac._http_stream, ac._read_capped = real
 
@@ -67,7 +67,7 @@ def test_challenge():
     d = example.results()
     d["http_redirect"] = _probe(200, {"server": "ESF"}, RECAPTCHA)
     check(found(d, "HTTP→HTTPS redirect") == ("info", "challenge"), f"{found(d, 'HTTP→HTTPS redirect')}")
-    data = Report("linkedin.example", "linkedin.example", d, "2026-12-12T00:00:00Z", "3.5.94")
+    data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
     check("INFO Not checked — port 80 answered with a bot check (Google reCAPTCHA), not your site" in text,
           "report line")

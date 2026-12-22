@@ -723,7 +723,7 @@ FIXTURES = {
     ("CSP form-action", "missing"): _csp("script-src 'self'", form_action_outcome="missing",
                                          script_src_outcome="strict", base_uri_outcome="missing",
                                          object_src_outcome="missing"),
-    # 3.5.94: a bot check on port 80 (linkedin.com, 2026-12-12).
+    # 3.5.94: a bot check on port 80 (2026-12-12).
     ("HTTP→HTTPS redirect", "challenge"): _set(("http_redirect",), {
         "status": "challenge", "challenge": "Google reCAPTCHA", "status_code": 200,
         "final_url": "http://sample-vendor.example", "page_title": "Checking your browser - reCAPTCHA",

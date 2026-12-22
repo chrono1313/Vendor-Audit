@@ -657,8 +657,8 @@ def _request_capped(client, method, url, max_bytes=_FETCH_MAX_BYTES,
 
 
 # ── A slow site gets few requests at a time (3.5.32) ─────────────────────────
-# Measured on the server (ksacademiaprep.com.sg, a WordPress site in
-# Singapore): its homepage took 1.6 s on its own; the 9 requests the checks
+# Measured on the server (a WordPress site in Singapore): its
+# homepage took 1.6 s on its own; the 9 requests the checks
 # then sent it at once nearly all timed out, and five checks reported what
 # our own load caused (port 80 "not reachable", security.txt and CORS "could
 # not" be checked, www/apex not rated). So when the homepage, fetched first
@@ -812,8 +812,8 @@ def resolve(name, rtype, lifetime=None, canonical=None):
 
 # ── The zone a name is in (3.5.74) ──────────────────────────────────────────
 # NS, SOA, DNSKEY, DS, CDS and NSEC3PARAM exist only at the top of a zone
-# (its apex). A name inside a zone, such as douglasor.myseniorcenter.net in
-# the myseniorcenter.net zone, has none of them, so asking for them at that
+# (its apex). A name inside a zone, such as tenant.hosted-service.example
+# in the hosted-service.example zone, has none of them, so asking for them at that
 # name returned nothing and the audit rated it as having one nameserver.
 _ZONE_TTL_S = 60
 _zone_lock = threading.Lock()
@@ -928,9 +928,9 @@ def _org_domain(domain):
     """Return the organisational domain for `domain` using the PSL snapshot.
 
     Examples:
-      aws.amazon.com  -> amazon.com
-      foo.co.uk       -> foo.co.uk
-      oregon.gov      -> oregon.gov  (no subdomain — already the org domain)
+      www.example.com -> example.com
+      example.co.uk   -> example.co.uk
+      example.gov     -> example.gov  (no subdomain — already the org domain)
 
     Returns None if tldextract cannot parse the domain.
     """
@@ -5717,8 +5717,8 @@ def check_www_apex_unification(domain):
             # Not enough signal to decide.
             result["outcome"] = "not_scored"
 
-    # Exactly one side has A/AAAA. This is the sutherlinoregon.gov case
-    # (apex_resolves False, www_resolves True) and the inverse.
+    # Exactly one side has A/AAAA: a bare name that can't be pointed at the
+    # CDN (apex_resolves False, www_resolves True), or the inverse.
     elif apex_resolves is True and www_resolves is False:
         result["outcome"] = "half_missing"
         result["missing_side"] = "www"
@@ -6074,7 +6074,7 @@ def check_security_txt(domain):
             # works, so http:// can't add anything. Before, only a TLS error
             # cleared the flag, so every site without a security.txt also
             # got two plain-http requests, one after the other: about 1.1 s
-            # on oregon.gov, measured on the server.
+            # on one state government site, measured on the server.
             https_all_connect_failed = False
 
     # Phase 2: http:// fallback. Only run if all HTTPS errors were
@@ -6564,7 +6564,7 @@ def _bot_defence_kind(resp, body):
     header. A block page carries no such header, so it is recognised by its
     status (403 or 429), Cloudflare's Server header and the block page's own
     markup. 4.1.6: Google's reCAPTCHA challenge page by its markup, whatever
-    the status (linkedin.com answers with it and HTTP 200).
+    the status (one large site answers with it and HTTP 200).
     """
     h = resp.headers
     if (h.get("cf-mitigated") or "").strip().lower() == "challenge":
@@ -6583,7 +6583,7 @@ def _bot_defence_kind(resp, body):
 
 
 # 3.5.94: bot checks a provider answers with instead of the site. Google's
-# reCAPTCHA challenge page answered port 80 for linkedin.com (2026-12-12):
+# reCAPTCHA challenge page answered port 80 for one large site (2026-12-12):
 # status 200, "Checking your browser - reCAPTCHA", no redirect.
 _RECAPTCHA_CHALLENGE_MARKERS = ("/recaptcha/challengepage/", "<title>Checking your browser - reCAPTCHA</title>")
 CHALLENGE_SNIFF_BYTES = 65536
@@ -6963,7 +6963,7 @@ def classify_server(value, cdn=None):
 
     3.5.66: cdn names a CDN the response's other headers identify
     (_cdn_from_headers). A Server value this list doesn't recognize, with
-    no version in it ("Server", as amazon.com sends), is then the CDN's own,
+    no version in it ("Server", as one large retailer sends), is then the CDN's own,
     so it reads as a proxy. Origin software a CDN passes through
     ("Apache/2.4.62") is still a disclosure."""
     if not value:

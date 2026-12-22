@@ -15,7 +15,7 @@ Access is refused even if the tunnel or DNS were ever misconfigured.
         ?ip=…        one visitor (all 30 days unless since= is given)
         ?domain=…    one audited domain (likewise)
         ?q=…         the search box: any domain or visitor IP containing
-                     the text (".gov", "eug", "198.51."), likewise
+                     the text (".gov", "sam", "198.51."), likewise
         ?view=top    busiest visitors and domains
         ?all=1       include re-audits' follow-up cache hits
     GET /healthz     "ok" (no sign-in; says nothing about the log)
@@ -246,7 +246,7 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
         ip, domain = str(ipaddress.ip_address(domain)), ""
     except ValueError:
         pass
-    # The search box: part of a domain or IP (".gov", "eug"). Links on the
+    # The search box: part of a domain or IP (".gov", "sam"). Links on the
     # page still use domain= and ip=, which match exactly.
     term = q.get("q", "").strip().lower()[:253]
     view = "top" if q.get("view") == "top" else "list"

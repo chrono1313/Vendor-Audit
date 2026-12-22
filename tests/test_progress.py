@@ -62,18 +62,18 @@ def test_lines():
             "planned": ["spf", "dmarc", "tls", "tls_legacy", "ns_soa"],
             "checks": {"redirect": [0, 0.8], "spf": [0.8, 1.0], "dmarc": [0.8, 1.1], "tls": [0.8, None],
                        "tls_legacy": [0.8, 1.5], "ns_soa": [0.8, 1.0]}}
-    got = {x["label"]: x for x in progress.lines(snap, "fbi.gov", deep=False)}
-    assert got["Fetching fbi.gov's home page"]["state"] == "done"
+    got = {x["label"]: x for x in progress.lines(snap, "sample-vendor.example", deep=False)}
+    assert got["Fetching sample-vendor.example's home page"]["state"] == "done"
     assert got["Email records: SPF, DMARC, DKIM, MX, MTA-STS"]["state"] == "done"
     tls = got["TLS certificate, versions and ciphers"]
-    assert tls["state"] == "running" and tls["note"] == "waiting on fbi.gov's web server · 5 s"
+    assert tls["state"] == "running" and tls["note"] == "waiting on sample-vendor.example's web server · 5 s"
     assert "Mail servers: STARTTLS and DANE" not in got, "deep-only lines only for deep audits"
     # 3.5.87: library versions run on every scan, so their line shows on a quick one too.
     assert got["Page scripts and libraries"]["state"] == "pending"
-    deep = {x["label"]: x for x in progress.lines(snap, "fbi.gov", deep=True)}
+    deep = {x["label"]: x for x in progress.lines(snap, "sample-vendor.example", deep=True)}
     assert deep["Page scripts and libraries"]["state"] == "pending"
     snap["phase"] = "finishing"
-    done = progress.lines(snap, "fbi.gov", deep=True)
+    done = progress.lines(snap, "sample-vendor.example", deep=True)
     assert done[-1]["label"] == "Writing the report"
     assert "Page scripts and libraries" not in {x["label"] for x in done}, "a deep line that never ran is dropped"
 
