@@ -618,7 +618,10 @@ Two rules keep the findings defensible:
   gated behind `--deep` rather than running by default. When Cloudflare
   answers with a challenge or block page, the report says so at the top,
   and failing Website and HSTS checks are shown as Informational, since
-  they describe Cloudflare's page rather than the site. These reverse
+  they describe Cloudflare's page rather than the site. When a site
+  refuses the audit's request for its home page (HTTP 403, 406, 429 or
+  451), the report says so at the top, and the checks that read that page
+  and its headers say "not checked" and don't count. These reverse
   proxies may obscure other findings like outdated server OSes, but the
   report should still be accurate as to externally-visible exposure
   and configuration.

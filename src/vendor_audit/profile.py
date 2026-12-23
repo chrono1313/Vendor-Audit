@@ -154,7 +154,8 @@ class _Facts:
         # A bot check answered instead of the site: its page and headers say
         # nothing about the site.
         self.web = self.get("server_header")
-        self.challenged = bool(self.web.get("bot_challenge"))
+        self.refused = ac.home_page_refused(self.r)             # 4.1.50
+        self.challenged = bool(self.web.get("bot_challenge") or self.refused)
 
     def get(self, key):
         return self.r.get(key) or {}
@@ -306,11 +307,12 @@ def _website(f):
         ("Compression", f.rated(w.get("content_encoding") or "None", "Compression") if w.get("status_code") else None),
         ("HTTP version", f.rated(version, "HTTP version") if version else None),
         ("HTTP/3", _yn(ac.http3_offered(f.r), "Offered", "Not offered")),
-        ("Server clock", f.rated(f"{abs(skew):,.1f} seconds {'ahead of' if skew > 0 else 'behind'} UTC",
+        ("Server clock", f.rated(f"{abs(skew):,.1f} seconds {'behind' if skew > 0 else 'ahead of'} UTC",
                                  "Server clock accuracy") if skew is not None else None),
         ("CDN", w.get("cdn")),
+        ("Page and headers", f"Not shown: the site refused the audit's request (HTTP {f.refused})" if f.refused else None),
         ("Bot protection", "A bot check answered instead of the site, so its page and headers aren't shown"
-         if f.challenged else None),
+         if f.challenged and not f.refused else None),
         ("Pages that don't exist", [f'Return HTTP {ep["status"]}', f", and name {software}" if software else ""]
          if ep.get("status") else None),
         ("Reads from other sites (CORS)", f.finding("CORS configuration")),
@@ -340,7 +342,8 @@ def _website(f):
         elif final:
             where = "Stays here" if final == host else _code(f"https://{final}")
             sent = u.get(f"{side}_first_hsts")
-            rows.append((_code(f"https://{host}"), "Answers" if final == host else "Redirects", where,
+            does = "Redirects" if final != host else "Refused the audit" if f.refused else "Answers"
+            rows.append((_code(f"https://{host}"), does, where,
                          _code(sent) or "Not sent"))
     if rows:
         parts.append(Table(("Address", "Answer", "Goes to", "HSTS"), rows, "Every way in"))
@@ -574,6 +577,18 @@ def _certificate(f):
     return Section("certificate", "Certificate", "The one the website sent.", parts)
 
 
+def _by_name(spf):
+    """4.1.50: whether an SPF record, or one it includes, lets in servers by
+    name (a, mx) as well as by address. Those addresses aren't in the count."""
+    nodes = list(spf.get("lookup_tree") or [])
+    while nodes:
+        n = nodes.pop()
+        if re.match(r"\+?(?:a|mx)(?:[:/]|$)", str(n.get("term")), re.I):
+            return True
+        nodes += n.get("children") or []
+    return False
+
+
 def _spf_tree(f, spf):
     lines = []
 
@@ -633,7 +648,8 @@ def _email(f):
         many = spf.get("ipv4_addresses")
         parts.append(_facts(
             ("Email from anyone else", f.finding("SPF policy")),
-            ("IPv4 addresses that may send", f"{many:,}" if many else None),
+            ("IPv4 addresses that may send", f"{many:,}" + (", plus any its a and mx entries name" if _by_name(spf) else "")
+             if many else None),
             ("DNS lookups needed", f.rated(f'{spf["lookup_count"]} of the 10 allowed', "SPF lookup count")
              if spf.get("lookup_count") is not None else None),
             ("Lookups that find nothing", f'{spf["void_lookups"]} of the 2 allowed' if spf.get("void_lookups") is not None else None),

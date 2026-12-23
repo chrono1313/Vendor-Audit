@@ -299,11 +299,22 @@ def _talks_to_old_servers(ctx):
     return ctx
 
 
+class _H2First(ssl.SSLContext):
+    """4.1.50: offers HTTP/2 before HTTP/1.1, as browsers do. The HTTP library
+    offers them the other way round, so a server that goes by the client's
+    order picked HTTP/1.1, and was rated as having no HTTP/2."""
+
+    def set_alpn_protocols(self, protocols):
+        super().set_alpn_protocols(sorted(protocols, key=lambda p: p != "h2"))
+
+
 def _unverified_context():
     """The context for fetching pages: certificates are the TLS checks' job.
     One per client, because the HTTP library sets the protocols it offers on
     the context."""
-    return _talks_to_old_servers(httpx.create_ssl_context(verify=False))
+    ctx = _talks_to_old_servers(httpx.create_ssl_context(verify=False))
+    ctx.__class__ = _H2First
+    return ctx
 
 
 _TLS_CTX = browser_like_context()
@@ -4483,13 +4494,17 @@ def _cert_key_info(der):
             "cert_sha256": hashlib.sha256(der).hexdigest().upper()}
 
 
-def _chain_names(ders):
-    """4.1.21: "subject, issued by issuer" for each certificate of a chain."""
+def _chain_names(ders, names=None):
+    """4.1.21: "subject, issued by issuer" for each certificate of a chain.
+    names (4.1.50): the names the site's own certificate covers. Certificate
+    authorities have begun to leave the subject empty, so the first of these
+    stands for it."""
     out = []
-    for der in ders:
+    for i, der in enumerate(ders):
         try:
             d = _cert_details(der)
-            out.append(f'{d["subject_cn"] or "(no name)"}, issued by {d["issuer_cn"] or "(no name)"}')
+            own = names[0] if i == 0 and names else "(no name)"
+            out.append(f'{d["subject_cn"] or own}, issued by {d["issuer_cn"] or "(no name)"}')
         except Exception:               # noqa: BLE001 — an odd certificate is still counted
             out.append("(could not be read)")
     return out
@@ -5222,8 +5237,8 @@ def _check_tls_once(domain, port=443, ctx=None):
                     verified = ssock.get_verified_chain() or []
                     result["chain_sent_count"]     = len(sent)
                     result["chain_verified_count"] = len(verified)
-                    result["chain_sent"] = _chain_names(_chain_ders(ssock, verified=False))      # 4.1.21
-                    result["chain_verified"] = _chain_names(_chain_ders(ssock, verified=True))
+                    result["chain_sent"] = _chain_names(_chain_ders(ssock, verified=False), result.get("cert_san_names"))
+                    result["chain_verified"] = _chain_names(_chain_ders(ssock, verified=True), result.get("cert_san_names"))
                     # Comparison logic:
                     #
                     # OpenSSL's verified chain INCLUDES the trust anchor
@@ -6911,6 +6926,21 @@ def _bot_defence_kind(resp, body):
     return None
 
 
+# 4.1.50: answers that turn the request away: 403 Forbidden and 406 Not
+# Acceptable (RFC 9110 §15.5.4, §15.5.7), 429 Too Many Requests (RFC 6585 §4)
+# and 451 Unavailable For Legal Reasons (RFC 7725). What comes with one isn't
+# the site's home page. Not 401: a sign-in is what every visitor gets.
+_REFUSED = (403, 406, 429, 451)
+
+
+def home_page_refused(results):
+    """4.1.50: the HTTP status when the site turned away the audit's request
+    for its home page and it isn't a bot check Vendor Audit recognizes, else
+    None."""
+    s = results.get("server_header") or {}
+    return s.get("status_code") if s.get("status_code") in _REFUSED and not s.get("bot_challenge") else None
+
+
 # 3.5.94: bot checks a provider answers with instead of the site. Google's
 # reCAPTCHA challenge page answered port 80 for one large site (2026-12-12):
 # status 200, "Checking your browser - reCAPTCHA", no redirect.
@@ -7653,9 +7683,10 @@ def _analyze_csp_policy(csp_header, csp_report_only=False):
     # 'none' or 'self' is good; missing is bad because plugins inject scripts.
     object_dir = directives.get("object-src")
     if object_dir is None:
-        # Falls back to default-src per spec — but only if default-src is restrictive
-        default_dir = [v.lower() for v in directives.get("default-src", [])]
-        if "'none'" in default_dir or default_dir == ["'self'"]:
+        # Falls back to default-src (CSP Level 3). 4.1.50: judged as an
+        # object-src with the same sites in it is; before, any site named
+        # beside 'self' made it count as no limit at all.
+        if "default-src" in directives and not _csp_any_site(directives["default-src"]):
             result["object_src_outcome"] = "none_or_self"
         else:
             result["findings"].append(("medium",
@@ -7767,7 +7798,9 @@ def check_clock_skew(server_date_header, age_header=None):
     age_header (4.1.23): a copy from a CDN's cache keeps the Date it was made
     with, and its Age says how many seconds ago that was (RFC 9111 §4.2.3, §5.1).
     Without it, a home page cached for ten minutes read as a clock ten minutes
-    slow.
+    slow. 4.1.50: some caches send Age with a Date of their own, made now, and
+    adding Age to that read as a clock running ahead. Whichever reading is
+    nearer the time now is the one used.
 
     server_date_header: the raw 'Date:' header string from a response.
     Returns dict with skew_seconds, outcome (in_sync / minor_skew / bad_skew / no_date).
@@ -7783,8 +7816,10 @@ def check_clock_skew(server_date_header, age_header=None):
         if server_dt.tzinfo is None:
             server_dt = server_dt.replace(tzinfo=timezone.utc)
         age = str(age_header or "").split(",")[0].strip()
-        server_dt += timedelta(seconds=int(age) if re.fullmatch(r"\d{1,9}", age) else 0)
-        skew = (datetime.now(timezone.utc) - server_dt).total_seconds()
+        now = datetime.now(timezone.utc)
+        aged = server_dt + timedelta(seconds=int(age) if re.fullmatch(r"\d{1,9}", age) else 0)
+        server_dt = min(server_dt, aged, key=lambda t: abs(now - t))
+        skew = (now - server_dt).total_seconds()                # above zero: the server is behind
     except Exception:
         return {"skew_seconds": None, "server_time": None, "outcome": "no_date"}
 
@@ -7813,7 +7848,8 @@ def _presented_certificate(host):
     "ok" (verified, whatever names it carries), "expired", "untrusted",
     "missing_intermediate", "no_https" (nothing on port 443, or it refuses
     TLS), or None when that couldn't be told (no address, a timeout)."""
-    out = {"host": host, "status": None, "names": [], "not_after": None, "issuer": None, "error": None}
+    out = {"host": host, "status": None, "names": [], "not_after": None, "issuer": None, "error": None,
+           "tls_version": None}
     if not _has_a_or_aaaa(host):
         out["error"] = "no address"
         return out
@@ -7825,6 +7861,7 @@ def _presented_certificate(host):
             with _TLS_CTX.wrap_socket(sock, server_hostname=host) as tls:
                 _covered, out["names"] = _cert_matches_domain(host, tls.getpeercert() or {})
                 out["status"] = "ok"
+                out["tls_version"] = tls.version()                                              # 4.1.50
                 note = f"{tls.version()}, a certificate for {', '.join(out['names'][:10])}"
     except ssl.SSLCertVerificationError as e:
         failed = _cert_failure(host, 443, e)
@@ -9533,13 +9570,7 @@ def _refine_iis_finding(finding: dict, tls_result: dict | None) -> dict:
                 f"{d2016}; Server 2019 ends {d2019})"
             )
         else:
-            finding["underlying_os"] = (
-                "Windows Server 2016, 2019, 2022, or 2025 (TLS version unknown)"
-            )
-            finding["tls_capability_note"] = (
-                "IIS 10.0: cannot narrow underlying Windows Server release "
-                "without a TLS handshake result"
-            )
+            finding["underlying_os"] = "Windows Server 2016, 2019, 2022, or 2025"
 
     return finding
 
@@ -9652,8 +9683,17 @@ def _os_findings_from_banner(text: str, source: str, seen: set, today) -> list:
     return findings
 
 
+def tls_is_the_web_servers(results):
+    """4.1.50: whether the TLS checks spoke to the server that sent the home
+    page: the same host, with no CDN or proxy answering for it. Otherwise
+    their TLS version says nothing about that server's Windows release."""
+    s = results.get("server_header") or {}
+    host = ((results.get("tls") or {}).get("host") or "").rsplit(":", 1)[0].lower()
+    return not s.get("cdn") and home_page_host(results) in ("", host)
+
+
 def check_os_eol(server_header: str, tls_result: dict | None = None,
-                 x_powered_by: str = "", error_banner: str = "", today=None) -> dict:
+                 x_powered_by: str = "", error_banner: str = "", today=None, own_tls: bool = True) -> dict:
     """Detect end-of-life operating systems from response headers.
 
     Args:
@@ -9665,6 +9705,8 @@ def check_os_eol(server_header: str, tls_result: dict | None = None,
                        names the distro release. Optional.
         error_banner:  server banner captured from a default error page.
                        Optional.
+        own_tls:       tls_is_the_web_servers(): whether tls_result is this
+                       server's, so that it can narrow the Windows release.
 
     See the block comment above for strategies and output shape.
     """
@@ -9679,7 +9721,7 @@ def check_os_eol(server_header: str, tls_result: dict | None = None,
         if m and "iis" not in seen_os_keys:
             seen_os_keys.add("iis")
             iis_finding = _annotate_os_eol("iis", m.group(1), source, today)
-            findings.append(_refine_iis_finding(iis_finding, tls_result))
+            findings.append(_refine_iis_finding(iis_finding, tls_result if own_tls else None))
 
     # ── Strategies 2 + 3: distro in parens, version explicit or inferred ──
     findings += _os_findings_from_banner(server_header, "server_header", seen_os_keys, today)
@@ -11678,7 +11720,7 @@ def script_domains_outcome(sd):
 SOURCE_MAP_SCRIPTS_MAX = 5
 SOURCE_MAP_READ_BYTES = 3_000_000
 SOURCE_MAP_BUDGET = 6.0
-_SOURCE_MAP_RE = re.compile(r"//[#@]\s*sourceMappingURL=(\S+)")
+_SOURCE_MAP_RE = re.compile(r"//[#@]\s*sourceMappingURL=([^\s'\"<>]+)")
 
 
 def first_party_scripts(html, page_url, page=None):
@@ -13700,23 +13742,44 @@ def mail_login_outcome(starttls_mx):
 
 def hsts_other_form(results):
     """3.5.86: (other host, its first response's HSTS header or "") for the
-    other form of the audited name (www, or the bare domain), when it
-    answers over HTTPS; else (None, None)."""
+    form of the domain (with or without www) that the HSTS finding isn't
+    about, when it answers over HTTPS; else (None, None).
+
+    4.1.50: the HSTS finding reads the home page, so it is about the form the
+    home page is on. Before, it was taken to be about the name typed: with
+    example.com redirecting to www.example.com, the header from www was
+    counted for both, and a bare name that sent none passed."""
     w = results.get("www_apex_unified") or {}
-    other = other_form_works(results, elsewhere=False)
-    if not other:
-        return None, None
-    side = "www" if other == w.get("www_host") else "apex"
-    header = w.get(f"{side}_first_hsts")
-    return (other, header) if header is not None else (None, None)
+    page = hsts_host(results)
+    for side, mine in (("apex", "www"), ("www", "apex")):
+        if page and (w.get(f"{mine}_host") or "").lower() == page:
+            header = w.get(f"{side}_first_hsts")
+            if w.get(f"{side}_final") and w.get(f"{side}_final_https") and header is not None:
+                return w.get(f"{side}_host"), header
+    return None, None
+
+
+def home_page_host(results):
+    """4.1.50: the host the home page came from, after redirects."""
+    s = results.get("server_header") or {}
+    return (urlparse(s.get("final_url") or "").hostname or "").lower().rstrip(".")
+
+
+def hsts_host(results):
+    """4.1.50: the host the HSTS finding is about: the home page's, when that
+    is the name audited or its other form, else the name audited."""
+    host = ((results.get("tls") or {}).get("host") or _tls_host(results)).rsplit(":", 1)[0].lower().rstrip(".")
+    page = home_page_host(results)
+    return page if page and page in (host, other_form(host)) else host
 
 
 def hsts_other_form_outcome(results):
-    """3.5.86: "sent" when the other form of the audited name (www, or the
-    bare domain) sends HSTS on its own first HTTPS response, "covered" when
-    it is the www form and the audited name's HSTS has includeSubDomains,
-    "missing" otherwise. None when the audited name sends no HSTS (that is
-    the HSTS finding) or the other form doesn't answer over HTTPS."""
+    """3.5.86: "sent" when the form of the domain the home page isn't on
+    (www, or the bare domain) sends HSTS on its own first HTTPS response,
+    "covered" when it is the www form and the home page's HSTS has
+    includeSubDomains, "missing" otherwise. None when the home page sends no
+    HSTS (that is the HSTS finding) or the other form doesn't answer over
+    HTTPS."""
     hsts = results.get("hsts") or {}
     if not hsts.get("present") or not hsts.get("max_age"):
         return None
@@ -13845,6 +13908,7 @@ def assess_results(results):
     # 3.5.61: and so is a pass: the challenge page's <title> or headers
     # aren't the site's, so they are neither failed nor passed.
     challenged = bool((results.get("server_header") or {}).get("bot_challenge"))
+    refused = home_page_refused(results)                        # 4.1.50
     findings = []
     for label, outcome in _merge_outcomes(_collect_outcomes(results)):
         if label.startswith("EOL "):
@@ -13864,6 +13928,11 @@ def assess_results(results):
             elif severity == "pass":
                 severity = "info"
                 text = f"{label}: not checked — the site answered with a bot challenge page"
+        if refused and _on_the_home_page(label, category, outcome, severity):
+            severity = "info"
+            text = f"{label}: not checked — the site refused the audit's request (HTTP {refused})"
+        if label in ("TLS 1.3", "IPv6"):
+            text = _name_the_form(results, label, outcome, text)            # 4.1.50
         if label == "TLS connection" and outcome == "no_tls" and not serves_plain_http(results):
             # 3.5.72: nothing travels unprotected when plain HTTP doesn't answer either.
             text = "No HTTPS — the TLS connection to your site failed, so visitors can't reach it securely, or at all"
@@ -13888,7 +13957,7 @@ def assess_results(results):
 # response, so a bot challenge stands in for the site there too. The rest
 # of the HTTP and TLS checks come from the connection itself (TLS, ALPN,
 # the port-80 redirect) and stay rated.
-_CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains",
+_CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains", "HSTS on www and apex",
                        "www and apex unified"}      # 4.1.3: both names answer with the challenge
 
 # 3.5.61: Website checks a challenge page can't pass by accident, so they
@@ -13896,6 +13965,40 @@ _CHALLENGE_AFFECTED = {"HSTS", "HSTS max-age", "HSTS includeSubDomains",
 # the change-password URL must redirect somewhere a made-up address doesn't.
 _CHALLENGE_PROOF = {"security.txt", "security.txt location", "security.txt Canonical", "security.txt Policy",
                     "Change-password URL", "Global Privacy Control"}
+
+# 4.1.50: what a refusal can still show. Software that gives away its version
+# there is still software the site runs, or that answers for it.
+_REFUSAL_SHOWS = {"Server header", "X-Powered-By absent", "Known exploited vulnerabilities"}
+
+
+def _on_the_home_page(label, category, outcome, severity):
+    """4.1.50: whether a finding was read from the home page or its headers,
+    so a refusal in its place says nothing about it."""
+    if label == "Default error page":                           # a request of its own
+        return False
+    if label in _CHALLENGE_PROOF:                               # requests of their own, most likely refused too
+        return outcome == "missing" and label in ("Change-password URL", "Global Privacy Control")
+    if severity in ISSUE_SEVERITIES and (label in _REFUSAL_SHOWS or label.startswith("EOL ")):
+        return False
+    return category == "Website" or label in _CHALLENGE_AFFECTED
+
+
+def _name_the_form(results, label, outcome, text):
+    """4.1.50: the TLS and address checks read the name that was audited. When
+    only that one lacks TLS 1.3 or IPv6 and its other form (with or without
+    www) has it, "Your site doesn't support it" isn't true, so say which."""
+    host = (_tls_host(results) or "").lower().rstrip(".")
+    other = other_form(host) if host else ""
+    if label == "TLS 1.3" and outcome == "tls_1_2":
+        v = results.get("cert_variant") or {}
+        if v.get("host") == other and v.get("tls_version") == "TLSv1.3":
+            return text.replace("Your site doesn't support TLS 1.3, which",
+                                f"{host} doesn't support TLS 1.3 ({other} does), which", 1)
+    if label == "IPv6" and outcome == "missing":
+        names = (results.get("private_addrs") or {}).get("names") or {}
+        if any(":" in str(ip) for ip in names.get(other) or []):
+            return text.replace("Your website has no IPv6 address", f"{host} has no IPv6 address ({other} has one)", 1)
+    return text
 
 
 def severity_counts(findings):

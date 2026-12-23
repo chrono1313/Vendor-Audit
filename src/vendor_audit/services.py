@@ -52,6 +52,9 @@ SENDERS = (
     ("emailsrvr.com", "Rackspace"), ("secureserver.net", "GoDaddy"), ("registrar-servers.com", "Namecheap"),
     ("privateemail.com", "Namecheap"), ("ovh.com", "OVHcloud"), ("gandi.net", "Gandi"), ("hostinger.com", "Hostinger"),
     ("dreamhost.com", "DreamHost"), ("yandex.net", "Yandex"), ("mail.ru", "Mail.ru"),
+    # 4.1.50
+    ("smtp2go.com", "SMTP2GO"), ("dynamics.com", "Microsoft Dynamics 365"),
+    ("zohobooks.com", "Zoho Books"), ("zcsend.net", "Zoho"), ("transmail.net", "Zoho"),
 )
 
 # DKIM selectors that only one provider uses. selector1 and s1 are common names,
@@ -77,6 +80,7 @@ REPORTS = (
 # ── Who answers DNS: a nameserver's name ─────────────────────────────────────
 NAMESERVERS = (
     (r"awsdns-\d+\.(?:com|net|org|co\.uk)", "Amazon Route 53"), (r"cloudflare\.com", "Cloudflare"),
+    (r"azuregov-dns\.us", "Azure Government DNS"),      # 4.1.50
     (r"azure-dns\.(?:com|net|org|info)", "Azure DNS"), (r"googledomains\.com", "Google Cloud DNS"),
     (r"domaincontrol\.com", "GoDaddy"), (r"registrar-servers\.com", "Namecheap"), (r"ultradns\.[a-z.]+", "UltraDNS"),
     (r"nsone\.net", "NS1"), (r"dynect\.net", "Oracle Dyn"), (r"akam\.net", "Akamai"), (r"digitalocean\.com", "DigitalOcean"),
@@ -135,6 +139,13 @@ TXT = (
     (r"google-gws-recovery-domain-verification=", "Google", "Workspace account recovery"),
     (r"MS=(?:ms)?[\w-]+$", "Microsoft 365", "Email, documents and sign-in"),
     (r"ms-domain-verification=", "Microsoft Azure", "Sending email from apps"),      # 4.1.49: Azure Communication Services
+    # 4.1.50
+    (r"d365mktkey=", "Microsoft Dynamics 365", "Marketing email"),
+    (r"amazonses:", "Amazon SES", "Sending email from apps"),
+    (r"zoho-verification=", "Zoho", "Office and business apps"),
+    (r"yahoo-verification-key=", "Yahoo", "Reports on email sent to Yahoo"),
+    (r"pax8-verification=", "Pax8", "Buying cloud software"),
+    (r"smartsheet-gov-site-validation=", "Smartsheet Gov", "Project tracking"),
     (r"AVALARA-SAML-DOMAIN=", "Avalara", "Sales tax"),
     (r"apple-domain-verification=", "Apple", "Apple Business"),
     (r"facebook-domain-verification=", "Meta", "Facebook and Instagram ads"),

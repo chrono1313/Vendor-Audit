@@ -45,7 +45,7 @@ LEVELS = ((85, STRONG), (65, GOOD), (45, MIXED), (26, WEAK), (0, POOR))
 MIN_AREAS = 3
 
 RULE = ("Every finding rated Medium or higher counts as a bad sign, and so does a Low one that shows something left undone. A dash "
-        "marks something in place that still has a Low finding: it isn't counted. An area is weak when a bad sign is rated High or Critical or bad signs outnumber good ones, strong when it shows no bad "
+        "marks something in place that still has a Low finding: it isn't counted, and neither is a check that couldn't be rated. An area is weak when a bad sign is rated High or Critical or bad signs outnumber good ones, strong when it shows no bad "
         "sign, and mixed otherwise. Any end-of-life or flawed software makes software upkeep weak. An area with one sign isn't "
         "rated unless that sign makes it weak. A strong area scores 2, a mixed one 1 and a weak one 0. The result is strong from "
         "85% of the possible points, good from 65%, mixed from 45%, weak from 26% and poor below that. When bad signs "
@@ -354,6 +354,8 @@ def _software(f):
     def add(kind, key, x):
         label = f'{kind}: {key} {x.get("version") or ""}'.rstrip()
         name = " ".join(str(v) for v in (x.get("name") or key, x.get("version")) if v)
+        if x.get("eol_status") == "eol" and f.severities.get(label if label in f.outcomes else f"{kind}: {key}") == "info":
+            return                                              # 4.1.50: not rated
         if x.get("eol_status") == "eol":
             day = str(x.get("eol_last_release") or "")
             when = f" since {_date(day)}" if re.match(r"\d{4}-\d\d-\d\d$", day) else ""
@@ -367,9 +369,11 @@ def _software(f):
     for x in f.get("versioned_libs").get("libraries") or []:
         add("EOL library", str(x.get("library") or "?"), x)
     # Serious or not makes no difference here: any bad sign makes this area weak.
-    if f.outcomes.get("Known-vulnerable libraries") in ("low", "medium", "high"):
+    if f.outcomes.get("Known-vulnerable libraries") in ("low", "medium", "high") \
+            and f.severities.get("Known-vulnerable libraries") != "info":
         out.append(Sign("Page libraries: known flaws", False, "Known-vulnerable libraries"))
-    if f.outcomes.get("Known exploited vulnerabilities") in ("library", "server"):
+    if f.outcomes.get("Known exploited vulnerabilities") in ("library", "server") \
+            and f.severities.get("Known exploited vulnerabilities") != "info":
         out.append(Sign("Software: has flaws attackers already use", False, "Known exploited vulnerabilities"))
     return out
 
@@ -455,8 +459,13 @@ def build(f):
     values = _values(f)
     signs = {name: [] for name, _words in AREAS}
     signs["Software upkeep"] = _software(f)
+
+    def said(label):
+        """A check's outcome, or None when it wasn't rated (4.1.50): the site
+        refused the audit or a bot check answered, so it shows nothing."""
+        return None if f.severities.get(label) == "info" else f.outcomes.get(label)
     for area, label, good, bad in SIGNS:
-        outcome = f.outcomes.get(label)
+        outcome = said(label)
         if outcome in good:
             # What the report lists as a finding is never a good sign.
             signs[area].append(Sign(good[outcome].format(**values), True if f.severities[label] == "pass" else None, label))
@@ -464,7 +473,7 @@ def build(f):
             signs[area].append(Sign(bad[outcome].format(**values), False, label, f.severities[label] in ("high", "critical")))
         # The domain it redirects to has findings of its own.
         target = "redirect target: " + label
-        if f.outcomes.get(target) in bad:
+        if said(target) in bad:
             signs[area].append(Sign(bad[f.outcomes[target]].format(**values) + ", on the redirect target", False, target,
                                     f.severities[target] in ("high", "critical")))
     void = {BREAKS[s.check] for s in signs["Email control"] if s.good is False and s.serious and s.check in BREAKS}

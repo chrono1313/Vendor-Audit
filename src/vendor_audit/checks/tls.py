@@ -750,10 +750,10 @@ class HstsPreload:
 @check("HSTS on www and apex", category="TLS", topic="hsts", standard="RFC 6797 §8.1", rank=34)
 class HstsOnWwwAndApex:
     outcomes = {
-        "sent": Pass("The other form of your domain (with or without www) sends HSTS too"),
+        "sent": Pass("Your domain sends HSTS both with and without www"),
         "covered": Pass("Your HSTS includeSubDomains covers the www form of your domain"),
-        "missing": Medium("The other form of your domain (with or without www) doesn't send HSTS — "
-                          "visitors who type it can be kept on an unencrypted copy of your site"),
+        "missing": Medium("One form of your domain (with or without www) doesn't send HSTS — visitors "
+                          "who type it can be kept on an unencrypted copy of your site"),
     }
     what = ("A browser applies HSTS to the host name that sent the header (RFC 6797 §8.1), and to its "
             "subdomains only with includeSubDomains. So yourdomain.com and www.yourdomain.com each need "

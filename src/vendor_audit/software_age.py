@@ -19,6 +19,7 @@ from __future__ import annotations
 from datetime import date
 
 from . import audit_checks as _a
+from . import services
 
 # OpenSSL release cycles, oldest first, with their release dates (CHANGES.md).
 _OPENSSL = {"0.9.8": "2005-07-05", "1.0.0": "2010-03-29", "1.0.1": "2012-03-14", "1.0.2": "2015-01-22",
@@ -102,9 +103,7 @@ def _openssl_clue(newest, what, off, results=None, users="nginx and Apache", ser
 def _web_clue(newest, what, off=False, win=None):
     """A clue about the web server's TLS software."""
     def build(results):
-        srv = results.get("server_header") or {}
-        name = (srv.get("server") or "").strip()
-        low = name.lower()
+        low = _name(results).lower()
         front = _front(results)
         if front:
             return (f"{front} answers the connections to your site, so this is a setting there, and says nothing "
@@ -120,10 +119,28 @@ def _web_clue(newest, what, off=False, win=None):
     return build
 
 
+def _same_server(results):
+    """4.1.50: whether the home page came from the host the TLS checks
+    connected to. example.com can be the vendor's own server and redirect to
+    www.example.com at a CDN, whose headers say nothing about the first."""
+    host = ((results.get("tls") or {}).get("host") or "").rsplit(":", 1)[0].lower()
+    return _a.home_page_host(results) in ("", host)
+
+
+def _name(results):
+    """The web server software the TLS checks spoke to, or "" when it isn't known."""
+    return ((results.get("server_header") or {}).get("server") or "").strip() if _same_server(results) else ""
+
+
 def _front(results):
-    """The CDN or hosting service that answers for the site, or None."""
-    srv = results.get("server_header") or {}
-    name = (srv.get("server") or "").strip()
+    """The CDN or hosting service that answers the connections the TLS checks
+    made, or None."""
+    srv, name = results.get("server_header") or {}, _name(results)
+    if srv.get("cdn") and not _same_server(results):
+        # 4.1.50: the other form is at a CDN; this one is too when it's on the CDN's network.
+        ip = results.get("ip_routing") or {}
+        nets = {services.NETWORKS.get((ip.get(k) or {}).get("asn")) for k in ("v4", "v6")}
+        return srv["cdn"] if srv["cdn"] in nets else None
     return srv.get("cdn") or (name if _a.classify_server(name) == "good_proxy"
                               and not any(p in name.lower() for p in _a._SELF_RUN_PROXIES) else None)
 

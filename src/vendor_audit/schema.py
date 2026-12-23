@@ -87,6 +87,7 @@ class CertVariant:
     names: list | None = None
     not_after: str | None = None
     outcome: str | None = None
+    tls_version: str | None = None
 
 
 @result('redirecting_cert')
@@ -98,6 +99,7 @@ class RedirectingCert:
     names: list | None = None
     not_after: str | None = None
     outcome: str | None = None
+    tls_version: str | None = None
 
 
 @result('change_password')

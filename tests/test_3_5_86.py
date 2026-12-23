@@ -175,7 +175,7 @@ def test_hsts_other_form():
                              "www_final": "example.com", "apex_final_https": True, "www_final_https": True,
                              "apex_first_hsts": "max-age=31536000", "www_first_hsts": ""}
     check(found(d, "HSTS on www and apex") == ("medium", "missing"), f"{found(d, 'HSTS on www and apex')}")
-    check(line(detail(d), "MEDIUM", "The other form of your domain (with or without www) doesn't send HSTS"), "report line")
+    check(line(detail(d), "MEDIUM", "One form of your domain (with or without www) doesn't send HSTS"), "report line")
     d["hsts"]["includes_subdomains"] = True
     check(found(d, "HSTS on www and apex") == ("pass", "covered"), "includeSubDomains covers www")
     d["www_apex_unified"]["www_first_hsts"] = "max-age=63072000; includeSubDomains"

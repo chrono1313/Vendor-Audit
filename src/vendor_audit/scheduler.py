@@ -157,7 +157,8 @@ COLLECTORS = (
     # 4.1.13: one more request for the home page, only when its CSP has a nonce.
     Collector("csp_nonce", lambda au: _a.check_csp_nonce(au.results.get("server_header")), needs=("server_header",),
               when=lambda au: bool(_a.csp_nonces((au.results.get("server_header") or {}).get("csp"))
-                                   and not (au.results.get("server_header") or {}).get("bot_challenge"))),
+                                   and not (au.results.get("server_header") or {}).get("bot_challenge")
+                                   and not audit_checks.home_page_refused(au.results))),
     Collector("clock", lambda au: _a.check_clock_skew((au.results.get("server_header") or {}).get("date"),
                                                       (au.results.get("server_header") or {}).get("age")),
               needs=("server_header",)),
@@ -202,7 +203,8 @@ COLLECTORS = (
     Collector("os_eol", lambda au: _a.check_os_eol(
         (au.results.get("server_header") or {}).get("server") or "", au.results.get("tls") or {},
         x_powered_by=(au.results.get("server_header") or {}).get("x_powered_by") or "",
-        error_banner=(au.results.get("error_page") or {}).get("banner") or ""),
+        error_banner=(au.results.get("error_page") or {}).get("banner") or "",
+        own_tls=audit_checks.tls_is_the_web_servers(au.results)),                    # 4.1.50
         needs=("server_header", "tls", "error_page"),
         error=lambda m: {"os_findings": [], "any_eol": False, "tls_old_stack": False, "tls_signals": [], "error": m}),
     Collector("tech_eol", lambda au: _a.check_tech_eol(

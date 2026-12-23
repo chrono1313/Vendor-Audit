@@ -343,11 +343,11 @@ def _ev_starttls(G):
 
 
 def _ev_hsts_other_form(G):
-    """3.5.86: the HSTS headers of the audited name and of its other form."""
-    from .audit_checks import hsts_other_form
+    """3.5.86: the HSTS headers of the home page and of the domain's other form."""
+    from .audit_checks import hsts_host, hsts_other_form
     other, header = hsts_other_form(G("__all__"))
     h = G("hsts")
-    host = (G("tls").get("host") or "").rsplit(":", 1)[0] or "this name"
+    host = hsts_host(G("__all__")) or "this name"
     return _kv((f"{host} sends", h.get("header") or "no header"),
                (f"{other} sends" if other else None, (header or "no header") if other else None))
 
@@ -955,7 +955,7 @@ def _ev_clock(G):
     c = G("clock")
     skew = c.get("skew_seconds")
     return _kv(("Server time", c.get("server_time")),
-               ("Difference from UTC", None if skew is None else f"{skew:+.0f} seconds"))
+               ("Difference from UTC", None if skew is None else f"{round(-skew):+d} seconds"))
 
 
 def _ev_sri(G):

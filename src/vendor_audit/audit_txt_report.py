@@ -1100,10 +1100,9 @@ def _humanize_seconds(seconds):
     if seconds < 0:
         return "already expired"
     if seconds < 3 * 86400:
-        hours = max(1, round(seconds / 3600))
+        hours = max(1, seconds // 3600)
         return f"{hours} hour{'s' if hours != 1 else ''}"
-    days = round(seconds / 86400)
-    return f"{days} days"
+    return f"{seconds // 86400} days"           # 4.1.50: whole days, as on the Full details page
 
 
 def _cert_renewal_text(tls):
@@ -2082,8 +2081,18 @@ def site_down_note(results):
 
 def bot_challenge_note(server_header):
     """(heading, lines) for the notice shown when a bot defence answered the
-    audit instead of the site, or None. Shared by the text report and the page."""
+    audit instead of the site, or the site refused it (4.1.50), or None.
+    Shared by the text report and the page."""
+    from .audit_checks import home_page_refused
     sh = server_header or {}
+    refused = home_page_refused({"server_header": sh})
+    if refused:
+        return "Request refused", [
+            f"your site refused the audit's request for its home page (HTTP {refused}),",
+            "so the checks that read that page and its headers, HSTS included, say",
+            "\"not checked\" and don't count. The grade and IT maturity cover only what",
+            "could be checked.",
+        ]
     if not sh.get("bot_challenge"):
         return None
     status = f" (HTTP {sh['status_code']})" if sh.get("status_code") else ""
