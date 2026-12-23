@@ -179,8 +179,7 @@ records:
 Every input is rendered with the clock stopped (`frozen_clock`): test cases
 at 2026-12-12 00:00 UTC, a stored audit at the moment it ran. Ratings that
 depend on the date (end of life, certificate expiry) and dates in reports
-then don't drift. (The P-256 CA key check has no date logic yet: it needs a
-rating and wording for after March 15, 2027.) Every module's version number reads `9.9.9-parity` while it renders, so a
+then don't drift. Every module's version number reads `9.9.9-parity` while it renders, so a
 version bump alone isn't a difference.
 
 `outputs()` in `tools/parity.py` is the only place the harness calls into

@@ -548,15 +548,24 @@ class CertificateSignature:
 class CertificateCaKey:
     outcomes = {
         "ok": Pass("No certificate authority in your chain uses a P-256 key"),
-        # 4.1.12: Medium (was High) — the deadline is months away, and the
-        # fix is a routine certificate replacement. 4.1.32: High in its last
-        # 30 days, Critical from the day itself (audit_checks.P256_CA_BLOCKED).
-        "p256": Medium("A certificate authority in your chain uses a P-256 key — browsers stop trusting "
-                       "these chains on March 15, 2027, and visitors will see a full-page warning "
-                       "instead of your site"),
-        "p256_soon": High("A certificate authority in your chain uses a P-256 key — browsers stop trusting these "
-                          "chains within 30 days, on March 15, 2027, and visitors will see a full-page warning "
-                          "instead of your site"),
+        # 4.1.45: rated by which comes first, the certificate's own expiry or
+        # the day browsers block the chain (audit_checks.P256_CA_BLOCKED).
+        # Critical from that day (4.1.32).
+        "p256": Low("A certificate authority in your chain uses a P-256 key — browsers stop trusting these chains on "
+                    "March 15, 2027, after your certificate expires, so its replacement needs a different chain",
+                    what="Your certificate's chain includes a certificate authority (CA) whose key is on the P-256 "
+                         "elliptic curve. From March 15, 2027, browsers block every certificate with one. Yours "
+                         "expires before then.",
+                    why="If the replacement comes with the same chain, visitors will see a full-page security warning "
+                        "instead of your site from that day. Every major browser set this date in December 2026, "
+                        "because of a newly reported weakness in P-256. Windows removes trust in P-256 root "
+                        "certificates earlier, on February 23, 2027.",
+                    fix="When the certificate is replaced, check that the new chain has no P-256 CA key. If it still "
+                        "has one, ask for a chain that uses P-384 or RSA. If a CDN or managed hosting provider issues "
+                        "your certificate, check whether it has already switched."),
+        "p256_outlives": High("A certificate authority in your chain uses a P-256 key — browsers stop trusting these "
+                              "chains on March 15, 2027, before your certificate expires, and visitors will see a "
+                              "full-page warning instead of your site"),
         "p256_blocked": Critical("A certificate authority in your chain uses a P-256 key — browsers block your site",
                                  what="Your certificate's chain includes a certificate authority (CA) whose key is "
                                       "on the P-256 elliptic curve. Since March 15, 2027, browsers block every "

@@ -237,9 +237,9 @@ SIGNS = (
     ("Email control", "Null MX on no-mail domain", {}, {"missing": "Null MX: none, though it receives no email",
                                                         "sends_mail": "Null MX: published, though it sends email"}),
 
-    ("Key care", "Certificate CA key", {"ok": "Certificate authority keys: no P-256"},
-     {"p256": "Certificate authority key: P-256, trusted until March 15, 2027",
-      "p256_soon": "Certificate authority key: P-256, trusted until March 15, 2027",
+    ("Key care", "Certificate CA key", {"ok": "Certificate authority keys: no P-256",
+                                        "p256": "Certificate authority key: P-256, certificate expires first"},
+     {"p256_outlives": "Certificate authority key: P-256, trusted only until March 15, 2027",
       "p256_blocked": "Certificate authority key: P-256, no longer trusted"}),
     ("Key care", "Certificate name match", {}, {"other_form_only": "Certificate: leaves out the bare or www name",
                                                 "no_match": "Certificate: doesn't cover the domain"}),

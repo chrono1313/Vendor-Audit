@@ -4539,27 +4539,28 @@ def _ca_keys(ders):
     return out
 
 
-# 4.1.32: the UTC day browsers start blocking chains with a P-256 CA key, and
-# how long before it the finding becomes High. If browsers move the date,
-# change it here and in the texts (checks/tls.py, checks/dns.py, README.md).
+# 4.1.32: the UTC day browsers start blocking chains with a P-256 CA key. If
+# browsers move the date, change it here and in the texts (checks/tls.py,
+# checks/dns.py, maturity.py, README.md).
 P256_CA_BLOCKED = "2027-03-15"
-P256_CA_SOON_DAYS = 30
 
 
 def ca_key_outcome(tls, today=None):
     """3.5.65: "ok" when no CA certificate in the chain has a P-256 key, None
-    when the chain wasn't read. With one (4.1.32): "p256" (Medium) while the
-    day browsers block it is over 30 days away, "p256_soon" (High) after
-    that, "p256_blocked" (Critical) from the day itself. Judged on the day
-    the chain was read, so a saved scan keeps its rating."""
+    when the chain wasn't read. With one (4.1.45): "p256" (Low) when the
+    site's certificate expires before the day browsers block it, since it is
+    replaced by then anyway, "p256_outlives" (High) when it doesn't, and
+    "p256_blocked" (Critical) from the day itself. Judged on the day the chain
+    was read, so a saved scan keeps its rating."""
     keys = tls.get("ca_keys")
     if not keys:
         return None
     if not any(k.get("curve") == "P-256" for k in keys):
         return "ok"
     read = tls.get("ca_keys_read") or today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    left = (datetime.strptime(P256_CA_BLOCKED, "%Y-%m-%d") - datetime.strptime(read, "%Y-%m-%d")).days
-    return "p256_blocked" if left <= 0 else "p256_soon" if left <= P256_CA_SOON_DAYS else "p256"
+    if read >= P256_CA_BLOCKED:
+        return "p256_blocked"
+    return "p256_outlives" if (tls.get("cert_expires") or "") >= P256_CA_BLOCKED else "p256"
 
 
 # ── Chrome Root Store (3.5.90) ───────────────────────────────────────────────

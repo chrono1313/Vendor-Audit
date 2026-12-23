@@ -2179,18 +2179,18 @@ def test_p256_3_5_65():
 
     # Rated and reported.
     d = sample()
-    d["tls"].update(cert_key_type="EC", cert_key_bits=256, cert_key_curve="P-256", ca_keys_read="2026-12-22",
+    d["tls"].update(cert_key_type="EC", cert_key_bits=256, cert_key_curve="P-256", ca_keys_read="2026-12-22", cert_expires="2027-03-01",
                     ca_keys=[{"name": "Test Intermediate P256", "key": "EC P-256", "curve": "P-256"},
                              {"name": "Test Root", "key": "EC P-384", "curve": "P-384"}])
     d["tls_legacy"] = {**(d.get("tls_legacy") or {}), "pq": "not_offered", "classic": "chosen", "classic_group": "P-256"}
     d["dnssec"] = {"tld": {"signed": True, "tld": "com"}, "domain": {"dnskey": True, "ad_flag": True, "algorithms": [13]}}
     got = {x["label"]: (x["severity"], x["outcome"]) for x in ac.assess_results(d)}
-    check(got.get("Certificate CA key") == ("medium", "p256"), f"CA key: {got.get('Certificate CA key')}")
+    check(got.get("Certificate CA key") == ("low", "p256"), f"CA key: {got.get('Certificate CA key')}")
     check(got.get("Certificate key size") == ("low", "p256"), f"leaf: {got.get('Certificate key size')}")
     check(got.get("DNSSEC algorithm") == ("low", "p256"), f"DNSSEC: {got.get('DNSSEC algorithm')}")
     check(got.get("Post-quantum key exchange") == ("low", "not_offered_p256"), f"kex: {got.get('Post-quantum key exchange')}")
     text = detail(d)
-    check(line(text, "MEDIUM", "A certificate authority in your chain uses a P-256 key"), "CA line reads MEDIUM")
+    check(line(text, "LOW", "A certificate authority in your chain uses a P-256 key"), "CA line reads MEDIUM")
     check(line(text, "LOW", "Your certificate key uses P-256, which has a newly reported weakness"), "leaf line reads LOW")
     check(line(text, "LOW", "DNSSEC signs with P-256 (algorithm 13)"), "DNSSEC line reads LOW")
     check(line(text, "LOW", "No post-quantum key exchange, and your server picks P-256"), "kex line reads LOW")

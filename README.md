@@ -9,7 +9,7 @@ Each finding is rated Critical, High, Medium or Low and cites the RFC, W3C
 specification, OWASP guidance or CA/Browser Forum requirement it is measured
 against.
 
-<a href="docs/report-page.png"><img src="docs/report-page.png" width="720" alt="The vendoraudit.org report page: a headline with the finding counts, cards for end-of-life software, certificate expiry and email authentication, a ring showing 71% of checks passed, findings by severity, and a ranked list of findings to fix first."></a>
+<a href="docs/report-page.png"><img src="docs/report-page.png" width="720" alt="The vendoraudit.org report page for example.com: a headline with the finding counts; one card with the grade, a ring showing 77% of checks passed, the findings in each category, and the IT maturity result with the signs behind its six areas; then the table of all checks."></a>
 
 *The report page on [vendoraudit.org](https://vendoraudit.org). Select the
 image to see it full size.*
@@ -19,14 +19,13 @@ image to see it full size.*
 [vendoraudit.org](https://vendoraudit.org) runs the same audit as the
 command-line tool. The report is one page:
 
-- a summary with the grade, the findings by severity and the share of checks passed
-- the categories, each with its findings and passed checks
+- the grade, the share of checks passed, and the findings in each category
+- how mature the vendor's IT looks from outside, in five steps from strong to
+  poor, with the signs behind it and the rule. It never changes the grade
 - a table of every check, showing the findings (with the informational items
   after them), all checks or the passes
 - a detail panel for each check: what was found, what the practice is, why
   it matters and how to fix it
-- how mature the vendor's IT looks from outside, in
-  five steps from strong to poor, with the signs behind it and the rule. It never changes the grade
 - **Full details**, a page of its own: everything the audit learned,
   arranged by subject instead of by check. It lists who runs the website,
   email, DNS and certificates, the services that left a verification record
@@ -241,7 +240,7 @@ records are always looked up live.
 **TLS** — Cert validity, SAN coverage, lifetime (91 days or less reads as
 automated issuance), renewal headroom (under 10% of the lifetime left is
 overdue), name match, `www`-variant coverage, key size and signature, P-256
-certificate authority keys (blocked by browsers from March 15, 2027; High in the 30 days before, Critical from that day), roots
+certificate authority keys (blocked by browsers from March 15, 2027; Low when the site's certificate expires first, High when it doesn't, Critical from that day), roots
 browsers no longer trust (checked against a bundled copy of the Chrome Root
 Store), Certificate Transparency timestamps, wildcard certificates, TLS 1.3
 support, TLS 1.0 / 1.1 still accepted, forward secrecy (static RSA, static

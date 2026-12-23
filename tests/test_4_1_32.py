@@ -1,6 +1,6 @@
-"""4.1.32: the P-256 certificate authority finding follows the calendar:
-High in the 30 days before browsers block these chains, Critical from the day
-they do."""
+"""4.1.32, 4.1.45: the P-256 certificate authority finding follows the dates:
+Low when the certificate expires before browsers block these chains, High when
+it doesn't, Critical from the day they do."""
 import evidence_fixtures as fx
 import pytest
 
@@ -12,20 +12,22 @@ P256 = [{"name": "Test CA", "key": "EC P-256", "curve": "P-256"}, {"name": "Test
 P384 = P256[1:]
 
 
-@pytest.mark.parametrize("day, outcome, severity", [
-    ("2026-12-22", "p256", "medium"),
-    ("2027-02-12", "p256", "medium"),
-    ("2027-02-13", "p256_soon", "high"),
-    ("2027-03-14", "p256_soon", "high"),
-    ("2027-03-15", "p256_blocked", "critical"),
-    ("2028-01-01", "p256_blocked", "critical"),
+@pytest.mark.parametrize("day, expires, outcome, severity", [
+    ("2026-12-22", "2027-03-10", "p256", "low"),
+    ("2027-03-01", "2027-03-14", "p256", "low"),
+    ("2026-12-22", "2027-03-15", "p256_outlives", "high"),
+    ("2026-12-22", "2027-07-03", "p256_outlives", "high"),
+    ("2027-03-14", "2027-07-03", "p256_outlives", "high"),
+    ("2027-03-15", "2027-07-03", "p256_blocked", "critical"),
+    ("2028-01-01", "2028-02-01", "p256_blocked", "critical"),
 ])
-def test_the_rating_follows_the_date(day, outcome, severity):
-    assert ac.ca_key_outcome({"ca_keys": P256}, today=day) == outcome
+def test_the_rating_follows_the_dates(day, expires, outcome, severity):
     d = fx.base()
-    d["tls"] = {**d["tls"], "ca_keys": P256, "ca_keys_read": day}
+    d["tls"] = {**d["tls"], "ca_keys": P256, "ca_keys_read": day, "cert_expires": expires}
     f = next(f for f in ac.assess_results(d) if f["label"] == "Certificate CA key")
     assert (f["outcome"], f["severity"]) == (outcome, severity)
+    shown = str(ar.evidence_for("Certificate CA key", d))
+    assert expires in shown and "2027-03-15" in shown
 
 
 @pytest.mark.parametrize("day", ["2026-12-22", "2027-03-01", "2027-06-01"])
@@ -39,9 +41,10 @@ def test_a_saved_scan_is_judged_on_the_day_it_was_made():
 
 
 def test_the_texts_match_the_date():
-    texts = {o: checks.REGISTRY["Certificate CA key"].outcomes[o].text for o in ("p256", "p256_soon", "p256_blocked")}
+    texts = {o: checks.REGISTRY["Certificate CA key"].outcomes[o].text for o in ("p256", "p256_outlives", "p256_blocked")}
     assert ac.P256_CA_BLOCKED == "2027-03-15"
-    assert "March 15, 2027" in texts["p256"] and "within 30 days, on March 15, 2027" in texts["p256_soon"]
+    assert "March 15, 2027, after your certificate expires" in texts["p256"]
+    assert "March 15, 2027, before your certificate expires" in texts["p256_outlives"]
     assert texts["p256_blocked"].endswith("browsers block your site")
     _what, _why, fix = ar.explanation_for("Certificate CA key", "p256_blocked")
     assert "now" in fix and "Before March" not in fix

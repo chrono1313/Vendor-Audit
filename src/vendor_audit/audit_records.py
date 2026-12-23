@@ -1298,9 +1298,14 @@ def _ev_cert_key(G):
 
 
 def _ev_ca_keys(G):
-    """3.5.65: each CA certificate in the chain and its key."""
-    return _list("CA certificates in the chain", [f'{k.get("name")}: {k.get("key")}'
-                                                  for k in G("tls").get("ca_keys") or []])
+    """3.5.65: each CA certificate in the chain and its key. 4.1.45: with a
+    P-256 one, the two dates that decide the rating."""
+    t = G("tls")
+    keys = t.get("ca_keys") or []
+    from .audit_checks import P256_CA_BLOCKED
+    dates = (("Your certificate expires", t.get("cert_expires")), ("Browsers block the chain from", P256_CA_BLOCKED))
+    return (_list("CA certificates in the chain", [f'{k.get("name")}: {k.get("key")}' for k in keys])
+            + (_kv(*dates) if any(k.get("curve") == "P-256" for k in keys) else []))
 
 
 # ── 3.5.90 ───────────────────────────────────────────────────────────────────

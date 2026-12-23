@@ -609,12 +609,12 @@ FIXTURES = {
     ("Certificate key size", "strong"): _merge("tls", cert_key_type="RSA", cert_key_bits=2048, cert_key_curve=None),
     ("Certificate key size", "weak_key"): _merge("tls", cert_key_type="RSA", cert_key_bits=1024, cert_key_curve=None),
     ("Certificate signature", "weak_signature"): _merge("tls", cert_sig_alg="sha1WithRSAEncryption"),
-    ("Certificate CA key", "p256"): _merge("tls", ca_keys_read="2026-12-12", ca_keys=[
+    ("Certificate CA key", "p256"): _merge("tls", ca_keys_read="2026-12-12", cert_expires="2027-02-10", ca_keys=[
         {"name": "E7", "key": "EC 256-bit", "curve": "P-256"},
         {"name": "ISRG Root X2", "key": "EC 384-bit", "curve": "P-384"}]),
-    **{("Certificate CA key", o): _merge("tls", ca_keys_read=day, ca_keys=[
+    **{("Certificate CA key", o): _merge("tls", ca_keys_read=day, cert_expires="2027-07-03", ca_keys=[
         {"name": "E7", "key": "EC 256-bit", "curve": "P-256"}])
-       for o, day in (("p256_soon", "2027-02-13"), ("p256_blocked", "2027-03-15"))},             # 4.1.32
+       for o, day in (("p256_outlives", "2027-02-13"), ("p256_blocked", "2027-03-15"))},         # 4.1.45
     ("Certificate lifetime", "long_lived"): _merge("tls", cert_lifetime_days=397, cert_issued="2026-06-01",
                                                    cert_expires="2027-07-03"),
     ("Certificate renewal", "overdue"): _merge("tls", cert_remaining_pct=4.0, cert_remaining_seconds=300000),
