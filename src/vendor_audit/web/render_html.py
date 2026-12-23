@@ -1389,7 +1389,7 @@ h1, h2, h3 { text-wrap: balance; }
 .redirect-notice strong { font-family: var(--mono); }
 
 /* ── Overview ────────────────────────────────────────────────────────── */
-.overview { margin-bottom: 2.2rem; }
+.overview { margin-bottom: 2.2rem; scroll-margin-top: 2000px; }          /* its link goes to the top of the page */
 .kicker {
   margin: 0 0 0.6rem;
   font: 0.72rem var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted);
@@ -1619,7 +1619,7 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 /* ── Narrow screens ──────────────────────────────────────────────────── */
 /* ── Full details and IT maturity (4.1.35) ─────────────────────────────────────────── */
 .js:not(.show-profile) .profile { display: none; }
-.js .profile { scroll-margin-top: 100vh; }          /* its link goes to the top of the page */
+.js .profile { scroll-margin-top: 2000px; }          /* its link goes to the top of the page */
 .js.show-profile .report > :not(.profile):not(.banner) { display: none; }
 .nav-profile { display: none; flex-direction: column; gap: 2px; }
 .show-profile .nav-profile { display: flex; }
