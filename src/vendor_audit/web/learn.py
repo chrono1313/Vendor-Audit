@@ -27,7 +27,7 @@ from pathlib import Path
 
 from markupsafe import Markup, escape
 
-from .. import audit_checks, audit_records, audit_txt_report, checks
+from .. import audit_checks, audit_records, audit_txt_report, checks, maturity
 
 SITE = os.environ.get("VENDOR_AUDIT_SERVICE_URL", "https://vendoraudit.org").rstrip("/")
 
@@ -67,7 +67,7 @@ PAGES = {
     },
     "mta-sts": {
         "group": "Email", "name": "MTA-STS", "topics": ["mta_sts"],
-        "title": "MTA-STS: making TLS mandatory for mail to your domain",
+        "title": "MTA-STS: asking senders to deliver your mail only over TLS",
         "h1": "MTA-STS (SMTP MTA Strict Transport Security)",
         "description": ("How MTA-STS stops STARTTLS downgrade attacks, how to publish the DNS record and policy "
                         "file, testing versus enforce mode, and the MTA-STS checks Vendor Audit runs."),
@@ -210,7 +210,7 @@ PAGES = {
         "title": "Server and X-Powered-By headers: version disclosure and clocks",
         "h1": "Server disclosure",
         "description": ("Why Server and X-Powered-By headers that name exact versions help attackers, how to "
-                        "hide them, why the server's clock matters, and the checks Vendor Audit runs."),
+                        "hide them, why IIS needs a firewall in front of it, why the server's clock matters, and the checks."),
         "related": ["error-pages", "end-of-life"],
     },
     "error-pages": {
@@ -310,6 +310,10 @@ _STANDARD_URLS = {
     "OWASP WSTG-CONF-10": "https://owasp.org/www-project-web-security-testing-guide/",
     "OWASP WSTG": "https://owasp.org/www-project-web-security-testing-guide/",
     "SSL Labs": "https://www.ssllabs.com/",
+    "Microsoft, Secure internet-facing applications":
+        "https://learn.microsoft.com/en-us/security/saf/scenarios/minimize-damage/"
+        "ai-enabled-attacks-secure-internet-facing-applications",
+    "NIST SP 800-41 Rev. 1": "https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=901083",
     "W3C Mixed Content": "https://www.w3.org/TR/mixed-content/",
     "W3C Permissions Policy": "https://www.w3.org/TR/permissions-policy/",
     "W3C Referrer Policy": "https://www.w3.org/TR/referrer-policy/",
@@ -448,6 +452,7 @@ def _check(label):
             "standard": standard_html(audit_records._STANDARD.get(label)),
             "what": codeify(what) if what else None, "why": codeify(why) if why else None,
             "fix": codeify(fix) if fix else None,
+            "sources": checks.sources_for(label),
             "results": _results(label, audit_records.explanation_for(label))}
 
 
@@ -510,6 +515,55 @@ def page(slug):
 
 
 CHECKS_PATH = "/learn/checks-and-ratings"
+MATURITY_PATH = "/learn/it-maturity"
+
+# What each area is about. The signs under it come from maturity.SIGNS.
+_AREA_NOTES = {
+    "Software upkeep": ("Whether the software the site shows is still supported. It reads every version the site gives away: server "
+                        "software, the operating system and the page's JavaScript libraries. Each one past its end of life, or with "
+                        "a known flaw, counts against, and each supported one counts for. One of the first kind is enough to make "
+                        "the area weak."),
+    "Automation": "Whether routine jobs, such as renewing certificates and signatures, happen by themselves and on time.",
+    "Key care": "Whether certificates and signing keys are strong, valid and issued only by the right authority.",
+    "Email control": "Whether the vendor decides who may send email in its name, and protects email sent to it.",
+    "Current standards": "Whether the site has moved to current protections and dropped the old ones.",
+    "Follow-through": "Whether things get finished: no test modes, leftovers, dead ends or half-done setups.",
+}
+
+
+@lru_cache(maxsize=None)
+def it_maturity():
+    """4.1.46: how the IT maturity result is worked out, built from
+    maturity.py's own rule and signs so it can't fall behind."""
+    areas = []
+    for name, _words in maturity.AREAS:
+        rows = {}
+        for area, label, good, bad in maturity.SIGNS:
+            if area != name:
+                continue
+            severity = {o: x.severity for o, x in checks.REGISTRY[label].outcomes.items()}
+            row = rows.setdefault(label, {"name": label, "for": [], "against": [], "dash": []})
+            url = url_for_check(label)
+            row["url"] = url[len(SITE):] if url and url.startswith(SITE) else url
+            for outcome, text in [*good.items(), *bad.items()]:
+                kind = "against" if outcome in bad else "for" if severity[outcome] == "pass" else "dash"
+                words = {**_SIGN_WORDS, **{"against": _BAD_SIGN_WORDS, "dash": {"cert_key": "EC 256-bit"}}.get(kind, {})}
+                text = _SIGN_VALUES.sub(lambda m, words=words: words[m[1]], text)
+                if text not in row[kind]:
+                    row[kind].append(text)
+        areas.append({"name": name, "anchor": audit_records.slug(name), "note": _AREA_NOTES[name], "checks": list(rows.values())})
+    levels, above = [], None
+    for least, level in maturity.LEVELS:
+        levels.append((level, f"{least}% of the points or more" if above is None
+                       else f"{least}% to {above - 1}%" if least else f"under {above}%"))
+        above = least
+    return {"url": f"{SITE}{MATURITY_PATH}", "areas": areas, "levels": levels}
+
+
+# A sign's {braces} hold the audited site's own value; the guide says what goes there.
+_SIGN_VALUES = re.compile(r"\{(\w+)\}")
+_SIGN_WORDS = {"lifetime": "90 days", "cert_key": "EC 384-bit", "left": ", 60 days left"}
+_BAD_SIGN_WORDS = {"lifetime": "200 days", "cert_key": "RSA 1024-bit", "left": ", 5 days left", "expired": " March 20, 2026"}
 
 
 @lru_cache(maxsize=None)
@@ -586,7 +640,7 @@ def sitemap_xml():
     """sitemap.xml: the front page, every explainer page and the example
     report (web/example.py). /audit pages
     stay out: they run audits and robots.txt closes them."""
-    urls = ([f"{SITE}/", f"{SITE}/learn/", f"{SITE}/learn/example-report", f"{SITE}{CHECKS_PATH}"]
+    urls = ([f"{SITE}/", f"{SITE}/learn/", f"{SITE}/learn/example-report", f"{SITE}{CHECKS_PATH}", f"{SITE}{MATURITY_PATH}"]
             + [f"{SITE}/learn/{slug}" for slug in PAGES])
     rows = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'

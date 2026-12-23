@@ -667,6 +667,7 @@ EXPLANATIONS = {
             "X-Powered-By is the same problem one layer up: a header advertising PHP/7.4.3 or ASP.NET/4.8 invites application-level attacks. Most application frameworks emit it by default and most operators forget to disable it. Removing it costs nothing, and you lose nothing your own logs don't already tell you.",
             "A reasonable middle ground is to keep a generic Server: nginx without the version, or to suppress entirely. Some load balancers and CDNs override the header to identify themselves (Server: cloudflare); that's defensible because the CDN is the attack surface anyway and has its own hardening, but the origin should still suppress its own identification.",
             "Vendor Audit also reports detected technology stacks (Drupal, WordPress, etc.) inferred from response headers and HTML markers. These detections aren't scored — they're informational, useful when correlating with known vulnerabilities or with the EOL library check.",
+            "When the Server header names Microsoft IIS, the audit also looks for something in front of it: a CDN's headers, a Via header, or the cookies load balancers and web application firewalls set. Microsoft's guidance is to put a web application firewall in front of every public website and to let the web server accept connections only from it. Some proxies don't show themselves, so the finding says none was seen, not that there isn't one.",
             "The audit also compares the server's Date header with the real time. A clock that is more than a few minutes off breaks certificate checks, signed tokens (OAuth, SAML) and log correlation; it usually means the server isn't synchronized with NTP.",
         ],
     },
@@ -1202,6 +1203,7 @@ def _check_lines(rows, seen=None):
                 notes.append(deadline)
         if row["severity"] != "pass" and standard_for(label):
             notes.append(f"Standard: {standard_for(label)}")
+            notes += [f"Source: {title}, {url}" for title, url in _checks.sources_for(label, outcome)]
         lines.append(_status(row["severity"], row["display"], notes))
     return lines + records
 

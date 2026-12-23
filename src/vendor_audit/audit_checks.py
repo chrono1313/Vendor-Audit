@@ -7312,6 +7312,37 @@ def classify_server(value, cdn=None):
     return "good_proxy" if cdn else "unknown"
 
 
+# 4.1.46: cookies a load balancer, proxy or web application firewall sets,
+# beyond _INFRA_COOKIE_PREFIXES, each with the product it names.
+_FRONT_COOKIES = (
+    ("BIGipServer", "F5 BIG-IP"), ("NSC_", "NetScaler"), ("citrix_ns_id", "NetScaler"), ("BNI_", "Barracuda"),
+    ("barra_counter_session", "Barracuda"), ("cookiesession1", "FortiWeb"),
+    ("ApplicationGatewayAffinity", "Azure Application Gateway"), ("ASLBSA", "Azure Front Door"),
+    ("ARRAffinity", "Azure App Service"),
+)
+_F5_ASM_COOKIE_RE = re.compile(r"TS[0-9a-f]{6,10}$", re.I)
+
+
+def iis_front(srv):
+    """4.1.46: for a site whose Server header names IIS, ("seen", how) when
+    something in front of it shows itself, ("not_seen", None) when nothing
+    does. None for any other server."""
+    if "microsoft-iis" not in (srv.get("server") or "").lower():
+        return None
+    if srv.get("cdn"):
+        return "seen", srv["cdn"]
+    if (srv.get("via") or "").strip():
+        return "seen", f'the Via header: {srv["via"].strip()}'
+    for c in srv.get("cookies") or []:
+        name = str(c.get("name") or "")
+        product = next((p for prefix, p in _FRONT_COOKIES if name.startswith(prefix)), None)
+        if not product and _F5_ASM_COOKIE_RE.match(name):
+            product = "F5 BIG-IP"
+        if product or name.startswith(_INFRA_COOKIE_PREFIXES):
+            return "seen", f"the {name} cookie" + (f" ({product})" if product else "")
+    return "not_seen", None
+
+
 # 3.5.66: response headers that only a CDN or edge network sets, each with
 # the service it names. A request ID like these is a positive identification
 # where a Server header can say anything (or nothing).
@@ -12631,6 +12662,10 @@ def _collect_outcomes(results):
             _p("Server header", "origin_with_version")
 
         _p("X-Powered-By absent", "present" if srv.get("x_powered_by") else "absent")
+
+        front = iis_front(srv)                 # 4.1.46
+        if front:
+            _p("Proxy in front of IIS", front[0])
 
     # ── Browser security headers ──────────────────────────────────────────────
     if not srv.get("error") and not no_web_presence:

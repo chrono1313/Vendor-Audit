@@ -653,6 +653,8 @@ FIXTURES = {
                                               preload_directive=False, preloaded=False, preload_status="unknown",
                                               header="max-age=63072000; includeSubDomains"),
     ("Server header", "absent_or_proxy"): _merge("server_header", server=None),
+    ("Proxy in front of IIS", "seen"): _merge("server_header", server="Microsoft-IIS/10.0", cdn="Cloudflare"),
+    ("Proxy in front of IIS", "not_seen"): _merge("server_header", server="Microsoft-IIS/10.0", cdn=None, via=None, cookies=[]),
     ("Server header", "origin_with_version"): _merge("server_header", server="Apache/2.4.62 (Debian)"),
     ("X-Powered-By absent", "absent"): _merge("server_header", x_powered_by=None),
     ("X-Content-Type-Options", "missing"): _merge("server_header", x_content_type=None),

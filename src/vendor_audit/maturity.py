@@ -292,6 +292,7 @@ SIGNS = (
     ("Current standards", "Cookie HttpOnly", {o: "Cookies: hidden from scripts" for o in ("all_httponly", "all_but_csrf")},
      {"some_not": "Cookies: some open to scripts"}),
     ("Current standards", "CORS configuration", {}, {o: "CORS: trusts any website" for o in ("weak_null_origin", "weak_reflective")}),
+    ("Current standards", "Proxy in front of IIS", {}, {"not_seen": "Proxy in front of IIS: none seen"}),
     ("Current standards", "NSEC3 parameters", {}, {o: "DNSSEC NSEC3: too many iterations" for o in
                                                    ("iterations_insecure", "iterations_servfail")}),
     ("Current standards", "Nameservers over TCP", {}, {"some_fail": "Nameservers over TCP: some don't answer",

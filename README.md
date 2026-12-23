@@ -70,7 +70,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 151 checks in one to two seconds. `--deep` adds 28 more
+A default run makes 152 checks in one to two seconds. `--deep` adds 28 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -179,7 +179,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 180 checks in six categories: 151 run on every scan, 28 more
+Vendor Audit has 181 checks in six categories: 152 run on every scan, 28 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -259,7 +259,8 @@ unification, and how many of the audit's own HTTPS requests the site dropped
 (resets and timeouts; no extra requests). Response time is reported for
 context only.
 
-**Website** — Server / X-Powered-By header disclosure, security headers (CSP
+**Website** — Server / X-Powered-By header disclosure, Microsoft IIS without
+a proxy or web application firewall that shows itself, security headers (CSP
 analyzed Google-Evaluator-style: `script-src`, `object-src`, `base-uri`,
 `form-action`, `frame-ancestors`, Trusted Types, nonces that are short or sent
 twice, `unsafe-eval`, Report-Only-only policies,

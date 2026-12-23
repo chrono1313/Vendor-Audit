@@ -206,6 +206,7 @@
       <span class="when">{% for word, part in r.when %}<span class="when-part"><b>{{ word }}.</b> {{ part }}</span>{% endfor %}</span>{% endif %}</span></li>
     {% endfor %}
   </ul>
+  {% if c.sources %}<p class="std">Sources: {% for title, url in c.sources %}<a href="{{ url }}">{{ title }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 </section>
 {% endfor %}
 

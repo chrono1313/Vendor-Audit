@@ -60,6 +60,7 @@ from datetime import datetime
 
 from .. import audit_txt_report
 from .. import audit_records
+from .. import checks
 from .. import maturity
 from .. import profile as vendor_profile
 from ..audit_checks import main_domain_of
@@ -580,7 +581,8 @@ def _card_foot_html(prof):
         '  <div class="ov-foot">',
         '    <details><summary>What the ratings mean</summary><dl class="sev-defs">'
         + "".join(f'<div><dt>{word}</dt><dd>{_h(text)}</dd></div>' for word, text in rows) + '</dl></details>',
-        f'    <details><summary>How IT maturity is worked out</summary><p class="pf-rule">{_h(how)}</p></details>',
+        f'    <details><summary>How IT maturity is worked out</summary><p class="pf-rule">{_h(how)} '
+        f'<a href="{_h(learn.SITE + learn.MATURITY_PATH)}">Guide to IT maturity</a></p></details>',
         f'    <a class="pf-more" href="#profile">Full details: {prof.facts:,} technical facts →</a>',
         '  </div>'])
 
@@ -852,6 +854,13 @@ def _render_drawers_html(records):
         if rec["fix"] and sev != "pass":
             heading = "How to fix" if sev in ISSUE_SEVERITIES else "How to adopt it"
             out.append(f'<section><h3>{heading}</h3><p>{para(rec["fix"])}</p></section>')
+
+        # 4.1.46: the pages behind the advice.
+        sources = checks.sources_for(rec["label"], rec["outcome"])
+        if sources:
+            out.append('<section><h3>Sources</h3><ul class="sources">' + "".join(
+                f'<li><a href="{_h(url)}" target="_blank" rel="noopener noreferrer">{_h(title)}'
+                '<span class="sr-only"> (opens in a new tab)</span></a></li>' for title, url in sources) + '</ul></section>')
 
         related = [r for r in by_topic.get(rec["topic"], []) if r["id"] != rid][:5]
         if related:
@@ -1591,6 +1600,8 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 }
 .ev-list { list-style: none; }
 .ev-note { color: var(--muted); font-size: 0.9rem; }
+.sources { margin: 0; padding-left: 1.1rem; }
+.sources li { margin: 0.2rem 0; overflow-wrap: anywhere; }
 .related { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); overflow: hidden; }
 .related li + li { border-top: 1px solid var(--border-soft); }
 .related a { display: flex; align-items: baseline; gap: 0.7rem; padding: 0.5rem 0.8rem; color: var(--fg); text-decoration: none; font-size: 0.92rem; }

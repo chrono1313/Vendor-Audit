@@ -11,6 +11,7 @@ The web layer wraps the audit library in a small HTTP service:
   GET  /learn/                 — index of the explainer pages (web/learn.py)
   GET  /learn/example-report   — example report for a fictional vendor
   GET  /learn/checks-and-ratings — every check, its standard and every rated result
+  GET  /learn/it-maturity      — how the IT maturity result is worked out
                                  (web/example.py), plus .md and .html
   GET  /learn/<page>           — explainer page for one topic
   GET  /sitemap.xml            — the front page and the explainer pages
@@ -861,6 +862,16 @@ async def checks_and_ratings(request: Request):
     return templates.TemplateResponse(
         request=request, name="learn_checks.html",
         context={"c": learn.checks_and_ratings(), "version": audit.__version__},
+    )
+
+
+# 4.1.46: how the IT maturity result is worked out, and every sign.
+@app.get(learn.MATURITY_PATH, response_class=HTMLResponse)
+@limiter.limit(LIMIT_FORM)
+async def it_maturity(request: Request):
+    return templates.TemplateResponse(
+        request=request, name="learn_maturity.html",
+        context={"m": learn.it_maturity(), "version": audit.__version__},
     )
 
 

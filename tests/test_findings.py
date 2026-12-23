@@ -131,7 +131,8 @@ def test_sample_counts():
     # 3.5.70: its jQuery 1.9.1 is in range of CVE-2020-11023, on CISA's KEV list (High).
     # 3.5.93: a missing CSP is Medium.
     # 4.1.28: no TLS 1.3 is High.
-    want = {"critical": 2, "high": 5, "medium": 13, "low": 9, "info": 2}
+    # 4.1.46: its IIS has nothing in front of it (Low).
+    want = {"critical": 2, "high": 5, "medium": 13, "low": 10, "info": 2}
     for s, n in want.items():
         check(counts[s] == n, f"sample domain: {counts[s]} {s}, want {n}")
     f = by_label(sample())
@@ -147,14 +148,14 @@ def test_sample_counts():
     # CSV sorting columns.
     from vendor_audit import audit_render
     key = audit_render.findings_sort_key
-    check(key(counts) == 2005013009, f"sort key for 2/5/13/9 should be 2005013009, got {key(counts)}")
+    check(key(counts) == 2005013010, f"sort key for 2/5/13/10 should be 2005013010, got {key(counts)}")
     check(key({"medium": 50}) < key({"high": 1}), "fifty mediums must still sort ahead of one high")
     check(key({"high": 900, "medium": 900, "low": 900}) < key({"critical": 1}), "nothing below outweighs a critical")
     check(key({}) == 0 and key({"low": 5000}) == 999, "clean is 0; counts cap at 999")
     row = audit_render._score_csv(Report("x.example", "x.example", sample(), "2026-12-12T00:00:00Z"))
-    check(row["findings_issues"] == "29" and row["findings_critical_high"] == "7",
+    check(row["findings_issues"] == "30" and row["findings_critical_high"] == "7",
           f"issues / critical+high columns wrong: {row['findings_issues']}, {row['findings_critical_high']}")
-    check(row["findings_passed_pct"] == str(round(100 * counts["pass"] / (counts["pass"] + 29))),
+    check(row["findings_passed_pct"] == str(round(100 * counts["pass"] / (counts["pass"] + 30))),
           "passed_pct should be passed / (passed + issues)")
     check(set(row) <= set(__import__("vendor_audit.cli", fromlist=["CSV_FIELDS"]).CSV_FIELDS),
           "every findings column must be in the CSV field list")
@@ -263,14 +264,17 @@ def test_page_budget():
     kb, wire = len(raw) / 1024, len(gzip.compress(raw)) / 1024
     # 3.5.91: 260 KB, for the light theme (about 5 KB).
     # 4.1.35: 285 KB, for the Vendor profile (about 20 KB, 3 KB on the wire).
-    check(kb < 285, f"page is {kb:.0f} KB; budget is 285 KB")
+    # 4.1.46: 290 KB, for the maturity tiles and the IIS check with its sources.
+    # 4.1.47: 295 KB, for the links to each deadline's source.
+    check(kb < 295, f"page is {kb:.0f} KB; budget is 295 KB")
     # 3.5.35: 44.8 KB before the eight checks added then, 45.1 KB after.
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
     # 3.5.70: 54 KB, for the known-exploited check and its explanation.
     # 3.5.91: 56 KB, for the light theme.
     # 4.1.25: 58 KB, for the deadlines and software versions 4.1.24 added.
     # 4.1.35: 61 KB, for the Vendor profile.
-    check(wire < 61, f"page is {wire:.0f} KB compressed; budget is 61 KB on the wire")
+    # 4.1.46: 63 KB, for the IIS check and its sources.
+    check(wire < 63, f"page is {wire:.0f} KB compressed; budget is 63 KB on the wire")
     check("2 critical and 5 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
     check('class="ring"' in page and "assessed checks passed" in page, "pass-rate ring should be on the page")

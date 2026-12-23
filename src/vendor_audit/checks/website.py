@@ -36,6 +36,42 @@ class XPoweredByAbsent:
            "under HTTP Response Headers in IIS.")
 
 
+@check("Proxy in front of IIS", category="Website", topic="server_disclosure",
+       standard="Microsoft, Secure internet-facing applications; NIST SP 800-41 Rev. 1 §4.2", rank=71)
+class ProxyInFrontOfIis:
+    """4.1.46: judged by audit_checks.iis_front, from headers and cookies the
+    home page already sent. No request of its own."""
+    outcomes = {
+        "seen": Pass("A proxy or CDN stands in front of your Microsoft IIS web server"),
+        "not_seen": Low("Your website runs on Microsoft IIS, and Vendor Audit didn't find a proxy or web application "
+                        "firewall in front of it — without one, a new flaw in IIS or Windows can be used against your "
+                        "server before an update exists"),
+    }
+    what = ("IIS is the web server built into Windows. A web application firewall (WAF) or proxy in front of it takes "
+            "visitors' requests first, blocks known attacks and passes on the rest. Vendor Audit looks for signs of one "
+            "in your home page's headers and cookies. Some don't show themselves, so Vendor Audit can't tell for certain "
+            "that there isn't one.")
+    why = ("An IIS server that faces the internet directly is a risk even with every update installed. New flaws in IIS "
+           "and Windows are found often, and some are zero-days: attackers use them before Microsoft has an update. In "
+           "December 2026 alone, attackers used two flaws against IIS servers, CVE-2026-142748 and CVE-2026-105519, and the "
+           "second was in use before the update came out. A WAF or proxy keeps attackers from reaching IIS directly, and can "
+           "block an attack while there is no update. Microsoft's guidance is to put a WAF in front of every public website.")
+    fix = ("Put a WAF or proxy in front of the site, set to block attacks and not only log them. Then let the web server "
+           "accept connections only from it, so nobody can go around it. If a WAF is already there, nothing else needs "
+           "doing.")
+    sources = (
+        ("Microsoft: Secure internet-facing applications (December 2026)",
+         "https://learn.microsoft.com/en-us/security/saf/scenarios/minimize-damage/"
+         "ai-enabled-attacks-secure-internet-facing-applications"),
+        ("NIST SP 800-41 Rev. 1: Guidelines on Firewalls and Firewall Policy",
+         "https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=901083"),
+        ("Microsoft: guidance for the December 10 IIS update (CVE-2026-105519)",
+         "https://www.microsoft.com/en-us/msrc/blog/2026/12/"
+         "customer-guidance-for-the-out-of-band-iis-security-update-cve-2026-105519"),
+        ("CISA: Known Exploited Vulnerabilities catalog", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"),
+    )
+
+
 @check("Debug headers", category="Website", topic="server_disclosure",
        standard="Symfony, Laravel Debugbar and ASP.NET documentation", rank=30)
 class DebugHeaders:

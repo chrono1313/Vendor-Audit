@@ -4517,6 +4517,7 @@
   "    - Aggregate reports: mailto:dmarc@sample-vendor.example",
   "    - US federal agencies had to set p=reject by October 16, 2018 (CISA BOD 18-01).",
   "    - Standard: RFC 9989 §4.7",
+  "    - Source: CISA BOD 18-01: Enhance Email and Web Security, https://www.cisa.gov/news-events/directives/bod-18-01-enhance-email-and-web-security",
   "- **HIGH** DMARC doesn't protect your subdomains (sp=none) — email that pretends to come from invoices.yourdomain.com or any other subdomain is still delivered",
   "    - Policy: p=quarantine · Subdomain policy: sp=none · Policy for subdomains that don't exist: not set (they follow sp=, or p=)",
   "    - Aggregate reports: mailto:dmarc@sample-vendor.example",
@@ -4615,6 +4616,7 @@
   "    - Parent zone: .example is signed · DNSKEY published: no · Answers validate (AD flag): no",
   "    - US federal agencies had to sign their .gov domains by December 2009 (OMB M-08-23).",
   "    - Standard: RFC 4033",
+  "    - Source: OMB M-08-23: Securing the Federal Government's Domain Name System Infrastructure, https://www.whitehouse.gov/wp-content/uploads/legacy_drupal_files/omb/memoranda/2008/m08-23.pdf",
   "",
   "### Nameservers (RFC 1034)",
   "",
@@ -4782,6 +4784,9 @@
   "    - Why: Traffic recorded today can be decrypted once its key exchange is broken. The NSA's December 2026 advisory asks for P-384 or P-521 among the classic curves, leaving X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available. US federal agencies have until December 31, 2030 to move their most sensitive systems to it (Executive Order 14412). The NSA requires all new commercial US national security systems to support quantum-resistant algorithms by 2027. In November 2026, CISA, the NSA and Australia's cyber security agency told organizations to ask their vendors which products will be ready before the end of 2030.",
   "    - Fix: Turn on hybrid post-quantum key exchange (X25519MLKEM768). Where that isn't available, make P-384 the server's first choice.",
   "    - Standard: RFC 10024; NIST FIPS 203",
+  "    - Source: Executive Order 14412: Securing the Nation Against Advanced Cryptographic Attacks, https://www.govinfo.gov/content/pkg/FR-2026-06-25/pdf/2026-12909.pdf",
+  "    - Source: NSA: Post-Quantum Cryptography Resource Hub, https://www.nsa.gov/cybersecurity/post-quantum-cryptography-resource-hub/",
+  "    - Source: CISA, NSA and ASD's ACSC: Post-quantum questions to ask your vendors (November 2026), https://media.defense.gov/2026/Nov/04/2004022835/-1/-1/0/POST_QUANTUM_QUESTIONS_TO_ASK_YOUR_VENDORS.PDF",
   "- **PASS** Your server supports secure renegotiation in TLS 1.2",
   "    - Secure renegotiation in TLS 1.2: confirmed (renegotiation_info in the ServerHello)",
   "- **PASS** Your server supports the extended master secret in TLS 1.2",
@@ -4985,6 +4990,7 @@
   "    - Why: If an attacker finds a way to inject a script into your page (cross-site scripting), a strict script-src stops the browser running it. Without one, the script can steal your visitors' sessions, read what they type and act as them. 'unsafe-inline', wildcards and report-only policies leave that open. It only matters once a page has an injection bug, which a passive audit can't see, so this is Medium. Since March 31, 2025, the payment card industry has required sites to authorize every script on a payment page and check that it hasn't been changed (PCI DSS 4.0.1, requirement 6.4.3).",
   "    - Fix: Use a nonce or hash for each script, with 'strict-dynamic', for example script-src 'nonce-`<random per page>`' 'strict-dynamic'; object-src 'none'; base-uri 'none'. Test with Content-Security-Policy-Report-Only first, then switch to enforcing.",
   "    - Standard: CSP Level 3",
+  "    - Source: PCI Security Standards Council: PCI DSS E-commerce Requirements Effective After March 31, 2025, https://blog.pcisecuritystandards.org/coffee-with-the-council-podcast-guidance-for-pci-dss-e-commerce-requirements-effective-after-31-march-2025",
   "- **LOW** Cross-Origin-Opener-Policy not set — a site that opens yours keeps a handle to its window, which cross-site leak attacks use",
   "    - Cross-Origin-Opener-Policy: not sent · Cross-Origin-Resource-Policy: not sent",
   "    - Why: Without it a site that opens yours, or that yours opens, keeps a handle to the window, which cross-site leak attacks use to learn things about your visitors, such as whether they're logged in.",
@@ -5050,6 +5056,7 @@
   "    - Found at: https://sample-vendor.example/.well-known/security.txt · Contact: mailto:security@sample-vendor.example · Expires: 2027-06-30T00:00:00Z",
   "    - Canonical: https://sample-vendor.example/.well-known/security.txt",
   "    - Standard: RFC 9116 §2.5.7",
+  "    - Source: CISA BOD 20-01: Develop and Publish a Vulnerability Disclosure Policy, https://www.cisa.gov/binding-operational-directive-20-01",
   "- **INFO** No /.well-known/change-password (optional) — password managers can't send your users straight to the page for changing their password",
   "    - Asked for: https://sample-vendor.example/.well-known/change-password · Answer: 404, not found · Made-up address, for comparison: 404, not found",
   "    - Standard: W3C A Well-Known URL for Changing Passwords",
@@ -5107,6 +5114,7 @@
   "    - Why: Without it, whoever can change the file on the other host (the provider, or an attacker who breaks into it) can run their code on your pages, with access to everything your visitors type, card details included. The 2018 Ticketmaster breach came through a modified third-party script. Since March 31, 2025, the payment card industry has required sites to authorize every script on a payment page and check that it hasn't been changed (PCI DSS 4.0.1, requirement 6.4.3).",
   "    - Fix: Add integrity= and crossorigin= attributes to tags that load from other origins, or host the files on the site itself.",
   "    - Standard: W3C SRI",
+  "    - Source: PCI Security Standards Council: PCI DSS E-commerce Requirements Effective After March 31, 2025, https://blog.pcisecuritystandards.org/coffee-with-the-council-podcast-guidance-for-pci-dss-e-commerce-requirements-effective-after-31-march-2025",
   "- **PASS** No mixed content on your page",
   "    - HTTP resources on the HTTPS page: 0",
   "- **PASS** Every form on your page submits over HTTPS",
@@ -5497,5 +5505,5 @@
   "Generated by vendor_audit 9.9.9-parity · [vendoraudit.org](https://vendoraudit.org) · [GitHub](https://github.com/chrono1313/Vendor-Audit)",
   ""
  ],
- "html": "9f0b5ab9cb47a696"
+ "html": "8607db6c1a752bdb"
 }

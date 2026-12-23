@@ -25,6 +25,9 @@ text wouldn't describe it; leave all three out to use the topic's. An
 outcome can carry its own what, why and fix too, for the result card of
 that outcome.
 
+sources (4.1.46) lists pages behind the advice, each (title, address): the
+detail panel, the text report and the Learn page link them.
+
 How a check rates (audit_checks._collect_outcomes) and what its evidence
 shows (audit_records._EVIDENCE) move into the declarations in later steps.
 
@@ -110,6 +113,7 @@ class Check:
     outcomes: dict = field(default_factory=dict)
     explanation: tuple | None = None
     deep_only: bool = False
+    sources: tuple = ()
 
 
 REGISTRY: dict[str, Check] = {}
@@ -128,9 +132,13 @@ def check(label, *, category, topic, standard, rank, deep_only=False):
         parts = tuple(getattr(cls, k, None) for k in ("what", "why", "fix"))
         if len({p is None for p in parts}) != 1:
             raise ValueError(f"{label}: give all of what, why and fix, or none")
+        sources = tuple(getattr(cls, "sources", ()))
+        if not all(len(s) == 2 and s[0] and s[1].startswith("https://") for s in sources):
+            raise ValueError(f"{label}: each source is (title, https address)")
         REGISTRY[label] = cls.declaration = Check(
             label=label, category=category, topic=topic, standard=standard, rank=rank,
-            outcomes=outcomes, explanation=None if parts[0] is None else parts, deep_only=deep_only)
+            outcomes=outcomes, explanation=None if parts[0] is None else parts, deep_only=deep_only,
+            sources=sources)
         return cls
     return declare
 
@@ -152,6 +160,15 @@ def check_texts():
 def outcome_texts():
     return {(c.label, name): o.explanation for c in REGISTRY.values()
             for name, o in c.outcomes.items() if o.explanation}
+
+
+def sources_for(label, outcome=None):
+    """((title, address), …) behind a check's advice, then those behind its
+    deadlines (4.1.47): for one outcome, or all of them when none is given.
+    For a redirect target's check too."""
+    label = label.removeprefix("redirect target: ")
+    c = REGISTRY.get(label)
+    return (*c.sources, *deadline_sources(label, outcome)) if c else ()
 
 
 def ranks():
@@ -183,6 +200,6 @@ def build_rubric(rubric):
 
 
 from . import email, dns, routing, tls, http, website  # noqa: E402  (each declares its category's checks)
-from .deadlines import DEADLINES, deadline_for, deadlines_for  # noqa: E402,F401
+from .deadlines import DEADLINES, deadline_for, deadline_sources, deadlines_for  # noqa: E402,F401
 
 DECLARED_MODULES = (email, dns, routing, tls, http, website)

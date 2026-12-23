@@ -6,6 +6,7 @@ check's "Why it matters" for the outcomes it applies to. They never affect a
 rating.
 
 Only a requirement confirmed at its source goes in, with the source beside it.
+The report and the Learn pages link the source, by its name in TITLES (4.1.47).
 """
 from dataclasses import dataclass
 
@@ -38,6 +39,27 @@ _OUTLOOK = ("https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice
 _PCI_TLS = "https://blog.pcisecuritystandards.org/are-you-ready-for-30-june-2018-sayin-goodbye-to-ssl-early-tls"
 _PCI_SCRIPTS = ("https://blog.pcisecuritystandards.org/"
                 "coffee-with-the-council-podcast-guidance-for-pci-dss-e-commerce-requirements-effective-after-31-march-2025")
+
+# Each source's name, for its link. Every address above has one.
+TITLES = {
+    _BOD_18_01: "CISA BOD 18-01: Enhance Email and Web Security",
+    _BOD_20_01: "CISA BOD 20-01: Develop and Publish a Vulnerability Disclosure Policy",
+    _SP_800_52: "NIST SP 800-52 Rev. 2: Selection, Configuration, and Use of TLS Implementations",
+    _M_26_15: "OMB M-26-15: Execution of the Migration to Post-Quantum Cryptography",
+    _EO_14412: "Executive Order 14412: Securing the Nation Against Advanced Cryptographic Attacks",
+    _NSA_PQC: "NSA: Immediate Actions to Push Toward Post-Quantum (December 2026)",
+    _NSA_HUB: "NSA: Post-Quantum Cryptography Resource Hub",
+    _VENDOR_QUESTIONS: "CISA, NSA and ASD's ACSC: Post-quantum questions to ask your vendors (November 2026)",
+    _BSI_TLS: "BSI TR-02102-2: Use of Transport Layer Security (TLS)",
+    _SP_800_67: "NIST: withdrawal of SP 800-67 Rev. 2 (3DES)",
+    _M_08_23: "OMB M-08-23: Securing the Federal Government's Domain Name System Infrastructure",
+    _M_15_13: "The HTTPS-Only Standard (OMB M-15-13)",
+    _IPV6_2010: "OMB: Completing the Transition to Internet Protocol Version 6 (draft)",
+    _GMAIL: "Google: Email sender guidelines",
+    _OUTLOOK: "Microsoft: Outlook's New Requirements for High-Volume Senders",
+    _PCI_TLS: "PCI Security Standards Council: Saying Goodbye to SSL/early TLS",
+    _PCI_SCRIPTS: "PCI Security Standards Council: PCI DSS E-commerce Requirements Effective After March 31, 2025",
+}
 
 _BULK = ("Gmail has required SPF, DKIM and DMARC from anyone sending it more than 5,000 emails a day since February 1, "
          "2024, and Outlook.com since May 5, 2025.")
@@ -125,3 +147,10 @@ def deadline_for(label, outcome):
 def deadlines_for(label):
     """Every sentence for a check, for its explainer page."""
     return " ".join(dict.fromkeys(d.text for d in DEADLINES.get(label, ())))
+
+
+def deadline_sources(label, outcome=None):
+    """((title, address), …) behind a finding's deadlines, or behind all of
+    the check's when no outcome is given."""
+    urls = [url for d in DEADLINES.get(label, ()) if outcome is None or outcome in d.outcomes for url in d.source.split()]
+    return tuple((TITLES[url], url) for url in dict.fromkeys(urls))
