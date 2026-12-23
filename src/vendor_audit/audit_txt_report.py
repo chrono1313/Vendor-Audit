@@ -512,14 +512,14 @@ EXPLANATIONS = {
         ],
     },
     "mta_sts": {
-        "what": "MTA-STS (RFC 8461) publishes a policy telling servers that send email to your domain that they must use an encrypted (TLS) connection to one of your named mail servers, with a valid certificate.",
-        "why":  "Encryption between mail servers is optional by default, so an attacker on the network path can strip it (STARTTLS stripping) and read or change email sent to you, including password resets and invoices. With MTA-STS in enforce mode, sending servers refuse to deliver over a connection that isn't encrypted to your real mail server.",
-        "fix":  "Publish a TXT record at _mta-sts.yourdomain.com (v=STSv1; id=<a value you change with each policy update>) and a policy file at https://mta-sts.yourdomain.com/.well-known/mta-sts.txt that lists your MX hosts. Start with mode: testing, and switch to mode: enforce once your TLS-RPT reports show no failures.",
+        "what": "MTA-STS (RFC 8461) publishes a policy for servers that send email to your domain. It asks them to deliver only over an encrypted (TLS) connection to one of your named mail servers, with a valid certificate.",
+        "why":  "Encryption between mail servers is optional by default, so an attacker on the network path can strip it (STARTTLS stripping) and read or change email sent to you, including password resets and invoices. In enforce mode, senders that support MTA-STS, such as Microsoft 365 and Gmail, deliver only over an encrypted connection to your real mail server. Email from other senders still arrives as before.",
+        "fix":  "Publish a TXT record at _mta-sts.yourdomain.com (v=STSv1; id=<a value you change with each policy update>) and a policy file at https://mta-sts.yourdomain.com/.well-known/mta-sts.txt that lists your MX hosts. Start with mode: testing, and switch to mode: enforce once your TLS-RPT reports show no failures. Update the policy whenever your MX records change, or those senders stop delivering to you. Your mail server itself needs no change.",
         "details": [
-            "Mail Transfer Agent Strict Transport Security (MTA-STS, RFC 8461) is the SMTP equivalent of HSTS for the web. It tells sending mail servers that mail to your domain must be delivered over a TLS-encrypted connection to a host whose certificate matches one of your declared MX hostnames.",
+            "Mail Transfer Agent Strict Transport Security (MTA-STS, RFC 8461) is the SMTP equivalent of HSTS for the web. It tells sending mail servers that support it to deliver mail to your domain only over a TLS-encrypted connection to a host whose certificate matches one of your declared MX hostnames.",
             "Deployment has two parts. First, a DNS TXT record at _mta-sts.<domain> with v=STSv1; id=<unique-id> tells senders a policy exists and gives an identifier they can cache against. Second, an HTTPS-served policy file at https://mta-sts.<domain>/.well-known/mta-sts.txt declares the actual MX hostnames and the mode (none / testing / enforce). The HTTPS host itself must be reachable and present a valid publicly-trusted certificate — that's how senders verify the policy is authentic.",
-            "The mode: line controls behavior (RFC 8461 §5). In enforce mode, sending servers \"MUST NOT deliver the message to hosts that fail MX matching or certificate validation\". In testing mode they report failures through TLS-RPT, but \"messages may be delivered as though there were no MTA-STS validation failure\". With none, they \"treat the Policy Domain as though it does not have any active policy\", which is how a policy is withdrawn. Most domain owners run testing for a few weeks while reading the reports, then switch to enforce.",
-            "MTA-STS is best paired with TLS-RPT (RFC 8460). MTA-STS without reporting means downgrade attacks happen silently — the policy fires, mail is rejected, and you learn about it from a customer ticket two days later. With TLS-RPT you get aggregate reports of every TLS failure, including which sender saw it and what error code came back.",
+            "The mode: line controls behavior (RFC 8461 §5). In enforce mode, sending servers that support MTA-STS \"MUST NOT deliver the message to hosts that fail MX matching or certificate validation\". In testing mode they report failures through TLS-RPT, but \"messages may be delivered as though there were no MTA-STS validation failure\". With none, they \"treat the Policy Domain as though it does not have any active policy\", which is how a policy is withdrawn. Most domain owners run testing for a few weeks while reading the reports, then switch to enforce.",
+            "MTA-STS is best paired with TLS-RPT (RFC 8460). MTA-STS without reporting means downgrade attacks happen silently — the policy fires, senders hold the mail back, and you learn about it from a customer ticket two days later. With TLS-RPT you get aggregate reports of every TLS failure, including which sender saw it and what error code came back.",
         ],
     },
     "tls_rpt": {
@@ -2147,9 +2147,10 @@ def _render_maturity(data):
     return "\n".join([
         "", f"## {_md_inline(m.headline)}", "", _md_inline(m.summary), "",
         f"Inferred from {m.signs} signs that anyone can see from outside. {maturity.NOT_THE_GRADE}", "",
-        *_md_table(("Area", "Result", "Good signs", "Bad signs"),
-                   [(a.name, a.result, "; ".join(s.text for s in a.signs if s.good), "; ".join(s.text for s in a.signs if not s.good))
+        *_md_table(("Area", "Result", "Good signs", "Bad signs", "Not counted"),
+                   [(a.name, a.result, *("; ".join(s.text for s in a.signs if s.good is kind) for kind in (True, False, None)))
                     for a in m.areas]), "",
+        *([f"{maturity.others(m, data.records)} See the findings above.", ""] if maturity.others(m, data.records) else []),
         f"**How the result is worked out:** {_md_inline(m.how)}"])
 
 

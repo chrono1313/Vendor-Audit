@@ -19,7 +19,7 @@ def _report(results):
 def _card(results):
     html = render_html.render_result({"ok": True, "domain": D, "audit_domain": D, "results": results, "timestamp": TS,
                                       "duration_ms": 1800})
-    return html[html.index('class="panel ov-card"'):html.index('class="stat-cards stat-cards-after"')], html
+    return html[html.index('class="panel ov-card"'):html.index('aria-label="All checks"')], html
 
 
 def _words(html):

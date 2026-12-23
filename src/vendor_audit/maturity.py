@@ -5,8 +5,12 @@ It isn't the grade and never changes it: the grade rates how serious the
 problems are, and this rates upkeep. No standard defines it, so the rule is
 short, fixed and shown on the page:
 
-    signs      each is one check's result, read as good or bad here; one the
-               report rates High or Critical is serious
+    signs      each is one check's result. A finding rated Medium or higher
+               is a bad one, and so is a Low one that shows something left
+               undone; High or Critical is serious. A pass that takes doing
+               is a good one. Something in place with a Low finding is shown
+               and counts neither way; an informational result never counts
+               (4.1.43)
     an area    Weak with a serious bad sign, or more bad than good ones;
                Strong with no bad sign; Mixed otherwise. Any end-of-life or
                flawed software makes software upkeep Weak
@@ -37,7 +41,8 @@ POINTS = {STRONG: 2, MIXED: 1, WEAK: 0}
 LEVELS = ((85, STRONG), (65, GOOD), (45, MIXED), (26, WEAK), (0, POOR))
 MIN_AREAS = 3
 
-RULE = ("An area is weak when a bad sign is rated High or Critical or bad signs outnumber good ones, strong when it shows no bad "
+RULE = ("Every finding rated Medium or higher counts as a bad sign, and so does a Low one that shows something left undone. A dash "
+        "marks something in place that still has a Low finding: it isn't counted. An area is weak when a bad sign is rated High or Critical or bad signs outnumber good ones, strong when it shows no bad "
         "sign, and mixed otherwise. Any end-of-life or flawed software makes software upkeep weak. An area with one sign isn't "
         "rated unless that sign makes it weak. A strong area scores 2, a mixed one 1 and a weak one 0. The result is strong from "
         "85% of the possible points, good from 65%, mixed from 45%, weak from 26% and poor below that. Patching inside the "
@@ -49,10 +54,11 @@ NOT_THE_GRADE = ("It isn't the grade: the grade rates how serious the problems a
 @dataclass(frozen=True)
 class Sign:
     """One fact, short ("TLS 1.3: yes"), whether it speaks for the vendor,
-    and the check behind it. serious: a bad one the report rates High or
-    Critical."""
+    and the check behind it. good: None for something in place that still has
+    a Low finding: shown, counted neither way (4.1.43). serious: a bad one the
+    report rates High or Critical."""
     text: str
-    good: bool
+    good: bool | None
     check: str
     serious: bool = False
 
@@ -98,7 +104,12 @@ class Maturity:
 
     @property
     def signs(self):
-        return sum(len(a.signs) for a in self.areas)
+        return sum(s.good is not None for a in self.areas for s in a.signs)
+
+    @property
+    def checks(self):
+        """Every check behind a sign, counted or not."""
+        return {s.check for a in self.areas for s in a.signs}
 
 
 MIN_SIGNS = 2
@@ -114,7 +125,8 @@ _IN_TEXT = dict(AREAS)
 SIGNS = (
     ("Automation", "Certificate lifetime", {"short_lived": "Certificate lifetime: {lifetime}"},
      {"long_lived": "Certificate lifetime: {lifetime}, often renewed by hand"}),
-    ("Automation", "Certificate renewal", {"on_schedule": "Certificate renewal: on time"}, {"overdue": "Certificate renewal: overdue"}),
+    ("Automation", "Certificate renewal", {"on_schedule": "Certificate renewal: on time{left}"},
+     {"overdue": "Certificate renewal: overdue{left}"}),
     ("Automation", "TLS connection", {}, {"cert_expired": "Certificate: expired"}),
     ("Automation", "Server clock accuracy", {"in_sync": "Server clock: accurate"}, {"bad_skew": "Server clock: wrong"}),
     ("Automation", "Nameserver SOA serials", {"same": "Nameservers: in step with each other"},
@@ -124,10 +136,9 @@ SIGNS = (
 
     ("Key care", "Certificate key size", {"strong": "Certificate key: {cert_key}", "p256": "Certificate key: {cert_key}"},
      {"weak_key": "Certificate key: {cert_key}, too weak"}),
+    ("Key care", "TLS connection", {}, {"cert_self_signed": "Certificate: self-signed", "cert_untrusted": "Certificate: not trusted",
+                                        "cert_not_yet_valid": "Certificate: not valid yet", "cert_error": "Certificate: not accepted"}),
     ("Key care", "Certificate signature", {}, {"weak_signature": "Certificate signature: out of date"}),
-    ("Key care", "DKIM key strength", {"good": "DKIM keys: strong"},
-     {"weak": "DKIM keys: too short", "weak_rotation": "DKIM keys: an old, short one still published",
-      "broken": "DKIM keys: easily broken"}),
     ("Key care", "CAA records", {"with_iodef": "CAA records: published", "present": "CAA records: published"},
      {"no_issue": "CAA records: incomplete", "missing": "CAA records: none"}),
 
@@ -138,24 +149,31 @@ SIGNS = (
     ("Email control", "DMARC rua reporting", {"present": "DMARC reports: requested"},
      {"missing": "DMARC reports: none", "unusable": "DMARC reports: sent to an address that doesn't work"}),
     ("Email control", "SPF policy",
-     {o: "SPF: published" for o in ("null_sender", "hardfail", "hardfail_with_dmarc", "softfail", "softfail_no_dmarc",
-                                                "softfail_no_mail")},
+     {"null_sender": "SPF: ends in -all, sends no mail", "hardfail": "SPF: ends in -all", "hardfail_with_dmarc": "SPF: ends in -all",
+      **{o: "SPF: ends in ~all" for o in ("softfail", "softfail_no_dmarc", "softfail_no_mail")}},
      {"missing": "SPF: none", "missing_dkim_dmarc": "SPF: none", "pass_all_DANGEROUS": "SPF: lets anyone send",
       "include_pass_all": "SPF: lets anyone send",
       **{o: "SPF: doesn't say what to do with unlisted senders" for o in ("neutral", "no_all_mechanism", "redirect_no_all")},
       "redirect_target_no_spf": "SPF: broken"}),
     ("Email control", "SPF syntax", {}, {"invalid": "SPF: broken"}),
     ("Email control", "SPF lookup count", {}, {"exceeds_limit": "SPF: needs too many lookups"}),
-    ("Email control", "MTA-STS", {"enforce": "MTA-STS: enforced"}, {}),
+    ("Email control", "SPF single record", {}, {"multiple": "SPF: broken, more than one record"}),
+    ("Email control", "SPF mechanisms", {}, {"missing_include": "SPF: broken, includes a domain with no SPF",
+                                             "too_many_void": "SPF: too many entries lead nowhere"}),
+    ("Email control", "DMARC single record", {}, {"multiple": "DMARC: broken, more than one record"}),
+    ("Email control", "DKIM key strength", {"good": "DKIM keys: strong"},
+     {"weak": "DKIM keys: too short", "weak_rotation": "DKIM keys: an old, short one still published",
+      "broken": "DKIM keys: easily broken"}),
+    ("Email control", "MTA-STS", {"enforce": "MTA-STS: enforced"}, {"missing": "MTA-STS: none", "none": "MTA-STS: turned off"}),
     ("Email control", "TLS-RPT", {"present": "TLS reports: requested"}, {}),
 
     ("Current standards", "TLS 1.3", {"negotiated": "TLS 1.3: yes"}, {"tls_1_2": "TLS 1.3: no", "older": "TLS 1.3: no"}),
     ("Current standards", "Legacy TLS disabled", {"disabled": "TLS 1.0 and 1.1: off"},
      {"tls1_1_accepted": "TLS 1.1: still on", "tls1_0_accepted": "TLS 1.0: still on"}),
-    ("Current standards", "HTTP version", {"http3": "HTTP/3: yes", "http2": "HTTP/2: yes"}, {"http1": "HTTP/2: no"}),
+    ("Current standards", "HTTP version", {"http3": "HTTP/3: yes", "http2": "HTTP/2: yes, HTTP/3: no"}, {"http1": "HTTP/2: no"}),
     ("Current standards", "HSTS", {"ok_preloaded": "HSTS: yes", "ok": "HSTS: yes"},
      {o: "HSTS: no" for o in ("missing_login", "missing", "no_max_age_login", "no_max_age")}),
-    ("Current standards", "IPv6", {"routed": "IPv6: yes", "present": "IPv6: yes"}, {"missing": "IPv6: no", "unrouted": "IPv6: broken"}),
+    ("Current standards", "IPv6", {"routed": "IPv6: yes"}, {"missing": "IPv6: no", "unrouted": "IPv6: broken"}),
     ("Current standards", "DNSSEC", {"ok": "DNSSEC: yes"}, {"not_enabled": "DNSSEC: no", "chain_incomplete": "DNSSEC: broken"}),
     ("Current standards", "Post-quantum key exchange", {"offered": "Post-quantum key exchange: yes"},
      {o: "Post-quantum key exchange: no" for o in ("not_offered", "not_offered_p256", "not_offered_x25519")}),
@@ -169,12 +187,11 @@ SIGNS = (
      {"expired": "security.txt: expired{expired}", **{o: "security.txt: incomplete" for o in
                                                        ("present_no_expiry", "not_rfc9116", "no_contact")}}),
     ("Follow-through", "Default error page", {"custom_404": "Error page: the site's own"},
-     {"default_no_version": "Error page: the server's default", "default_with_version": "Error page: the server's default"}),
+     {"default_with_version": "Error page: the server's default"}),
     ("Follow-through", "X-Powered-By absent", {"absent": "X-Powered-By header: removed"},
      {"present": "X-Powered-By header: still sent"}),
     ("Follow-through", "Server header", {}, {"origin_with_version": "Server version: shown to visitors"}),
     ("Follow-through", "Debug headers", {}, {"exposed": "Debug headers: left on"}),
-    ("Follow-through", "Expect-CT absent", {}, {"expect_ct": "Expect-CT header: outdated, still sent"}),
     ("Follow-through", "HPKP absent", {}, {"hpkp": "Public-Key-Pins header: outdated, still sent"}),
     ("Follow-through", "X-XSS-Protection deprecated", {}, {"set_dangerous": "X-XSS-Protection header: outdated, still sent"}),
     ("Follow-through", "Permissions-Policy", {}, {"invalid": "Permissions-Policy: broken", "limits_nothing": "Permissions-Policy: does nothing"}),
@@ -190,16 +207,132 @@ SIGNS = (
     ("Follow-through", "www and apex unified", {}, {"split": "www and the bare name: not joined"}),
     ("Follow-through", "Private addresses in DNS", {}, {"private": "Private addresses: in public DNS"}),
     ("Follow-through", "Nameserver delegation match", {}, {"mismatch": "Nameserver list: differs from the parent zone's"}),
+
+    # 4.1.43: every other check with an outcome rated Medium or higher, so no
+    # such finding is left out (tests/test_4_1_43.py). The ones a vendor passes
+    # only by doing something count both ways.
+    ("Email control", "STARTTLS-MX", {"tls_1_3": "Mail server encryption: TLS 1.3"},
+     {"tls_1_2": "Mail server encryption: no TLS 1.3", "tls_legacy": "Mail server encryption: TLS 1.0 or 1.1",
+      "no_starttls": "Mail server encryption: none"}),
+    ("Email control", "Mail server certificates", {}, {"invalid_unenforced": "Mail server certificate: not valid",
+                                                        "invalid": "Mail server certificate: not valid"}),
+    ("Email control", "Mail server certificate key", {}, {"weak_key": "Mail server certificate key: too weak",
+                                                           "weak_signature": "Mail server certificate signature: out of date"}),
+    ("Email control", "Mail server password login", {}, {"before_tls": "Mail server login: offered before encryption"}),
+    ("Email control", "MTA-STS policy MX match", {}, {o: "MTA-STS: leaves out a mail server" for o in
+                                                      ("uncovered_testing", "uncovered_enforce")}),
+    ("Email control", "MTA-STS certificate names", {}, {o: "MTA-STS: a certificate has the wrong name" for o in
+                                                        ("mismatch_testing", "mismatch_enforce")}),
+    ("Email control", "DANE record match", {}, {"mismatch": "DANE: doesn't match the certificate"}),
+    ("Email control", "SPF address ranges", {}, {"wide": "SPF: allows millions of addresses"}),
+    ("Email control", "DMARC np", {}, {"weaker": "DMARC on made-up names: weaker"}),
+    ("Email control", "DMARC tags", {}, {"ignored": "DMARC: has settings that are ignored"}),
+    ("Email control", "DKIM (common selectors)", {}, {"provider_missing": "DKIM: the email provider's keys are missing"}),
+    ("Email control", "DKIM hash algorithm", {}, {"sha1_only": "DKIM: a key allows only SHA-1"}),
+    ("Email control", "MX targets not CNAMEs", {}, {"cname_target": "MX record: points to a CNAME"}),
+    ("Email control", "MX targets are hostnames", {}, {o: "MX record: holds an IP address" for o in ("ip_literal", "ip_literal_only")}),
+    ("Email control", "MX hosts resolve", {}, {"unregistered": "MX record: at a domain nobody owns",
+                                               "some_missing": "MX record: a server has no address",
+                                               "all_missing": "MX records: no server has an address"}),
+    ("Email control", "Null MX on no-mail domain", {}, {"missing": "Null MX: none, though it receives no email",
+                                                        "sends_mail": "Null MX: published, though it sends email"}),
+
+    ("Key care", "Certificate CA key", {"ok": "Certificate authority keys: no P-256"},
+     {"p256": "Certificate authority key: P-256, trusted until March 15, 2027",
+      "p256_soon": "Certificate authority key: P-256, trusted until March 15, 2027",
+      "p256_blocked": "Certificate authority key: P-256, no longer trusted"}),
+    ("Key care", "Certificate name match", {}, {"other_form_only": "Certificate: leaves out the bare or www name",
+                                                "no_match": "Certificate: doesn't cover the domain"}),
+    ("Key care", "Cert covers www variant", {}, {"missing_variant": "Other name's certificate: doesn't cover it",
+                                                 "expired": "Other name's certificate: expired",
+                                                 "untrusted": "Other name's certificate: not trusted"}),
+    ("Key care", "Redirecting domain certificate", {}, {"expired": "Redirecting domain's certificate: expired",
+                                                        "untrusted": "Redirecting domain's certificate: not trusted",
+                                                        "no_match": "Redirecting domain's certificate: doesn't cover it",
+                                                        "no_https": "Redirecting domain: no HTTPS"}),
+    ("Key care", "Cert chain completeness", {}, {"incomplete": "Certificate chain: incomplete"}),
+    ("Key care", "Certificate in browser root store", {}, {o: "Certificate: not trusted by browsers" for o in
+                                                           ("distrusted", "not_in_chrome")}),
+    ("Key care", "CAA allows current CA", {}, {"not_allowed": "CAA records: leave out the current issuer"}),
+    ("Key care", "DNSSEC algorithm", {}, {"deprecated": "DNSSEC keys: use SHA-1"}),
+    ("Key care", "DNSSEC DS digest", {}, {"sha1_only": "DNSSEC DS record: only SHA-1"}),
+    ("Key care", "DNSSEC RSA key size", {}, {"small": "DNSSEC keys: too short"}),
+
+    ("Current standards", "TLS connection", {}, {"old_tls_only": "HTTPS: only TLS 1.0 or 1.1", "no_tls": "HTTPS: none",
+                                                 "handshake_refused": "HTTPS: refused", "intermittent": "HTTPS: fails at times",
+                                                 "other_form_works": "HTTPS: fails on this name"}),
+    ("Current standards", "HTTP→HTTPS redirect", {}, {"http_available": "Plain HTTP: serves the site without encryption",
+                                                      "https_downgrade": "HTTPS: sends visitors back to plain HTTP"}),
+    ("Current standards", "HTTP→HTTPS on www and apex", {}, {"http_available": "Plain HTTP on the other name: not encrypted"}),
+    ("Current standards", "HSTS max-age", {}, {"short": "HSTS: lasts under six months"}),
+    ("Current standards", "HSTS on www and apex", {}, {"missing": "HSTS on the other name: no"}),
+    ("Current standards", "DHE key exchange", {}, {o: "DHE key exchange: too weak" for o in ("weak", "very_weak")}),
+    ("Current standards", "Secure renegotiation", {}, {"insecure": "Secure renegotiation: no"}),
+    ("Current standards", "Extended master secret", {}, {"missing": "Extended master secret: no"}),
+    ("Current standards", "SSL Labs grade", {}, {o: f"SSL Labs grade: {o}" for o in ("C", "D", "E", "F", "M", "T")}),
+    ("Current standards", "IPv4 RPKI", {"valid": "Signed IPv4 route: yes"},
+     {"not-found": "Signed IPv4 route: no", "invalid": "Signed IPv4 route: conflicts with its record"}),
+    ("Current standards", "IPv6 RPKI", {"valid": "Signed IPv6 route: yes"},
+     {"not-found": "Signed IPv6 route: no", "invalid": "Signed IPv6 route: conflicts with its record"}),
+    ("Current standards", "Nameserver RPKI", {"valid": "Signed routes to nameservers: yes"},
+     {"not-found": "Signed routes to nameservers: no", "invalid": "Signed route to a nameserver: conflicts with its record"}),
+    ("Current standards", "Mail server RPKI", {"valid": "Signed routes to mail servers: yes"},
+     {"not-found": "Signed routes to mail servers: no", "invalid": "Signed route to a mail server: conflicts with its record"}),
+    ("Current standards", "CSP script-src safety", {o: "Script rules (CSP): strict" for o in ("strict", "none", "nonce_or_hash")},
+     {"missing": "Script rules (CSP): none", "report_only": "Script rules (CSP): report only",
+      **{o: "Script rules (CSP): too loose" for o in ("unsafe_inline", "wildcard_or_scheme", "short_nonce")}}),
+    ("Current standards", "CSP nonce reuse", {}, {"reused": "Script rules (CSP): the same nonce twice"}),
+    ("Current standards", "CSP object-src", {}, {"unrestricted": "Plugin rules (CSP): too loose"}),
+    ("Current standards", "Subresource Integrity", {"all_external_have_sri": "Outside scripts: checked for changes"},
+     {"external_without_sri": "Outside scripts: not checked for changes"}),
+    ("Current standards", "Clickjacking protection", {"set": "Clickjacking protection: yes"}, {"missing": "Clickjacking protection: no"}),
+    ("Current standards", "X-Content-Type-Options", {"nosniff": "File-type guessing: turned off"},
+     {"missing": "File-type guessing: allowed"}),
+    ("Current standards", "Cookie Secure", {"all_secure": "Cookies: sent only over HTTPS"}, {"some_insecure": "Cookies: some sent without encryption"}),
+    ("Current standards", "Cookie HttpOnly", {o: "Cookies: hidden from scripts" for o in ("all_httponly", "all_but_csrf")},
+     {"some_not": "Cookies: some open to scripts"}),
+    ("Current standards", "CORS configuration", {}, {o: "CORS: trusts any website" for o in ("weak_null_origin", "weak_reflective")}),
+    ("Current standards", "NSEC3 parameters", {}, {o: "DNSSEC NSEC3: too many iterations" for o in
+                                                   ("iterations_insecure", "iterations_servfail")}),
+    ("Current standards", "Nameservers over TCP", {}, {"some_fail": "Nameservers over TCP: some don't answer",
+                                                       "none": "Nameservers over TCP: none answer"}),
+    ("Current standards", "Nameserver EDNS", {}, {"broken": "Nameserver EDNS: broken"}),
+
+    ("Follow-through", "Nameserver count", {}, {"single": "Nameservers: only one"}),
+    ("Follow-through", "Authoritative delegation", {}, {"unregistered": "Nameserver: at a domain nobody owns",
+                                                        "claimable": "Nameserver: doesn't answer, and anyone could claim it",
+                                                        "some_lame": "Nameserver: one doesn't answer for the domain"}),
+    ("Follow-through", "NS targets not CNAMEs", {}, {"cname_target": "Nameserver: its name is a CNAME"}),
+    ("Follow-through", "NS not open resolver", {}, {"some_open": "Nameserver: open to anyone's lookups"}),
+    ("Follow-through", "US .gov or locality domain", {}, {"in_use": "Domain: a US locality name"}),
+    ("Follow-through", "www and apex resolve", {}, {"half_missing": "www or the bare name: no address",
+                                                    "half_missing_apex": "The bare name: no address",
+                                                    "half_missing_www": "The www name: no address"}),
+    ("Follow-through", "Connection reliability", {}, {"some_dropped": "HTTPS requests: some dropped",
+                                                      "most_dropped": "HTTPS requests: most dropped"}),
+    ("Follow-through", "Forms submit over HTTPS", {}, {"http": "A form: sends what's typed without encryption"}),
+    ("Follow-through", "Password form method", {}, {"get": "A password form: puts passwords in the address"}),
+    ("Follow-through", "Script source domains", {}, {"missing": "Outside script: from a domain nobody owns",
+                                                     "untrusted_cdn": "Outside script: from an untrusted CDN"}),
 )
+
+# A record that email systems ignore does nothing, whatever it says: with one
+# of these bad signs, what the record says isn't a good one (4.1.42).
+BREAKS = {"SPF single record": "SPF", "SPF mechanisms": "SPF", "SPF lookup count": "SPF", "SPF syntax": "SPF",
+          "DMARC single record": "DMARC"}
+
 
 def _values(f):
     """What fills the {braces}."""
+    from .audit_txt_report import _humanize_seconds
     from .profile import _date
     t, s = f.get("tls"), f.get("security_txt")
+    left = t.get("cert_remaining_seconds")
     life = t.get("cert_lifetime_days")
     key = " ".join(str(x) for x in (t.get("cert_key_type"), f'{t["cert_key_bits"]}-bit' if t.get("cert_key_bits") else None) if x)
     day = _date(s.get("expires")) if re.match(r"\d{4}-\d\d-\d\d", str(s.get("expires") or "")) else None
-    return {"lifetime": f"{life} days" if life else "not known", "cert_key": key or "not known", "expired": f" {day}" if day else ""}
+    return {"lifetime": f"{life} days" if life else "not known", "cert_key": key or "not known",
+            "left": f", {_humanize_seconds(left)} left" if left and left > 0 else "", "expired": f" {day}" if day else ""}
 
 
 def _software(f):
@@ -232,12 +365,13 @@ def _software(f):
 
 def _spf_leftovers(f):
     """An SPF entry that finds nothing: a server or service that's gone."""
-    if "SPF mechanisms" in f.outcomes and f.get("spf").get("void_lookups"):
+    if f.outcomes.get("SPF mechanisms") not in (None, "too_many_void") and f.get("spf").get("void_lookups"):
         return [Sign("SPF: an entry leads nowhere", False, "SPF mechanisms")]
     return []
 
 
 def area_result(name, signs):
+    signs = [s for s in signs if s.good is not None]
     good = sum(1 for s in signs if s.good)
     bad = len(signs) - good
     if bad and name == "Software upkeep" or any(s.serious for s in signs):
@@ -251,7 +385,7 @@ def why_not_rated(name, signs):
     """Why an area isn't rated, for its place on the page (4.1.40)."""
     if name == "Software upkeep" and not signs:
         return "No software version to check"
-    return "One sign isn't enough to rate it" if signs else "Nothing that shows it"
+    return "One sign isn't enough to rate it" if [s for s in signs if s.good is not None] else "Nothing that shows it"
 
 
 def points(results):
@@ -270,6 +404,12 @@ def overall(results):
     if most < 2 * MIN_AREAS:
         return UNKNOWN
     return next(level for least, level in LEVELS if percent(got, most) >= least)
+
+
+def others(m, records):
+    """"8 other Low findings aren't counted here.", or "" (4.1.43): the ones with no line among the areas."""
+    n = sum(rec["severity"] in ("critical", "high", "medium", "low") and rec["label"] not in m.checks for rec in records)
+    return f"{n} other Low {'finding isn' if n == 1 else 'findings aren'}'t counted here." if n else ""
 
 
 def headline(result):
@@ -295,13 +435,21 @@ def build(f):
     for area, label, good, bad in SIGNS:
         outcome = f.outcomes.get(label)
         if outcome in good:
-            signs[area].append(Sign(good[outcome].format(**values), True, label))
+            # What the report lists as a finding is never a good sign.
+            signs[area].append(Sign(good[outcome].format(**values), True if f.severities[label] == "pass" else None, label))
         elif outcome in bad:
             signs[area].append(Sign(bad[outcome].format(**values), False, label, f.severities[label] in ("high", "critical")))
+        # The domain it redirects to has findings of its own.
+        target = "redirect target: " + label
+        if f.outcomes.get(target) in bad:
+            signs[area].append(Sign(bad[f.outcomes[target]].format(**values) + ", on the redirect target", False, target,
+                                    f.severities[target] in ("high", "critical")))
+    void = {BREAKS[s.check] for s in signs["Email control"] if s.good is False and s.serious and s.check in BREAKS}
+    signs["Email control"] = [s for s in signs["Email control"] if s.good is False or s.check.split()[0] not in void]
     signs["Follow-through"] += _spf_leftovers(f)
     areas = []
     for name, _words in AREAS:
         result = area_result(name, signs[name])
-        areas.append(Area(name, result, tuple(sorted(signs[name], key=lambda s: (s.good, not s.serious))),
+        areas.append(Area(name, result, tuple(sorted(signs[name], key=lambda s: ({False: 0, None: 1, True: 2}[s.good], not s.serious))),
                           why_not_rated(name, signs[name]) if result == NOT_RATED else ""))
     return Maturity(overall([a.result for a in areas]), tuple(areas))

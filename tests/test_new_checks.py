@@ -625,7 +625,7 @@ def test_certificate_failures_named():
     from vendor_audit.web import render_html
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    check("Expired " in page and "days ago" in page, "the certificate card says how long ago it expired")
+    check("Certificate: expired" in page and "days ago" in page, "the page says it expired, and how long ago")
     check("Enable TLS 1.3 in your web server" not in page[page.index('id="check-tls-connection"'):][:4000],
           "the drawer no longer gives TLS-version advice for an expired certificate")
 
@@ -1000,9 +1000,9 @@ def test_every_new_check_end_to_end():
     d["dmarc"]["record_count"] = 2
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    card = page[page.index("Email authentication"):][:600]
-    check("Broken" in card and "ignored (more than one record)" in card,
-          "the email card should not say Enforced when email systems discard the records")
+    tile = page[page.index("<h3>Email control</h3>"):][:1500]
+    check("DMARC: broken, more than one record" in tile and "DMARC policy:" not in tile,
+          "the email tile should not praise a DMARC policy that email systems discard")
 
 
 def _end_to_end(d, labels):
@@ -1242,51 +1242,6 @@ def test_spf_on_subdomain_covered_by_dmarc():
     check(findings(d).get("SPF policy") == "info"
           and "DMARC policy (p=quarantine)" in " ".join(detail(d, sub).split()),
           "subdomain with its own enforcing DMARC → info")
-
-
-def test_email_card_names_every_spf_break():
-    # 3.4.11: 12 lookups AND an include with no SPF. The
-    # overview card names both and opens the first one the findings list shows.
-    from vendor_audit.web import render_html
-    d = sample()
-    d["spf"] = {**d["spf"], "status": "hardfail", "record": "v=spf1 include:a include:b -all", "lookup_count": 12,
-                "record_count": 1, "void_lookups": 1, "uses_ptr": False, "missing_includes": ["www.other-vendor.example"]}
-    # DMARC enforcing, so the two SPF breaks are the card's worst findings
-    # (3.5.1: the card opens the most serious one).
-    d["dmarc"] = {"present": True, "policy": "reject", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
-    page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
-                                      "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    card = page[page.index("Email authentication") - 200:][:900]
-    check("Broken" in card and "invalid (12 lookups, limit 10; includes a domain with no SPF)" in card,
-          f"card names both SPF breaks: {card}")
-    rows = re.findall(r'<tr data-sev="\w+" data-id="([\w-]+)">', page)
-    breaks = [i for i in rows if i in ("spf-lookup-count", "spf-mechanisms")]
-    href = re.search(r'<a class="stat-card" href="#check-([\w-]+)">\s*<span class="stat-title">Email authentication', page)
-    check(breaks and href and href.group(1) == breaks[0],
-          f"card opens the first SPF break in the list: {href and href.group(1)} vs {breaks}")
-
-
-def test_email_card_opens_worst_finding():
-    """3.5.1: no SPF (critical) and DMARC p=none (high): the email card
-    opens the SPF finding, not the DMARC one."""
-    from vendor_audit import audit_records as ar
-    from vendor_audit.web import render_html
-    d = sample()
-    d["spf"] = {"status": "missing", "record": None, "lookup_count": None, "domain": "example.com"}
-    d["dmarc"] = {"present": True, "policy": "none", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
-    f = findings(d)
-    check(f.get("SPF policy") == "critical" and f.get("DMARC policy") == "high", f"setup: {f.get('SPF policy')}, {f.get('DMARC policy')}")
-    page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
-                                      "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    href = re.search(r'<a class="stat-card" href="#check-([\w-]+)">\s*<span class="stat-title">Email authentication', page)
-    check(href and href.group(1) == ar.slug("SPF policy"), f"card opens {href and href.group(1)}")
-    # 3.5.38: ~all is the recommended ending beside DMARC (-all there is Low).
-    d["spf"] = {**sample()["spf"], "status": "softfail", "record": "v=spf1 include:_spf.example.net ~all", "lookup_count": 1}
-    d["dmarc"] = {"present": True, "policy": "reject", "pct": 100, "rua": ["mailto:d@example.com"], "record_count": 1}
-    page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
-                                      "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    href = re.search(r'<a class="stat-card" href="#check-([\w-]+)">\s*<span class="stat-title">Email authentication', page)
-    check(href and href.group(1) == ar.slug("DMARC policy"), f"nothing to fix: card opens DMARC policy, got {href and href.group(1)}")
 
 
 def test_spf_fix_line_break():
@@ -1668,7 +1623,7 @@ TESTS = [test_spf_records_and_mechanisms, test_dmarc_records_and_external_report
          test_ipv6_only_site_from_ipv4_only_auditor, test_unrouted_ipv6,
          test_report_polish, test_spf_no_mail_guidance, test_bare_name_certificate_mismatch,
          test_dkim_rotation_pair, test_results_page_layout, test_spf_on_subdomain_covered_by_dmarc,
-         test_email_card_names_every_spf_break, test_email_card_opens_worst_finding, test_spf_fix_line_break,
+         test_spf_fix_line_break,
          test_findings_view_lists_informational, test_spf_lookup_tree,
          test_www_apex_mdn, test_null_mx_subdomain_wording,
          test_every_new_check_end_to_end, test_composite_checks_split,

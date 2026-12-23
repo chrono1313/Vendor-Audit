@@ -80,12 +80,12 @@ def test_missing_spf_without_a_dkim_key_and_on_a_covered_subdomain():
     assert _rating(d) == ("missing_covered", "info"), "unchanged"
 
 
-def test_email_card_and_evidence():
+def test_email_tile_and_evidence():
     d = _spf(policy="reject")
     env = {"ok": True, "domain": D, "audit_domain": D, "results": d, "timestamp": "2026-12-21T00:00:00Z",
            "duration_ms": 1}
     page = render_html.render_result(env)
-    assert "Mostly enforced" in page and "Not enforced" not in page and "SPF not published" in page
+    assert "SPF: none" in page and "DMARC policy: reject" in page
     assert "DKIM key at selector1, and DMARC at reject" in page
 
 

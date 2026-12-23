@@ -46,7 +46,7 @@ def test_an_area(area, good, bad, want):
 
 
 def test_one_serious_sign_makes_an_area_weak():
-    """4.1.39: "SPF: published" doesn't make up for "DMARC: none"."""
+    """4.1.39: "SPF: ends in -all" doesn't make up for "DMARC: none"."""
     serious = Sign("DMARC: none", False, "", serious=True)
     assert maturity.area_result("Email control", [*_signs(5, 0), serious]) == WEAK
     assert maturity.area_result("Email control", [serious]) == WEAK
@@ -115,10 +115,10 @@ def test_every_sign_is_a_real_outcome():
         outcomes = checks.REGISTRY[label].outcomes
         assert not (set(good) | set(bad)) - set(outcomes), label
         assert not set(good) & set(bad), label
-        # A bad sign is never a check that passed.
-        assert not [o for o in bad if outcomes[o].severity == "pass"], label
+        # A bad sign is a finding, never a pass or an informational result.
+        assert not [o for o in bad if outcomes[o].severity in ("pass", "info")], label
         for text in (*good.values(), *bad.values()):
-            assert re.fullmatch(r"[A-Za-z0-9][^:]*: .+[^.]", text) or "{" in text, text
+            assert re.fullmatch(r"[A-Za-z0-9][^:]*: .*[^.]", text) or "{" in text, text
 
 
 def test_the_example():
@@ -129,7 +129,7 @@ def test_the_example():
     assert m.headline == "IT maturity looks mixed"
     assert m.summary == ("Strong: automation and key care. Mixed: current standards and follow-through. "
                          "Weak: software upkeep and email control.")
-    assert m.score == "6 of 12 points (50%)" and m.how.startswith("This one has 6 of 12 points (50%). An area is weak")
+    assert m.score == "6 of 12 points (50%)" and m.how.startswith("This one has 6 of 12 points (50%). Every finding rated")
     assert "PHP 7.4.33: end of life since November 28, 2022" in [s.text for s in m.areas[0].signs]
     assert not m.areas[0].signs[0].good, "bad signs come first"
 
@@ -262,7 +262,7 @@ def test_names_added():
 def test_it_sits_under_the_findings():
     html = _page(fx.base())
     top = _overview(html)
-    assert top.index('aria-label="Findings"') < top.index('id="maturity"') < top.index("stat-cards-after")
+    assert top.index('aria-label="Findings"') < top.index('id="maturity"')
     links = re.findall(r'<a class="nav-link" href="#([\w-]+)">', html)
     assert links[:5] == ["overview", "checks-issues", "maturity", "checks", "profile"]
     facts = profile.build(_report(fx.base())).facts

@@ -113,13 +113,13 @@ def test_spf_failed_include_is_not_a_pass_and_not_kept():
     assert _rated({**fx.base(), "spf": s})["SPF lookup count"][0] == "exceeds_limit", "over is over"
 
 
-def test_email_card_names_the_open_include():
+def test_email_tile_names_the_open_include():
     d = _with(spf={"include_pass_all": ["a.example"]})
     env = {"ok": True, "domain": D, "audit_domain": D, "results": d, "timestamp": "2026-12-21T00:00:00Z",
            "duration_ms": 1}
     page = render_html.render_result(env, Report(D, D, d, env["timestamp"]))
     page = str(page)
-    assert "Not enforced" in page and "includes a record ending in +all" in page
+    assert "SPF: lets anyone send" in page and "SPF: ends in" not in page
 
 
 # ── A lookup that failed ────────────────────────────────────────────────────

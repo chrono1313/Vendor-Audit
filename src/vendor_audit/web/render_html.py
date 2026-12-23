@@ -29,7 +29,7 @@ with numbers computed here.
   side nav     anchor links
   overview     headline, then one card: the grade with a tile per category,
                and the IT maturity result (maturity.py) with a tile per
-               area; then the fact cards
+               area
   all checks   one table row per check: Findings / All / Passed
   profile      Full details (profile.py): everything the audit learned,
                by subject. A page of its own with the script, which shows
@@ -224,13 +224,6 @@ def _plural(n, word):
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
-def _short(text):
-    """First clause of a finding sentence, for cards: the part before an
-    em dash, minus trailing parentheticals."""
-    head = (text or "").split(" — ", 1)[0]
-    return re.sub(r"(\s*\([^()]*\))+$", "", head).strip()
-
-
 def _download_hrefs(domain, deep, example=False):
     """Site paths of the .md and .html downloads for this result."""
     if example:
@@ -264,31 +257,6 @@ def _render_unexpected(envelope: dict) -> str:
         '<p>The audit engine returned a result that could not be rendered.</p>'
         '</body></html>'
     )
-
-
-def _stacked_bar_html(counts, total, label):
-    """One horizontal bar split by severity, drawn as SVG.
-
-    SVG geometry attributes rather than style="width: …", so the page needs
-    no inline style attributes and the CSP can leave out 'unsafe-inline'.
-    The bar is 100 units wide and stretched to fit; each segment is at
-    least 1.2 units so a single finding stays visible, and segments are
-    separated by a 0.8-unit gap.
-    """
-    if not total:
-        return ""
-    present = [(sev, counts.get(sev, 0)) for sev in SEVERITY_ORDER if counts.get(sev, 0)]
-    gap = 0.8
-    room = 100.0 - gap * (len(present) - 1)
-    widths = [max(1.2, room * n / total) for _sev, n in present]
-    scale = room / sum(widths)
-    rects, x = [], 0.0
-    for (sev, _n), w in zip(present, widths):
-        w *= scale
-        rects.append(f'<rect class="seg-{sev}" x="{x:.2f}" width="{w:.2f}" height="1"/>')
-        x += w + gap
-    return (f'<svg class="stacked-bar" role="img" aria-label="{_h(label)}" viewBox="0 0 100 1" '
-            'preserveAspectRatio="none">' + "".join(rects) + '</svg>')
 
 
 # ── Top bar ─────────────────────────────────────────────────────────────────
@@ -553,6 +521,10 @@ _LEVEL_COLOR = {maturity.STRONG: "pass", maturity.GOOD: "pass", maturity.MIXED: 
                 maturity.POOR: "critical", maturity.UNKNOWN: "info"}
 
 
+_SIGN_KINDS = {True: ("good", "Good sign"), False: ("bad", "Bad sign"), None: ("dash", "Not counted")}
+TILE_LINES = 8
+
+
 def _maturity_band_html(m, records):
     """The IT maturity result (4.1.37), then a tile for each area with the
     signs behind it, bad ones first."""
@@ -571,20 +543,28 @@ def _maturity_band_html(m, records):
            f'      <p class="ov-why"><strong>{_h(m.score.split(" (")[0] if known else m.headline)}</strong><br>{signs}</p>']
     if m.rated:
         out.append(f'      <p class="ov-note">{_h(m.rated)}</p>')
+    others = maturity.others(m, records)
+    if others:
+        out.append(f'      <p class="ov-note"><a href="#checks-issues">{_h(others)}</a></p>')
     out += ['    </div>', '    <ul class="ov-tiles">']
     for a in m.areas:
-        items = []
+        items, passing = [], sum(s.good is True for s in a.signs)
         for s in a.signs:
             rec = by_label.get(s.check)
             # "256-bit" stays on one line.
             text = re.sub(r"\d+-bit", lambda x: f'<span class="nowrap">{x[0]}</span>', _h(s.text))
             if rec:
                 text = f'<a href="#check-{rec["id"]}">{text}</a>'
-            items.append(f'<li class="pf-{"good" if s.good else "bad"}"><span class="sr-only">{"Good" if s.good else "Bad"} sign: '
-                         f'</span>{text}</li>')
+            kind, word = _SIGN_KINDS[s.good]
+            items.append(f'<li class="pf-{kind}"><span class="sr-only">{word}: </span>{text}</li>')
+        # 4.1.43: a long tile shows everything that isn't a pass, and folds the passes past the limit.
+        fold = min(passing, len(items) - TILE_LINES) if len(items) > TILE_LINES + 1 else 0
+        shown, rest = items[:len(items) - fold], items[len(items) - fold:]
         out.append(f'      <li class="ov-tile"><div class="ov-head"><h3>{_h(a.name)}</h3>'
                    f'<span class="sev-badge sev-{_MATURITY_BADGE[a.result]}">{_h(a.result)}</span></div>'
-                   + (f'<ul class="pf-signs">{"".join(items)}</ul>' if items else "")
+                   + (f'<ul class="pf-signs">{"".join(shown)}</ul>' if shown else "")
+                   + (f'<details class="ov-more"><summary>+{fold} {"more " if fold < passing else ""}passing</summary>'
+                      f'<ul class="pf-signs">{"".join(rest)}</ul></details>' if fold else "")
                    + (f'<p class="ov-note">{_h(a.why)}</p>' if a.why else "") + '</li>')
     out += ['    </ul>', '  </section>']
     return "\n".join(out)
@@ -656,166 +636,8 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
     out.append(_card_foot_html(prof))
     out.append('  </div>')
 
-    # ── Fact cards ──
-    out.append('  <div class="stat-cards stat-cards-after">')
-    out.extend(_glance_cards(data, records))
-    out.append('  </div>')
-
     out.append('</section>')
     return "\n".join(out)
-
-
-def _glance_cards(data, records):
-    """Three fact cards built from results the audit already holds. Each has
-    a good state, so a clean domain still gets a card."""
-    r = data.results
-    by_label = {rec["label"]: rec for rec in records}
-    cards = []
-
-    def card(title, value, value_cls, lines, href):
-        out = [f'    <a class="stat-card" href="{href}">',
-               f'      <span class="stat-title">{_h(title)}</span>',
-               f'      <span class="stat-value stat-value-text {value_cls}">{_h(value)}</span>']
-        for ln in lines:
-            out.append(f'      <span class="stat-line">{_h(ln)}</span>')
-        out.append('    </a>')
-        return "\n".join(out)
-
-    def href_for(*labels):
-        for label in labels:
-            if label in by_label:
-                return f'#check-{by_label[label]["id"]}'
-        return "#checks"
-
-    # End of life
-    eol = [rec for rec in records if rec["label"].startswith("EOL ")]
-    if not r.get("_no_web_note"):
-        if eol:
-            names = [_short(rec["title"]).split(": ", 1)[-1] for rec in eol]
-            cards.append(card("End of life", _plural(len(eol), "item"), "stat-bad",
-                              names[:3] + ([f"+{len(names) - 3} more"] if len(names) > 3 else []),
-                              f'#check-{eol[0]["id"]}'))
-        else:
-            cards.append(card("End of life", "None detected", "stat-good",
-                              ["Judged from versions the server discloses"],
-                              href_for("Server header")))
-
-    # Certificate
-    tls = r.get("tls") or {}
-    if tls and not tls.get("error") and tls.get("cert_remaining_seconds") is not None:
-        pct = tls.get("cert_remaining_pct")
-        overdue = pct is not None and pct < audit_txt_report._CERT_RENEWAL_MIN_PCT
-        lines = []
-        if tls.get("cert_lifetime_days") is not None:
-            lines.append(f'{tls["cert_lifetime_days"]}-day lifetime')
-        if tls.get("cert_issuer"):
-            lines.append(f'Issued by {audit_txt_report._expand_cert_issuer(tls["cert_issuer"])}')
-        cards.append(card("Certificate expires in",
-                          audit_txt_report._humanize_seconds(tls["cert_remaining_seconds"]),
-                          "stat-bad" if overdue else "stat-good", lines,
-                          href_for("Certificate renewal", "Certificate lifetime")))
-    elif tls.get("tls_cert_error"):
-        # 3.4.2: verification failed; say why, from the certificate the
-        # server sent (read but not trusted).
-        from ..audit_records import _days_from_now
-        c = tls.get("cert_failed_details") or {}
-        reason = tls.get("cert_error_reason")
-        days = _days_from_now(c.get("not_after"))
-        if reason == "expired" and days is not None:
-            value = f"Expired {-days} day{'s' if days != -1 else ''} ago" if days < 0 else "Expired"
-        else:
-            value = {"self_signed": "Self-signed", "untrusted": "Not trusted",
-                     "not_yet_valid": "Not valid yet",
-                     "missing_intermediate": "Chain incomplete"}.get(reason, "Not trusted")
-        lines = [x for x in (f'Issued by {c["issuer_cn"]}' if c.get("issuer_cn") else None,
-                             f'Valid until {c["not_after"][:10]}' if c.get("not_after") else None) if x]
-        cards.append(card("Certificate", value, "stat-bad", lines or ["Browsers block the site"],
-                          href_for("TLS connection", "Cert chain completeness")))
-
-    # Email authentication
-    spf = (r.get("spf") or {}).get("status")
-    dmarc = r.get("dmarc") or {}
-    spf_tag = {"hardfail": "-all", "null_sender": "-all (sends no mail)", "softfail": "~all",
-               "neutral": "?all", "pass_all_DANGEROUS": "+all", "missing": "not published",
-               "no_all_mechanism": "no 'all'", "redirect_no_all": "no 'all'",
-               "redirect_target_no_spf": "broken redirect"}.get(spf)
-    if spf_tag and (r.get("spf") or {}).get("include_pass_all") and spf != "pass_all_DANGEROUS":
-        spf_tag += ", but includes a record ending in +all"      # 4.1.13
-    if spf_tag and not dmarc.get("error"):
-        dmarc_tag = (f'p={dmarc.get("policy")}' if dmarc.get("present") and dmarc.get("policy")
-                     else "not published")
-        sev = {label: by_label[label]["severity"] for label in ("SPF policy", "DMARC policy")
-               if label in by_label}
-        # 4.1.14: with no SPF record, DKIM and DMARC still block spoofed email;
-        # that finding is about your own email getting through.
-        if by_label.get("SPF policy", {}).get("outcome") == "missing_dkim_dmarc":
-            sev["SPF policy"] = "low"
-        worst = next((s for s in ISSUE_SEVERITIES if s in sev.values()), "pass")
-        value = {"pass": "Enforced", "low": "Mostly enforced"}.get(worst, "Not enforced")
-        # A policy that receivers discard (two records, an include with no
-        # SPF record) enforces nothing, whatever it says.
-        # 3.4.11: more than 10 lookups breaks SPF too. Every reason is
-        # named on the card.
-        broken = [label for label in ("SPF single record", "SPF lookup count", "SPF mechanisms",
-                                      "DMARC single record")
-                  if by_label.get(label, {}).get("severity") in ("critical", "high")]
-        order = {rec["label"]: i for i, rec in enumerate(records)}
-        broken.sort(key=lambda label: order.get(label, len(order)))
-        if broken:
-            value, worst = "Broken", "high"
-            if "DMARC single record" in broken:
-                dmarc_tag = "ignored (more than one record)"
-            if "SPF single record" in broken:
-                spf_tag = "invalid (more than one record)"
-            else:
-                why = []
-                if "SPF lookup count" in broken:
-                    n = (r.get("spf") or {}).get("lookup_count")
-                    why.append(f"{n} lookups, limit 10" if n else "over 10 lookups")
-                if "SPF mechanisms" in broken:
-                    why.append("includes a domain with no SPF")
-                if why:
-                    spf_tag = f"invalid ({'; '.join(why)})"
-        lines = [f"SPF {spf_tag}", f"DMARC {dmarc_tag}"]
-        dkim_line = _dkim_card_line(r.get("dkim"))
-        if dkim_line:
-            lines.append(dkim_line)
-        # 3.5.1: the card opens its most serious finding (a missing SPF
-        # record before DMARC p=none); on a tie, the one listed first in
-        # the findings. With nothing to fix it opens the DMARC policy.
-        rank = {s: i for i, s in enumerate(SEVERITY_ORDER)}
-        issues = [label for label in ("SPF policy", "DMARC policy", *broken)
-                  if by_label.get(label, {}).get("severity") in ISSUE_SEVERITIES]
-        issues.sort(key=lambda label: (rank[by_label[label]["severity"]], order.get(label, len(order))))
-        # 4.1.9: "Mostly enforced" (worst rating Low) in amber, not green.
-        cards.append(card("Email authentication", value,
-                          {"pass": "stat-good", "low": "stat-warn"}.get(worst, "stat-bad"),
-                          lines, href_for(*(issues or ["DMARC policy", "SPF policy"]))))
-    return cards
-
-
-def _dkim_card_line(dkim):
-    """4.1.9: the Email authentication card's DKIM line: how many keys were
-    found, and how many of them have a problem the DKIM checks rate
-    (testing mode, too short, SHA-1 only, unreadable). None when no key was
-    found."""
-    from ..audit_checks import _live_dkim_keys
-    if not (dkim or {}).get("found"):
-        return None
-    keys = _live_dkim_keys(dkim)
-    n = len(keys) or len(dkim.get("found") or [])
-    line = "DKIM key found" if n <= 1 else f"{n} DKIM keys found"
-    problems = []
-    for label, test in (
-            ("in testing mode", lambda k: k.get("testing")),
-            ("weak", lambda k: k.get("strength") == "weak"),
-            ("too short", lambda k: k.get("strength") == "broken"),
-            ("SHA-1 only", lambda k: k.get("hashes") and "sha256" not in k["hashes"]),
-            ("unreadable", lambda k: k.get("strength") == "unparseable")):
-        count = sum(1 for k in keys if test(k))
-        if count:
-            problems.append(f"{count} {label}")
-    return f"{line} ({', '.join(problems)})" if problems else line
 
 
 def _meta_line(rec):
@@ -1577,25 +1399,11 @@ h1, h2, h3 { text-wrap: balance; }
 .summary-line { margin: 0 0 1.3rem; color: var(--muted); max-width: 46rem; }
 .summary-line strong { color: var(--fg); }
 
-.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
-.stat-cards-after { margin: 0.75rem 0 0; }
-.stat-card, .panel {
+.panel {
   border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface);
 }
-.stat-card {
-  display: flex; flex-direction: column; gap: 0.3rem; min-width: 0;
-  padding: 0.95rem 1rem; color: var(--fg); text-decoration: none;
-}
-.stat-card:hover { background: var(--surface-hover); color: var(--fg); }
-.stat-title { color: var(--muted); font-size: 0.86rem; }
-.stat-value { font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.stat-value-text { font-size: 1.25rem; line-height: 1.3; padding: 0.25rem 0; }
-.stat-bad  { color: var(--critical); }
 .grade-critical { color: var(--critical); } .grade-high { color: var(--high); }
 .grade-medium { color: var(--medium); } .grade-low { color: var(--low); } .grade-pass { color: var(--pass); }
-.stat-good { color: var(--pass); }
-.stat-warn { color: var(--medium); }
-.stat-line { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; }
 .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.4rem; flex: none; }
 
 .panel { min-width: 0; padding: 1.2rem 1.3rem; }
@@ -1624,6 +1432,12 @@ a.ov-tile:hover { background: var(--surface-hover); color: var(--fg); }
 .ov-tile h3 { margin: 0 0 0.45rem; font-size: 0.9rem; line-height: 1.5; }
 .ov-tile .ov-note { margin: 0; }
 .ov-tile .pf-signs + .ov-note { margin-top: 0.3rem; }
+.ov-side .ov-note a { color: inherit; }
+.ov-side .ov-note a:hover { color: var(--fg); }
+.ov-more { margin-top: 0.3rem; }
+.ov-more summary { cursor: pointer; color: var(--muted); }
+.ov-more summary:hover { color: var(--fg); }
+.ov-more .pf-signs { margin-top: 0.3rem; }
 .ov-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.4rem; }
 .ov-found { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.4rem; }
 .ov-found > span { display: flex; align-items: center; }
@@ -1824,6 +1638,7 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .pf-signs li { position: relative; padding-left: 1.3rem; }
 .pf-signs li::before { position: absolute; left: 0; font-weight: 700; }
 .pf-good::before { content: "✓"; color: var(--pass); }
+.pf-dash::before { content: "–"; color: var(--muted); }
 .pf-bad::before { content: "✗"; color: var(--high); }
 .pf-signs a { color: var(--fg); text-decoration: none; }
 .pf-signs a:hover { text-decoration: underline; }
@@ -1902,7 +1717,7 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   .drawer { display: block; position: static; }
   .drawer-panel { width: auto; height: auto; overflow: visible; border: none; box-shadow: none; background: white; padding: 1rem 0; border-top: 1px solid #999; break-inside: avoid; }
   html.js .reference { display: block; }
-  .reference details > *, .ov-foot details > * { display: revert !important; }
+  .reference details > *, .ov-foot details > *, .ov-more > * { display: revert !important; }
   .sev-badge { border: 1px solid #999; background: white !important; color: #1a1a1a !important; }
   a { color: inherit; text-decoration: none; }
 }

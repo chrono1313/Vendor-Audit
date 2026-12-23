@@ -671,8 +671,8 @@ class NullMxOnNoMailDomain:
 @check("MTA-STS", category="Email", topic="mta_sts", standard="RFC 8461", rank=36)
 class MtaSts:
     outcomes = {
-        "enforce": Pass("MTA-STS is in enforce mode — servers sending you email must use an encrypted "
-                        "connection to your mail servers"),
+        "enforce": Pass("MTA-STS is in enforce mode — senders that support it deliver email to you only "
+                        "over an encrypted connection"),
         "published": Info("MTA-STS record published, but the policy file couldn't be read from this "
                           "audit, so its mode isn't known"),
         "testing": Low("MTA-STS is in testing mode — failures are reported, but email sent to you can "

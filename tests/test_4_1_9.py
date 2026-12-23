@@ -1,70 +1,25 @@
-"""4.1.9: the Email authentication card.
+"""4.1.9 was the Email authentication card's DKIM line. The card went in
+4.1.42; the maturity tiles name a problem with a DKIM key instead."""
+import evidence_fixtures as fx
+import pytest
 
-- Its DKIM line counts the keys found and names the ones with a problem the
-  DKIM checks rate: "4 DKIM keys found (1 in testing mode, 1 weak)".
-- "Mostly enforced" (the worst SPF/DMARC policy rating is Low) is amber,
-  not green; "Enforced" stays green and "Not enforced" red.
-"""
-import copy
-import os
-import re
-import sys
+from vendor_audit import profile
+from vendor_audit.report import Report
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "src"))
-
-from vendor_audit.web import example, render_html                       # noqa: E402
-
-ROMTEC_LIKE = {
-    "checked": ["selector1", "dkim", "k2", "k3"], "found": ["selector1", "dkim", "k2", "k3"],
-    "worst_strength": "weak",
-    "keys": {
-        "selector1": {"algorithm": "rsa", "bits": 1024, "strength": "weak", "testing": False, "hashes": None},
-        "dkim": {"algorithm": "rsa", "bits": 2048, "strength": "good", "testing": True, "hashes": None},
-        "k2": {"algorithm": "rsa", "bits": 2048, "strength": "good", "testing": False, "hashes": None},
-        "k3": {"algorithm": "rsa", "bits": 2048, "strength": "good", "testing": False, "hashes": None},
-    },
-}
+D = "sample-vendor.example"
 
 
-def test_dkim_line():
-    line = render_html._dkim_card_line
-    assert line(ROMTEC_LIKE) == "4 DKIM keys found (1 in testing mode, 1 weak)"
-    one = {"found": ["selector1"], "keys": {"selector1": {"strength": "good", "testing": False, "hashes": None}}}
-    assert line(one) == "DKIM key found"
-    sha1 = {"found": ["s1"], "keys": {"s1": {"strength": "good", "testing": False, "hashes": ["sha1"]}}}
-    assert line(sha1) == "DKIM key found (1 SHA-1 only)"
-    revoked = {"found": ["a", "b"], "keys": {"a": {"strength": "good", "testing": False, "hashes": None},
-                                             "b": {"strength": "revoked", "testing": True, "hashes": None}}}
-    assert line(revoked) == "DKIM key found", "a revoked key isn't counted"
-    assert line({"found": []}) is None and line(None) is None
+def _key(**change):
+    return {"algorithm": "rsa", "bits": 2048, "strength": "good", "testing": False, "hashes": None, **change}
 
 
-def _card(results_change):
-    env = copy.deepcopy(example.envelope())
-    results_change(env["results"])
-    page = render_html.render_result(env)
-    m = re.search(r'<span class="stat-title">Email authentication</span>\s*'
-                  r'<span class="stat-value stat-value-text (stat-\w+)">([^<]+)</span>(.*?)</a>', page, re.S)
-    return m.group(1), m.group(2), re.findall(r'<span class="stat-line">([^<]+)</span>', m.group(3))
-
-
-def test_card_colors_and_line():
-    cls, value, lines = _card(lambda r: r.update(dkim=ROMTEC_LIKE))
-    assert (cls, value) == ("stat-warn", "Mostly enforced")                # example: DMARC p=quarantine
-    assert "4 DKIM keys found (1 in testing mode, 1 weak)" in lines
-
-    def reject(r):
-        r["dmarc"] = {**r["dmarc"], "policy": "reject", "sp": None}
-    cls, value, _ = _card(reject)
-    assert (cls, value) == ("stat-good", "Enforced")
-
-    def none(r):
-        r["dmarc"] = {**r["dmarc"], "policy": "none"}
-    cls, value, _ = _card(none)
-    assert (cls, value) == ("stat-bad", "Not enforced")
-
-
-def test_warn_color_defined():
-    page = render_html.render_result(example.envelope())
-    assert ".stat-warn { color: var(--medium); }" in page
+@pytest.mark.parametrize("key, area, want, good", [
+    (_key(), "Email control", "DKIM keys: strong", True),
+    (_key(bits=1024, strength="weak"), "Email control", "DKIM keys: too short", False),
+    (_key(testing=True), "Follow-through", "DKIM: left in test mode", False),
+    (_key(hashes=["sha1"]), "Email control", "DKIM: a key allows only SHA-1", False)])
+def test_a_problem_with_a_dkim_key_is_a_sign(key, area, want, good):
+    d = fx.base()
+    d["dkim"] = {"checked": ["selector1"], "found": ["selector1"], "worst_strength": key["strength"], "keys": {"selector1": key}}
+    m = profile.build(Report(D, D, d, "2026-12-22T16:20:00Z")).maturity
+    assert {s.text: s.good for a in m.areas if a.name == area for s in a.signs}.get(want) is good

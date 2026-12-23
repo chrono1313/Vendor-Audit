@@ -65,12 +65,12 @@ def test_compare_shows_both_grades():
 
 
 def test_overview_layout():
-    """4.1.1: no verdict line or Findings card. 4.1.40: one card with the
-    findings, then IT maturity, comes before the fact cards."""
+    """4.1.1: no verdict line. 4.1.40: one card with the findings, then IT
+    maturity. 4.1.42: nothing between it and the checks."""
     from vendor_audit.web import example, render_html
     page = render_html.render_result(example.envelope())
-    assert 'class="verdict' not in page and '<span class="stat-title">Findings</span>' not in page
+    assert 'class="verdict' not in page and "stat-card" not in page
     assert 'class="sev-row"' not in page, "4.1.2: no severity bars"
     order = [page.index(x) for x in ('class="panel ov-card"', 'class="grade"', 'class="ring-wrap"', 'id="categories"', 'id="maturity"',
-                                     'class="ov-foot"', 'class="stat-cards stat-cards-after"')]
+                                     'class="ov-foot"', 'aria-label="All checks"')]
     assert order == sorted(order), order
