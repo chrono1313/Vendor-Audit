@@ -73,7 +73,7 @@ def test_an_issue_shows_its_own_facts_a_pass_leaves_out_repeats():
     # Both DMARC findings show the policy, though the first already did.
     assert "Subdomain policy: sp=none" in _finding(md, "DMARC sends email")
     assert "Subdomain policy: sp=none" in _finding(md, "DMARC doesn't protect your subdomains")
-    findings = md[:md.index("## Vendor profile")]           # 4.1.35: the profile shows the record too
+    findings = md[:md.index("## Full details")]           # 4.1.35: the profile shows the record too
     assert findings.count("v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example\n") == 1
 
 

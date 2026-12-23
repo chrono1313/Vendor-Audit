@@ -247,6 +247,12 @@ class Report:
                 "grade": self.grade, "grade_reason": self.grade_reason}
 
     @cached_property
+    def profile(self):
+        """Full details and the IT maturity result (profile.py), built once for every output."""
+        from . import profile
+        return profile.build(self)
+
+    @cached_property
     def records(self):
         """One record per finding, for the results page (audit_records)."""
         return audit_records.build_records(self)

@@ -1,5 +1,4 @@
-"""4.1.36 and 4.1.37: the way to the Vendor profile from the overview, and the
-IT maturity result: its rule, its fixed wording and what doesn't count."""
+"""4.1.37 and 4.1.38: the IT maturity result on the overview: its rule, its fixed wording and what doesn't count."""
 import itertools
 import re
 
@@ -13,7 +12,7 @@ from vendor_audit.report import Report
 from vendor_audit.web import render_html
 
 D, TS = "sample-vendor.example", "2026-12-22T16:20:00Z"
-NAMES = [name for name, _words, _need in maturity.AREAS]
+NAMES = [name for name, _words in maturity.AREAS]
 
 
 def _report(results):
@@ -38,7 +37,8 @@ def _signs(good, bad):
 @pytest.mark.parametrize("area, good, bad, want", [
     ("Key care", 0, 0, UNKNOWN), ("Key care", 1, 0, UNKNOWN), ("Key care", 0, 1, UNKNOWN),
     ("Key care", 2, 0, STRONG), ("Key care", 1, 1, MIXED), ("Key care", 3, 1, MIXED), ("Key care", 1, 2, WEAK), ("Key care", 0, 2, WEAK),
-    ("Software upkeep", 0, 0, UNKNOWN), ("Software upkeep", 1, 0, STRONG), ("Software upkeep", 9, 1, WEAK),
+    ("Software upkeep", 0, 0, UNKNOWN), ("Software upkeep", 1, 0, UNKNOWN),        # 4.1.38: one supported product is too little to go on
+    ("Software upkeep", 2, 0, STRONG), ("Software upkeep", 0, 1, WEAK), ("Software upkeep", 9, 1, WEAK),
 ])
 def test_an_area(area, good, bad, want):
     assert maturity.area_result(area, _signs(good, bad)) == want
@@ -67,7 +67,7 @@ def test_end_of_life_software_is_never_strong():
 # ── The wording, for every combination ───────────────────────────────────────
 
 def test_every_combination_reads_right():
-    words = "|".join(re.escape(w) for _n, w, _need in maturity.AREAS)
+    words = "|".join(re.escape(w) for _n, w in maturity.AREAS)
     group = rf"(?:{'|'.join(maturity.RESULTS)}): (?:{words})(?:(?:, (?:{words}))* and (?:{words}))?\."
     pattern = re.compile(rf"{group}(?: {group}){{0,3}}")
     seen = 0
@@ -164,25 +164,30 @@ def test_it_changes_no_rating_or_grade():
 
 # ── Where it shows ───────────────────────────────────────────────────────────
 
-def test_the_overview_leads_to_the_profile():
+def _overview(html):
+    return html[html.index('id="overview"'):html.index('aria-label="All checks"')]
+
+
+def test_it_sits_under_the_findings():
     html = _page(fx.base())
-    card = html[html.index('<a class="pf-card" href="#profile">'):]
-    card = card[:card.index("</a>")]
+    top = _overview(html)
+    assert top.index('class="panels"') < top.index('id="maturity"') < top.index("stat-cards-after")
+    assert html.count("IT maturity looks mixed") == 1, "said once"
+    links = re.findall(r'<a class="nav-link(?: nav-hl)?" href="#([\w-]+)">', html)
+    assert links[:5] == ["overview", "checks-issues", "maturity", "checks", "profile"]
     facts = profile.build(_report(fx.base())).facts
-    assert "Vendor profile: IT maturity looks mixed" in card and f"{facts} technical facts" in card
-    assert html.index('id="overview"') < html.index("pf-card\" href") < html.index('class="panels"')
-    links = re.findall(r'<a class="nav-link" href="#([\w-]+)">', html)
-    assert links[:4] == ["overview", "profile", "checks-issues", "checks"]
+    assert f'<a class="nav-link nav-hl" href="#profile">Full details<span class="nav-count">{facts}</span></a>' in html
+    assert f"services in use and {facts} technical facts →</a>" in top
+    assert "pf-card" not in html and "Vendor profile" not in html
 
 
-def test_the_card_doesnt_claim_what_it_cant_tell():
+def test_too_little_to_tell():
     d = fx.base()
     for key in ("tls", "tls_legacy", "server_header", "versioned_libs", "tech_eol", "security_txt", "error_page", "dkim", "dmarc", "spf",
                 "caa", "mx", "dnssec", "clock", "hsts", "ip_routing", "http_version", "dangling_cname"):
         d.pop(key)
     assert _maturity(d).result == UNKNOWN
-    card = _page(d).split('class="pf-card"')[1].split("</a>")[0]
-    assert "<strong>Vendor profile</strong>" in card
+    assert "Not enough evidence to judge IT maturity" in _overview(_page(d))
 
 
 def test_the_page_and_text_report_show_the_rule_and_every_sign():
@@ -193,3 +198,4 @@ def test_the_page_and_text_report_show_the_rule_and_every_sign():
     for a in m.areas:
         for s in a.signs:
             assert s.text in text and s.text in md
+    assert md.index("## IT maturity looks mixed") < md.index("## Email") < md.index("## Full details")

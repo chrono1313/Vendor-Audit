@@ -1316,7 +1316,8 @@ def test_findings_view_lists_informational():
     d = sample()
     page = render_html.render_result({"ok": True, "domain": "example.com", "audit_domain": "example.com",
                                       "results": d, "timestamp": "2026-11-20T00:00:00Z", "duration_ms": 1})
-    body = page[page.index("<tbody>"):page.index("</tbody>")]
+    table = page[page.index('id="checks"'):]                 # 4.1.38: the overview has a table before it
+    body = table[table.index("<tbody>"):table.index("</tbody>")]
     sevs = re.findall(r'<tr (?:class="sev-divider" id="info-divider"|data-sev="(\w+)")', body)
     i = sevs.index("")
     check(sevs.count("") == 1 and sevs[i + 1] == "info" and "info" not in sevs[:i]

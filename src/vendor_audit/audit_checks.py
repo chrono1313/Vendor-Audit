@@ -10074,7 +10074,7 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
     sri_missing      = ([s["src"] for s in external_scripts if not s["integrity"]]
                         + [s["href"] for s in external_styles if not s["integrity"]])[:10]
 
-    # 4.1.35: everything the page loads from other sites, for the Vendor profile.
+    # 4.1.35: everything the page loads from other sites, for the report's Full details.
     external = ([{"url": s["src"][:300], "kind": "script", "integrity": bool(s["integrity"])} for s in external_scripts]
                 + [{"url": s["href"][:300], "kind": "style sheet", "integrity": bool(s["integrity"])}
                    for s in external_styles]

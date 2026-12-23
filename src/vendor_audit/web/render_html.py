@@ -30,7 +30,8 @@ SVG and plain elements sized with numbers computed here.
   overview     headline, stat cards, pass-rate ring, findings by severity
   categories   one card per category
   all checks   one table row per check: Findings / All / Passed
-  profile      the Vendor profile (profile.py): everything the audit learned,
+               and the IT maturity result (maturity.py) under the findings
+  profile      Full details (profile.py): everything the audit learned,
                by subject. A page of its own with the script, which shows
                either it or the rest; without the script it follows the checks
   drawers      one detail panel per check, opened from any row or link
@@ -143,7 +144,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
 
     data = report or report_for(envelope)
     records = data.records
-    prof = vendor_profile.build(data)                                                        # 4.1.35
+    prof = data.profile                                                                     # 4.1.35
     example = bool(envelope.get("example"))
 
     if example:
@@ -346,18 +347,18 @@ def _render_side_nav_html(data, records, prof):
     """Anchor links to the parts of this one page. No routing, no requests."""
     out = ['<nav class="side-nav" aria-label="Report sections">',
            '  <div class="nav-group">Report</div>',
-           '  <a class="nav-link" href="#overview">Overview</a>',
-           # 4.1.36: second, where it isn't missed (on a phone, the first links are the ones on screen).
-           f'  <a class="nav-link" href="#profile">Vendor profile<span class="nav-count">{prof.facts:,}</span></a>']
+           '  <a class="nav-link" href="#overview">Overview</a>']
     if data.issue_count:
         out.append(f'  <a class="nav-link" href="#checks-issues">Findings'
                    f'<span class="nav-count nav-count-issues">{data.issue_count}</span></a>')
+    out.append('  <a class="nav-link" href="#maturity">IT maturity</a>')                          # 4.1.38
     out.append(f'  <a class="nav-link" href="#checks">All checks'
                f'<span class="nav-count">{len(records)}</span></a>')
-    # 4.1.35: the profile's sections, listed while it is on screen.
+    out.append(f'  <a class="nav-link nav-hl" href="#profile">Full details<span class="nav-count">{prof.facts:,}</span></a>')
+    # 4.1.35: its sections, listed while it is on screen.
     out.append('  <div class="nav-profile">')
     out.append('  <div class="nav-group">On this page</div>')
-    links = [("why", "Why this result")] + ([("providers", "Who runs what")] if prof.providers else []) + ([("services", "Services")] if prof.services else [])
+    links = ([("providers", "Who runs what")] if prof.providers else []) + ([("services", "Services")] if prof.services else [])
     for key, title in links + [(s.id, s.title) for s in prof.sections]:
         out.append(f'  <a class="nav-link" href="#profile-{key}">{_h(title)}</a>')
     out.append('  </div>')
@@ -559,7 +560,6 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
     if counts["info"]:
         summary += f' and {counts["info"]} {"is" if counts["info"] == 1 else "are"} informational'
     out.append(f'  <p class="summary-line">{summary}.</p>')
-    out.append(_profile_card_html(prof))
 
     # ── Findings: total, ring with the grade under it, counts (4.1.1) ──
     # The grade and the findings total moved here from their own cards, and
@@ -600,6 +600,8 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
     out.append('      </div>')
     out.append('    </section>')
     out.append('  </div>')
+
+    out.append(_maturity_html(prof, records))                                                  # 4.1.38
 
     # ── Fact cards ──
     out.append('  <div class="stat-cards stat-cards-after">')
@@ -856,7 +858,7 @@ def _render_checks_table_html(data, records):
     return "\n".join(out)
 
 
-# ── Vendor profile (4.1.35) ─────────────────────────────────────────────────
+# ── Full details and IT maturity (4.1.35) ─────────────────────────────────────────────────
 
 def _cell_html(cell, by_label):
     """One profile table cell. A rated value links to its check: a short one
@@ -893,22 +895,18 @@ def _profile_table_html(table, by_label, level="h4"):
     return "\n".join(out)
 
 
-def _profile_card_html(prof):
-    """4.1.36: the way to the Vendor profile from the middle of the overview.
-    4.1.37: with the IT maturity result, when there is enough to tell."""
-    m = prof.maturity
-    title = "Vendor profile" + (f": {m.headline}" if m.result != maturity.UNKNOWN else "")
-    return (f'  <a class="pf-card" href="#profile"><span class="pf-card-text"><strong>{_h(title)}</strong>'
-            f'<span>Who runs the website, email and DNS, which services are in use, and {prof.facts:,} technical facts.</span></span>'
-            '<span class="pf-card-go">Open the profile →</span></a>')
-
-
 _MATURITY_BADGE = {maturity.STRONG: "pass", maturity.MIXED: "medium", maturity.WEAK: "high", maturity.UNKNOWN: "info"}
 
 
-def _maturity_html(m, by_label):
-    """4.1.37: each area's result with the signs behind it, bad ones first."""
-    out = ['  <section class="block pf-block" id="profile-why"><h3>Why this result</h3>',
+def _maturity_html(prof, records):
+    """The IT maturity result (4.1.37), on the overview under the findings
+    since 4.1.38: each area with the signs behind it, bad ones first."""
+    m, by_label = prof.maturity, {rec["label"]: rec for rec in records}
+    out = ['  <section class="panel pf-maturity" id="maturity" aria-label="IT maturity">',
+           f'<h2>{_h(m.headline)}</h2>',
+           f'<p class="pf-lead">{_h(m.summary)}</p>',
+           f'<p class="pf-note">Inferred from {_plural(m.signs, "sign")} that anyone can see from outside. '
+           f'{_h(maturity.NOT_THE_GRADE)}</p>',
            '<div class="table-wrap pf-wrap"><table class="checks-table pf-table pf-areas"><thead><tr><th scope="col">Area</th>'
            '<th scope="col">Result</th><th scope="col">What we saw</th></tr></thead><tbody>']
     for a in m.areas:
@@ -924,6 +922,7 @@ def _maturity_html(m, by_label):
     out.append('</tbody></table></div>')
     left_out = f"{m.left_out} " if m.left_out else ""
     out.append(f'<p class="block-note pf-rule"><strong>How the result is worked out:</strong> {_h(left_out + maturity.RULE)}</p>')
+    out.append(f'<a class="pf-more" href="#profile">Full details: who runs what, services in use and {prof.facts:,} technical facts →</a>')
     out.append('  </section>')
     return "\n".join(out)
 
@@ -931,15 +930,12 @@ def _maturity_html(m, by_label):
 def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
     """Everything the audit learned, by subject instead of by check."""
     by_label = {rec["label"]: rec for rec in records}
-    m = prof.maturity
     took = f"{duration_ms / 1000:.1f} seconds" if duration_ms else "one audit"
-    out = ['<section class="profile" id="profile" aria-label="Vendor profile">',
-           f'  <p class="kicker">Vendor profile · {_h(domain)} · {_h(_format_timestamp(timestamp))}</p>',
-           f'  <h2 class="headline">{_h(m.headline)}</h2>',
-           f'  <p class="pf-lead">{_h(m.summary)}</p>',
-           f'  <p class="summary-line">Inferred from {_plural(m.signs, "sign")} that anyone can see from outside. '
-           f'{_h(maturity.NOT_THE_GRADE)}</p>',
-           _maturity_html(m, by_label)]
+    out = ['<section class="profile" id="profile" aria-label="Full details">',
+           f'  <p class="kicker">{_h(domain)} · {_h(_format_timestamp(timestamp))}</p>',
+           '  <h2 class="headline">Full details</h2>',
+           f'  <p class="summary-line"><strong>{prof.facts:,} facts, collected in {took}</strong> from what this domain '
+           'shows anyone who asks.</p>']
     for key, title, note, table in (
             ("providers", "Who runs what", "The companies behind the website, email and DNS.", prof.providers),
             ("services", "Services in use, or once in use",
@@ -949,8 +945,6 @@ def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
             out.append(f'  <section class="block pf-block" id="profile-{key}"><h3>{title}</h3><p class="pf-note">{_h(note)}</p>')
             out.append(_profile_table_html(table, by_label))
             out.append('  </section>')
-    out.append(f'  <div class="pf-details"><h2>Technical details</h2><p class="summary-line"><strong>{prof.facts:,} facts, '
-               f'collected in {took}</strong> from what this domain shows anyone who asks.</p></div>')
     for s in prof.sections:
         out.append(f'  <section class="block pf-block" id="profile-{s.id}"><h3>{_h(s.title)}</h3>'
                    f'<p class="pf-note">{_h(s.note)}</p>')
@@ -1327,7 +1321,7 @@ _RESULT_JS = """\
     closeDrawer();
   }
 
-  // -- Two pages in one file: the report and the Vendor profile (4.1.35) --
+  // -- Two pages in one file: the report and Full details (4.1.35) --
   var profile = doc.getElementById('profile'), reportY = 0;
   function inProfile(hash) { return hash === 'profile' || hash.indexOf('profile-') === 0; }
 
@@ -1820,7 +1814,7 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .timings span { margin-right: 0.6rem; }
 
 /* ── Narrow screens ──────────────────────────────────────────────────── */
-/* ── Vendor profile (4.1.35) ─────────────────────────────────────────── */
+/* ── Full details and IT maturity (4.1.35) ─────────────────────────────────────────── */
 .js:not(.show-profile) .profile { display: none; }
 .js .profile { scroll-margin-top: 100vh; }          /* its link goes to the top of the page */
 .js.show-profile .report > :not(.profile):not(.banner) { display: none; }
@@ -1829,22 +1823,18 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .nav-profile .nav-group:first-child { padding-top: 0.9rem; }
 .nav-link[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
 .profile > .headline { font-size: 1.9rem; }
-.pf-card {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem 1.5rem;
-  margin: 0 0 0.75rem; padding: 0.9rem 1.3rem; border: 1px solid var(--accent); border-radius: 12px;
-  background: var(--surface); color: var(--fg); text-decoration: none;
-}
-.pf-card:hover { background: var(--surface-hover); color: var(--fg); }
-.pf-card-text { display: flex; flex-direction: column; gap: 0.1rem; flex: 1 1 300px; }
-.pf-card-text strong { font-size: 1.02rem; }
-.pf-card-text span { color: var(--muted); font-size: 0.9rem; }
-.pf-card-go { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .pf-block h3 { margin: 0 0 0.2rem; font-size: 1.15rem; }
-#profile-why h3 { margin-bottom: 0.7rem; }
-.pf-lead { margin: 0 0 0.5rem; font-size: 1.05rem; max-width: 48rem; }
-.pf-details { margin: 2.6rem 0 1.4rem; padding-top: 1.5rem; border-top: 1px solid var(--border-soft); }
-.pf-details h2 { margin: 0 0 0.3rem; font-size: 1.5rem; letter-spacing: -0.01em; }
-.pf-details .summary-line { margin: 0; }
+.pf-maturity { margin-top: 0.75rem; scroll-margin-top: 1rem; }
+.pf-maturity h2 { margin: 0 0 0.35rem; font-size: 1.45rem; letter-spacing: -0.01em; }
+.pf-maturity .pf-note { max-width: 56rem; }
+.pf-maturity .pf-table tbody th, .pf-maturity .pf-table tbody td { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+.pf-lead { margin: 0 0 0.3rem; font-size: 1.05rem; }
+.pf-more { display: inline-block; margin-top: 0.8rem; font-weight: 600; text-decoration: none; }
+/* A light mark for the page's second half, so it isn't lost among the links. */
+.nav-hl {
+  background: var(--surface-2); background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent); font-weight: 600;
+}
 .pf-rule { max-width: 54rem; }
 .pf-signs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.15rem 1.2rem; }
 .pf-signs li { position: relative; padding-left: 1.3rem; }

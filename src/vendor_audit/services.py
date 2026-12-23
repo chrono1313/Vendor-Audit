@@ -1,6 +1,6 @@
 """vendor_audit.services — whose service a host name or DNS record belongs to.
 
-Used by the Vendor profile (profile.py) to put a company's name beside what a
+Used by the report's Full details (profile.py) to put a company's name beside what a
 domain publishes. Nothing here is rated, and nothing is looked up: each table
 maps the names providers document for their customers to the provider.
 

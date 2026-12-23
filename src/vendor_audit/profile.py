@@ -1,10 +1,10 @@
-"""vendor_audit.profile — the Vendor profile: everything one audit learned
+"""vendor_audit.profile — the report's Full details: everything one audit learned
 about a domain, arranged by subject instead of by check (4.1.35).
 
 build(report) returns a Profile, which the results page and the text report
 both draw. It asks nothing and rates no check: every fact comes from the
 audit's results, and a rating shown beside one is the report's own, by the
-check's label. The IT maturity result at its top is maturity.py's. A fact the audit doesn't have is left out, never filled in.
+check's label. It also carries maturity.py's result, which the overview shows. A fact the audit doesn't have is left out, never filled in.
 Text from the audited site is plain text here; the renderers escape it.
 
 A table cell is a string or a Cell, or a list of them, shown one after

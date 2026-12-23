@@ -42,14 +42,14 @@ working session needs.
      its finding lines, ranks and topic texts.
    - `web/render_html.py`: the results page (`render_result(envelope,
      report)`). `web/learn.py`: the learn pages.
-   - `profile.py` (4.1.35): the Vendor profile, every fact arranged by subject
+   - `profile.py` (4.1.35): Full details, every fact arranged by subject
      (`build(report)`), drawn by the results page and the text report. It asks
      and rates nothing: a cell names the check that rates it. A fact the audit
      doesn't have is left out. `services.py` holds the names providers publish
      for their mail, DNS and web services; a name not listed is shown as it is.
      In a normal audit the `page_contents` result feeds it the home page's
      contents; no check reads that result.
-   - `maturity.py` (4.1.37): the IT maturity result at the top of the profile.
+   - `maturity.py` (4.1.37): the IT maturity result under the findings.
      A table (`SIGNS`) reads check outcomes as good or bad signs in six areas;
      `area_result` and `overall` turn them into Strong, Mixed or Weak, and
      fixed patterns into words. What a CDN or website platform runs for the

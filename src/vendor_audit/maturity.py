@@ -1,5 +1,5 @@
 """vendor_audit.maturity — how well a vendor's IT looks after itself, as seen
-from outside (4.1.37). Shown at the top of the Vendor profile.
+from outside (4.1.37). Shown on the results page's overview, under the findings.
 
 It isn't the grade and never changes it: the grade rates how serious the
 problems are, and this rates upkeep. No standard defines it, so the rule is
@@ -12,10 +12,11 @@ short, fixed and shown on the page:
     the whole  Weak when at least half the areas are Weak; Strong when none
                is and most are Strong; Mixed otherwise
 
-An area needs two signs (software one) and the whole three areas, or there is
-not enough evidence. What a provider runs for the vendor doesn't count: the
-encryption and certificate of a website behind a CDN say nothing about the
-vendor's own upkeep.
+An area needs two signs and the whole three areas, or there is not enough
+evidence; one end-of-life product is enough for Weak. (Before 4.1.38, one
+supported product was enough for Strong.) What a provider runs for the vendor
+doesn't count: the encryption and certificate of a website behind a CDN say
+nothing about the vendor's own upkeep.
 
 Every sentence comes from a fixed pattern, so it reads right for all 4,096
 combinations of area results (tests/test_4_1_37.py goes through them).
@@ -31,7 +32,7 @@ RESULTS = (STRONG, MIXED, WEAK, UNKNOWN)
 MIN_AREAS = 3
 
 RULE = ("An area is strong when it shows no bad sign, weak when bad signs outnumber good ones, and mixed otherwise. Any "
-        "end-of-life or flawed software makes software upkeep weak. The result is weak when at least half the areas are, and strong only "
+        "end-of-life or flawed software makes software upkeep weak. An area with fewer than two signs isn't rated. The result is weak when at least half the areas are, and strong only "
         "when none is and most are strong. Patching inside the network, access control and staff training can't be seen from "
         "outside.")
 NOT_THE_GRADE = ("It isn't the grade: the grade rates how serious the problems are, and this rates how well things are looked "
@@ -79,13 +80,11 @@ class Maturity:
         return sum(len(a.signs) for a in self.areas)
 
 
-# (name, how it reads in the middle of a sentence, signs needed)
-AREAS = (
-    ("Software upkeep", "software upkeep", 1), ("Automation", "automation", 2), ("Key care", "key care", 2),
-    ("Email control", "email control", 2), ("Current standards", "current standards", 2), ("Follow-through", "follow-through", 2),
-)
-_IN_TEXT = {name: words for name, words, _need in AREAS}
-_NEED = {name: need for name, _words, need in AREAS}
+MIN_SIGNS = 2
+# (name, how it reads in the middle of a sentence)
+AREAS = (("Software upkeep", "software upkeep"), ("Automation", "automation"), ("Key care", "key care"),
+         ("Email control", "email control"), ("Current standards", "current standards"), ("Follow-through", "follow-through"))
+_IN_TEXT = dict(AREAS)
 
 # Signs that are one check's result: (area, check, {outcome: fact} for good,
 # {outcome: fact} for bad). An outcome in neither isn't a sign: it says
@@ -231,11 +230,11 @@ def _software(f):
 def area_result(name, signs):
     good = sum(1 for s in signs if s.good)
     bad = len(signs) - good
-    if len(signs) < _NEED[name]:
+    if bad and name == "Software upkeep":
+        return WEAK
+    if len(signs) < MIN_SIGNS:
         return UNKNOWN
-    if not bad:
-        return STRONG
-    return WEAK if bad > good or name == "Software upkeep" else MIXED
+    return STRONG if not bad else WEAK if bad > good else MIXED
 
 
 def overall(results):
@@ -258,7 +257,7 @@ def summary(by_area):
     """"Strong: email control and automation. Weak: software upkeep." """
     out = []
     for result in RESULTS:
-        names = [_IN_TEXT[name] for name, _words, _need in AREAS if by_area.get(name) == result]
+        names = [_IN_TEXT[name] for name, _words in AREAS if by_area.get(name) == result]
         if names:
             listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
             out.append(f"{result}: {listed}.")
@@ -269,7 +268,7 @@ def build(f):
     """The Maturity of one audit, from profile._Facts."""
     provider, values = _website_provider(f), _values(f)
     own_dns = _runs_own(f, f.get("ns_health").get("ns_list") or [])
-    signs = {name: [] for name, _words, _need in AREAS}
+    signs = {name: [] for name, _words in AREAS}
     signs["Software upkeep"] = _software(f)
     for area, label, good, bad in SIGNS:
         outcome = f.outcomes.get(label)
@@ -280,5 +279,5 @@ def build(f):
         elif outcome in bad:
             signs[area].append(Sign(bad[outcome].format(**values), False, label))
     areas = tuple(Area(name, area_result(name, signs[name]), tuple(sorted(signs[name], key=lambda s: s.good)))
-                  for name, _words, _need in AREAS)
+                  for name, _words in AREAS)
     return Maturity(overall([a.result for a in areas]), areas, provider)

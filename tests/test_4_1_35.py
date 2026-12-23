@@ -1,4 +1,4 @@
-"""4.1.35: the Vendor profile: everything an audit learned, by subject."""
+"""4.1.35: Full details (first named Vendor profile): everything an audit learned, by subject."""
 import json
 import re
 from unittest import mock
@@ -75,7 +75,7 @@ def test_an_audit_with_nothing_in_it():
     p = profile.build(_report({}))
     # Only what the report itself says about missing headers and files.
     assert p.providers is None and p.services is None and {s.id for s in p.sections} <= {"headers", "files"}
-    assert "Vendor profile" in _page({"_scan": {}})
+    assert "Full details" in _page({"_scan": {}})
 
 
 def test_the_count_is_the_filled_cells():
@@ -283,7 +283,7 @@ def test_no_inline_styles_and_every_link_lands():
 def test_the_text_report_has_it():
     md = atr.markdown_report(_report(fx.base()))
     p = profile.build(_report(fx.base()))
-    part = md[md.index("## Vendor profile"):]
-    assert part.startswith(f"## Vendor profile\n\n{p.facts:,} facts about {D}")
+    part = md[md.index("## Full details"):]
+    assert part.startswith(f"## Full details\n\n{p.facts:,} facts about {D}")
     for s in p.sections:
         assert (f"### {s.title}\n" in part) == any(isinstance(x, profile.Table) or x.in_text for x in s.parts)

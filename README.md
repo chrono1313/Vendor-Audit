@@ -25,13 +25,13 @@ command-line tool. The report is one page:
   after them), all checks or the passes
 - a detail panel for each check: what was found, what the practice is, why
   it matters and how to fix it
-- the **Vendor profile**, a page of its own: everything the audit learned,
-  arranged by subject instead of by check. At the top is how mature the
-  vendor's IT looks from outside (strong, mixed or weak), with the signs
-  behind it and the rule; it never changes the grade. Below are who runs
-  the website, email, DNS and certificates, the services that left a
-  verification record in DNS, and the technical details down to the raw DNS
-  answers. A rating shown beside a fact is the check's own and links to it
+- how mature the vendor's IT looks from outside (strong, mixed or weak),
+  with the signs behind it and the rule. It never changes the grade
+- **Full details**, a page of its own: everything the audit learned,
+  arranged by subject instead of by check. It lists who runs the website,
+  email, DNS and certificates, the services that left a verification record
+  in DNS, and the technical details down to the raw DNS answers. A rating
+  shown beside a fact is the check's own and links to it
 
 A link to a report can point at one check. Every report can be downloaded
 as a text file or a web page. The text report (`.md`) is the one to share
