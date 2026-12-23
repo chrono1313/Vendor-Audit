@@ -273,7 +273,7 @@ def test_page_budget():
     check(wire < 61, f"page is {wire:.0f} KB compressed; budget is 61 KB on the wire")
     check("2 critical and 5 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
-    check('class="ring"' in page and "passed of" in page, "pass-rate ring should be on the page")
+    check('class="ring"' in page and "assessed checks passed" in page, "pass-rate ring should be on the page")
     rows = re.findall(r'<tr data-sev="(\w+)" data-id="([\w-]+)">', page)
     check(len(rows) == len(ac.assess_results(sample())), f"one table row per check, got {len(rows)}")
     for _sev, rid in rows:

@@ -1199,11 +1199,8 @@ def test_results_page_layout():
     check(">Categories</div>" not in page, "no Categories group in the side nav")
     links = set(re.findall(r'href="#checks-([\w-]+)"', page))
     check(links <= {"issues", "pass", "all"}, f"every #checks- link is a view: {sorted(links)}")
-    check(re.findall(r'class="cat-card" href="([^"]+)"', page) and
-          set(re.findall(r'class="cat-card" href="([^"]+)"', page)) == {"#checks-issues"},
-          "category cards link to Findings")
-    check(set(re.findall(r'class="(?:tile|sev-row)" href="([^"]+)"', page)) <= {"#checks-issues", "#checks-pass"},
-          "severity tiles link to Findings (the Passed tile to Passed)")
+    tiles = re.findall(r'<a class="ov-tile" href="([^"]+)"', page)
+    check(tiles and set(tiles) == {"#checks-issues"}, "category tiles link to Findings")
     anchors = re.findall(r'<span class="anchor" id="checks-(\w+)">', page)
     check(anchors == ["issues", "pass", "all"], f"anchors: {anchors}")
     js = render_html._RESULT_JS

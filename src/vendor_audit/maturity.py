@@ -29,8 +29,9 @@ import re
 from dataclasses import dataclass
 
 STRONG, GOOD, MIXED, WEAK, POOR = "Strong", "Good", "Mixed", "Weak", "Poor"
-UNKNOWN = "Not enough evidence"
-RESULTS = (STRONG, MIXED, WEAK, UNKNOWN)            # an area's
+UNKNOWN = "Not enough evidence"                     # the whole's
+NOT_RATED = "Not rated"                             # an area's (4.1.40)
+RESULTS = (STRONG, MIXED, WEAK, NOT_RATED)          # an area's
 POINTS = {STRONG: 2, MIXED: 1, WEAK: 0}
 # The whole's: the least percent of the possible points for each.
 LEVELS = ((85, STRONG), (65, GOOD), (45, MIXED), (26, WEAK), (0, POOR))
@@ -58,9 +59,11 @@ class Sign:
 
 @dataclass(frozen=True)
 class Area:
+    """why: for an area that isn't rated, the reason."""
     name: str
     result: str
     signs: tuple
+    why: str = ""
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,12 @@ class Maturity:
         """"3 of 12 points (25%)", or "" when there is nothing to score."""
         got, most = points([a.result for a in self.areas])
         return f"{got} of {most} points ({percent(got, most)}%)" if self.result != UNKNOWN else ""
+
+    @property
+    def rated(self):
+        """"3 of 6 areas rated.", or "" when all are."""
+        n = sum(a.result != NOT_RATED for a in self.areas)
+        return f"{n} of {len(self.areas)} areas rated." if n < len(self.areas) else ""
 
     @property
     def left_out(self):
@@ -268,13 +277,22 @@ def area_result(name, signs):
     if bad and name == "Software upkeep" or any(s.serious for s in signs):
         return WEAK
     if len(signs) < MIN_SIGNS:
-        return UNKNOWN
+        return NOT_RATED
     return STRONG if not bad else WEAK if bad > good else MIXED
+
+
+def why_not_rated(name, signs, provider):
+    """Why an area isn't rated, for its place on the page (4.1.40)."""
+    if name == "Software upkeep" and not signs:
+        return "No software version to check"
+    if provider and name in ("Automation", "Key care"):
+        return f"{provider} handles the certificate"
+    return "One sign isn't enough to rate it" if signs else "Nothing that shows it"
 
 
 def points(results):
     """(points, the most there could be), from the areas' results."""
-    seen = [r for r in results if r != UNKNOWN]
+    seen = [r for r in results if r != NOT_RATED]
     return sum(POINTS[r] for r in seen), 2 * len(seen)
 
 
@@ -320,6 +338,9 @@ def build(f):
         elif outcome in bad:
             signs[area].append(Sign(bad[outcome].format(**values), False, label, f.severities[label] in ("high", "critical")))
     signs["Follow-through"] += _spf_leftovers(f)
-    areas = tuple(Area(name, area_result(name, signs[name]), tuple(sorted(signs[name], key=lambda s: (s.good, not s.serious))))
-                  for name, _words in AREAS)
-    return Maturity(overall([a.result for a in areas]), areas, provider)
+    areas = []
+    for name, _words in AREAS:
+        result = area_result(name, signs[name])
+        areas.append(Area(name, result, tuple(sorted(signs[name], key=lambda s: (s.good, not s.serious))),
+                          why_not_rated(name, signs[name], provider) if result == NOT_RATED else ""))
+    return Maturity(overall([a.result for a in areas]), tuple(areas), provider)

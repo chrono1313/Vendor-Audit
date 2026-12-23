@@ -7,7 +7,7 @@ import pytest
 
 from vendor_audit import audit_txt_report as atr
 from vendor_audit import checks, maturity, profile, services
-from vendor_audit.maturity import GOOD, MIXED, POOR, STRONG, UNKNOWN, WEAK, Sign
+from vendor_audit.maturity import GOOD, MIXED, NOT_RATED, POOR, STRONG, UNKNOWN, WEAK, Sign
 from vendor_audit.report import Report
 from vendor_audit.web import render_html
 
@@ -36,9 +36,9 @@ def _signs(good, bad):
 # ── The rule ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("area, good, bad, want", [
-    ("Key care", 0, 0, UNKNOWN), ("Key care", 1, 0, UNKNOWN), ("Key care", 0, 1, UNKNOWN),
+    ("Key care", 0, 0, NOT_RATED), ("Key care", 1, 0, NOT_RATED), ("Key care", 0, 1, NOT_RATED),
     ("Key care", 2, 0, STRONG), ("Key care", 1, 1, MIXED), ("Key care", 3, 1, MIXED), ("Key care", 1, 2, WEAK), ("Key care", 0, 2, WEAK),
-    ("Software upkeep", 0, 0, UNKNOWN), ("Software upkeep", 1, 0, UNKNOWN),        # 4.1.38: one supported product is too little to go on
+    ("Software upkeep", 0, 0, NOT_RATED), ("Software upkeep", 1, 0, NOT_RATED),        # 4.1.38: one supported product is too little to go on
     ("Software upkeep", 2, 0, STRONG), ("Software upkeep", 0, 1, WEAK), ("Software upkeep", 9, 1, WEAK),
 ])
 def test_an_area(area, good, bad, want):
@@ -61,7 +61,7 @@ def test_one_serious_sign_makes_an_area_weak():
     ("WSMWWW", POOR), ("MMMWWW", POOR), ("WWWWWW", POOR), ("WWW???", POOR),
 ])
 def test_the_whole(results, want):
-    letters = {"S": STRONG, "M": MIXED, "W": WEAK, "?": UNKNOWN}
+    letters = {"S": STRONG, "M": MIXED, "W": WEAK, "?": NOT_RATED}
     assert maturity.overall([letters[c] for c in results]) == want
 
 
@@ -159,7 +159,7 @@ def test_what_a_cdn_runs_doesnt_count(change):
     m = _maturity(d)
     assert m.provider == "Cloudflare" and m.left_out.startswith("Cloudflare runs the website's encryption")
     assert not {s.check for a in m.areas for s in a.signs} & maturity.WEBSITE
-    assert {a.name: a.result for a in m.areas}["Automation"] == UNKNOWN
+    assert {a.name: a.result for a in m.areas}["Automation"] == NOT_RATED
     assert "Cloudflare runs the website" in _page(d) and "Cloudflare runs the website" in atr.markdown_report(_report(d))
 
 
@@ -260,13 +260,11 @@ def test_names_added():
 def test_it_sits_under_the_findings():
     html = _page(fx.base())
     top = _overview(html)
-    assert top.index('class="panels"') < top.index('id="maturity"') < top.index("stat-cards-after")
-    assert html.count("IT maturity looks mixed") == 1, "said once"
-    links = re.findall(r'<a class="nav-link(?: nav-hl)?" href="#([\w-]+)">', html)
+    assert top.index('aria-label="Findings"') < top.index('id="maturity"') < top.index("stat-cards-after")
+    links = re.findall(r'<a class="nav-link" href="#([\w-]+)">', html)
     assert links[:5] == ["overview", "checks-issues", "maturity", "checks", "profile"]
     facts = profile.build(_report(fx.base())).facts
-    assert f'<a class="nav-link nav-hl" href="#profile">Full details<span class="nav-count">{facts}</span></a>' in html
-    assert f"services in use and {facts} technical facts →</a>" in top
+    assert f"Full details: {facts} technical facts →</a>" in top
     assert "pf-card" not in html and "Vendor profile" not in html
 
 
@@ -282,8 +280,9 @@ def test_too_little_to_tell():
 def test_the_page_and_text_report_show_the_rule_and_every_sign():
     m, html, md = _maturity(fx.base()), _page(fx.base()), atr.markdown_report(_report(fx.base()))
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", html)).replace("&#x27;", "'")
-    for part in (m.headline, m.summary, maturity.RULE, maturity.NOT_THE_GRADE):
+    for part in (maturity.RULE, maturity.NOT_THE_GRADE):
         assert part in text and part in md, part
+    assert m.headline in md and m.summary in md
     for a in m.areas:
         for s in a.signs:
             assert s.text in text and s.text in md

@@ -22,15 +22,15 @@ audit_records.py.
 PAGE
 ----
 One server-rendered response. One first-party script (/static/result.js).
-No stylesheet, image or font is fetched; the ring and the bars are inline
-SVG and plain elements sized with numbers computed here.
+No stylesheet, image or font is fetched; the ring is inline SVG, sized
+with numbers computed here.
 
   top bar      brand, domain, audit-another-domain form, downloads
   side nav     anchor links
-  overview     headline, stat cards, pass-rate ring, findings by severity
-  categories   one card per category
+  overview     headline, then one card: the grade with a tile per category,
+               and the IT maturity result (maturity.py) with a tile per
+               area; then the fact cards
   all checks   one table row per check: Findings / All / Passed
-               and the IT maturity result (maturity.py) under the findings
   profile      Full details (profile.py): everything the audit learned,
                by subject. A page of its own with the script, which shows
                either it or the rest; without the script it follows the checks
@@ -165,7 +165,6 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
     parts.extend(_render_banners_html(data))
     parts.append(_render_overview_html(data, records, domain, audit_domain,
                                        timestamp, duration_ms, prof))
-    parts.append(_render_categories_html(data))
     parts.append(_render_checks_table_html(data, records))
     parts.append(_render_profile_html(data, records, domain, timestamp, duration_ms, prof))
     parts.append(_render_reference_html(records))
@@ -294,6 +293,8 @@ def _stacked_bar_html(counts, total, label):
 
 # ── Top bar ─────────────────────────────────────────────────────────────────
 
+# ── Top bar ─────────────────────────────────────────────────────────────────
+
 def _render_top_bar_html(data, domain, example=False):
     """Brand, the audited domain, the audit-another-domain form and the
     .md and .html downloads.
@@ -354,7 +355,9 @@ def _render_side_nav_html(data, records, prof):
     out.append('  <a class="nav-link" href="#maturity">IT maturity</a>')                          # 4.1.38
     out.append(f'  <a class="nav-link" href="#checks">All checks'
                f'<span class="nav-count">{len(records)}</span></a>')
-    out.append(f'  <a class="nav-link nav-hl" href="#profile">Full details<span class="nav-count">{prof.facts:,}</span></a>')
+    # 4.1.40: an arrow, because this one opens a page of its own with a list of its parts below it.
+    out.append('  <a class="nav-link" href="#profile"><span>Full details<span class="nav-caret" aria-hidden="true"></span></span>'
+               f'<span class="nav-count">{prof.facts:,}</span></a>')
     # 4.1.35: its sections, listed while it is on screen.
     out.append('  <div class="nav-profile">')
     out.append('  <div class="nav-group">On this page</div>')
@@ -515,8 +518,92 @@ def _ring_html(counts):
         '<g transform="rotate(-90 60 60)">' + "".join(segs) + '</g></svg>'
         '<div class="ring-center" aria-hidden="true">'
         f'<span class="ring-pct">{pct}%</span>'
-        f'<span class="ring-sub">passed of {assessed}<br>assessed checks</span>'
+        '<span class="ring-sub">passed</span>'
         '</div></div>')
+
+
+def _findings_band_html(data):
+    """The grade and pass rate, then a tile for each category."""
+    counts, sev = data.counts, data.grade_severity or "pass"
+    out = ['  <section class="ov-band" aria-label="Findings">',
+           '    <div class="ov-side"><h2>Findings</h2><p class="ov-sub">How serious the problems are</p>',
+           f'      <a class="grade" href="#checks-{"issues" if data.grade_severity else "pass"}" '
+           f'aria-label="Grade {_h(data.grade)}: {_h(data.grade_reason)}">'
+           f'<span class="grade-letter grade-{sev}">{_h(data.grade)}</span></a>',
+           '      ' + _ring_html(counts),
+           f'      <p class="ov-why"><strong>{_h(data.grade_reason)}</strong><br>'
+           f'{counts["pass"]} of {data.issue_count + counts["pass"]} assessed checks passed</p>',
+           '    </div>',
+           '    <ul class="ov-tiles ov-cats" id="categories">']
+    for r in data.category_rows:
+        if r.get("not_checked"):
+            why = ("Home page couldn't be fetched" if getattr(data, "home_page_missing", False)
+                   else "Site unreachable from this audit server (no IPv6)")
+            out.append(f'      <li class="ov-tile"><h3>{_h(r["category"])}</h3><p class="ov-note">Not checked. {why}</p></li>')
+            continue
+        found = [(s, f'{r["counts"][s]} {s}') for s in ISSUE_SEVERITIES if r["counts"].get(s)] or [("pass", "No findings")]
+        out.append(f'      <li><a class="ov-tile" href="#checks-issues"><h3>{_h(r["category"])}</h3><span class="ov-found">'
+                   + "".join(f'<span><span class="dot seg-{s}" aria-hidden="true"></span>{words}</span>' for s, words in found)
+                   + f'</span><span class="ov-passed">{r["passed"]} passed</span></a></li>')
+    out += ['    </ul>', '  </section>']
+    return "\n".join(out)
+
+
+_LEVEL_COLOR = {maturity.STRONG: "pass", maturity.GOOD: "pass", maturity.MIXED: "medium", maturity.WEAK: "high",
+                maturity.POOR: "critical", maturity.UNKNOWN: "info"}
+
+
+def _maturity_band_html(m, records):
+    """The IT maturity result (4.1.37), then a tile for each area with the
+    signs behind it, bad ones first."""
+    by_label = {rec["label"]: rec for rec in records}
+    steps, known = [level for _least, level in reversed(maturity.LEVELS)], m.result != maturity.UNKNOWN
+    color = _LEVEL_COLOR[m.result]
+    where = (f"{m.result}, step {steps.index(m.result) + 1} of {len(steps)} from {steps[0]} to {steps[-1]}" if known
+             else m.headline)
+    signs = f'{_plural(m.signs, "sign")} anyone can see from outside'
+    out = ['  <section class="ov-band" id="maturity" aria-label="IT maturity">',
+           '    <div class="ov-side"><h2>IT maturity</h2><p class="ov-sub">How well things are looked after</p>',
+           f'      <p class="ov-level grade-{color}">{_h(m.result if known else maturity.NOT_RATED)}</p>',
+           f'      <div class="ov-scale" role="img" aria-label="{_h(where)}">'
+           + "".join(f'<span class="ov-step{" ov-on" if s == m.result else ""}"><i class="{f"seg-{color}" if s == m.result else ""}">'
+                     f'</i>{s}</span>' for s in steps) + '</div>',
+           f'      <p class="ov-why"><strong>{_h(m.score.split(" (")[0] if known else m.headline)}</strong><br>{signs}</p>']
+    note = " ".join(x for x in (m.rated, m.left_out) if x)
+    if note:
+        out.append(f'      <p class="ov-note">{_h(note)}</p>')
+    out += ['    </div>', '    <ul class="ov-tiles">']
+    for a in m.areas:
+        items = []
+        for s in a.signs:
+            rec = by_label.get(s.check)
+            # "256-bit" stays on one line.
+            text = re.sub(r"\d+-bit", lambda x: f'<span class="nowrap">{x[0]}</span>', _h(s.text))
+            if rec:
+                text = f'<a href="#check-{rec["id"]}">{text}</a>'
+            items.append(f'<li class="pf-{"good" if s.good else "bad"}"><span class="sr-only">{"Good" if s.good else "Bad"} sign: '
+                         f'</span>{text}</li>')
+        out.append(f'      <li class="ov-tile"><div class="ov-head"><h3>{_h(a.name)}</h3>'
+                   f'<span class="sev-badge sev-{_MATURITY_BADGE[a.result]}">{_h(a.result)}</span></div>'
+                   + (f'<ul class="pf-signs">{"".join(items)}</ul>' if items else "")
+                   + (f'<p class="ov-note">{_h(a.why)}</p>' if a.why else "") + '</li>')
+    out += ['    </ul>', '  </section>']
+    return "\n".join(out)
+
+
+def _card_foot_html(prof):
+    """What the ratings mean and how maturity is worked out, folded, and the way to Full details."""
+    m = prof.maturity
+    how = " ".join(x for x in (f"This one has {m.score}." if m.score else "", maturity.RULE, maturity.NOT_THE_GRADE) if x)
+    rows = [(_SEV_WORD[s], _SEV_MEANING[s]) for s in ISSUE_SEVERITIES]
+    rows.append(("Informational", "Optional or undetermined. Listed, never counted."))
+    return "\n".join([
+        '  <div class="ov-foot">',
+        '    <details><summary>What the ratings mean</summary><dl class="sev-defs">'
+        + "".join(f'<div><dt>{word}</dt><dd>{_h(text)}</dd></div>' for word, text in rows) + '</dl></details>',
+        f'    <details><summary>How IT maturity is worked out</summary><p class="pf-rule">{_h(how)}</p></details>',
+        f'    <a class="pf-more" href="#profile">Full details: {prof.facts:,} technical facts →</a>',
+        '  </div>'])
 
 
 def _render_overview_html(data, records, domain, audit_domain, timestamp, duration_ms, prof):
@@ -561,47 +648,14 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
         summary += f' and {counts["info"]} {"is" if counts["info"] == 1 else "are"} informational'
     out.append(f'  <p class="summary-line">{summary}.</p>')
 
-    # ── Findings: total, ring with the grade under it, counts (4.1.1) ──
-    # The grade and the findings total moved here from their own cards, and
-    # this row now comes before the fact cards.
-    assessed = data.issue_count + counts["pass"]
-    out.append('  <div class="panels">')
-    out.append('    <section class="panel panel-ring" aria-label="Findings">')
-    sub = (f'of {assessed} assessed checks raised a finding' if data.issue_count
-           else f'none of {assessed} assessed checks raised a finding')
-    out.append(f'      <div class="ring-head"><h2 class="panel-title">Findings</h2>'
-               f'<span class="ring-total">{data.issue_count}</span><span class="ring-total-sub">{sub}</span></div>')
-    g_sev = data.grade_severity or "pass"
-    out.append('      <div class="ring-col">')
-    out.append('        ' + _ring_html(counts))
-    out.append(f'        <a class="grade" href="#checks-{"issues" if data.grade_severity else "pass"}" '
-               f'aria-label="Grade {_h(data.grade)}: {_h(data.grade_reason)}">'
-               f'<span class="grade-title">Grade</span>'
-               f'<span class="grade-letter grade-{g_sev}">{_h(data.grade)}</span>'
-               f'<span class="grade-why">{_h(data.grade_reason)}</span></a>')
-    out.append('      </div>')
-    out.append('      <div class="tiles">')
-    for sev in ("pass",) + tuple(ISSUE_SEVERITIES) + ("info",):
-        # 3.5.21: no filters beyond Findings / Passed / All.
-        out.append(f'        <a class="tile" href="#checks-{"pass" if sev == "pass" else "issues"}">'
-                   f'<span class="tile-n">{counts[sev]}</span>'
-                   f'<span class="tile-label"><span class="dot seg-{sev}" aria-hidden="true"></span>'
-                   f'{"Info" if sev == "info" else _SEV_WORD[sev]}</span></a>')
-    out.append('      </div>')
-    # 4.1.2: what the ratings mean, on the right of the same box (the
-    # severity bars repeated the tiles and are gone).
-    out.append('      <div class="sev-key">')
-    out.append('      <h3 class="sev-key-title">What the ratings mean</h3>')
-    out.append('      <dl class="sev-defs">')
-    for sev in ISSUE_SEVERITIES:
-        out.append(f'        <div><dt>{_SEV_WORD[sev]}</dt><dd>{_h(_SEV_MEANING[sev])}</dd></div>')
-    out.append('        <div><dt>Informational</dt><dd>Optional or undetermined. Listed, never counted.</dd></div>')
-    out.append('      </dl>')
-    out.append('      </div>')
-    out.append('    </section>')
+    # 4.1.40: findings and IT maturity in one card, a band each: the result
+    # on the left, what it is made of on the right. The findings band holds
+    # what the Categories section showed; the counts are in the summary above.
+    out.append('  <div class="panel ov-card">')
+    out.append(_findings_band_html(data))
+    out.append(_maturity_band_html(prof.maturity, records))
+    out.append(_card_foot_html(prof))
     out.append('  </div>')
-
-    out.append(_maturity_html(prof, records))                                                  # 4.1.38
 
     # ── Fact cards ──
     out.append('  <div class="stat-cards stat-cards-after">')
@@ -769,38 +823,6 @@ def _meta_line(rec):
     return " · ".join(b for b in (rec["category"], rec["standard"]) if b)
 
 
-# ── Categories ──────────────────────────────────────────────────────────────
-
-def _render_categories_html(data):
-    if not data.category_rows:
-        return ""
-    out = ['<section class="block" id="categories" aria-label="Categories">',
-           '  <div class="block-head"><h2>Categories</h2></div>',
-           '  <div class="cat-cards">']
-    for r in data.category_rows:
-        if r.get("not_checked"):
-            out.append('    <div class="cat-card">')
-            out.append(f'      <span class="cat-head"><span class="cat-name">{_h(r["category"])}</span>'
-                       f'<span class="cat-total">not checked</span></span>')
-            why = ("Home page couldn't be fetched" if getattr(data, "home_page_missing", False)
-                   else "Site unreachable from this audit server (no IPv6)")
-            out.append(f'      <span class="cat-desc">{why}</span>')
-            out.append('    </div>')
-            continue
-        desc = audit_txt_report.severity_summary(r["counts"], ", ")
-        out.append('    <a class="cat-card" href="#checks-issues">')
-        out.append(f'      <span class="cat-head"><span class="cat-name">{_h(r["category"])}</span>'
-                   f'<span class="cat-total">{_plural(r["total"], "check")}</span></span>')
-        out.append('      ' + _stacked_bar_html(
-            r["counts"], r["total"], f'{r["category"]}: {desc}, {r["passed"]} passed'))
-        out.append(f'      <span class="cat-desc">{_h(desc)}'
-                   f'<span class="cat-passed">{r["passed"]} passed</span></span>')
-        out.append('    </a>')
-    out.append('  </div>')
-    out.append('</section>')
-    return "\n".join(out)
-
-
 # ── All checks ──────────────────────────────────────────────────────────────
 
 def _render_checks_table_html(data, records):
@@ -817,7 +839,7 @@ def _render_checks_table_html(data, records):
                f'{_plural(len(records), "check")}</span></div>')
 
     # 3.4.8 redesign: three buttons. 3.5.21: they are the only filters; the
-    # category cards and severity tiles link to Findings.
+    # category tiles link to Findings.
     out.append('  <div class="filters" id="filters">')
     out.append('    <div class="filter-chips" role="group" aria-label="Show checks">')
     # 3.5.8: Findings, Passed, All.
@@ -895,35 +917,7 @@ def _profile_table_html(table, by_label, level="h4"):
     return "\n".join(out)
 
 
-_MATURITY_BADGE = {maturity.STRONG: "pass", maturity.MIXED: "medium", maturity.WEAK: "high", maturity.UNKNOWN: "info"}
-
-
-def _maturity_html(prof, records):
-    """The IT maturity result (4.1.37), on the overview under the findings
-    since 4.1.38: each area with the signs behind it, bad ones first."""
-    m, by_label = prof.maturity, {rec["label"]: rec for rec in records}
-    out = ['  <section class="panel pf-maturity" id="maturity" aria-label="IT maturity">',
-           f'<h2>{_h(m.headline)}</h2>',
-           f'<p class="pf-lead">{_h(m.summary)}</p>',
-           f'<p class="pf-note">Inferred from {_plural(m.signs, "sign")} that anyone can see from outside. '
-           f'{_h(maturity.NOT_THE_GRADE)}</p>',
-           '<div class="table-wrap pf-wrap"><table class="checks-table pf-table pf-areas"><thead><tr><th scope="col">Area</th>'
-           '<th scope="col">Result</th><th scope="col">What we saw</th></tr></thead><tbody>']
-    for a in m.areas:
-        signs = []
-        for s in a.signs:
-            rec = by_label.get(s.check)
-            text = f'<a href="#check-{rec["id"]}">{_h(s.text)}</a>' if rec else _h(s.text)
-            signs.append(f'<li class="pf-{"good" if s.good else "bad"}"><span class="sr-only">{"Good" if s.good else "Bad"} sign: '
-                         f'</span>{text}</li>')
-        seen = f'<ul class="pf-signs">{"".join(signs)}</ul>' if signs else "Nothing that shows it"
-        out.append(f'<tr><th scope="row">{_h(a.name)}</th><td><span class="sev-badge sev-{_MATURITY_BADGE[a.result]}">'
-                   f'{_h(a.result)}</span></td><td>{seen}</td></tr>')
-    out.append('</tbody></table></div>')
-    out.append(f'<p class="block-note pf-rule"><strong>How the result is worked out:</strong> {_h(m.how)}</p>')
-    out.append(f'<a class="pf-more" href="#profile">Full details: who runs what, services in use and {prof.facts:,} technical facts →</a>')
-    out.append('  </section>')
-    return "\n".join(out)
+_MATURITY_BADGE = {maturity.STRONG: "pass", maturity.MIXED: "medium", maturity.WEAK: "high", maturity.NOT_RATED: "info"}
 
 
 def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
@@ -1586,14 +1580,14 @@ h1, h2, h3 { text-wrap: balance; }
 
 .stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
 .stat-cards-after { margin: 0.75rem 0 0; }
-.stat-card, .cat-card, .panel {
+.stat-card, .panel {
   border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface);
 }
 .stat-card {
   display: flex; flex-direction: column; gap: 0.3rem; min-width: 0;
   padding: 0.95rem 1rem; color: var(--fg); text-decoration: none;
 }
-.stat-card:hover, .cat-card:hover, .tile:hover { background: var(--surface-hover); color: var(--fg); }
+.stat-card:hover { background: var(--surface-hover); color: var(--fg); }
 .stat-title { color: var(--muted); font-size: 0.86rem; }
 .stat-value { font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat-value-text { font-size: 1.25rem; line-height: 1.3; padding: 0.25rem 0; }
@@ -1605,27 +1599,47 @@ h1, h2, h3 { text-wrap: balance; }
 .stat-line { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; }
 .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.4rem; flex: none; }
 
-.panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 .panel { min-width: 0; padding: 1.2rem 1.3rem; }
-.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.9rem; }
-.panel-head a { font-size: 0.88rem; text-decoration: none; white-space: nowrap; }
-.panel-title { margin: 0; font-size: 1.02rem; }
-.panel-ring { display: flex; align-items: flex-start; gap: 1.6rem; flex-wrap: wrap; }
-.ring-head { flex: 1 0 100%; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.6rem; margin-bottom: -0.4rem; }
-.ring-total { font-size: 2rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.ring-total-sub { color: var(--muted); font-size: 0.86rem; }
-.ring-col { flex: none; width: 190px; display: flex; flex-direction: column; align-items: center; gap: 0.7rem; }
-.panel-ring .tiles { align-self: center; flex: 0 1 330px; }
-.sev-key { flex: 1 1 280px; align-self: center; border-left: 1px solid var(--border-soft); padding-left: 1.3rem; }
-.sev-key-title { margin: 0 0 0.5rem; font-size: 0.95rem; }
-.sev-key .sev-defs { margin: 0; }
-.grade { width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.1rem;
-  border-top: 1px solid var(--border-soft); padding-top: 0.6rem; color: inherit; text-decoration: none; }
+/* One card, two bands: the result on the left, its tiles on the right (4.1.40). */
+.ov-band { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1.6rem; scroll-margin-top: 1rem; }
+.ov-band + .ov-band { margin-top: 1.3rem; padding-top: 1.3rem; border-top: 1px solid var(--border-soft); }
+.ov-side { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; justify-content: space-between; }
+.ov-side > :not(.grade):not(.ring-wrap) { flex: 1 0 100%; }
+.ov-side h2 { margin: 0; font-size: 1.25rem; }
+.ov-sub { margin: 0.1rem 0 1rem; color: var(--muted); font-size: 0.9rem; }
+.ov-why { margin: 0.8rem 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
+.ov-why strong { color: var(--fg); font-size: 0.98rem; }
+.ov-note { margin: 0.7rem 0 0; color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
+.ov-level { margin: 0; font-size: 2.7rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.015em; }
+.ov-level.grade-info { color: var(--muted); font-size: 2.1rem; }
+.ov-scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; margin-top: 0.8rem; }
+.ov-step { color: var(--muted); font-size: 0.72rem; text-align: center; }
+.ov-step i { display: block; height: 8px; margin-bottom: 0.3rem; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border-soft); }
+.ov-on { color: var(--fg); font-weight: 700; }
+.ov-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
+.ov-tile {
+  display: flex; flex-direction: column; box-sizing: border-box; height: 100%; min-width: 0; padding: 0.7rem 0.75rem;
+  border: 1px solid var(--border-soft); border-radius: 10px; color: var(--fg); font-size: 0.9rem; text-decoration: none;
+}
+a.ov-tile:hover { background: var(--surface-hover); color: var(--fg); }
+.ov-tile h3 { margin: 0 0 0.45rem; font-size: 0.9rem; line-height: 1.5; }
+.ov-tile .ov-note { margin: 0; }
+.ov-tile .pf-signs + .ov-note { margin-top: 0.3rem; }
+.ov-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.4rem; }
+.ov-found { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.4rem; }
+.ov-found > span { display: flex; align-items: center; }
+.ov-passed { color: var(--muted); font-size: 0.86rem; }
+.ov-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 2rem; margin-top: 1.1rem; font-size: 0.9rem; }
+.ov-foot summary { cursor: pointer; color: var(--muted); }
+.ov-foot summary:hover { color: var(--fg); }
+.ov-foot details[open] { flex: 1 0 100%; }
+.ov-foot .sev-defs { margin: 0.6rem 0 0.4rem; }
+.ov-foot .pf-more { margin-left: auto; }
+.nowrap { white-space: nowrap; }
+.grade { color: inherit; text-decoration: none; }
 .grade:hover .grade-letter { text-decoration: underline; }
-.grade-title { color: var(--muted); font-size: 0.86rem; }
-.grade-letter { font-size: 2.4rem; font-weight: 800; line-height: 1.1; }
-.grade-why { color: var(--muted); font-size: 0.82rem; overflow-wrap: anywhere; }
-.ring-wrap { position: relative; flex: none; width: 168px; height: 168px; }
+.grade-letter { display: block; font-size: 4.2rem; font-weight: 800; line-height: 1; }
+.ring-wrap { position: relative; flex: none; width: 92px; height: 92px; margin-right: 1rem; }
 .ring { display: block; width: 100%; height: 100%; }
 .ring-track, .ring-seg { fill: none; stroke-width: 11; }
 .ring-track { stroke: var(--surface-2); }
@@ -1638,28 +1652,14 @@ h1, h2, h3 { text-wrap: balance; }
   position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; text-align: center;
 }
-.ring-pct { font-size: 2.2rem; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.ring-sub { margin-top: 0.3rem; color: var(--muted); font-size: 0.72rem; line-height: 1.3; }
-.tiles { flex: 1 1 240px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.2rem 0.6rem; }
-.tile {
-  display: flex; flex-direction: column; gap: 0.1rem; padding: 0.45rem 0.5rem; border-radius: 8px;
-  color: var(--fg); text-decoration: none; border-bottom: 1px solid var(--border-soft);
-}
-.tile-n { font-size: 1.35rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.tile-label { display: flex; align-items: center; color: var(--muted); font-size: 0.82rem; }
+.ring-pct { font-size: 1.25rem; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.ring-sub { margin-top: 0.2rem; color: var(--muted); font-size: 0.62rem; line-height: 1.3; }
 .seg-critical { background: var(--critical); }
 .seg-high     { background: var(--high); }
 .seg-medium   { background: var(--medium); }
 .seg-low      { background: var(--low); }
 .seg-info     { background: var(--info); }
 .seg-pass     { background: var(--pass); }
-rect.seg-critical { fill: var(--critical); }
-rect.seg-high     { fill: var(--high); }
-rect.seg-medium   { fill: var(--medium); }
-rect.seg-low      { fill: var(--low); }
-rect.seg-info     { fill: var(--info); }
-rect.seg-pass     { fill: var(--pass); }
-
 .sev-defs { margin: 1rem 0 0; display: grid; gap: 0.25rem; font-size: 0.86rem; }
 .sev-defs div { display: grid; grid-template-columns: 6.6rem 1fr; gap: 0.6rem; }
 .sev-defs dt { font-weight: 600; }
@@ -1682,15 +1682,6 @@ rect.seg-pass     { fill: var(--pass); }
 .block-head h2 { margin: 0; font-size: 1.15rem; }
 .block-head a { font-size: 0.9rem; text-decoration: none; white-space: nowrap; }
 .block-note { margin: 0.6rem 0 0; color: var(--muted); font-size: 0.84rem; }
-
-.cat-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
-.cat-card { display: flex; flex-direction: column; gap: 0.65rem; padding: 1rem 1.1rem; color: var(--fg); text-decoration: none; min-width: 0; }
-.cat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
-.cat-name { font-weight: 700; font-size: 1.02rem; }
-.cat-total { font: 0.8rem var(--mono); color: var(--muted); }
-.cat-desc { display: flex; justify-content: space-between; gap: 0.8rem; font-size: 0.86rem; }
-.cat-passed { color: var(--muted); white-space: nowrap; }
-.stacked-bar { display: block; height: 8px; width: 100%; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
 
 .anchor { display: block; height: 0; }
 .checks-count { font: 0.8rem var(--mono); color: var(--muted); }
@@ -1823,27 +1814,20 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .nav-link[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
 .profile > .headline { font-size: 1.9rem; }
 .pf-block h3 { margin: 0 0 0.2rem; font-size: 1.15rem; }
-.pf-maturity { margin-top: 0.75rem; scroll-margin-top: 1rem; }
-.pf-maturity h2 { margin: 0 0 0.35rem; font-size: 1.45rem; letter-spacing: -0.01em; }
-.pf-maturity .pf-note { max-width: 56rem; }
-.pf-maturity .pf-table tbody th, .pf-maturity .pf-table tbody td { padding-top: 0.4rem; padding-bottom: 0.4rem; }
-.pf-lead { margin: 0 0 0.3rem; font-size: 1.05rem; }
-.pf-more { display: inline-block; margin-top: 0.8rem; font-weight: 600; text-decoration: none; }
-/* A light mark for the page's second half, so it isn't lost among the links. */
-.nav-hl {
-  background: var(--surface-2); background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent); font-weight: 600;
+.pf-more { font-weight: 600; text-decoration: none; }
+.nav-caret {
+  display: inline-block; width: 0.38rem; height: 0.38rem; margin-left: 0.55rem; vertical-align: 0.18rem;
+  border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
-.pf-rule { max-width: 54rem; }
-.pf-signs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.15rem 1.2rem; }
+.nav-link:hover .nav-caret { border-color: var(--fg); }
+.pf-rule { max-width: 54rem; margin: 0.6rem 0 0.4rem; color: var(--muted); }
+.pf-signs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15rem; }
 .pf-signs li { position: relative; padding-left: 1.3rem; }
 .pf-signs li::before { position: absolute; left: 0; font-weight: 700; }
 .pf-good::before { content: "✓"; color: var(--pass); }
 .pf-bad::before { content: "✗"; color: var(--high); }
 .pf-signs a { color: var(--fg); text-decoration: none; }
 .pf-signs a:hover { text-decoration: underline; }
-.pf-areas th:first-child { width: 11rem; }
-.pf-areas th:nth-child(2) { width: 9rem; }
 .pf-note { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.9rem; max-width: 48rem; }
 .pf-cap { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; scroll-margin-top: 1rem; }
 .pf-wrap { overflow-x: auto; }
@@ -1871,6 +1855,12 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   background: var(--surface); color: var(--fg); font: 0.82rem/1.65 var(--mono);
 }
 
+@media (max-width: 1160px) {
+  .ov-band { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+  .ov-side { max-width: 24rem; }
+}
+@media (max-width: 760px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .ov-tiles:not(.ov-cats) { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .shell { display: block; }
   .side-nav {
@@ -1879,11 +1869,6 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   }
   .nav-group, .show-profile .nav-profile { display: none; }
   .profile > .headline { font-size: 1.45rem; }
-  .pf-areas, .pf-areas tbody, .pf-areas tr, .pf-areas td, .pf-areas tbody th { display: block; }
-  .pf-areas thead { display: none; }
-  .pf-table.pf-areas tbody tr { border-top: 1px solid var(--border-soft); padding: 0.4rem 0; }
-  .pf-table.pf-areas tbody tr:first-child { border-top: none; }
-  .pf-table.pf-areas tbody th, .pf-table.pf-areas tbody td { width: auto; border: 0; padding: 0.2rem 0.9rem; }
   .nav-link { flex: 0 0 auto; min-height: 44px; gap: 0.4rem; }
   .nav-link.nav-ext { display: none; }
   .phone-tools { display: block; }
@@ -1892,10 +1877,7 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   .inline-audit-form { flex: 1 1 260px; min-width: 0; }
   .inline-audit-form input[type="text"] { flex: 1 1 6rem; width: 6rem; }
   .headline { font-size: 1.45rem; }
-  .panels { grid-template-columns: minmax(0, 1fr); }
-  .cat-cards { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-  .panel-ring { justify-content: center; }
-  .sev-key { border-left: 0; padding-left: 0; border-top: 1px solid var(--border-soft); padding-top: 0.9rem; }
+  .ov-foot .pf-more { margin-left: 0; }
   .col-cat, .col-std { display: none; }
   .checks-table td:first-child, .checks-table th:first-child { width: 6.4rem; }
   .checks-table td, .checks-table th { padding-left: 0.7rem; padding-right: 0.7rem; }
@@ -1921,7 +1903,7 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   .drawer { display: block; position: static; }
   .drawer-panel { width: auto; height: auto; overflow: visible; border: none; box-shadow: none; background: white; padding: 1rem 0; border-top: 1px solid #999; break-inside: avoid; }
   html.js .reference { display: block; }
-  .reference details > * { display: revert !important; }
+  .reference details > *, .ov-foot details > * { display: revert !important; }
   .sev-badge { border: 1px solid #999; background: white !important; color: #1a1a1a !important; }
   a { color: inherit; text-decoration: none; }
 }
