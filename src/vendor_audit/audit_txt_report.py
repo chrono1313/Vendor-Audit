@@ -1920,10 +1920,9 @@ def _render_page_analysis_section(data):
     ]
     parts += [_subheading("Parser inventory"), "",
               *(_md_table(("Item", "Count"), inventory) if _md() else [_kv(inventory)]), ""]
-    if looks_html and scripts and not images and not inputs and not redirect.get("body_truncated"):
-        parts += [_para("Most likely a bot-protection or captcha challenge page (Cloudflare / Akamai / AWS WAF) — could "
-                        "also be a real SPA shell rendered client-side. Either way the static HTML has no "
-                        "<img>/<input>."), ""]
+    if page.get("js_shell"):
+        parts += [_para("The site sends an almost empty page that JavaScript fills in. Vendor Audit doesn't run "
+                        "JavaScript, so it can't check what ends up on the page."), ""]
 
     seen = set()
     parts += _check_lines(_rows("page_analysis", but=_ACCESSIBILITY_CHECKS), seen)
@@ -2079,6 +2078,11 @@ def site_down_note(results):
     ]
 
 
+# 4.1.51: for a site's owner, after either notice below: (text, link words, address).
+LET_IN = ("If you run this site, you can ", "let Vendor Audit through",
+          "https://github.com/chrono1313/Vendor-Audit#letting-vendor-audit-through")
+
+
 def bot_challenge_note(server_header):
     """(heading, lines) for the notice shown when a bot defence answered the
     audit instead of the site, or the site refused it (4.1.50), or None.
@@ -2088,7 +2092,7 @@ def bot_challenge_note(server_header):
     refused = home_page_refused({"server_header": sh})
     if refused:
         return "Request refused", [
-            f"your site refused the audit's request for its home page (HTTP {refused}),",
+            f"your site refused the audit's request for its home page ({refused}),",
             "so the checks that read that page and its headers, HSTS included, say",
             "\"not checked\" and don't count. The grade and IT maturity cover only what",
             "could be checked.",
@@ -2131,8 +2135,11 @@ def _render_markdown(data):
             "Some checks did not complete."
         out += [f"**⚠ Partial audit:** {_md_inline(reason)}", ""]
 
-    for note in (bot_challenge_note(data.results.get("server_header")),
-                 ipv6_only_note(data.results), home_page_note(data.results, data.audit_domain),
+    note = bot_challenge_note(data.results.get("server_header"))
+    if note:
+        text, words, url = LET_IN
+        out += [f"**{note[0]}:** {_md_inline(' '.join(note[1]))} {text}[{words}]({url}).", ""]
+    for note in (ipv6_only_note(data.results), home_page_note(data.results, data.audit_domain),
                  site_down_note(data.results)):
         if note:
             head, lines = note

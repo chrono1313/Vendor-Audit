@@ -297,6 +297,9 @@ or signature it sends (`tls_hello.py`). One connection answers one yes-or-no que
 listing every cipher suite a server supports, as SSL Labs does, takes dozens.
 When the site's Content-Security-Policy uses a nonce, the home page is asked for
 once more, to see whether the nonce changes.
+When a site answers with a plain 403 over HTTP/2, the home page is asked for once more over
+HTTP/1.1, because some bot filters go by how a client writes HTTP/2. If that gets the page, the rest
+of the audit's requests to that site use HTTP/1.1 too. The audit gives its own name every time.
 Otherwise the home page is loaded once for all the checks that read it, and once or twice more by
 the CORS check, whose answer depends on the `Origin` header it sends. A site that serves separate
 pages at its bare and www names has the other one loaded too.
@@ -620,27 +623,33 @@ Two rules keep the findings defensible:
   and failing Website and HSTS checks are shown as Informational, since
   they describe Cloudflare's page rather than the site. When a site
   refuses the audit's request for its home page (HTTP 403, 406, 429 or
-  451), the report says so at the top, and the checks that read that page
-  and its headers say "not checked" and don't count. These reverse
+  451, or a short "Access Denied" page marked 200), the report says so at
+  the top, and the checks that read that page and its headers say "not
+  checked" and don't count. These reverse
   proxies may obscure other findings like outdated server OSes, but the
   report should still be accurate as to externally-visible exposure
   and configuration.
+- **Pages built by JavaScript.** Vendor Audit doesn't run JavaScript. When
+  a site sends an almost empty page that JavaScript fills in, the checks of
+  what's on the page say "not checked". Its headers are still rated.
 
-  If you run the site, you can let Vendor Audit through. Every request it
-  sends to a site has a User-Agent that starts with `vendor-audit/`, for
-  example `vendor-audit/4.0.0 (+https://vendoraudit.org)`. In Cloudflare,
-  add a custom rule (Security → WAF → Custom rules) with this expression and
-  the action **Skip**, choosing what to skip (Super Bot Fight Mode, Browser
-  Integrity Check, rate limiting rules, managed rules):
+### Letting Vendor Audit through
 
-  ```
-  starts_with(http.user_agent, "vendor-audit/")
-  ```
+If you run the site, you can let Vendor Audit through. Every request it
+sends to a site has a User-Agent that starts with `vendor-audit/`, for
+example `vendor-audit/4.0.0 (+https://vendoraudit.org)`. In Cloudflare,
+add a custom rule (Security → WAF → Custom rules) with this expression and
+the action **Skip**, choosing what to skip (Super Bot Fight Mode, Browser
+Integrity Check, rate limiting rules, managed rules):
 
-  Anyone can send that User-Agent, so for a tighter rule also match the
-  address the audits come from, with `and ip.src eq <address>`. The free
-  Bot Fight Mode can't be skipped by any rule; it has to be turned off
-  (Security → Bots).
+```
+starts_with(http.user_agent, "vendor-audit/")
+```
+
+Anyone can send that User-Agent, so for a tighter rule also match the
+address the audits come from, with `and ip.src eq <address>`. The free
+Bot Fight Mode can't be skipped by any rule; it has to be turned off
+(Security → Bots).
 
 ## Contributing
 

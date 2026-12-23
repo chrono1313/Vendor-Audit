@@ -399,7 +399,7 @@ def test_page_checks():
         got = a11y(html)
         check((got["inputs_total"], got["inputs_unlabeled"]) == (total, unlabeled),
               f"{what}: {got['inputs_total']} fields, {got['inputs_unlabeled']} unlabeled; want {total}, {unlabeled}")
-    p2 = ac.check_page_security_signals('<script src="/a.js"></script>', "https://example.com/", "example.com")
+    p2 = ac.check_page_security_signals('<h1>Welcome</h1><script src="/a.js"></script>', "https://example.com/", "example.com")
     check(findings(dict(base, page_signals=p2)).get("Third-party scripts") == ("pass", "none"), "none: pass")
 
 

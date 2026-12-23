@@ -479,13 +479,59 @@ def _note_request(host, label, why):
             notes.append((label, why))
 
 
+# ── Sites that refuse the audit over HTTP/2 (4.1.51) ─────────────────────────
+# Some bot filters go by how a client writes HTTP/2, whatever its name. One
+# site (2026-12-23) answered every HTTP/2 request from the audit's web library
+# with 403, and the same request over HTTP/1.1 with its home page, under all
+# four names tried. So check_redirect asks for a page refused that way once
+# more over HTTP/1.1, and when that gets it, the audit's other requests to
+# those hosts use HTTP/1.1 too. The audit always gives its own name.
+_HTTP1_FOR_S = 600                  # how long a host is remembered
+_http1_hosts: dict = {}             # host -> time.monotonic() it is remembered until
+
+
+def _use_http1(hosts):
+    now = time.monotonic()
+    with _watch_lock:
+        for h in [h for h, until in _http1_hosts.items() if until < now]:
+            del _http1_hosts[h]
+        for h in hosts:
+            _http1_hosts[h.lower().rstrip(".")] = now + _HTTP1_FOR_S
+
+
+def _forget_http1(hosts):
+    with _watch_lock:
+        for h in hosts:
+            _http1_hosts.pop(h.lower().rstrip("."), None)
+
+
+def needs_http1(host):
+    """Whether `host` refused the audit over HTTP/2 and answered over HTTP/1.1."""
+    return _http1_hosts.get((host or "").lower().rstrip("."), 0) > time.monotonic()
+
+
 class _CountingTransport(httpx.HTTPTransport):
-    """An HTTPTransport that notes each HTTPS request to a watched host."""
+    """An HTTPTransport that notes each HTTPS request to a watched host, and
+    speaks HTTP/1.1 to the ones that need it (4.1.51)."""
+
+    _http1 = None
+
+    def _send(self, request):
+        if request.url.scheme == "https" and needs_http1(request.url.host):
+            if self._http1 is None:
+                self._http1 = httpx.HTTPTransport(http2=False, verify=_unverified_context())
+            return self._http1.handle_request(request)
+        return super().handle_request(request)
+
+    def close(self):
+        if self._http1 is not None:
+            self._http1.close()
+        super().close()
 
     def handle_request(self, request):
         log = transcript.current()
         try:
-            resp = super().handle_request(request)
+            resp = self._send(request)
         except Exception as e:
             transcript.note_http(log, request, error=e)
             if request.url.scheme == "https":
@@ -2115,12 +2161,18 @@ def check_mta_sts_policy(domain):
     try:
         # RFC 8461 §3.3: no redirects, and the certificate must validate —
         # so this one fetch uses a verifying client, unlike the shared one.
-        with httpx.Client(http2=True, verify=browser_like_context(), follow_redirects=False,
-                          headers={"User-Agent": USER_AGENT},
-                          timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout)) as client:
-            resp = _request_capped(client, "GET", url)
-        transcript.note_http(log, httpx.Request("GET", url), resp)          # 4.1.21
-        transcript.note_body(resp, resp.content)
+        def fetch(http2):
+            with httpx.Client(http2=http2, verify=browser_like_context(), follow_redirects=False,
+                              headers={"User-Agent": USER_AGENT},
+                              timeout=httpx.Timeout(_http_timeout, connect=_http_connect_timeout)) as client:
+                got = _request_capped(client, "GET", url)
+            transcript.note_http(log, httpx.Request("GET", url), got)       # 4.1.21
+            transcript.note_body(got, got.content)
+            return got
+        resp = fetch(True)
+        if resp.status_code == 403 and resp.http_version == "HTTP/2" and not _bot_defence_kind(resp, resp.text):
+            again = fetch(False)                # 4.1.51, as for the home page
+            resp = again if again.is_success else resp
     except Exception as e:
         transcript.note_http(log, httpx.Request("GET", url), error=e)
         msg = str(e) or e.__class__.__name__
@@ -4384,7 +4436,9 @@ def check_http_version(domain, _cached_response=None):
     cached = _cached_response
     if cached is not None and getattr(cached, "url", None) is not None \
             and cached.url.scheme == "https" and getattr(cached, "http_version", None):
-        result["version"] = cached.http_version
+        # 4.1.51: read over HTTP/1.1 because the site refused the audit over
+        # HTTP/2, which it answered in and offers visitors.
+        result["version"] = "HTTP/2" if needs_http1(cached.url.host) else cached.http_version
         return result
     try:
         with httpx.Client(
@@ -5423,7 +5477,29 @@ def check_redirect(domain, body_cap=None):
         time.sleep(RETRY_PAUSE_S)
         # 3.5.73: the second try waits as long to connect as the TLS check does.
         r = {**_check_redirect_once(domain, body_cap, connect_timeout=_http_timeout), "retried": True}
+    resp = r.get("_response")
+    if resp is None:
+        return r
+    # 4.1.51: a plain 403 over HTTP/2 is asked again over HTTP/1.1, once. Not
+    # after a bot check or 429, which say what they want.
+    if resp.status_code == 403 and resp.http_version == "HTTP/2" and not _bot_defence_kind(resp, _sniffed(resp)):
+        hosts = {x.url.host for x in (*resp.history, resp)}
+        hosts |= {other_form(h) for h in hosts}
+        _use_http1(hosts)
+        again = _check_redirect_once(domain, body_cap)
+        got = again.get("_response")
+        if got is None or got.status_code >= 400 or _bot_defence_kind(got, _sniffed(got)) or refusal_title(got, _sniffed(got)):
+            _forget_http1(hosts)
+            return r
+        r, resp = again, got
+    if needs_http1(resp.url.host):
+        r["http2_refused"] = 403
     return r
+
+
+def _sniffed(resp):
+    """The start of a home page response's body, as text."""
+    return (getattr(resp, "_body_chunk", None) or b"")[:CHALLENGE_SNIFF_BYTES].decode("utf-8", "replace")
 
 
 def _check_redirect_once(domain, body_cap=None, connect_timeout=None):
@@ -6933,12 +7009,33 @@ def _bot_defence_kind(resp, body):
 _REFUSED = (403, 406, 429, 451)
 
 
+# 4.1.51: the titles of refusal pages that some firewalls send as if they were
+# the site's, with HTTP 200. One large site (2026-12-23) sent "Access Denied",
+# 179 bytes, 30 times out of 48; F5's firewall sends "Request Rejected".
+_REFUSAL_TITLES = {"access denied", "request rejected", "forbidden", "403 forbidden"}
+_REFUSAL_PAGE_MAX = 4096            # bytes: these pages hold a sentence or two
+_TITLE_RE = re.compile(r"<title[^>]{0,200}>([^<]{0,200})</title>", re.I)
+
+
+def refusal_title(resp, body):
+    """4.1.51: the title of a refusal page sent with HTTP 200, else None."""
+    if getattr(resp, "status_code", None) != 200 or len(body or "") > _REFUSAL_PAGE_MAX:
+        return None
+    m = _TITLE_RE.search(body or "")
+    title = " ".join(m[1].split()) if m else ""
+    return title if title.lower() in _REFUSAL_TITLES else None
+
+
 def home_page_refused(results):
-    """4.1.50: the HTTP status when the site turned away the audit's request
-    for its home page and it isn't a bot check Vendor Audit recognizes, else
-    None."""
+    """4.1.50: how the site turned away the audit's request for its home page
+    ("HTTP 403", or '"Access Denied" page' when it was marked 200), when it
+    isn't a bot check Vendor Audit recognizes; else None."""
     s = results.get("server_header") or {}
-    return s.get("status_code") if s.get("status_code") in _REFUSED and not s.get("bot_challenge") else None
+    if s.get("bot_challenge"):
+        return None
+    if s.get("status_code") in _REFUSED:
+        return f'HTTP {s["status_code"]}'
+    return f'"{s["refusal_title"]}" page' if s.get("refusal_title") else None
 
 
 # 3.5.94: bot checks a provider answers with instead of the site. Google's
@@ -7169,6 +7266,7 @@ def check_server_header(domain, _cached_response=None):
             "status_code":         getattr(resp, "status_code", None),
             "bot_challenge":       _bot_defence_kind(resp, body) is not None,
             "bot_challenge_kind":  _bot_defence_kind(resp, body),
+            "refusal_title":       refusal_title(resp, body),           # 4.1.51
             "stack":               stack,
             "http3_advertised":    "h3" in alt_svc,
             "alt_svc":             alt_svc or None,
@@ -9808,6 +9906,8 @@ class _DeepHTMLParser(HTMLParser):
         self.has_meta_csp   = False
         self.meta_csp_value = None
         self._in_script     = False
+        self._in_style      = False
+        self.text_chars     = 0      # 4.1.51: text a visitor sees without scripts
         self._in_button     = False
         self._in_anchor     = False
         self._button_text   = []
@@ -9856,6 +9956,10 @@ class _DeepHTMLParser(HTMLParser):
                 "inline": not a.get("src"),
             })
             self._in_script = True
+        elif tag == "style":
+            self._in_style = True
+        elif tag == "frameset":
+            self.text_chars += _SHELL_TEXT_MAX + 1          # the page is in its frames
         elif tag == "link":
             rel = a.get("rel", "").lower()
             if "stylesheet" in rel:
@@ -9982,6 +10086,8 @@ class _DeepHTMLParser(HTMLParser):
             self._label_depth = max(0, self._label_depth - 1)
         if tag == "script":
             self._in_script = False
+        elif tag == "style":
+            self._in_style = False
         elif tag == "button":
             txt = "".join(self._button_text).strip()
             if not txt:
@@ -10004,6 +10110,8 @@ class _DeepHTMLParser(HTMLParser):
             self._button_text.append(data)
         elif self._in_anchor:
             self._anchor_text.append(data)
+        if not (self._in_title or self._in_script or self._in_style or self._noscript_depth):
+            self.text_chars += len("".join(data.split()))
         # we deliberately ignore script bodies; we don't analyze inline JS
 
     def finalize(self):
@@ -10105,6 +10213,18 @@ def parse_page(html):
         page.error = f"parse: {e}"
     page.finalize()
     return page
+
+
+_SHELL_TEXT_MAX = 60                # "Loading…", "Please enable JavaScript to view this page."
+
+
+def page_is_shell(html, page):
+    """4.1.51: whether the HTML is an empty page that JavaScript fills in:
+    scripts, next to no text, and no links, images, fields, buttons, frames or
+    headings. A page as long as the audit reads may hold them further down."""
+    return bool(page.scripts and page.text_chars <= _SHELL_TEXT_MAX and len(html or "") < _BODY_SNIFF_BYTES // 2
+                and not (page.links_total or page.images_total or page.inputs_total or page.buttons_total
+                         or page.iframes_shown or page.h1_count))
 
 
 def check_page_security_signals(html, page_url, audit_domain, page=None):
@@ -10256,6 +10376,7 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
     return {
         "parsed":               True,
         "body_bytes":           len(html),
+        "js_shell":             page_is_shell(html, parser),       # 4.1.51
         "scripts_total":        len(parser.scripts),
         "stylesheets_total":    len(parser.stylesheets),
         "external_scripts":     len(external_scripts),
@@ -11302,7 +11423,7 @@ def compression_outcome(server):
     otherwise. Lighthouse's "Enable text compression" audit uses the same
     1.4 KiB floor."""
     s = server or {}
-    if s.get("error") or s.get("status_code") != 200 or s.get("bot_challenge"):
+    if s.get("error") or s.get("status_code") != 200 or s.get("bot_challenge") or s.get("refusal_title"):
         return None
     if "html" not in (s.get("content_type") or "").lower() or (s.get("body_bytes") or 0) < 1400:
         return None
@@ -11327,7 +11448,7 @@ def charset_outcome(server):
     (WHATWG HTML §4.2.5.4: a declaration "is required", and the encoding
     "must be UTF-8"); None otherwise."""
     s = server or {}
-    if s.get("error") or s.get("status_code") != 200 or s.get("bot_challenge") or "charset" not in s:
+    if s.get("error") or s.get("status_code") != 200 or s.get("bot_challenge") or s.get("refusal_title") or "charset" not in s:
         return None
     if "html" not in (s.get("content_type") or "").lower():
         return None
@@ -13909,6 +14030,7 @@ def assess_results(results):
     # aren't the site's, so they are neither failed nor passed.
     challenged = bool((results.get("server_header") or {}).get("bot_challenge"))
     refused = home_page_refused(results)                        # 4.1.50
+    shell = bool((results.get("page_signals") or results.get("page_contents") or {}).get("js_shell"))       # 4.1.51
     findings = []
     for label, outcome in _merge_outcomes(_collect_outcomes(results)):
         if label.startswith("EOL "):
@@ -13930,7 +14052,11 @@ def assess_results(results):
                 text = f"{label}: not checked — the site answered with a bot challenge page"
         if refused and _on_the_home_page(label, category, outcome, severity):
             severity = "info"
-            text = f"{label}: not checked — the site refused the audit's request (HTTP {refused})"
+            text = f"{label}: not checked — the site refused the audit's request ({refused})"
+        elif shell and not challenged and (label in _FILLED_BY_SCRIPT
+                                           or label in _ADDED_BY_SCRIPT and severity == "pass"):
+            severity = "info"
+            text = f"{label}: not checked — JavaScript builds the page, and Vendor Audit doesn't run it"
         if label in ("TLS 1.3", "IPv6"):
             text = _name_the_form(results, label, outcome, text)            # 4.1.50
         if label == "TLS connection" and outcome == "no_tls" and not serves_plain_http(results):
@@ -13981,6 +14107,16 @@ def _on_the_home_page(label, category, outcome, severity):
     if severity in ISSUE_SEVERITIES and (label in _REFUSAL_SHOWS or label.startswith("EOL ")):
         return False
     return category == "Website" or label in _CHALLENGE_AFFECTED
+
+
+# 4.1.51: on a page that JavaScript builds (page_is_shell), what the browser
+# ends up with isn't in the HTML the server sends. These can't be read at all:
+_FILLED_BY_SCRIPT = {"Page title", "Page language declared", "Page heading", "Image alt text", "Form labels", "Link names",
+                     "Button names", "Frame titles", "Forms submit over HTTPS", "Password form method",
+                     "Password paste allowed", "Privacy policy link"}
+# and these are only right when they find something: the script can add more.
+_ADDED_BY_SCRIPT = {"Subresource Integrity", "Mixed content (in-page)", "Third-party scripts", "Script source domains",
+                    "Known-vulnerable libraries"}
 
 
 def _name_the_form(results, label, outcome, text):

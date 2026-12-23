@@ -301,7 +301,8 @@ def _website(f):
     parts.append(_facts(
         ("Home page", _code(w.get("final_url") or red.get("final_url"))),
         ("Answered in", f"{ms:,.0f} ms, with DNS, encryption and any redirects" if ms else None),
-        ("Answer", f'HTTP {w["status_code"]}' if w.get("status_code") else None),
+        ("Answer", f'HTTP {w["status_code"]}' + (f", over HTTP/1.1. Over HTTP/2, the site refused the audit (HTTP {red['http2_refused']})"
+                                                  if red.get("http2_refused") else "") if w.get("status_code") else None),
         ("Content type", _code(w.get("content_type"))),
         ("Page size", page),
         ("Compression", f.rated(w.get("content_encoding") or "None", "Compression") if w.get("status_code") else None),
@@ -310,7 +311,7 @@ def _website(f):
         ("Server clock", f.rated(f"{abs(skew):,.1f} seconds {'behind' if skew > 0 else 'ahead of'} UTC",
                                  "Server clock accuracy") if skew is not None else None),
         ("CDN", w.get("cdn")),
-        ("Page and headers", f"Not shown: the site refused the audit's request (HTTP {f.refused})" if f.refused else None),
+        ("Page and headers", f"Not shown: the site refused the audit's request ({f.refused})" if f.refused else None),
         ("Bot protection", "A bot check answered instead of the site, so its page and headers aren't shown"
          if f.challenged and not f.refused else None),
         ("Pages that don't exist", [f'Return HTTP {ep["status"]}', f", and name {software}" if software else ""]
@@ -454,6 +455,8 @@ def _page(f):
     forms = p.get("forms_total")
     unsafe = len(p.get("forms_http_action") or [])
     parts = [_facts(
+        ("How it's built", "By JavaScript, which Vendor Audit doesn't run. These are from the almost empty page the site sends"
+         if p.get("js_shell") else None),                                                    # 4.1.51
         ("Read", f"The first {cap // 1024:,} KB of the page" if red.get("body_truncated") and cap else None),
         ("Title", f.rated(a["title"], "Page title") if a.get("title") else f.rated("None", "Page title")),
         ("Language", _code(a.get("html_lang")) or f.rated("Not declared", "Page language declared")),

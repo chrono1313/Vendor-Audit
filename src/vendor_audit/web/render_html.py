@@ -65,7 +65,7 @@ from .. import maturity
 from .. import profile as vendor_profile
 from ..audit_checks import main_domain_of
 from ..report import Report
-from ..audit_txt_report import bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
+from ..audit_txt_report import LET_IN, bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
 from . import learn, theme
 
 
@@ -427,9 +427,9 @@ def _render_banners_html(data):
     # the challenge, not the site.
     note = bot_challenge_note(r.get("server_header"))
     if note:
-        head, lines = note
+        (head, lines), (text, words, url) = note, LET_IN
         out.append(f'<div class="banner banner-warn" role="note"><strong>{_h(head)}:</strong> '
-                   f'{_h(" ".join(lines))}</div>')
+                   f'{_h(" ".join(lines))} {_h(text)}<a href="{_h(url)}" target="_blank" rel="noopener">{_h(words)}</a>.</div>')
     note = ipv6_only_note(r)
     if note:
         head, lines = note

@@ -51,7 +51,7 @@ def report(d):
 def test_a_refused_page_is_not_rated(status):
     plain, d = rated(base()), base(status_code=status)
     got = rated(d)
-    assert ac.home_page_refused(d) == status
+    assert ac.home_page_refused(d) == f"HTTP {status}"
     for label in ("HSTS", "Clickjacking protection", "Privacy policy link", "Page title", "Referrer-Policy"):
         if label in plain:
             assert got[label]["severity"] == "info"

@@ -720,8 +720,10 @@ def _ev_ssl_labs(G):
 
 
 def _ev_http_version(G):
-    v, sh, t = G("http_version"), G("server_header"), G("tls")
-    return _kv(("Negotiated", v.get("version")), ("ALPN protocol", t.get("alpn_protocol")),
+    v, sh, t, no = G("http_version"), G("server_header"), G("tls"), G("redirect").get("http2_refused")
+    return _kv(("Negotiated", v.get("version")),
+               ("The audit's own request over HTTP/2",                                      # 4.1.51
+                f"refused (HTTP {no}), and answered over HTTP/1.1" if no else None), ("ALPN protocol", t.get("alpn_protocol")),
                ("HTTP/3 advertised", _yn(sh.get("http3_advertised")) if sh else None),
                ("Alt-Svc header", sh.get("alt_svc")),
                ("HTTPS DNS record lists", ", ".join(G("https_rr").get("alpn") or [])), ("Error", v.get("error")))

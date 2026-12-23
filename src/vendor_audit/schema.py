@@ -456,6 +456,7 @@ class PageSignals:
     forms_https_page: bool | None = None
     forms_total: int | None = None
     iframe_count: int | None = None
+    js_shell: bool | None = None
     meta_csp: str | None = None
     mixed_active: list | None = None
     mixed_active_count: int | None = None
@@ -492,6 +493,7 @@ class Redirect:
     final: str | None = None
     final_url: str | None = None
     first_hop_url: str | None = None
+    http2_refused: int | None = None
     original: str | None = None
     redirected: bool | None = None
     retried: bool | None = None
@@ -576,6 +578,7 @@ class ServerHeader:
     permissions_policy: str | None = None
     public_key_pins: Any = None
     referrer_policy: str | None = None
+    refusal_title: str | None = None
     report_to: str | None = None
     reporting_endpoints: str | None = None
     roundcube_version: str | None = None
