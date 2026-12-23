@@ -7941,6 +7941,17 @@ _GENERATOR_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("discourse", re.compile(r"Discourse\s+(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)),
 ]
 
+# 4.1.49: the copies WordPress itself ships, whose version is in ?ver=. Only
+# from its own folder, and only numbers the library has used: a site can put
+# its own number there. "1.12.4-wp" is WordPress's build of 1.12.4.
+_WP_VER = r"\.js\?(?:[^\"'\s<>]*?&(?:amp;|#0?38;)?)?ver="
+_WORDPRESS_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("jquery",     re.compile(r"/wp-includes/js/jquery/jquery(?:\.min)?" + _WP_VER
+                              + r"(1\.\d{1,2}\.\d|[23]\.\d\.\d|4\.[0-2]\.\d)(?:-wp)?(?=[\"'&\s])", re.IGNORECASE)),
+    ("underscore", re.compile(r"/wp-includes/js/underscore(?:\.min)?" + _WP_VER
+                              + r"(1\.\d{1,2}\.\d{1,2})(?=[\"'&\s])", re.IGNORECASE)),
+]
+
 _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
     # ── Original 11 (unchanged from 2.8.0) ──
     # Asset URL filenames
@@ -8001,6 +8012,7 @@ _LIB_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("lit",          re.compile(r'/lit@(\d+\.\d+(?:\.\d+)?)/',                                    re.IGNORECASE)),
     ("alpinejs",     re.compile(r'/alpinejs@(\d+\.\d+(?:\.\d+)?)/',                               re.IGNORECASE)),
     ("alpinejs",     re.compile(r'/alpine[-.](\d+\.\d+(?:\.\d+)?)(?:\.min)?\.js',                 re.IGNORECASE)),
+    ("alpinejs",     re.compile(r'/alpine(?:\.?js)?/v?(\d+\.\d+\.\d+)/',                          re.IGNORECASE)),  # 4.1.49: a folder, as on cdnjs
     ("htmx",         re.compile(r'/htmx\.org@(\d+\.\d+(?:\.\d+)?)/',                              re.IGNORECASE)),
     ("htmx",         re.compile(r'/\*!?\s*htmx\s+v(\d+\.\d+(?:\.\d+)?)',                          re.IGNORECASE)),
     ("mithril",      re.compile(r'/mithril@(\d+\.\d+(?:\.\d+)?)/',                                re.IGNORECASE)),
@@ -8525,12 +8537,22 @@ def check_versioned_libraries(html: str) -> dict:
         for library, pattern in _GENERATOR_PATTERNS:
             if match := pattern.match(content.lstrip()):
                 _hit(library, match.group(1))
+    # WordPress fixes flaws in the jQuery 1.x it ships and keeps the number:
+    # the 1.12.4 in WordPress 4.9.26 has the CVE-2019-11358 fix, and the one in
+    # 4.9.8 doesn't. So that copy is end of life, but its flaws aren't known.
+    elsewhere = {("jquery", v) for v in raw_hits.get("jquery", ())}
+    patched = set()
+    for library, pattern in _WORDPRESS_PATTERNS:
+        for match in pattern.finditer(html):
+            _hit(library, match.group(1))
+            if library == "jquery" and match.group(1).startswith("1."):
+                patched.add((library, match.group(1)))
 
     copies = [(lib, ver) for lib in sorted(raw_hits) for ver in sorted(raw_hits[lib], key=_version_parts)]
     libraries = [_annotate_library_eol(lib, ver) for lib, ver in copies]
     any_eol = any(item.get("eol_status") == "eol" for item in libraries)
     return {"libraries": libraries, "any_eol": any_eol,
-            "vulnerable": check_vulnerable_libraries(html, copies)}
+            "vulnerable": check_vulnerable_libraries(html, [c for c in copies if c not in patched - elsewhere])}
 
 
 # ── Known-vulnerable libraries (3.5.25) ──────────────────────────────────────
@@ -9302,6 +9324,14 @@ def check_tech_eol(server_header_result: dict, error_page_result: dict | None = 
                                      "and by 3.5 SP1 (supported until 2029-01-09); the header can't "
                                      "tell them apart",
                       "eol_source": (TECH_EOL.get("asp.net") or {}).get("source")})
+    elif m and m.group(1).startswith("4.0.30319"):
+        # 4.1.49: 4.0.30319 is a CLR version too, sent by every .NET Framework
+        # from 4.0 to 4.8.1. Before, it was shown as still supported.
+        techs.append({"tech": "asp.net", "name": "ASP.NET", "version": m.group(1),
+                      "source": "x_aspnet_version", "eol_status": "undetermined",
+                      "eol_message": "every .NET Framework from 4.0 to 4.8.1 sends this number, and support for 4.6.1 and "
+                                     "older had ended by April 26, 2022",
+                      "eol_source": "https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-framework"})
     elif m:
         t = _annotate_tech_eol("asp.net", m.group(1), today)
         t["source"] = "x_aspnet_version"

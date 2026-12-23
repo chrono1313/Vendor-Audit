@@ -98,6 +98,13 @@ NETWORKS = {
     398101: "GoDaddy", 53831: "Squarespace", 58182: "Wix", 2635: "Automattic (WordPress.com)", 19551: "Imperva",
 }
 
+# ── Who hosts the website: the end of a name the domain or its www is an alias of ─
+# 4.1.49: wpengine.com/support/network, and Cloudflare's guide to WP Engine.
+HOSTING = (
+    ("wpeproxy.com", "WP Engine"), ("wpengine.com", "WP Engine"), ("wpenginepowered.com", "WP Engine"),
+    ("wpewaf.com", "WP Engine"),
+)
+
 # ── Whose script or style sheet it is: the end of the host ───────────────────
 WEB = (
     ("googletagmanager.com", "Google"), ("google-analytics.com", "Google"), ("googleapis.com", "Google"),
@@ -127,6 +134,8 @@ TXT = (
     (r"google-site-verification=", "Google", "Search Console or Workspace"),
     (r"google-gws-recovery-domain-verification=", "Google", "Workspace account recovery"),
     (r"MS=(?:ms)?[\w-]+$", "Microsoft 365", "Email, documents and sign-in"),
+    (r"ms-domain-verification=", "Microsoft Azure", "Sending email from apps"),      # 4.1.49: Azure Communication Services
+    (r"AVALARA-SAML-DOMAIN=", "Avalara", "Sales tax"),
     (r"apple-domain-verification=", "Apple", "Apple Business"),
     (r"facebook-domain-verification=", "Meta", "Facebook and Instagram ads"),
     (r"atlassian-(?:domain|sending-domain)-verification=", "Atlassian", "Jira and Confluence"),

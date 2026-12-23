@@ -17,7 +17,10 @@ short, fixed and shown on the page:
     the whole  Strong areas score 2, Mixed 1 and Weak 0. The share of the
                possible points sets the result: LEVELS below (4.1.39; before,
                only Strong, Mixed and Weak, and a serious sign counted like
-               any other)
+               any other). When bad signs outnumber good ones in all the
+               areas together, it's Weak at best (4.1.49): a Weak area scores
+               0 with one bad sign or fifteen, so two Strong areas could
+               outweigh a site where most signs are bad
 
 An area needs two signs, unless one alone makes it Weak, and the whole needs
 three areas, or there is not enough evidence. Everything counts, whoever runs
@@ -45,8 +48,8 @@ RULE = ("Every finding rated Medium or higher counts as a bad sign, and so does 
         "marks something in place that still has a Low finding: it isn't counted. An area is weak when a bad sign is rated High or Critical or bad signs outnumber good ones, strong when it shows no bad "
         "sign, and mixed otherwise. Any end-of-life or flawed software makes software upkeep weak. An area with one sign isn't "
         "rated unless that sign makes it weak. A strong area scores 2, a mixed one 1 and a weak one 0. The result is strong from "
-        "85% of the possible points, good from 65%, mixed from 45%, weak from 26% and poor below that. Patching inside the "
-        "network, access control and staff training can't be seen from outside.")
+        "85% of the possible points, good from 65%, mixed from 45%, weak from 26% and poor below that. When bad signs "
+        "outnumber good ones across all the areas, the result can't be better than weak. Patching inside the network, access control and staff training can't be seen from outside.")
 NOT_THE_GRADE = ("It isn't the grade: the grade rates how serious the problems are, and this rates how well things are looked "
                  "after.")
 
@@ -76,6 +79,7 @@ class Area:
 class Maturity:
     result: str
     areas: tuple
+    capped: bool = False                            # the points alone say better (4.1.49)
 
     @property
     def headline(self):
@@ -100,11 +104,17 @@ class Maturity:
     @property
     def how(self):
         """The score and the rule, for under the table."""
-        return " ".join(x for x in (f"This one has {self.score}." if self.score else "", RULE) if x)
+        return " ".join(x for x in (f"This one has {self.score}." if self.score else "", self.cap, RULE) if x)
+
+    @property
+    def cap(self):
+        """Why the result is lower than its points, or "" when it isn't."""
+        good, bad = tally(self.areas)
+        return f"Bad signs outnumber good ones, {bad} to {good}, so it can't be better than weak." if self.capped else ""
 
     @property
     def signs(self):
-        return sum(s.good is not None for a in self.areas for s in a.signs)
+        return sum(tally(self.areas))
 
     @property
     def checks(self):
@@ -407,6 +417,18 @@ def overall(results):
     return next(level for least, level in LEVELS if percent(got, most) >= least)
 
 
+def tally(areas):
+    """(good signs, bad signs) in all the areas."""
+    counted = [s.good for a in areas for s in a.signs if s.good is not None]
+    return counted.count(True), counted.count(False)
+
+
+def capped(result, areas):
+    """Whether more bad signs than good ones hold a better result at Weak (4.1.49)."""
+    good, bad = tally(areas)
+    return result in (STRONG, GOOD, MIXED) and bad > good
+
+
 def others(m, records):
     """"8 other Low findings aren't counted here.", or "" (4.1.43): the ones with no line among the areas."""
     n = sum(rec["severity"] in ("critical", "high", "medium", "low") and rec["label"] not in m.checks for rec in records)
@@ -453,4 +475,6 @@ def build(f):
         result = area_result(name, signs[name])
         areas.append(Area(name, result, tuple(sorted(signs[name], key=lambda s: ({False: 0, None: 1, True: 2}[s.good], not s.serious))),
                           why_not_rated(name, signs[name]) if result == NOT_RATED else ""))
-    return Maturity(overall([a.result for a in areas]), tuple(areas))
+    result = overall([a.result for a in areas])
+    cap = capped(result, areas)
+    return Maturity(WEAK if cap else result, tuple(areas), cap)

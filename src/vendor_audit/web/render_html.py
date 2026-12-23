@@ -542,8 +542,9 @@ def _maturity_band_html(m, records):
            + "".join(f'<span class="ov-step{" ov-on" if s == m.result else ""}"><i class="{f"seg-{color}" if s == m.result else ""}">'
                      f'</i>{s}</span>' for s in steps) + '</div>',
            f'      <p class="ov-why"><strong>{_h(m.score.split(" (")[0] if known else m.headline)}</strong><br>{signs}</p>']
-    if m.rated:
-        out.append(f'      <p class="ov-note">{_h(m.rated)}</p>')
+    for note in (m.cap, m.rated):
+        if note:
+            out.append(f'      <p class="ov-note">{_h(note)}</p>')
     others = maturity.others(m, records)
     if others:
         out.append(f'      <p class="ov-note"><a href="#checks-issues">{_h(others)}</a></p>')
@@ -574,7 +575,7 @@ def _maturity_band_html(m, records):
 def _card_foot_html(prof):
     """What the ratings mean and how maturity is worked out, folded, and the way to Full details."""
     m = prof.maturity
-    how = " ".join(x for x in (f"This one has {m.score}." if m.score else "", maturity.RULE, maturity.NOT_THE_GRADE) if x)
+    how = f"{m.how} {maturity.NOT_THE_GRADE}"
     rows = [(_SEV_WORD[s], _SEV_MEANING[s]) for s in ISSUE_SEVERITIES]
     rows.append(("Informational", "Optional or undetermined. Listed, never counted."))
     return "\n".join([

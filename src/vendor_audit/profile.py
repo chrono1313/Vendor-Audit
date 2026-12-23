@@ -218,6 +218,13 @@ def _providers(f):
     if route:
         owner = services.NETWORKS.get(route["asn"]) or route.get("asn_name") or f'AS{route["asn"]}'
         row("Website", [owner], f'{route.get("address")} belongs to AS{route["asn"]}')
+    alias = next(((n, c) for n, x in sorted((f.get("dangling_cname").get("names") or {}).items()) for c in x.get("chain") or []
+                  if services.by_suffix(c, services.HOSTING)), None)
+    if alias:                                                                                   # 4.1.49
+        row("Website hosting", [services.by_suffix(alias[1], services.HOSTING)],
+            [_code(alias[0]), " is an alias of ", _code(alias[1])])
+    elif str(f.web.get("x_powered_by") or "").strip().lower() == "wp engine":
+        row("Website hosting", ["WP Engine"], "The X-Powered-By header")
     if cdn:
         row("Content delivery (CDN)", [str(cdn)], "The home page's response headers")
     mx = f.get("mx")
@@ -374,13 +381,15 @@ def _software(f):
     libs = f.get("versioned_libs")
     flawed = {(x.get("library"), x.get("version")) for x in (libs.get("vulnerable") or {}).get("libraries") or []}
     for x in libs.get("libraries") or []:
-        add(x.get("name") or x.get("library") or "?", x.get("version"), x,
+        key = x.get("library") or "?"
+        add(x.get("name") or _t._LIB_DISPLAY_NAMES.get(key) or key, x.get("version"), x,
             f'EOL library: {x.get("library")} {x.get("version")}',
             ["The home page's code", *([", ", Cell("known flaws", check="Known-vulnerable libraries")]
                                        if (x.get("library"), x.get("version")) in flawed else [])])
     if not f.challenged:
         for name in f.web.get("stack") or []:
-            if str(name).lower() not in named:
+            # 4.1.49: "ASP.NET 4.0.30319" is the ASP.NET already listed.
+            if re.sub(r"^generator: | v?\d[\w.]*$", "", str(name).lower()) not in named:
                 rows.append((str(name), "Not shown", "Can't tell without a version", "", "The home page's code or headers"))
     if not rows:
         return None

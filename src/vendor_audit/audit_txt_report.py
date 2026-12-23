@@ -379,6 +379,9 @@ _CERT_ISSUER_EXPANSIONS = {
     "WR3": "WR3 (Google Trust Services)",
     "WR4": "WR4 (Google Trust Services)",
     "WR5": "WR5 (Google Trust Services)",
+    # 4.1.49: since December 2026 (developers.google.com/public-key-infrastructure/faq/ca-hierarchy)
+    **{ca: f"{ca} (Google Trust Services)" for ca in ("WE3", "WE4", "WE5", "WE6", "WE7", "WE8", "WE9", "WE10",
+                                                      "WR6", "WR7", "WR8", "WR9")},
     "E1":  "E1 (Let's Encrypt)",
     "E2":  "E2 (Let's Encrypt)",
     "E5":  "E5 (Let's Encrypt)",
