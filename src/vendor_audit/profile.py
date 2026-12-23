@@ -2,9 +2,9 @@
 about a domain, arranged by subject instead of by check (4.1.35).
 
 build(report) returns a Profile, which the results page and the text report
-both draw. It asks nothing and rates nothing: every fact comes from the
+both draw. It asks nothing and rates no check: every fact comes from the
 audit's results, and a rating shown beside one is the report's own, by the
-check's label. A fact the audit doesn't have is left out, never filled in.
+check's label. The IT maturity result at its top is maturity.py's. A fact the audit doesn't have is left out, never filled in.
 Text from the audited site is plain text here; the renderers escape it.
 
 A table cell is a string or a Cell, or a list of them, shown one after
@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 from . import audit_checks as ac
 from . import audit_txt_report as _t
-from . import services
+from . import maturity, services
 
 MAX_ROWS = 40                # rows of one table that a site can make long
 MAX_RAW = 200                # lines of the raw DNS answers
@@ -66,6 +66,7 @@ class Profile:
     services: Table | None
     sections: list
     facts: int
+    maturity: maturity.Maturity
 
 
 # ── Small helpers ────────────────────────────────────────────────────────────
@@ -146,6 +147,7 @@ class _Facts:
         self.domain = report.original_domain
         self.site = report.audit_domain or report.original_domain
         self.titles = {rec["label"]: rec["title"] for rec in report.records}
+        self.outcomes = {rec["label"]: rec["outcome"] for rec in report.records}
         t = self.get("transcript")
         self.dns, self.http, self.tls = t.get("dns") or [], t.get("http") or [], t.get("tls") or []
         # A bot check answered instead of the site: its page and headers say
@@ -856,4 +858,4 @@ def build(report):
                 sections.append(s)
     providers, found = _providers(f), _services(f)
     tables = [providers, found, *(p for s in sections for p in s.parts if isinstance(p, Table))]
-    return Profile(providers, found, sections, count_facts(tables))
+    return Profile(providers, found, sections, count_facts(tables), maturity.build(f))

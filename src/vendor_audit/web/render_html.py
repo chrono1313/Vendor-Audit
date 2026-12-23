@@ -59,6 +59,7 @@ from datetime import datetime
 
 from .. import audit_txt_report
 from .. import audit_records
+from .. import maturity
 from .. import profile as vendor_profile
 from ..audit_checks import main_domain_of
 from ..report import Report
@@ -162,7 +163,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
         parts.append(_render_example_banner_html())
     parts.extend(_render_banners_html(data))
     parts.append(_render_overview_html(data, records, domain, audit_domain,
-                                       timestamp, duration_ms))
+                                       timestamp, duration_ms, prof))
     parts.append(_render_categories_html(data))
     parts.append(_render_checks_table_html(data, records))
     parts.append(_render_profile_html(data, records, domain, timestamp, duration_ms, prof))
@@ -345,17 +346,18 @@ def _render_side_nav_html(data, records, prof):
     """Anchor links to the parts of this one page. No routing, no requests."""
     out = ['<nav class="side-nav" aria-label="Report sections">',
            '  <div class="nav-group">Report</div>',
-           '  <a class="nav-link" href="#overview">Overview</a>']
+           '  <a class="nav-link" href="#overview">Overview</a>',
+           # 4.1.36: second, where it isn't missed (on a phone, the first links are the ones on screen).
+           f'  <a class="nav-link" href="#profile">Vendor profile<span class="nav-count">{prof.facts:,}</span></a>']
     if data.issue_count:
         out.append(f'  <a class="nav-link" href="#checks-issues">Findings'
                    f'<span class="nav-count nav-count-issues">{data.issue_count}</span></a>')
     out.append(f'  <a class="nav-link" href="#checks">All checks'
                f'<span class="nav-count">{len(records)}</span></a>')
-    out.append('  <a class="nav-link" href="#profile">Vendor profile</a>')
     # 4.1.35: the profile's sections, listed while it is on screen.
     out.append('  <div class="nav-profile">')
     out.append('  <div class="nav-group">On this page</div>')
-    links = ([("providers", "Who runs what")] if prof.providers else []) + ([("services", "Services")] if prof.services else [])
+    links = [("why", "Why this result")] + ([("providers", "Who runs what")] if prof.providers else []) + ([("services", "Services")] if prof.services else [])
     for key, title in links + [(s.id, s.title) for s in prof.sections]:
         out.append(f'  <a class="nav-link" href="#profile-{key}">{_h(title)}</a>')
     out.append('  </div>')
@@ -516,7 +518,7 @@ def _ring_html(counts):
         '</div></div>')
 
 
-def _render_overview_html(data, records, domain, audit_domain, timestamp, duration_ms):
+def _render_overview_html(data, records, domain, audit_domain, timestamp, duration_ms, prof):
     results = data.results
     counts = data.counts
     total = len(records)
@@ -557,6 +559,7 @@ def _render_overview_html(data, records, domain, audit_domain, timestamp, durati
     if counts["info"]:
         summary += f' and {counts["info"]} {"is" if counts["info"] == 1 else "are"} informational'
     out.append(f'  <p class="summary-line">{summary}.</p>')
+    out.append(_profile_card_html(prof))
 
     # ── Findings: total, ring with the grade under it, counts (4.1.1) ──
     # The grade and the findings total moved here from their own cards, and
@@ -890,15 +893,53 @@ def _profile_table_html(table, by_label, level="h4"):
     return "\n".join(out)
 
 
+def _profile_card_html(prof):
+    """4.1.36: the way to the Vendor profile from the middle of the overview.
+    4.1.37: with the IT maturity result, when there is enough to tell."""
+    m = prof.maturity
+    title = "Vendor profile" + (f": {m.headline}" if m.result != maturity.UNKNOWN else "")
+    return (f'  <a class="pf-card" href="#profile"><span class="pf-card-text"><strong>{_h(title)}</strong>'
+            f'<span>Who runs the website, email and DNS, which services are in use, and {prof.facts:,} technical facts.</span></span>'
+            '<span class="pf-card-go">Open the profile →</span></a>')
+
+
+_MATURITY_BADGE = {maturity.STRONG: "pass", maturity.MIXED: "medium", maturity.WEAK: "high", maturity.UNKNOWN: "info"}
+
+
+def _maturity_html(m, by_label):
+    """4.1.37: each area's result with the signs behind it, bad ones first."""
+    out = ['  <section class="block pf-block" id="profile-why"><h3>Why this result</h3>',
+           '<div class="table-wrap pf-wrap"><table class="checks-table pf-table pf-areas"><thead><tr><th scope="col">Area</th>'
+           '<th scope="col">Result</th><th scope="col">What we saw</th></tr></thead><tbody>']
+    for a in m.areas:
+        signs = []
+        for s in a.signs:
+            rec = by_label.get(s.check)
+            text = f'<a href="#check-{rec["id"]}">{_h(s.text)}</a>' if rec else _h(s.text)
+            signs.append(f'<li class="pf-{"good" if s.good else "bad"}"><span class="sr-only">{"Good" if s.good else "Bad"} sign: '
+                         f'</span>{text}</li>')
+        seen = f'<ul class="pf-signs">{"".join(signs)}</ul>' if signs else "Nothing that shows it"
+        out.append(f'<tr><th scope="row">{_h(a.name)}</th><td><span class="sev-badge sev-{_MATURITY_BADGE[a.result]}">'
+                   f'{_h(a.result)}</span></td><td>{seen}</td></tr>')
+    out.append('</tbody></table></div>')
+    left_out = f"{m.left_out} " if m.left_out else ""
+    out.append(f'<p class="block-note pf-rule"><strong>How the result is worked out:</strong> {_h(left_out + maturity.RULE)}</p>')
+    out.append('  </section>')
+    return "\n".join(out)
+
+
 def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
     """Everything the audit learned, by subject instead of by check."""
     by_label = {rec["label"]: rec for rec in records}
+    m = prof.maturity
     took = f"{duration_ms / 1000:.1f} seconds" if duration_ms else "one audit"
     out = ['<section class="profile" id="profile" aria-label="Vendor profile">',
-           f'  <p class="kicker">{_h(domain)} · {_h(_format_timestamp(timestamp))}</p>',
-           '  <h2 class="headline">Vendor profile</h2>',
-           f'  <p class="summary-line"><strong>{prof.facts:,} facts, collected in {took}</strong> from what this domain '
-           'shows anyone who asks.</p>']
+           f'  <p class="kicker">Vendor profile · {_h(domain)} · {_h(_format_timestamp(timestamp))}</p>',
+           f'  <h2 class="headline">{_h(m.headline)}</h2>',
+           f'  <p class="pf-lead">{_h(m.summary)}</p>',
+           f'  <p class="summary-line">Inferred from {_plural(m.signs, "sign")} that anyone can see from outside. '
+           f'{_h(maturity.NOT_THE_GRADE)}</p>',
+           _maturity_html(m, by_label)]
     for key, title, note, table in (
             ("providers", "Who runs what", "The companies behind the website, email and DNS.", prof.providers),
             ("services", "Services in use, or once in use",
@@ -908,6 +949,8 @@ def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
             out.append(f'  <section class="block pf-block" id="profile-{key}"><h3>{title}</h3><p class="pf-note">{_h(note)}</p>')
             out.append(_profile_table_html(table, by_label))
             out.append('  </section>')
+    out.append(f'  <div class="pf-details"><h2>Technical details</h2><p class="summary-line"><strong>{prof.facts:,} facts, '
+               f'collected in {took}</strong> from what this domain shows anyone who asks.</p></div>')
     for s in prof.sections:
         out.append(f'  <section class="block pf-block" id="profile-{s.id}"><h3>{_h(s.title)}</h3>'
                    f'<p class="pf-note">{_h(s.note)}</p>')
@@ -1786,7 +1829,32 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .nav-profile .nav-group:first-child { padding-top: 0.9rem; }
 .nav-link[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
 .profile > .headline { font-size: 1.9rem; }
+.pf-card {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem 1.5rem;
+  margin: 0 0 0.75rem; padding: 0.9rem 1.3rem; border: 1px solid var(--accent); border-radius: 12px;
+  background: var(--surface); color: var(--fg); text-decoration: none;
+}
+.pf-card:hover { background: var(--surface-hover); color: var(--fg); }
+.pf-card-text { display: flex; flex-direction: column; gap: 0.1rem; flex: 1 1 300px; }
+.pf-card-text strong { font-size: 1.02rem; }
+.pf-card-text span { color: var(--muted); font-size: 0.9rem; }
+.pf-card-go { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .pf-block h3 { margin: 0 0 0.2rem; font-size: 1.15rem; }
+#profile-why h3 { margin-bottom: 0.7rem; }
+.pf-lead { margin: 0 0 0.5rem; font-size: 1.05rem; max-width: 48rem; }
+.pf-details { margin: 2.6rem 0 1.4rem; padding-top: 1.5rem; border-top: 1px solid var(--border-soft); }
+.pf-details h2 { margin: 0 0 0.3rem; font-size: 1.5rem; letter-spacing: -0.01em; }
+.pf-details .summary-line { margin: 0; }
+.pf-rule { max-width: 54rem; }
+.pf-signs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.15rem 1.2rem; }
+.pf-signs li { position: relative; padding-left: 1.3rem; }
+.pf-signs li::before { position: absolute; left: 0; font-weight: 700; }
+.pf-good::before { content: "✓"; color: var(--pass); }
+.pf-bad::before { content: "✗"; color: var(--high); }
+.pf-signs a { color: var(--fg); text-decoration: none; }
+.pf-signs a:hover { text-decoration: underline; }
+.pf-areas th:first-child { width: 11rem; }
+.pf-areas th:nth-child(2) { width: 9rem; }
 .pf-note { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.9rem; max-width: 48rem; }
 .pf-cap { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; scroll-margin-top: 1rem; }
 .pf-wrap { overflow-x: auto; }
@@ -1822,6 +1890,11 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   }
   .nav-group, .show-profile .nav-profile { display: none; }
   .profile > .headline { font-size: 1.45rem; }
+  .pf-areas, .pf-areas tbody, .pf-areas tr, .pf-areas td, .pf-areas tbody th { display: block; }
+  .pf-areas thead { display: none; }
+  .pf-table.pf-areas tbody tr { border-top: 1px solid var(--border-soft); padding: 0.4rem 0; }
+  .pf-table.pf-areas tbody tr:first-child { border-top: none; }
+  .pf-table.pf-areas tbody th, .pf-table.pf-areas tbody td { width: auto; border: 0; padding: 0.2rem 0.9rem; }
   .nav-link { flex: 0 0 auto; min-height: 44px; gap: 0.4rem; }
   .nav-link.nav-ext { display: none; }
   .phone-tools { display: block; }

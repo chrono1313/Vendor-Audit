@@ -2139,7 +2139,7 @@ def _render_markdown(data):
 def _render_profile(data):
     """4.1.35: the Vendor profile: everything the audit learned, by subject.
     The raw answers it is made from are in the next section."""
-    from . import profile
+    from . import maturity, profile
 
     def plain(cell):
         if isinstance(cell, list):
@@ -2150,8 +2150,15 @@ def _render_profile(data):
         return _md_table(t.heads, [[plain(c) for c in row] for row in t.rows])
 
     p = profile.build(data)
+    m = p.maturity                                                    # 4.1.37
     parts = ["", _heading("VENDOR PROFILE"), "",
-             f"{p.facts:,} facts about {_md_inline(data.original_domain)}, from what it shows anyone who asks."]
+             f"{p.facts:,} facts about {_md_inline(data.original_domain)}, from what it shows anyone who asks.", "",
+             _subheading(m.headline), "", _md_inline(m.summary), "",
+             f"Inferred from {m.signs} signs that anyone can see from outside. {maturity.NOT_THE_GRADE}", "",
+             *_md_table(("Area", "Result", "Good signs", "Bad signs"),
+                        [(a.name, a.result, "; ".join(s.text for s in a.signs if s.good), "; ".join(s.text for s in a.signs if not s.good))
+                         for a in m.areas]), "",
+             f"**How the result is worked out:** {_md_inline(' '.join(filter(None, (m.left_out, maturity.RULE))))}"]
     if p.providers:
         parts += ["", _subheading("Who runs what"), "", *table(p.providers)]
     if p.services:
