@@ -569,9 +569,8 @@ def _maturity_band_html(m, records):
            + "".join(f'<span class="ov-step{" ov-on" if s == m.result else ""}"><i class="{f"seg-{color}" if s == m.result else ""}">'
                      f'</i>{s}</span>' for s in steps) + '</div>',
            f'      <p class="ov-why"><strong>{_h(m.score.split(" (")[0] if known else m.headline)}</strong><br>{signs}</p>']
-    note = " ".join(x for x in (m.rated, m.left_out) if x)
-    if note:
-        out.append(f'      <p class="ov-note">{_h(note)}</p>')
+    if m.rated:
+        out.append(f'      <p class="ov-note">{_h(m.rated)}</p>')
     out += ['    </div>', '    <ul class="ov-tiles">']
     for a in m.areas:
         items = []

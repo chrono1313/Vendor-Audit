@@ -119,7 +119,6 @@ def test_every_sign_is_a_real_outcome():
         assert not [o for o in bad if outcomes[o].severity == "pass"], label
         for text in (*good.values(), *bad.values()):
             assert re.fullmatch(r"[A-Za-z0-9][^:]*: .+[^.]", text) or "{" in text, text
-    assert maturity.WEBSITE | maturity.NAMESERVERS <= {label for _a, label, _g, _b in maturity.SIGNS}
 
 
 def test_the_example():
@@ -127,7 +126,7 @@ def test_the_example():
     assert {a.name: a.result for a in m.areas} == {
         "Software upkeep": WEAK, "Automation": STRONG, "Key care": STRONG, "Email control": WEAK, "Current standards": MIXED,
         "Follow-through": MIXED}
-    assert m.headline == "IT maturity looks mixed" and not m.provider
+    assert m.headline == "IT maturity looks mixed"
     assert m.summary == ("Strong: automation and key care. Mixed: current standards and follow-through. "
                          "Weak: software upkeep and email control.")
     assert m.score == "6 of 12 points (50%)" and m.how.startswith("This one has 6 of 12 points (50%). An area is weak")
@@ -149,27 +148,30 @@ def test_an_expired_security_txt_has_its_date():
     assert "security.txt: expired March 20, 2026" in [s.text for s in _maturity(d).areas[5].signs]
 
 
-@pytest.mark.parametrize("change", ["cdn", "network"])
-def test_what_a_cdn_runs_doesnt_count(change):
+@pytest.mark.parametrize("results", ["example", "neglected"])
+def test_everything_counts_whoever_runs_it(results):
+    """4.1.41: a CDN in front changes nothing: what it does well and what's still missing both count."""
+    make = fx.base if results == "example" else _neglected
+    behind = make()
+    behind["server_header"] = {**behind["server_header"], "cdn": "Cloudflare"}
+    behind["ip_routing"] = {**behind["ip_routing"], "v4": {**behind["ip_routing"]["v4"], "asn": 13335}}
+    own, cdn = _maturity(make()), _maturity(behind)
+    assert (cdn.result, cdn.score) == (own.result, own.score)
+    assert "don't count" not in _page(behind) + atr.markdown_report(_report(behind))
+
+
+def test_missing_ipv6_behind_a_cdn_is_listed():
     d = fx.base()
-    if change == "cdn":
-        d["server_header"] = {**d["server_header"], "cdn": "Cloudflare"}
-    else:
-        d["ip_routing"] = {**d["ip_routing"], "v4": {**d["ip_routing"]["v4"], "asn": 13335}}
-    m = _maturity(d)
-    assert m.provider == "Cloudflare" and m.left_out.startswith("Cloudflare runs the website's encryption")
-    assert not {s.check for a in m.areas for s in a.signs} & maturity.WEBSITE
-    assert {a.name: a.result for a in m.areas}["Automation"] == NOT_RATED
-    assert "Cloudflare runs the website" in _page(d) and "Cloudflare runs the website" in atr.markdown_report(_report(d))
+    d["server_header"] = {**d["server_header"], "cdn": "Cloudflare"}
+    d["ip_routing"] = {**d["ip_routing"], "v6": {}}
+    assert "IPv6: no" in [s.text for s in _maturity(d).areas[4].signs if not s.good]
 
 
-def test_a_mail_providers_software_doesnt_count():
+def test_a_mail_providers_software_counts():
     d = fx.base()
     exim = {"tech": "exim", "name": "Exim", "version": "4.90", "eol_status": "eol", "eol_last_release": "2020-01-01", "source": "smtp"}
     d["tech_eol"] = {"techs": [exim], "any_eol": True}
-    assert not [s for s in _maturity(d).areas[0].signs if "Exim" in s.text]
-    d["mx"] = {**d["mx"], "entries": [{"priority": 1, "host": f"mail.{D}"}]}
-    assert [s for s in _maturity(d).areas[0].signs if "Exim" in s.text]
+    assert [s for s in _maturity(d).areas[0].signs if "Exim" in s.text and not s.good]
 
 
 def test_nothing_seen():

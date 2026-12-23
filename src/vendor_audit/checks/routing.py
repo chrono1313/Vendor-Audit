@@ -23,7 +23,8 @@ class Ipv6:
                               "Some reach IPv4-only sites only through translation (NAT64), which is "
                               "slower and less reliable.",
                           fix="Turn on IPv6 with your hosting or CDN provider, and publish the AAAA "
-                              "record it gives you for both yourdomain.com and www."),
+                              "record it gives you for both yourdomain.com and www. On Cloudflare, turn on "
+                              "IPv6 Compatibility under Network; Cloudflare then adds the AAAA records."),
         "unchecked": LookupFailed("Whether your website has an IPv6 address",
                                   "your website's AAAA record"),
     }

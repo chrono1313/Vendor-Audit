@@ -16,9 +16,9 @@ short, fixed and shown on the page:
                any other)
 
 An area needs two signs, unless one alone makes it Weak, and the whole needs
-three areas, or there is not enough evidence. What a provider runs for the
-vendor doesn't count: the encryption and certificate of a website behind a CDN
-say nothing about the vendor's own upkeep.
+three areas, or there is not enough evidence. Everything counts, whoever runs
+it: choosing and setting up a provider is the vendor's work too (4.1.41;
+before, what a provider ran was left out, good and bad).
 
 Every sentence comes from a fixed pattern, so it reads right for all 4,096
 combinations of area results (tests/test_4_1_37.py goes through them).
@@ -70,7 +70,6 @@ class Area:
 class Maturity:
     result: str
     areas: tuple
-    provider: str = ""           # who runs the website's encryption for the vendor, when someone does
 
     @property
     def headline(self):
@@ -93,15 +92,9 @@ class Maturity:
         return f"{n} of {len(self.areas)} areas rated." if n < len(self.areas) else ""
 
     @property
-    def left_out(self):
-        """What didn't count because a provider runs it, as a sentence."""
-        return (f"{self.provider} runs the website's encryption and certificate, so they don't count here."
-                if self.provider else "")
-
-    @property
     def how(self):
-        """The score, what was left out and the rule, for under the table."""
-        return " ".join(x for x in (f"This one has {self.score}." if self.score else "", self.left_out, RULE) if x)
+        """The score and the rule, for under the table."""
+        return " ".join(x for x in (f"This one has {self.score}." if self.score else "", RULE) if x)
 
     @property
     def signs(self):
@@ -117,11 +110,7 @@ _IN_TEXT = dict(AREAS)
 # Signs that are one check's result: (area, check, {outcome: fact} for good,
 # {outcome: fact} for bad). An outcome in neither isn't a sign: it says
 # nothing about upkeep, or the check couldn't tell. {braces} are filled in by
-# _values(). WEBSITE marks what a CDN or website platform runs for the vendor.
-WEBSITE = {"Certificate lifetime", "Certificate renewal", "Certificate key size", "Certificate signature", "TLS connection",
-           "Server clock accuracy", "TLS 1.3", "Legacy TLS disabled", "HTTP version", "IPv6", "Post-quantum key exchange",
-           "Obsolete ciphers", "Forward secrecy", "TLS 1.2 SHA-1 signatures"}
-NAMESERVERS = {"Nameserver SOA serials"}
+# _values().
 SIGNS = (
     ("Automation", "Certificate lifetime", {"short_lived": "Certificate lifetime: {lifetime}"},
      {"long_lived": "Certificate lifetime: {lifetime}, often renewed by hand"}),
@@ -203,10 +192,6 @@ SIGNS = (
     ("Follow-through", "Nameserver delegation match", {}, {"mismatch": "Nameserver list: differs from the parent zone's"}),
 )
 
-# Networks that run the encryption and certificate of the sites on them.
-_RUNS_WEBSITES = {13335, 54113, 20940, 16625, 19551, 53831, 58182, 2635}
-
-
 def _values(f):
     """What fills the {braces}."""
     from .profile import _date
@@ -217,26 +202,9 @@ def _values(f):
     return {"lifetime": f"{life} days" if life else "not known", "cert_key": key or "not known", "expired": f" {day}" if day else ""}
 
 
-def _website_provider(f):
-    """The company that runs the website's encryption for the vendor, or ""."""
-    from . import services
-    cdn = f.web.get("cdn")
-    v = f.get("ip_routing")
-    asn = next((x["asn"] for x in (v.get("v4") or {}, v.get("v6") or {}) if x.get("asn")), None)
-    return str(cdn) if cdn else services.NETWORKS.get(asn, f"AS{asn}") if asn in _RUNS_WEBSITES else ""
-
-
-def _runs_own(f, hosts):
-    from .profile import _org
-    return any(_org(h) == _org(f.domain) for h in hosts if h)
-
-
 def _software(f):
-    """End-of-life and supported software with a version, and known flaws.
-    Mail and DNS software counts only on servers under the vendor's own name."""
+    """End-of-life and supported software with a version, and known flaws."""
     from .profile import _date
-    own_mail = _runs_own(f, [e.get("host") for e in f.get("mx").get("entries") or []])
-    own_dns = _runs_own(f, f.get("ns_health").get("ns_list") or [])
     out = []
 
     def add(kind, key, x):
@@ -249,9 +217,7 @@ def _software(f):
         elif x.get("eol_status") == "ok" and x.get("version"):
             out.append(Sign(f"{name}: still supported", True, label))
     for t in f.get("tech_eol").get("techs") or []:
-        tech = str(t.get("tech") or "?")
-        if not (tech == "exim" and not own_mail) and not (tech == "bind" and not own_dns):
-            add("EOL tech", tech, t)
+        add("EOL tech", str(t.get("tech") or "?"), t)
     for o in f.get("os_eol").get("os_findings") or []:
         add("EOL OS", str(o.get("os") or "?"), o)
     for x in f.get("versioned_libs").get("libraries") or []:
@@ -281,12 +247,10 @@ def area_result(name, signs):
     return STRONG if not bad else WEAK if bad > good else MIXED
 
 
-def why_not_rated(name, signs, provider):
+def why_not_rated(name, signs):
     """Why an area isn't rated, for its place on the page (4.1.40)."""
     if name == "Software upkeep" and not signs:
         return "No software version to check"
-    if provider and name in ("Automation", "Key care"):
-        return f"{provider} handles the certificate"
     return "One sign isn't enough to rate it" if signs else "Nothing that shows it"
 
 
@@ -325,14 +289,11 @@ def summary(by_area):
 
 def build(f):
     """The Maturity of one audit, from profile._Facts."""
-    provider, values = _website_provider(f), _values(f)
-    own_dns = _runs_own(f, f.get("ns_health").get("ns_list") or [])
+    values = _values(f)
     signs = {name: [] for name, _words in AREAS}
     signs["Software upkeep"] = _software(f)
     for area, label, good, bad in SIGNS:
         outcome = f.outcomes.get(label)
-        if (label in WEBSITE and provider) or (label in NAMESERVERS and not own_dns):
-            continue
         if outcome in good:
             signs[area].append(Sign(good[outcome].format(**values), True, label))
         elif outcome in bad:
@@ -342,5 +303,5 @@ def build(f):
     for name, _words in AREAS:
         result = area_result(name, signs[name])
         areas.append(Area(name, result, tuple(sorted(signs[name], key=lambda s: (s.good, not s.serious))),
-                          why_not_rated(name, signs[name], provider) if result == NOT_RATED else ""))
-    return Maturity(overall([a.result for a in areas]), tuple(areas), provider)
+                          why_not_rated(name, signs[name]) if result == NOT_RATED else ""))
+    return Maturity(overall([a.result for a in areas]), tuple(areas))

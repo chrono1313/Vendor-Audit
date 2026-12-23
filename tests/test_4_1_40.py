@@ -26,12 +26,12 @@ def _words(html):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).replace("&#x27;", "'")
 
 
-def _behind_a_cdn():
+def _little_to_go_on():
     d = fx.base()
-    d["server_header"] = {**d["server_header"], "cdn": "Cloudflare"}
     d["tech_eol"] = {"techs": [], "any_eol": False}
     d["versioned_libs"] = {**d["versioned_libs"], "libraries": []}
-    d["dkim"] = {}
+    for key in ("tls", "dkim", "clock", "ns_health", "dnssec"):
+        d.pop(key)
     return d
 
 
@@ -53,7 +53,7 @@ def test_a_category_without_findings_says_so():
     assert "No findings</span>" in html and "Not checked. Home page couldn't be fetched" in html
 
 
-@pytest.mark.parametrize("results", [fx.base(), {}, _behind_a_cdn()], ids=["example", "nothing", "cdn"])
+@pytest.mark.parametrize("results", [fx.base(), {}, _little_to_go_on()], ids=["example", "nothing", "little"])
 def test_the_scale_shows_the_result(results):
     d = results
     m, (card, _html) = profile.build(_report(d)).maturity, _card(d)
@@ -64,14 +64,12 @@ def test_the_scale_shows_the_result(results):
 
 
 def test_an_area_that_isnt_rated_says_why():
-    m, (card, _html) = profile.build(_report(_behind_a_cdn())).maturity, _card(_behind_a_cdn())
+    m, (card, _html) = profile.build(_report(_little_to_go_on())).maturity, _card(_little_to_go_on())
     why = {a.name: a.why for a in m.areas if a.result == NOT_RATED}
-    assert why == {"Software upkeep": "No software version to check", "Automation": "Cloudflare handles the certificate",
-                   "Key care": "Cloudflare handles the certificate"}
-    assert m.rated == "3 of 6 areas rated." and "3 of 6 areas rated. Cloudflare runs the website's encryption" in _words(card)
+    assert why == {"Software upkeep": "No software version to check", "Automation": "Nothing that shows it",
+                   "Key care": "One sign isn't enough to rate it"}
+    assert m.rated == "3 of 6 areas rated." and "3 of 6 areas rated." in _words(card)
     assert all(not a.why for a in m.areas if a.result != NOT_RATED)
-    assert maturity.why_not_rated("Follow-through", [1], "Cloudflare") == "One sign isn't enough to rate it"
-    assert maturity.why_not_rated("Automation", [], "") == "Nothing that shows it"
 
 
 def test_all_areas_rated_says_nothing_about_it():
@@ -85,7 +83,7 @@ def test_full_details_has_an_arrow_and_no_highlight():
 
 
 def test_nothing_is_left_of_the_old_layout():
-    html = _card(fx.base())[1] + _card(_behind_a_cdn())[0]
+    html = _card(fx.base())[1] + _card(_little_to_go_on())[0]
     css = html[html.index("<style>"):html.index("</style>")]
     used = set(re.findall(r"[\w-]+", " ".join(re.findall(r'class="([^"]*)"', html))))
     for name in set(re.findall(r"\.((?:ov|ring|grade|cat|tile|panel|pf)[\w-]*)", css)):
