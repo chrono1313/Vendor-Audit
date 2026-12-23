@@ -5,18 +5,20 @@ It isn't the grade and never changes it: the grade rates how serious the
 problems are, and this rates upkeep. No standard defines it, so the rule is
 short, fixed and shown on the page:
 
-    signs      each is one check's result, read as good or bad here
-    an area    Strong with no bad sign, Weak with more bad than good ones,
-               Mixed otherwise. Any end-of-life or flawed software makes
-               software upkeep Weak
-    the whole  Weak when at least half the areas are Weak; Strong when none
-               is and most are Strong; Mixed otherwise
+    signs      each is one check's result, read as good or bad here; one the
+               report rates High or Critical is serious
+    an area    Weak with a serious bad sign, or more bad than good ones;
+               Strong with no bad sign; Mixed otherwise. Any end-of-life or
+               flawed software makes software upkeep Weak
+    the whole  Strong areas score 2, Mixed 1 and Weak 0. The share of the
+               possible points sets the result: LEVELS below (4.1.39; before,
+               only Strong, Mixed and Weak, and a serious sign counted like
+               any other)
 
-An area needs two signs and the whole three areas, or there is not enough
-evidence; one end-of-life product is enough for Weak. (Before 4.1.38, one
-supported product was enough for Strong.) What a provider runs for the vendor
-doesn't count: the encryption and certificate of a website behind a CDN say
-nothing about the vendor's own upkeep.
+An area needs two signs, unless one alone makes it Weak, and the whole needs
+three areas, or there is not enough evidence. What a provider runs for the
+vendor doesn't count: the encryption and certificate of a website behind a CDN
+say nothing about the vendor's own upkeep.
 
 Every sentence comes from a fixed pattern, so it reads right for all 4,096
 combinations of area results (tests/test_4_1_37.py goes through them).
@@ -26,15 +28,19 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-STRONG, MIXED, WEAK = "Strong", "Mixed", "Weak"
+STRONG, GOOD, MIXED, WEAK, POOR = "Strong", "Good", "Mixed", "Weak", "Poor"
 UNKNOWN = "Not enough evidence"
-RESULTS = (STRONG, MIXED, WEAK, UNKNOWN)
+RESULTS = (STRONG, MIXED, WEAK, UNKNOWN)            # an area's
+POINTS = {STRONG: 2, MIXED: 1, WEAK: 0}
+# The whole's: the least percent of the possible points for each.
+LEVELS = ((85, STRONG), (65, GOOD), (45, MIXED), (26, WEAK), (0, POOR))
 MIN_AREAS = 3
 
-RULE = ("An area is strong when it shows no bad sign, weak when bad signs outnumber good ones, and mixed otherwise. Any "
-        "end-of-life or flawed software makes software upkeep weak. An area with fewer than two signs isn't rated. The result is weak when at least half the areas are, and strong only "
-        "when none is and most are strong. Patching inside the network, access control and staff training can't be seen from "
-        "outside.")
+RULE = ("An area is weak when a bad sign is rated High or Critical or bad signs outnumber good ones, strong when it shows no bad "
+        "sign, and mixed otherwise. Any end-of-life or flawed software makes software upkeep weak. An area with one sign isn't "
+        "rated unless that sign makes it weak. A strong area scores 2, a mixed one 1 and a weak one 0. The result is strong from "
+        "85% of the possible points, good from 65%, mixed from 45%, weak from 26% and poor below that. Patching inside the "
+        "network, access control and staff training can't be seen from outside.")
 NOT_THE_GRADE = ("It isn't the grade: the grade rates how serious the problems are, and this rates how well things are looked "
                  "after.")
 
@@ -42,10 +48,12 @@ NOT_THE_GRADE = ("It isn't the grade: the grade rates how serious the problems a
 @dataclass(frozen=True)
 class Sign:
     """One fact, short ("TLS 1.3: yes"), whether it speaks for the vendor,
-    and the check behind it."""
+    and the check behind it. serious: a bad one the report rates High or
+    Critical."""
     text: str
     good: bool
     check: str
+    serious: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,10 +78,21 @@ class Maturity:
         return summary({a.name: a.result for a in self.areas})
 
     @property
+    def score(self):
+        """"3 of 12 points (25%)", or "" when there is nothing to score."""
+        got, most = points([a.result for a in self.areas])
+        return f"{got} of {most} points ({percent(got, most)}%)" if self.result != UNKNOWN else ""
+
+    @property
     def left_out(self):
         """What didn't count because a provider runs it, as a sentence."""
         return (f"{self.provider} runs the website's encryption and certificate, so they don't count here."
                 if self.provider else "")
+
+    @property
+    def how(self):
+        """The score, what was left out and the rule, for under the table."""
+        return " ".join(x for x in (f"This one has {self.score}." if self.score else "", self.left_out, RULE) if x)
 
     @property
     def signs(self):
@@ -91,7 +110,8 @@ _IN_TEXT = dict(AREAS)
 # nothing about upkeep, or the check couldn't tell. {braces} are filled in by
 # _values(). WEBSITE marks what a CDN or website platform runs for the vendor.
 WEBSITE = {"Certificate lifetime", "Certificate renewal", "Certificate key size", "Certificate signature", "TLS connection",
-           "Server clock accuracy", "TLS 1.3", "Legacy TLS disabled", "HTTP version", "IPv6", "Post-quantum key exchange"}
+           "Server clock accuracy", "TLS 1.3", "Legacy TLS disabled", "HTTP version", "IPv6", "Post-quantum key exchange",
+           "Obsolete ciphers", "Forward secrecy", "TLS 1.2 SHA-1 signatures"}
 NAMESERVERS = {"Nameserver SOA serials"}
 SIGNS = (
     ("Automation", "Certificate lifetime", {"short_lived": "Certificate lifetime: {lifetime}"},
@@ -142,6 +162,11 @@ SIGNS = (
     ("Current standards", "Post-quantum key exchange", {"offered": "Post-quantum key exchange: yes"},
      {o: "Post-quantum key exchange: no" for o in ("not_offered", "not_offered_p256", "not_offered_x25519")}),
 
+    ("Current standards", "Obsolete ciphers", {}, {"3des": "3DES encryption: still on", "rc4": "RC4 encryption: still on"}),
+    ("Current standards", "Forward secrecy", {}, {o: "Forward secrecy: not for every connection" for o in
+                                                  ("static_rsa", "static_ecdh", "null_cipher")}),
+    ("Current standards", "TLS 1.2 SHA-1 signatures", {}, {"accepted": "SHA-1 signatures: still used"}),
+
     ("Follow-through", "security.txt", {"present_with_expiry": "security.txt: up to date"},
      {"expired": "security.txt: expired{expired}", **{o: "security.txt: incomplete" for o in
                                                        ("present_no_expiry", "not_rfc9116", "no_contact")}}),
@@ -163,6 +188,8 @@ SIGNS = (
     ("Follow-through", "Dangling CNAME", {"none": "Old DNS aliases: none"}, {"dangling": "Old DNS alias: leads nowhere"}),
     ("Follow-through", "Unregistered domains in records", {},
      {"spf": "SPF: names a domain nobody owns", "reports": "Report address: at a domain nobody owns"}),
+    ("Follow-through", "Mixed content (in-page)", {}, {"active": "Page files: some loaded without encryption"}),
+    ("Follow-through", "www and apex unified", {}, {"split": "www and the bare name: not joined"}),
     ("Follow-through", "Private addresses in DNS", {}, {"private": "Private addresses: in public DNS"}),
     ("Follow-through", "Nameserver delegation match", {}, {"mismatch": "Nameserver list: differs from the parent zone's"}),
 )
@@ -220,6 +247,7 @@ def _software(f):
         add("EOL OS", str(o.get("os") or "?"), o)
     for x in f.get("versioned_libs").get("libraries") or []:
         add("EOL library", str(x.get("library") or "?"), x)
+    # Serious or not makes no difference here: any bad sign makes this area weak.
     if f.outcomes.get("Known-vulnerable libraries") in ("low", "medium", "high"):
         out.append(Sign("Page libraries: known flaws", False, "Known-vulnerable libraries"))
     if f.outcomes.get("Known exploited vulnerabilities") in ("library", "server"):
@@ -227,26 +255,39 @@ def _software(f):
     return out
 
 
+def _spf_leftovers(f):
+    """An SPF entry that finds nothing: a server or service that's gone."""
+    if "SPF mechanisms" in f.outcomes and f.get("spf").get("void_lookups"):
+        return [Sign("SPF: an entry leads nowhere", False, "SPF mechanisms")]
+    return []
+
+
 def area_result(name, signs):
     good = sum(1 for s in signs if s.good)
     bad = len(signs) - good
-    if bad and name == "Software upkeep":
+    if bad and name == "Software upkeep" or any(s.serious for s in signs):
         return WEAK
     if len(signs) < MIN_SIGNS:
         return UNKNOWN
     return STRONG if not bad else WEAK if bad > good else MIXED
 
 
+def points(results):
+    """(points, the most there could be), from the areas' results."""
+    seen = [r for r in results if r != UNKNOWN]
+    return sum(POINTS[r] for r in seen), 2 * len(seen)
+
+
+def percent(got, most):
+    return round(100 * got / most) if most else 0
+
+
 def overall(results):
     """The whole, from the areas' results."""
-    seen = [r for r in results if r != UNKNOWN]
-    if len(seen) < MIN_AREAS:
+    got, most = points(results)
+    if most < 2 * MIN_AREAS:
         return UNKNOWN
-    if seen.count(WEAK) * 2 >= len(seen):
-        return WEAK
-    if not seen.count(WEAK) and seen.count(STRONG) * 2 > len(seen):
-        return STRONG
-    return MIXED
+    return next(level for least, level in LEVELS if percent(got, most) >= least)
 
 
 def headline(result):
@@ -277,7 +318,8 @@ def build(f):
         if outcome in good:
             signs[area].append(Sign(good[outcome].format(**values), True, label))
         elif outcome in bad:
-            signs[area].append(Sign(bad[outcome].format(**values), False, label))
-    areas = tuple(Area(name, area_result(name, signs[name]), tuple(sorted(signs[name], key=lambda s: s.good)))
+            signs[area].append(Sign(bad[outcome].format(**values), False, label, f.severities[label] in ("high", "critical")))
+    signs["Follow-through"] += _spf_leftovers(f)
+    areas = tuple(Area(name, area_result(name, signs[name]), tuple(sorted(signs[name], key=lambda s: (s.good, not s.serious))))
                   for name, _words in AREAS)
     return Maturity(overall([a.result for a in areas]), areas, provider)

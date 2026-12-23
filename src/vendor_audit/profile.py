@@ -148,6 +148,7 @@ class _Facts:
         self.site = report.audit_domain or report.original_domain
         self.titles = {rec["label"]: rec["title"] for rec in report.records}
         self.outcomes = {rec["label"]: rec["outcome"] for rec in report.records}
+        self.severities = {rec["label"]: rec["severity"] for rec in report.records}
         t = self.get("transcript")
         self.dns, self.http, self.tls = t.get("dns") or [], t.get("http") or [], t.get("tls") or []
         # A bot check answered instead of the site: its page and headers say
@@ -242,7 +243,7 @@ def _providers(f):
          ("The vendor itself" if _org(h) == _org(f.domain) else _org(h)) for h in readers],
         ["Addresses at ", *(_codes(readers[:4]) or [])])
     ns = f.get("ns_health").get("ns_list") or f.get("ns_soa").get("nameservers") or []
-    row("DNS", [services.nameserver(n) or ("The vendor itself" if _org(n) == _org(f.domain) else _org(n)) for n in ns],
+    row("DNS", [services.nameserver(n) or ac.claimable_provider(n) or ("The vendor itself" if _org(n) == _org(f.domain) else _org(n)) for n in ns],
         [_count(len(ns), "nameserver") + ", such as ", _code(ns[0])] if ns else "")
     tls = f.get("tls")
     if tls.get("cert_issuer"):
@@ -317,8 +318,11 @@ def _website(f):
         codes = h.get("redirect_codes") or []
         if codes:
             rows.append((_code(f"http://{host}"), str(codes[0]), _code(h.get("first_hop_url") or h.get("final_url")), ""))
+        elif h.get("status") in ("unreachable", "no_answer"):                                   # 4.1.39
+            rows.append((_code(f"http://{host}"), "No answer", "", ""))
         elif h.get("status_code"):
-            rows.append((_code(f"http://{host}"), str(h["status_code"]), "Answers without encryption", ""))
+            what = {"http_available": "Answers without encryption", "challenge": "A bot check"}.get(h.get("status"), "An error")
+            rows.append((_code(f"http://{host}"), str(h["status_code"]), what, ""))
     u = f.get("www_apex_unified")
     for side in ("apex", "www"):
         host, final = u.get(f"{side}_host"), u.get(f"{side}_final")
@@ -336,7 +340,8 @@ def _website(f):
     return Section("website", "Website", "How the home page answered, and every address that leads to it.", parts)
 
 
-_SEEN_IN = {"x_powered_by": "X-Powered-By header", "server_header": "Server header", "error_page": "Error page",
+_SEEN_IN = {"x_powered_by": "X-Powered-By header", "server_header": "Server header",
+            "server_header_iis": "Server header", "error_page": "Error page",
             "error_banner": "Error page", "x_aspnet_version": "X-AspNet-Version header",
             "x_aspnetmvc_version": "X-AspNetMvc-Version header", "server": "Server header"}
 
@@ -728,8 +733,10 @@ def _dns(f):
          f.rated("The same nameservers", "Nameserver delegation match", good=True)
          if {x.rstrip(".").lower() for x in parent["ns"]} == {x.rstrip(".").lower() for x in names} else
          f.finding("Nameserver delegation match") or _codes(parent["ns"][:8])),
-        ("In step with each other", (f"Yes, all {len(h['serials'])} serve the same version" if len(serials) == 1 else
-                                     f.rated("No, they serve different versions", "Nameserver SOA serials")) if len(h.get("serials") or {}) > 1 else None),
+        ("In step with each other", None if len(serials) == 0 or len(h.get("serials") or {}) < 2 else
+         f.rated("No, they serve different versions", "Nameserver SOA serials") if len(serials) > 1 else
+         "Yes, both serve the same version" if len(h["serials"]) == 2 else
+         f"Yes, all {len(h['serials'])} serve the same version"),
         ("Not serving the zone", _codes(lame) if lame else None),
         ("Software version", (_codes(_unique(str(v) for v in h["versions"].values())[:4])) if h.get("versions") else
          "Hidden" if h.get("probed") else None),

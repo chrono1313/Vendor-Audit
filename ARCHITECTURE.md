@@ -51,8 +51,8 @@ working session needs.
      contents; no check reads that result.
    - `maturity.py` (4.1.37): the IT maturity result under the findings.
      A table (`SIGNS`) reads check outcomes as good or bad signs in six areas;
-     `area_result` and `overall` turn them into Strong, Mixed or Weak, and
-     fixed patterns into words. What a CDN or website platform runs for the
+     `area_result` rates each area and `overall` turns their points into
+     one of five steps, and fixed patterns into words. What a CDN or website platform runs for the
      vendor isn't counted. A new check that says something about upkeep gets
      a row there.
    - `audit_render.py`: terminal output (`render(report)`) and the CSV row

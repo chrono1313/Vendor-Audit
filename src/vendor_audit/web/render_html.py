@@ -920,8 +920,7 @@ def _maturity_html(prof, records):
         out.append(f'<tr><th scope="row">{_h(a.name)}</th><td><span class="sev-badge sev-{_MATURITY_BADGE[a.result]}">'
                    f'{_h(a.result)}</span></td><td>{seen}</td></tr>')
     out.append('</tbody></table></div>')
-    left_out = f"{m.left_out} " if m.left_out else ""
-    out.append(f'<p class="block-note pf-rule"><strong>How the result is worked out:</strong> {_h(left_out + maturity.RULE)}</p>')
+    out.append(f'<p class="block-note pf-rule"><strong>How the result is worked out:</strong> {_h(m.how)}</p>')
     out.append(f'<a class="pf-more" href="#profile">Full details: who runs what, services in use and {prof.facts:,} technical facts →</a>')
     out.append('  </section>')
     return "\n".join(out)

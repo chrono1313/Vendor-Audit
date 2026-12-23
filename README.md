@@ -25,8 +25,8 @@ command-line tool. The report is one page:
   after them), all checks or the passes
 - a detail panel for each check: what was found, what the practice is, why
   it matters and how to fix it
-- how mature the vendor's IT looks from outside (strong, mixed or weak),
-  with the signs behind it and the rule. It never changes the grade
+- how mature the vendor's IT looks from outside, in
+  five steps from strong to poor, with the signs behind it and the rule. It never changes the grade
 - **Full details**, a page of its own: everything the audit learned,
   arranged by subject instead of by check. It lists who runs the website,
   email, DNS and certificates, the services that left a verification record

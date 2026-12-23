@@ -87,7 +87,7 @@ NAMESERVERS = (
     (r"ovh\.net", "OVHcloud"), (r"linode\.com", "Akamai (Linode)"), (r"hetzner\.(?:com|de)", "Hetzner"),
     (r"dreamhost\.com", "DreamHost"), (r"name\.com", "Name.com"), (r"hover\.com", "Hover"), (r"porkbun\.com", "Porkbun"),
     (r"he\.net", "Hurricane Electric"), (r"cscdns\.(?:net|uk)", "CSC"), (r"markmonitor\.com", "MarkMonitor"),
-    (r"stabletransit\.com", "Rackspace"), (r"ui-dns\.(?:com|org|de|biz)", "IONOS"),
+    (r"stabletransit\.com", "Rackspace"), (r"domaindiscover\.com", "TierraNet"), (r"ui-dns\.(?:com|org|de|biz)", "IONOS"),
 )
 
 # ── Whose network the website is on, where the registry's name isn't plain ───
@@ -153,6 +153,8 @@ TXT = (
     (r"loom-(?:site-)?verification=", "Loom", "Video messages"),
     (r"stripe-verification=", "Stripe", "Payments"),
     (r"hubspot-(?:developer|domain)-verification=", "HubSpot", "Marketing and sales"),
+    # An organization ID, which starts with 00D and has 15 or 18 characters.
+    (r"00D[0-9A-Za-z]{12}(?:[0-9A-Za-z]{3})?=", "Probably Salesforce", "Customer records"),
     (r"pardot[_\d]*=", "Salesforce Pardot", "Marketing email"),
     (r"klaviyo-site-verification=", "Klaviyo", "Marketing email"),
     (r"brevo-code:|sendinblue-code:", "Brevo", "Marketing email"),

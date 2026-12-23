@@ -192,7 +192,8 @@ def _md_tidy(text):
     out = []
     prev = None
     fence = ""
-    for raw in strip_tags(text).split("\n"):
+    lines = strip_tags(text).split("\n")
+    for at, raw in enumerate(lines):
         if fence:
             out.append(raw.rstrip())
             if raw.strip() == fence:
@@ -207,7 +208,9 @@ def _md_tidy(text):
         if kind == "nested" and prev not in ("list", "nested"):
             line, kind = line[4:], "list"
         together = ((prev in ("list", "nested") and kind in ("list", "nested"))
-                    or (prev == "table" and kind == "table"))
+                    or (prev == "table" and kind == "table"
+                        # 4.1.39: a new table's header comes right before its | --- | row.
+                        and not (at + 1 < len(lines) and lines[at + 1].startswith("| ---"))))
         if prev is not None and not together:
             out.append("")
         out.append(line)
@@ -2147,7 +2150,7 @@ def _render_maturity(data):
         *_md_table(("Area", "Result", "Good signs", "Bad signs"),
                    [(a.name, a.result, "; ".join(s.text for s in a.signs if s.good), "; ".join(s.text for s in a.signs if not s.good))
                     for a in m.areas]), "",
-        f"**How the result is worked out:** {_md_inline(' '.join(filter(None, (m.left_out, maturity.RULE))))}"])
+        f"**How the result is worked out:** {_md_inline(m.how)}"])
 
 
 def _render_profile(data):

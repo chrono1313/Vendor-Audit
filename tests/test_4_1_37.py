@@ -1,4 +1,4 @@
-"""4.1.37 and 4.1.38: the IT maturity result on the overview: its rule, its fixed wording and what doesn't count."""
+"""4.1.37 to 4.1.39: the IT maturity result on the overview: its rule, its fixed wording and what doesn't count."""
 import itertools
 import re
 
@@ -6,12 +6,13 @@ import evidence_fixtures as fx
 import pytest
 
 from vendor_audit import audit_txt_report as atr
-from vendor_audit import checks, maturity, profile
-from vendor_audit.maturity import MIXED, STRONG, UNKNOWN, WEAK, Sign
+from vendor_audit import checks, maturity, profile, services
+from vendor_audit.maturity import GOOD, MIXED, POOR, STRONG, UNKNOWN, WEAK, Sign
 from vendor_audit.report import Report
 from vendor_audit.web import render_html
 
 D, TS = "sample-vendor.example", "2026-12-22T16:20:00Z"
+LEVEL_NAMES = {level for _least, level in maturity.LEVELS} | {UNKNOWN}
 NAMES = [name for name, _words in maturity.AREAS]
 
 
@@ -44,22 +45,36 @@ def test_an_area(area, good, bad, want):
     assert maturity.area_result(area, _signs(good, bad)) == want
 
 
+def test_one_serious_sign_makes_an_area_weak():
+    """4.1.39: "SPF: published" doesn't make up for "DMARC: none"."""
+    serious = Sign("DMARC: none", False, "", serious=True)
+    assert maturity.area_result("Email control", [*_signs(5, 0), serious]) == WEAK
+    assert maturity.area_result("Email control", [serious]) == WEAK
+
+
 @pytest.mark.parametrize("results, want", [
-    ([STRONG, STRONG, UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN], UNKNOWN),
-    ([STRONG] * 3 + [UNKNOWN] * 3, STRONG),
-    ([STRONG] * 4 + [MIXED] * 2, STRONG),
-    ([STRONG] * 3 + [MIXED] * 3, MIXED),
-    ([STRONG] * 5 + [WEAK], MIXED),
-    ([STRONG] * 3 + [WEAK] * 3, WEAK),
-    ([MIXED] * 4 + [WEAK] * 2, MIXED),
-    ([MIXED] * 6, MIXED),
-    ([WEAK] * 2 + [MIXED] * 2 + [UNKNOWN] * 2, WEAK),
+    ("SS????", UNKNOWN), ("WW????", UNKNOWN),
+    ("SSSSSS", STRONG), ("SSSSSM", STRONG), ("SSS???", STRONG),
+    ("SSSSMM", GOOD), ("SSSMMM", GOOD), ("SSSSMW", GOOD), ("SSSSSW", GOOD),
+    ("MMMMMM", MIXED), ("SSSWWW", MIXED), ("?SWSWS", MIXED), ("WSSWMM", MIXED),
+    ("WSMMWM", WEAK), ("WSMWWM", WEAK),
+    ("WSMWWW", POOR), ("MMMWWW", POOR), ("WWWWWW", POOR), ("WWW???", POOR),
 ])
 def test_the_whole(results, want):
-    assert maturity.overall(results) == want
+    letters = {"S": STRONG, "M": MIXED, "W": WEAK, "?": UNKNOWN}
+    assert maturity.overall([letters[c] for c in results]) == want
 
 
-def test_end_of_life_software_is_never_strong():
+def test_a_better_area_never_lowers_the_whole():
+    order, steps = [WEAK, MIXED, STRONG], [POOR, WEAK, MIXED, GOOD, STRONG]
+    for combo in itertools.product(order, repeat=6):
+        for i, r in enumerate(combo):
+            if r != STRONG:
+                better = [*combo[:i], order[order.index(r) + 1], *combo[i + 1:]]
+                assert steps.index(maturity.overall(better)) >= steps.index(maturity.overall(combo))
+
+
+def test_end_of_life_software_is_good_at_best():
     for rest in itertools.product(maturity.RESULTS, repeat=5):
         assert maturity.overall([WEAK, *rest]) != STRONG
 
@@ -82,9 +97,14 @@ def test_every_combination_reads_right():
 
 
 def test_the_headlines():
-    assert [maturity.headline(r) for r in maturity.RESULTS] == [
-        "IT maturity looks strong", "IT maturity looks mixed", "IT maturity looks weak",
-        "Not enough evidence to judge IT maturity"]
+    assert [maturity.headline(r) for r in (*(level for _least, level in maturity.LEVELS), UNKNOWN)] == [
+        "IT maturity looks strong", "IT maturity looks good", "IT maturity looks mixed", "IT maturity looks weak",
+        "IT maturity looks poor", "Not enough evidence to judge IT maturity"]
+
+
+def test_the_rule_on_the_page_has_the_real_numbers():
+    for least, level in maturity.LEVELS[:-1]:
+        assert re.search(rf"{level.lower()} from (?:{least}%|{least}% )", maturity.RULE), level
 
 
 # ── The signs ────────────────────────────────────────────────────────────────
@@ -98,18 +118,19 @@ def test_every_sign_is_a_real_outcome():
         # A bad sign is never a check that passed.
         assert not [o for o in bad if outcomes[o].severity == "pass"], label
         for text in (*good.values(), *bad.values()):
-            assert re.fullmatch(r"[A-Za-z][^:]*: .+[^.]", text) or "{" in text, text
+            assert re.fullmatch(r"[A-Za-z0-9][^:]*: .+[^.]", text) or "{" in text, text
     assert maturity.WEBSITE | maturity.NAMESERVERS <= {label for _a, label, _g, _b in maturity.SIGNS}
 
 
 def test_the_example():
     m = _maturity(fx.base())
     assert {a.name: a.result for a in m.areas} == {
-        "Software upkeep": WEAK, "Automation": STRONG, "Key care": STRONG, "Email control": MIXED, "Current standards": MIXED,
+        "Software upkeep": WEAK, "Automation": STRONG, "Key care": STRONG, "Email control": WEAK, "Current standards": MIXED,
         "Follow-through": MIXED}
     assert m.headline == "IT maturity looks mixed" and not m.provider
-    assert m.summary == ("Strong: automation and key care. Mixed: email control, current standards and follow-through. "
-                         "Weak: software upkeep.")
+    assert m.summary == ("Strong: automation and key care. Mixed: current standards and follow-through. "
+                         "Weak: software upkeep and email control.")
+    assert m.score == "6 of 12 points (50%)" and m.how.startswith("This one has 6 of 12 points (50%). An area is weak")
     assert "PHP 7.4.33: end of life since November 28, 2022" in [s.text for s in m.areas[0].signs]
     assert not m.areas[0].signs[0].good, "bad signs come first"
 
@@ -118,7 +139,7 @@ def test_every_fixture_has_a_result(monkeypatch):
     monkeypatch.setenv("VENDOR_AUDIT_STRICT", "1")
     for key, change in fx.FIXTURES.items():
         m = _maturity(change(fx.base()))
-        assert len(m.areas) == 6 and m.result in maturity.RESULTS, key
+        assert len(m.areas) == 6 and m.result in LEVEL_NAMES, key
         assert not [s.text for a in m.areas for s in a.signs if "None" in s.text or "{" in s.text or "not known" in s.text], key
 
 
@@ -153,7 +174,7 @@ def test_a_mail_providers_software_doesnt_count():
 
 def test_nothing_seen():
     m = _maturity({})
-    assert m.result in maturity.RESULTS and len(m.summary) > 20
+    assert m.result in LEVEL_NAMES and len(m.summary) > 20
 
 
 def test_it_changes_no_rating_or_grade():
@@ -166,6 +187,74 @@ def test_it_changes_no_rating_or_grade():
 
 def _overview(html):
     return html[html.index('id="overview"'):html.index('aria-label="All checks"')]
+
+
+def _neglected():
+    """Made up, after a real report from December 2026: a certificate that renews itself, and little else looked after."""
+    d = fx.base()
+    d["server_header"] = {**d["server_header"], "server": "Microsoft-IIS/10.0", "x_powered_by": "ASP.NET"}
+    d["tech_eol"] = {"techs": [], "any_eol": False}
+    d["versioned_libs"] = {"any_eol": True, "vulnerable": {"libraries": [], "worst": None}, "libraries": [
+        {"library": "jquery", "version": "1.9.1", "name": "jQuery", "eol_status": "eol", "eol_last_release": "2016-05-20"}]}
+    d["dmarc"] = {"present": False}
+    d["caa"] = {"present": False, "records": [], "issue": [], "issue_wild": [], "iodef": []}
+    d["security_txt"] = {"present": False}
+    d["hsts"] = {"present": False}
+    d["tls"] = {**d["tls"], "version": "TLSv1.2"}
+    d["tls_legacy"] = {**d["tls_legacy"], "tls1_0": "accepted", "tls1_1": "accepted", "static_rsa": "accepted", "des3": "accepted",
+                       "sha1_sig": "accepted"}
+    d["ip_routing"] = {**d["ip_routing"], "v6": {}}
+    d["spf"] = {**d["spf"], "void_lookups": 1, "uses_ptr": True}
+    d["page_signals"] = {**d["page_signals"], "mixed_outcome": "active", "mixed_active": ["http://fonts.example/a.css"],
+                         "mixed_active_count": 1}
+    d["www_apex_unified"] = {**d["www_apex_unified"], "outcome": "split", "www_final": f"www.{D}"}
+    d["http_redirect"] = {"status": "unreachable", "start_host": D, "detail": "HTTP port 80 not reachable"}
+    d["http_redirect_other"] = {"status": "no_answer", "start_host": f"www.{D}", "host": f"www.{D}", "resolves": True}
+    return d
+
+
+def test_a_neglected_vendor_looks_poor():
+    m = _maturity(_neglected())
+    assert {a.name: a.result for a in m.areas} == {
+        "Software upkeep": WEAK, "Automation": STRONG, "Key care": MIXED, "Email control": WEAK, "Current standards": WEAK,
+        "Follow-through": WEAK}
+    assert m.headline == "IT maturity looks poor" and m.score == "3 of 12 points (25%)"
+    bad = {s.text for a in m.areas for s in a.signs if not s.good}
+    assert {"3DES encryption: still on", "Forward secrecy: not for every connection", "SHA-1 signatures: still used",
+            "Page files: some loaded without encryption", "SPF: an entry leads nowhere", "www and the bare name: not joined"} <= bad
+
+
+def test_an_address_that_doesnt_answer_is_listed():
+    s = next(s for s in profile.build(_report(_neglected())).sections if s.id == "website")
+    ways = next(t for t in s.parts if t.caption == "Every way in")
+    rows = [[c.text if isinstance(c, profile.Cell) else c for c in row] for row in ways.rows]
+    assert [r[:2] for r in rows[:2]] == [[f"http://{D}", "No answer"], [f"http://www.{D}", "No answer"]]
+
+
+# ── Display (4.1.39) ─────────────────────────────────────────────────────────
+
+def test_tables_dont_run_together():
+    """A Markdown table that follows another needs a blank line before its header."""
+    lines = atr.markdown_report(_report(fx.base())).split("\n")
+    heads = [i for i, line in enumerate(lines) if line.startswith("| ---")]
+    assert len(heads) > 15 and all(not lines[i - 2].startswith("|") for i in heads)
+
+
+def test_two_nameservers_are_both():
+    d = fx.base()
+    two = d["ns_health"]["ns_list"][:2]
+    d["ns_health"] = {**d["ns_health"], "ns_list": two, "serials": {n: 5 for n in two}}
+    assert "Yes, both serve the same version" in atr.markdown_report(_report(d))
+
+
+def test_names_added():
+    assert services.nameserver("ns1.domaindiscover.com") == "TierraNet"
+    assert services.txt_service("00D600000006xrP=1TBxx00000001Qj") == ("Probably Salesforce", "Customer records")
+    assert services.txt_service("00D6=1") == ("", "")
+    d = fx.base()
+    d["os_eol"] = {**d["os_eol"], "os_findings": [{"os": "iis", "name": "Microsoft IIS", "version": "10.0", "eol_status": "ok",
+                                                   "source": "server_header_iis"}]}
+    assert "| Microsoft IIS | 10.0 | Supported |  | Server header |" in atr.markdown_report(_report(d))
 
 
 def test_it_sits_under_the_findings():
