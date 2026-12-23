@@ -30,6 +30,9 @@ SVG and plain elements sized with numbers computed here.
   overview     headline, stat cards, pass-rate ring, findings by severity
   categories   one card per category
   all checks   one table row per check: Findings / All / Passed
+  profile      the Vendor profile (profile.py): everything the audit learned,
+               by subject. A page of its own with the script, which shows
+               either it or the rest; without the script it follows the checks
   drawers      one detail panel per check, opened from any row or link
 
 The page works without the script: every row is listed, and a check's
@@ -56,6 +59,7 @@ from datetime import datetime
 
 from .. import audit_txt_report
 from .. import audit_records
+from .. import profile as vendor_profile
 from ..audit_checks import main_domain_of
 from ..report import Report
 from ..audit_txt_report import bot_challenge_note, ipv6_only_note, home_page_note, site_down_note
@@ -138,6 +142,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
 
     data = report or report_for(envelope)
     records = data.records
+    prof = vendor_profile.build(data)                                                        # 4.1.35
     example = bool(envelope.get("example"))
 
     if example:
@@ -150,7 +155,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
              '<body>',
              _render_top_bar_html(data, domain, example),
              '<div class="shell">',
-             _render_side_nav_html(data, records),
+             _render_side_nav_html(data, records, prof),
              '<main class="report">',
              _render_saved_note_html(data, domain, example)]
     if example:
@@ -160,6 +165,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
                                        timestamp, duration_ms))
     parts.append(_render_categories_html(data))
     parts.append(_render_checks_table_html(data, records))
+    parts.append(_render_profile_html(data, records, domain, timestamp, duration_ms, prof))
     parts.append(_render_reference_html(records))
     parts.append(_render_footer_html(data, domain, example))
     parts.append('</main>')
@@ -335,7 +341,7 @@ def _render_top_bar_html(data, domain, example=False):
 
 # ── Side navigation ─────────────────────────────────────────────────────────
 
-def _render_side_nav_html(data, records):
+def _render_side_nav_html(data, records, prof):
     """Anchor links to the parts of this one page. No routing, no requests."""
     out = ['<nav class="side-nav" aria-label="Report sections">',
            '  <div class="nav-group">Report</div>',
@@ -345,6 +351,14 @@ def _render_side_nav_html(data, records):
                    f'<span class="nav-count nav-count-issues">{data.issue_count}</span></a>')
     out.append(f'  <a class="nav-link" href="#checks">All checks'
                f'<span class="nav-count">{len(records)}</span></a>')
+    out.append('  <a class="nav-link" href="#profile">Vendor profile</a>')
+    # 4.1.35: the profile's sections, listed while it is on screen.
+    out.append('  <div class="nav-profile">')
+    out.append('  <div class="nav-group">On this page</div>')
+    links = ([("providers", "Who runs what")] if prof.providers else []) + ([("services", "Services")] if prof.services else [])
+    for key, title in links + [(s.id, s.title) for s in prof.sections]:
+        out.append(f'  <a class="nav-link" href="#profile-{key}">{_h(title)}</a>')
+    out.append('  </div>')
     out.append('  <div class="nav-group">Scan</div>')
     out.append('  <a class="nav-link" href="#scan">Scan details</a>')
     out.append('  <div class="nav-group nav-ext">Other tools</div>')
@@ -839,6 +853,76 @@ def _render_checks_table_html(data, records):
     return "\n".join(out)
 
 
+# ── Vendor profile (4.1.35) ─────────────────────────────────────────────────
+
+def _cell_html(cell, by_label):
+    """One profile table cell. A rated value links to its check: a short one
+    as a badge in the rating's color, a sentence with a dot beside it."""
+    if isinstance(cell, list):
+        return "".join(_cell_html(c, by_label) for c in cell if c)
+    if not isinstance(cell, vendor_profile.Cell):
+        return _h(cell)
+    text = f'<code>{_h(cell.text)}</code>' if cell.code else _h(cell.text)
+    rec = by_label.get(cell.check) if cell.check else None
+    if rec is None:
+        return text
+    sev = "pass" if cell.good else rec["severity"]
+    word = f'<span class="sr-only"> ({_SEV_WORD[sev]})</span>'
+    if len(cell.text) > 34:
+        return (f'<a class="pf-finding" href="#check-{rec["id"]}"><span class="dot seg-{sev}" aria-hidden="true"></span>'
+                f'<span>{text}{word}</span></a>')
+    return f'<a class="sev-badge sev-{sev} pf-badge" href="#check-{rec["id"]}">{text}{word}</a>'
+
+
+def _profile_table_html(table, by_label, level="h4"):
+    out = []
+    anchor = f' id="profile-{table.id}"' if table.id else ""
+    if table.caption:
+        out.append(f'<{level} class="pf-cap"{anchor}>{_h(table.caption)}</{level}>')
+    # Two columns fit a phone; more scroll sideways inside their own box.
+    kind = "pf-two" if len(table.heads) == 2 else "pf-many"
+    out.append(f'<div class="table-wrap pf-wrap"><table class="checks-table pf-table {kind}"><thead><tr>'
+               + "".join(f'<th scope="col">{_h(h)}</th>' for h in table.heads) + '</tr></thead><tbody>')
+    for row in table.rows:
+        out.append(f'<tr><th scope="row">{_cell_html(row[0], by_label)}</th>'
+                   + "".join(f'<td>{_cell_html(c, by_label)}</td>' for c in row[1:]) + '</tr>')
+    out.append('</tbody></table></div>')
+    return "\n".join(out)
+
+
+def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
+    """Everything the audit learned, by subject instead of by check."""
+    by_label = {rec["label"]: rec for rec in records}
+    took = f"{duration_ms / 1000:.1f} seconds" if duration_ms else "one audit"
+    out = ['<section class="profile" id="profile" aria-label="Vendor profile">',
+           f'  <p class="kicker">{_h(domain)} · {_h(_format_timestamp(timestamp))}</p>',
+           '  <h2 class="headline">Vendor profile</h2>',
+           f'  <p class="summary-line"><strong>{prof.facts:,} facts, collected in {took}</strong> from what this domain '
+           'shows anyone who asks.</p>']
+    for key, title, note, table in (
+            ("providers", "Who runs what", "The companies behind the website, email and DNS.", prof.providers),
+            ("services", "Services in use, or once in use",
+             "These companies may hold some of the vendor's data, or yours. Each left a verification record in DNS, which shows "
+             "the service was set up at some point, not that it's still used.", prof.services)):
+        if table:
+            out.append(f'  <section class="block pf-block" id="profile-{key}"><h3>{title}</h3><p class="pf-note">{_h(note)}</p>')
+            out.append(_profile_table_html(table, by_label))
+            out.append('  </section>')
+    for s in prof.sections:
+        out.append(f'  <section class="block pf-block" id="profile-{s.id}"><h3>{_h(s.title)}</h3>'
+                   f'<p class="pf-note">{_h(s.note)}</p>')
+        for part in s.parts:
+            if isinstance(part, vendor_profile.Table):
+                out.append(_profile_table_html(part, by_label))
+            else:
+                if part.caption:
+                    out.append(f'<h4 class="pf-cap">{_h(part.caption)}</h4>')
+                out.append(f'<pre class="pf-raw" tabindex="0">{_h(part.text)}</pre>')
+        out.append('  </section>')
+    out.append('</section>')
+    return "\n".join(out)
+
+
 # ── Check detail drawers ────────────────────────────────────────────────────
 
 def _evidence_html(items):
@@ -1195,9 +1279,27 @@ _RESULT_JS = """\
 
   function requestClose() {
     if (openedHere) { openedHere = false; history.back(); return; }
-    history.replaceState(null, '', location.pathname + location.search);
-    routed = '';
+    routed = root.classList.contains('show-profile') ? 'profile' : '';
+    history.replaceState(null, '', location.pathname + location.search + (routed ? '#' + routed : ''));
     closeDrawer();
+  }
+
+  // -- Two pages in one file: the report and the Vendor profile (4.1.35) --
+  var profile = doc.getElementById('profile'), reportY = 0;
+  function inProfile(hash) { return hash === 'profile' || hash.indexOf('profile-') === 0; }
+
+  function showView(hash) {
+    var want = !!profile && inProfile(hash), have = root.classList.contains('show-profile');
+    [].forEach.call(doc.querySelectorAll('.side-nav a[href="#profile"]'), function (a) {
+      if (want) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
+    });
+    if (want === have && !want) { return; }
+    if (want && !have) { reportY = window.pageYOffset; }
+    root.classList.toggle('show-profile', want);
+    // The browser can't scroll to a part that was hidden when it was asked
+    // to, and doesn't on Back.
+    var el = hash && hash !== 'profile' ? doc.getElementById(hash) : null;
+    if (el) { el.scrollIntoView(); } else { window.scrollTo(0, want ? 0 : reportY); }
   }
 
   // -- Routing: the hash decides what is shown ---------------------------
@@ -1213,6 +1315,7 @@ _RESULT_JS = """\
     var wasOpen = !!current;
     closeDrawer();
     if (wasOpen) { return; }
+    showView(hash);
     if (hash.indexOf('checks-') === 0) {
       // #checks-issues, #checks-pass, #checks-all pick that view. An older
       // link to a category or severity (#checks-email, #checks-high) opens
@@ -1674,13 +1777,51 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .timings span { margin-right: 0.6rem; }
 
 /* ── Narrow screens ──────────────────────────────────────────────────── */
+/* ── Vendor profile (4.1.35) ─────────────────────────────────────────── */
+.js:not(.show-profile) .profile { display: none; }
+.js .profile { scroll-margin-top: 100vh; }          /* its link goes to the top of the page */
+.js.show-profile .report > :not(.profile):not(.banner) { display: none; }
+.nav-profile { display: none; flex-direction: column; gap: 2px; }
+.show-profile .nav-profile { display: flex; }
+.nav-profile .nav-group:first-child { padding-top: 0.9rem; }
+.nav-link[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
+.profile > .headline { font-size: 1.9rem; }
+.pf-block h3 { margin: 0 0 0.2rem; font-size: 1.15rem; }
+.pf-note { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.9rem; max-width: 48rem; }
+.pf-cap { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; scroll-margin-top: 1rem; }
+.pf-wrap { overflow-x: auto; }
+.pf-wrap + .pf-wrap, .pf-raw + .pf-wrap { margin-top: 0.75rem; }
+.pf-table tbody tr:hover { background: none; }
+.pf-table tbody th, .pf-table tbody td {
+  padding: 0.55rem 1rem; vertical-align: top; text-align: left; border-top: 1px solid var(--border-soft);
+  border-bottom: 0; background: none;
+  font: inherit; letter-spacing: normal; text-transform: none; color: var(--fg); overflow-wrap: break-word;
+}
+.pf-table tbody th { font-weight: 600; }
+.pf-table tbody tr:first-child th { border-top: none; }
+.pf-table td:first-child, .pf-table th:first-child { width: auto; }
+.pf-two th:first-child { width: 30%; }
+.pf-many th:first-child { min-width: 9.5rem; }
+.pf-many { min-width: 640px; }
+.pf-table code { font: 0.86rem/1.5 var(--mono); }
+.pf-table td code { overflow-wrap: anywhere; }
+.pf-badge { text-decoration: none; }
+.pf-badge:hover { text-decoration: underline; }
+.pf-finding { display: inline-flex; align-items: baseline; gap: 0.1rem; color: var(--fg); text-decoration: none; }
+.pf-finding:hover { color: var(--fg); text-decoration: underline; }
+.pf-raw {
+  margin: 0; padding: 0.8rem 1rem; overflow-x: auto; border: 1px solid var(--border-soft); border-radius: 12px;
+  background: var(--surface); color: var(--fg); font: 0.82rem/1.65 var(--mono);
+}
+
 @media (max-width: 900px) {
   .shell { display: block; }
   .side-nav {
     position: static; max-height: none; flex-direction: row; overflow-x: auto; white-space: nowrap;
     padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--border-soft);
   }
-  .nav-group { display: none; }
+  .nav-group, .show-profile .nav-profile { display: none; }
+  .profile > .headline { font-size: 1.45rem; }
   .nav-link { flex: 0 0 auto; min-height: 44px; gap: 0.4rem; }
   .nav-link.nav-ext { display: none; }
   .phone-tools { display: block; }

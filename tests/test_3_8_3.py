@@ -61,4 +61,5 @@ def test_one_parse_per_audit():
     plain = next(sc for sc in ts.SCENARIOS if sc["name"] == "plain")
     with mock.patch.object(ac, "parse_page", counting):
         ts._run(plain)
-    assert not calls, "a normal audit doesn't parse the page"
+    # 4.1.35: once too, for the Vendor profile's page contents.
+    assert len(calls) == 1, f"a normal audit parsed the page {len(calls)} times"

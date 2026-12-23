@@ -262,13 +262,15 @@ def test_page_budget():
     raw = page.encode("utf-8")
     kb, wire = len(raw) / 1024, len(gzip.compress(raw)) / 1024
     # 3.5.91: 260 KB, for the light theme (about 5 KB).
-    check(kb < 260, f"page is {kb:.0f} KB; budget is 260 KB")
+    # 4.1.35: 285 KB, for the Vendor profile (about 20 KB, 3 KB on the wire).
+    check(kb < 285, f"page is {kb:.0f} KB; budget is 285 KB")
     # 3.5.35: 44.8 KB before the eight checks added then, 45.1 KB after.
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
     # 3.5.70: 54 KB, for the known-exploited check and its explanation.
     # 3.5.91: 56 KB, for the light theme.
     # 4.1.25: 58 KB, for the deadlines and software versions 4.1.24 added.
-    check(wire < 58, f"page is {wire:.0f} KB compressed; budget is 58 KB on the wire")
+    # 4.1.35: 61 KB, for the Vendor profile.
+    check(wire < 61, f"page is {wire:.0f} KB compressed; budget is 61 KB on the wire")
     check("2 critical and 5 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
     check('class="ring"' in page and "passed of" in page, "pass-rate ring should be on the page")

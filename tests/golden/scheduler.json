@@ -2085,6 +2085,7 @@
    "mx",
    "ns_health",
    "ns_soa",
+   "page_contents",
    "private_addrs",
    "redirect",
    "security_txt",
@@ -2123,6 +2124,7 @@
    "mx",
    "ns_health",
    "ns_soa",
+   "page_contents",
    "private_addrs",
    "security_txt",
    "server_header",
@@ -2348,6 +2350,12 @@
     "tls_old_stack": false,
     "tls_signals": []
    },
+   "page_contents": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>"
+    ],
+    "fake": "check_page_security_signals"
+   },
    "private_addrs": {
     "args": [
      "acme.example.com"
@@ -2551,6 +2559,7 @@
    "ns_health",
    "ns_soa",
    "os_eol",
+   "page_contents",
    "private_addrs",
    "redirect",
    "security_txt",
@@ -3888,6 +3897,7 @@
    "mx",
    "ns_health",
    "ns_soa",
+   "page_contents",
    "private_addrs",
    "redirect",
    "security_txt",
@@ -3926,6 +3936,7 @@
    "mx",
    "ns_health",
    "ns_soa",
+   "page_contents",
    "private_addrs",
    "security_txt",
    "server_header",
@@ -4151,6 +4162,12 @@
     "tls_old_stack": false,
     "tls_signals": []
    },
+   "page_contents": {
+    "args": [
+     "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>"
+    ],
+    "fake": "check_page_security_signals"
+   },
    "private_addrs": {
     "args": [
      "acme.com"
@@ -4356,6 +4373,7 @@
    "ns_health",
    "ns_soa",
    "os_eol",
+   "page_contents",
    "private_addrs",
    "redirect",
    "security_txt",

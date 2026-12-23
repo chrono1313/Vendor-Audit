@@ -149,7 +149,7 @@ _JOB_NAMES = {
     "spf": "SPF", "dmarc": "DMARC", "mx": "MX", "dkim": "DKIM", "mta_sts": "MTA-STS", "tls_rpt": "TLS-RPT",
     "bimi": "BIMI", "dangling_cname": "dangling CNAME", "https_rr": "HTTPS DNS record", "wildcard_dns": "wildcard DNS",
     "mta_sts_policy": "MTA-STS policy", "dane": "DANE", "starttls_mx": "STARTTLS on MX",
-    "page_signals": "page analysis", "script_domains": "script source domains",
+    "page_signals": "page analysis", "page_contents": "page contents", "script_domains": "script source domains",
     "unregistered_domains": "unregistered domains", "source_maps": "source maps",       # 3.5.90
     "mx_weak_tls": "mail server legacy TLS",
     "versioned_libs": "library versions", "ssllabs": "SSL Labs",

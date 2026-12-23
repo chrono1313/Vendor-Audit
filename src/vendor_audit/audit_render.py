@@ -40,7 +40,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from .audit_checks import (
-    RUBRIC, classify_server, cors_outcome, hsts_ignored, lookup_failed_message, lookups_unanswered, web_lookup_failed,
+    RUBRIC, classify_server, cors_outcome, hsts_ignored, http3_offered, lookup_failed_message, lookups_unanswered, web_lookup_failed,
 )
 
 # ── ANSI colors (disabled when stdout is not a TTY) ───────────────────────────
@@ -689,7 +689,7 @@ def results_to_csv_row(report):
 
         # ── HTTP — version + redirect ─────────────────────────────────────────
         "http_version":                httpv.get("version") or "",
-        "http_h3_advertised":          _yn(srv.get("http3_advertised")),
+        "http_h3_advertised":          _yn(http3_offered(results)),
         "http_alt_svc":                srv.get("alt_svc") or "",
         "http_redirect_status":        httpr.get("status") or "",
         "http_redirect_detail":        httpr.get("detail") or "",

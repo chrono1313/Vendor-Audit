@@ -25,6 +25,11 @@ command-line tool. The report is one page:
   after them), all checks or the passes
 - a detail panel for each check: what was found, what the practice is, why
   it matters and how to fix it
+- the **Vendor profile**, a page of its own: everything the audit learned,
+  arranged by subject instead of by check. It lists who runs the website,
+  email, DNS and certificates, the services that left a verification record
+  in DNS, and the technical details down to the raw DNS answers. It rates
+  nothing itself; a rating shown there is the check's own and links to it
 
 A link to a report can point at one check. Every report can be downloaded
 as a text file or a web page. The text report (`.md`) is the one to share
@@ -245,7 +250,7 @@ post-quantum key exchange (ML-KEM, RFC 10024), HSTS (presence, raised on pages t
 `includeSubDomains`, preload list, `max-age` strength, and sent by both the bare
 domain and www), and an optional SSL Labs grade with per-condition findings (`--ssl`).
 
-**HTTP** — HTTP/2 / HTTP/3 (Alt-Svc) support, HTTPS DNS record (RFC 9460) and
+**HTTP** — HTTP/2 / HTTP/3 (Alt-Svc or HTTPS DNS record) support, HTTPS DNS record (RFC 9460) and
 Encrypted Client Hello (RFC 9849),
 HTTP→HTTPS redirect presence (on both the bare domain and www), first-hop
 redirect hygiene, `www` / apex

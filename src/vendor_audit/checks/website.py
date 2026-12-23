@@ -128,19 +128,34 @@ class ReferrerPolicy:
     fix = "Send Referrer-Policy: strict-origin-when-cross-origin, or no-referrer."
 
 
+_PP_WHAT = ("Permissions-Policy states which browser features, such as camera, microphone and location, "
+            "the page and its frames may use.")
+_PP_WHY = ("A feature left open can be requested by any script on your pages, so a compromised ad or "
+           "widget script can ask your visitors for their camera, microphone or location under your "
+           "site's name.")
+
+
 @check("Permissions-Policy", category="Website", topic="security_headers",
        standard="W3C Permissions Policy", rank=101)
 class PermissionsPolicy:
     outcomes = {
         "set": Pass("Permissions-Policy set"),
-        "missing": Low("Permissions-Policy not set — any script or embedded frame on your pages can ask "
-                       "visitors for camera, microphone or location access"),
+        "missing": Low("Permissions-Policy not set — any script on your pages can ask visitors for "
+                       "camera, microphone or location access"),
+        "invalid": Low("Browsers ignore your Permissions-Policy because it isn't written correctly — any "
+                       "script on your pages can ask visitors for camera, microphone or location access",
+                       what=_PP_WHAT, why=_PP_WHY,
+                       fix=("Write each feature as name=(), with commas between them, for example "
+                            "geolocation=(), camera=(), microphone=(). One mistake makes browsers drop the "
+                            "whole header. The older Feature-Policy style, camera 'none', doesn't work in it.")),
+        "limits_nothing": Low("Your Permissions-Policy doesn't limit anything — any script on your pages "
+                              "can ask visitors for camera, microphone or location access",
+                              what=_PP_WHAT, why=_PP_WHY,
+                              fix=("Use () to turn a feature off, or (self) to keep it for your own pages: "
+                                   "geolocation=(), camera=(), microphone=(). A * leaves it open to every site.")),
     }
-    what = ("Permissions-Policy states which browser features, such as camera, microphone and location, "
-            "the page and its frames may use.")
-    why = ("A feature left open can be requested by any script or embedded frame on your pages, so a "
-           "compromised ad or widget can ask your visitors for their camera, microphone or location under "
-           "your site's name.")
+    what = _PP_WHAT
+    why = _PP_WHY
     fix = ("Send a Permissions-Policy that turns off what the site does not use, for example "
            "geolocation=(), camera=(), microphone=().")
 

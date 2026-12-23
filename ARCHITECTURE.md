@@ -42,6 +42,13 @@ working session needs.
      its finding lines, ranks and topic texts.
    - `web/render_html.py`: the results page (`render_result(envelope,
      report)`). `web/learn.py`: the learn pages.
+   - `profile.py` (4.1.35): the Vendor profile, every fact arranged by subject
+     (`build(report)`), drawn by the results page and the text report. It asks
+     and rates nothing: a cell names the check that rates it. A fact the audit
+     doesn't have is left out. `services.py` holds the names providers publish
+     for their mail, DNS and web services; a name not listed is shown as it is.
+     In a normal audit the `page_contents` result feeds it the home page's
+     contents; no check reads that result.
    - `audit_render.py`: terminal output (`render(report)`) and the CSV row
      (`results_to_csv_row(report)`).
    - `compare.py`: the difference between two `--json` audits.

@@ -1200,10 +1200,11 @@ def _spf_stats(record, domain=None):
 
     def nothing():
         return {"lookups": 0, "void": 0, "ptr": False, "missing_includes": [], "tree": [],
-                "failed": [], "open": [], "wide": []}
+                "failed": [], "open": [], "wide": [], "nets": []}
 
     def count(text, at, path):
         stats, grants = nothing(), _spf_granting_includes(text)      # 4.1.13
+        stats["nets"] += spf_ip4_networks(text)                      # 4.1.35
         for raw in spf_terms(text)[0]:
             mech, target = _spf_dns_term(raw) or (None, None)
             if not mech:
@@ -1239,6 +1240,7 @@ def _spf_stats(record, domain=None):
                 if mech == "redirect" or target in grants:      # 4.1.13: a -include: refuses, it doesn't let in
                     stats["open"] = stats["open"] or inside["open"]
                     stats["wide"] += inside["wide"]
+                    stats["nets"] += inside["nets"]
                 node["lookups"] = min(node["lookups"] + inside["lookups"], SPF_MAX_COUNT)
         stats["missing_includes"] = sorted(set(stats["missing_includes"]))
         stats["failed"] = sorted(set(stats["failed"]))
@@ -1257,6 +1259,7 @@ def _spf_stats(record, domain=None):
         if text is None:
             node["note"] = "no SPF record at this name"
             return None
+        node["ipv4"] = address_count(spf_ip4_networks(text))         # 4.1.35: its own ranges, not nested ones
         if text.startswith("ERROR:"):
             node["note"] = f"lookup failed: {text[6:]}"
             return {**nothing(), "failed": [target]}
@@ -1373,6 +1376,7 @@ def _parse_spf_record(record, domain=None):
     result["failed_lookups"] = sorted(set(stats["failed"]))
     result["include_pass_all"] = stats["open"]
     result["include_wide"] = stats["wide"]
+    result["ipv4_addresses"] = address_count(stats["nets"])          # 4.1.35
     return result
 
 
@@ -1404,6 +1408,26 @@ def check_spf(domain):
     return out
 
 
+def spf_ip4_networks(record):
+    """4.1.35: the IPv4 ranges an SPF record itself lets send (RFC 7208 §5.6)."""
+    import ipaddress
+    out = []
+    for term in spf_terms(record or "")[0]:
+        m = re.match(r"\+?ip4:(\S+)$", term, re.I)
+        if m:
+            try:
+                out.append(ipaddress.IPv4Network(m[1], strict=False))
+            except ValueError:
+                pass
+    return out
+
+
+def address_count(networks):
+    """How many addresses the networks cover; one in two of them counts once."""
+    import ipaddress
+    return sum(n.num_addresses for n in ipaddress.collapse_addresses(networks))
+
+
 def _check_spf_records(domain, records):
     """SPF record for `domain`, from its TXT records.
 
@@ -1426,7 +1450,8 @@ def _check_spf_records(domain, records):
                 "lookup_tree": parsed.get("lookup_tree", []),
                 "failed_lookups": parsed.get("failed_lookups", []),            # 4.1.13
                 "include_pass_all": parsed.get("include_pass_all", []),
-                "include_wide": parsed.get("include_wide", [])}
+                "include_wide": parsed.get("include_wide", []),
+                "ipv4_addresses": parsed.get("ipv4_addresses")}                # 4.1.35
 
     for record in spf_records:
         parsed = _parse_spf_record(record, domain)
@@ -1461,7 +1486,7 @@ def _check_spf_records(domain, records):
                     merged["lookup_tree"] = parsed.get("lookup_tree", [])
                     # 4.1.13: these too come from the domain's own walk,
                     # which followed the redirect.
-                    for k in ("failed_lookups", "include_pass_all", "include_wide"):
+                    for k in ("failed_lookups", "include_pass_all", "include_wide", "ipv4_addresses"):
                         merged[k] = parsed.get(k, [])
                     return {
                         "status":          status,
@@ -4060,6 +4085,16 @@ def check_dangling_cname(domain):
         if end == "nxdomain":
             out["dangling"].append(n)
     return out
+
+
+def http3_offered(results):
+    """Whether the site tells browsers it speaks HTTP/3: in the Alt-Svc header
+    (RFC 9114 §3.1.1) or, since 4.1.34, in its HTTPS DNS record's alpn list
+    (RFC 9460 §7.1). True, False, or None when neither could be read."""
+    header = (results.get("server_header") or {}).get("http3_advertised")
+    if header or "h3" in ((results.get("https_rr") or {}).get("alpn") or []):
+        return True
+    return header
 
 
 def check_https_rr(domain):
@@ -6756,6 +6791,83 @@ def _parse_set_cookies(resp):
         })
 
     return cookies
+
+
+# ── Permissions-Policy ────────────────────────────────────────────────────────
+
+# 4.1.34: the header is a structured-field dictionary (RFC 9651 §3.2, parsed as
+# in §4.2), and browsers drop all of it when any part doesn't parse.
+_SF_KEY    = r"[a-z*][a-z0-9_\-.*]*"
+_SF_STRING = r'"(?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\])*"'
+_SF_TOKEN  = r"[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]*"
+_SF_BARE   = rf"(?:{_SF_STRING}|{_SF_TOKEN}|-?\d{{1,15}}(?:\.\d{{1,3}})?|\?[01]|:[A-Za-z0-9+/=]*:|@-?\d{{1,15}})"
+_SF_PARAMS = rf"(?:; *{_SF_KEY}(?:={_SF_BARE})?)*"
+_SF_KEY_RE    = re.compile(_SF_KEY)
+_SF_ITEM_RE   = re.compile(rf"({_SF_BARE}){_SF_PARAMS}")
+_SF_PARAMS_RE = re.compile(_SF_PARAMS)
+_SF_COMMA_RE  = re.compile(r"[ \t]*,[ \t]*")
+
+# Names no browser knows any more: interest-cohort was for FLoC, which Chrome
+# dropped. Browsers skip names they don't know (Permissions Policy §9.2).
+_PP_DROPPED = {"interest-cohort"}
+
+
+def parse_permissions_policy(value):
+    """{feature: allowlist} from a Permissions-Policy header, or None when it
+    isn't a valid structured-field dictionary. An allowlist is a list of items
+    as written ("self", '"https://a.example"', "*"), or None for a value that
+    isn't one, which browsers skip (Permissions Policy §5.2)."""
+    text, pos, out = (value or "").strip(" "), 0, {}
+    while pos < len(text):
+        m = _SF_KEY_RE.match(text, pos)
+        if not m:
+            return None
+        name, pos, items = m[0], m.end(), None
+        if text[pos:pos + 2] == "=(":
+            pos, items = pos + 2, []
+            while True:
+                gap = len(text[pos:]) - len(text[pos:].lstrip(" "))
+                pos += gap
+                if text[pos:pos + 1] == ")":
+                    pos += 1
+                    break
+                m = _SF_ITEM_RE.match(text, pos)
+                if not m or (items and not gap):
+                    return None
+                items.append(m[1])
+                pos = m.end()
+        elif text[pos:pos + 1] == "=":
+            m = _SF_ITEM_RE.match(text, pos + 1)
+            if not m:
+                return None
+            pos = m.end()
+            if m[1] in ("*", "self") or m[1].startswith('"'):
+                items = [m[1]]
+        pos = _SF_PARAMS_RE.match(text, pos).end()
+        out[name] = items
+        if pos == len(text):
+            break
+        m = _SF_COMMA_RE.match(text, pos)
+        if not m or m.end() == len(text):          # no comma, or nothing after it
+            return None
+        pos = m.end()
+    return out
+
+
+def permissions_policy_limits(policy):
+    """The features a parsed policy limits: those not open to every site."""
+    return [f for f, allow in (policy or {}).items()
+            if allow is not None and "*" not in allow and f not in _PP_DROPPED]
+
+
+def permissions_policy_outcome(value):
+    """"missing", "invalid" (browsers ignore all of it), "limits_nothing" or "set"."""
+    if not (value or "").strip():
+        return "missing"
+    policy = parse_permissions_policy(value)
+    if policy is None:
+        return "invalid"
+    return "set" if permissions_policy_limits(policy) else "limits_nothing"
 
 
 # ── Server header / browser security headers ──────────────────────────────────
@@ -9962,6 +10074,13 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
     sri_missing      = ([s["src"] for s in external_scripts if not s["integrity"]]
                         + [s["href"] for s in external_styles if not s["integrity"]])[:10]
 
+    # 4.1.35: everything the page loads from other sites, for the Vendor profile.
+    external = ([{"url": s["src"][:300], "kind": "script", "integrity": bool(s["integrity"])} for s in external_scripts]
+                + [{"url": s["href"][:300], "kind": "style sheet", "integrity": bool(s["integrity"])}
+                   for s in external_styles]
+                + [{"url": src[:300], "kind": "frame", "integrity": None} for src in parser.iframes
+                   if _is_third_party(_origin_of(src) or "")])[:40]
+
     if external_total == 0:
         sri_outcome = "no_external_scripts"
     elif sri_protected == external_total:
@@ -10051,6 +10170,7 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
         # 4.1.21: what the page loads from other sites, by address.
         "external_urls":        ([s["src"][:300] for s in external_scripts]
                                  + [s["href"][:300] for s in external_styles])[:40],
+        "external":             external,
         "mixed_active":         mixed_active[:20],   # cap at 20 for readability
         "mixed_active_count":   len(mixed_active),
         "mixed_outcome":        mixed_outcome,
@@ -12400,7 +12520,7 @@ def _collect_outcomes(results):
         hv      = results.get("http_version", {})
         hv_ver  = hv.get("version")
         srv_h   = results.get("server_header", {})
-        http3   = srv_h.get("http3_advertised")
+        http3   = http3_offered(results)
         if not hv.get("error") or http3 is not None:
             if http3:
                 _p("HTTP version", "http3")
@@ -12537,7 +12657,7 @@ def _collect_outcomes(results):
         else:
             _p("Referrer-Policy", "missing")
 
-        _p("Permissions-Policy", "set" if srv.get("permissions_policy") else "missing")
+        _p("Permissions-Policy", permissions_policy_outcome(srv.get("permissions_policy")))
 
     # ── Cookies ───────────────────────────────────────────────────────────────
     # Fixed 3-point budget (Secure / HttpOnly / SameSite). Worst-cookie-wins.

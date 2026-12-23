@@ -723,7 +723,8 @@ def _ev_http_version(G):
     v, sh, t = G("http_version"), G("server_header"), G("tls")
     return _kv(("Negotiated", v.get("version")), ("ALPN protocol", t.get("alpn_protocol")),
                ("HTTP/3 advertised", _yn(sh.get("http3_advertised")) if sh else None),
-               ("Alt-Svc header", sh.get("alt_svc")), ("Error", v.get("error")))
+               ("Alt-Svc header", sh.get("alt_svc")),
+               ("HTTPS DNS record lists", ", ".join(G("https_rr").get("alpn") or [])), ("Error", v.get("error")))
 
 
 def _ev_http_redirect(G):
@@ -803,6 +804,19 @@ def _header(name, key, absent="not sent"):
     def build(G):
         return _kv((f"{name} header", G("server_header").get(key) or absent))
     return build
+
+
+def _ev_permissions_policy(G):
+    """4.1.34: the header, and what browsers make of it."""
+    from .audit_checks import parse_permissions_policy, permissions_policy_limits
+    value = G("server_header").get("permissions_policy")
+    if not value:
+        return _kv(("Permissions-Policy header", "not sent"))
+    policy = parse_permissions_policy(value)
+    limits = permissions_policy_limits(policy)
+    return _kv(("Permissions-Policy header", value),
+               ("Browsers can read it", _yn(policy is not None)),
+               ("Features limited", (", ".join(limits) or "none") if policy is not None else None))
 
 
 def _ev_server(G):
@@ -1709,7 +1723,7 @@ _EVIDENCE = {
     "Clickjacking protection": _ev_clickjacking,
     "X-Content-Type-Options": _header("X-Content-Type-Options", "x_content_type"),
     "Referrer-Policy": _header("Referrer-Policy", "referrer_policy"),
-    "Permissions-Policy": _header("Permissions-Policy", "permissions_policy"),
+    "Permissions-Policy": _ev_permissions_policy,
     "Cross-Origin-Opener-Policy": _ev_cross_origin,
     "Cross-Origin-Resource-Policy": _ev_cross_origin,
     "X-XSS-Protection deprecated": _header("X-XSS-Protection", "x_xss_protection"),

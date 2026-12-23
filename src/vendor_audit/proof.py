@@ -499,6 +499,8 @@ def _web(base, T, r, shown):
         return [("list", "Requests sent, and the answer to each", rows[:40])] if rows else []
     if base in _HEADERS:
         items = _http_proof([home], _HEADERS[base]) if home else []
+        if base == "HTTP version" and "h3" in ((r.get("https_rr") or {}).get("alpn") or []):       # 4.1.34
+            items = _dns_proof(T.dns("HTTPS", T.site), shown) + items
         if base == "HSTS preload":
             items += [http_block(e, headers=False) for e in T.http(prefix="https://hstspreload.org/")[:1]]
         return items

@@ -76,6 +76,25 @@ _TXT = ["v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~a
         "google-site-verification=3fQ9example7Zk2Lw8", "MS=ms48210357"]
 
 
+# 4.1.35: the six lookups of the SPF record, and what each name publishes.
+_SPF_NAMES = {
+    "_spf.mailhost.example": "v=spf1 include:_spf1.mailhost.example include:_spf2.mailhost.example include:_spf3.mailhost.example ~all",
+    "_spf1.mailhost.example": "v=spf1 ip4:198.51.100.0/25 ~all", "_spf2.mailhost.example": "v=spf1 ip4:198.51.100.128/25 ~all",
+    "_spf3.mailhost.example": "v=spf1 ip4:203.0.113.0/26 ~all",
+    "send.newsletter.example": "v=spf1 include:_netblocks.newsletter.example ~all",
+    "_netblocks.newsletter.example": "v=spf1 ip4:203.0.113.64/28 ~all"}
+
+
+def _spf_node(name, lookups, ipv4, *children):
+    return {"term": f"include:{name}", "lookups": lookups, "note": None, "children": list(children), "ipv4": ipv4}
+
+
+_SPF_TREE = [
+    _spf_node("_spf.mailhost.example", 4, 0, _spf_node("_spf1.mailhost.example", 1, 128),
+              _spf_node("_spf2.mailhost.example", 1, 128), _spf_node("_spf3.mailhost.example", 1, 64)),
+    _spf_node("send.newsletter.example", 2, 0, _spf_node("_netblocks.newsletter.example", 1, 16))]
+
+
 def _day(dt):
     return dt.strftime("%Y-%m-%d")
 
@@ -135,6 +154,7 @@ def results(now: datetime | None = None) -> dict:
                 "record": "v=spf1 include:_spf.mailhost.example include:send.newsletter.example ~all",
                 "lookup_count": 6, "record_count": 1, "void_lookups": 0, "uses_ptr": False,
                 "missing_includes": [], "syntax_errors": [],
+                "lookup_tree": _SPF_TREE, "ipv4_addresses": 336,                         # 4.1.35
                 # 4.1.21: every TXT record at the name, and the size of the answer they make.
                 "txt_records": _TXT, "txt_size": ac.txt_answer_size(d, _TXT)},
         "dmarc": {"present": True, "policy": "quarantine", "pct": None, "sp": "none", "ruf": [],
@@ -232,7 +252,7 @@ def results(now: datetime | None = None) -> dict:
                                 "detail": f"http:// redirects to HTTPS (https://www.{d}/)"},
         "private_addrs": {"names": {d: ["198.51.100.20"], f"www.{d}": ["198.51.100.20"]}, "private": [], "error": None},
         "redirect": {"redirected": False, "original": d, "final": d, "first_hop_url": f"https://{d}/",
-                     },
+                     "elapsed_ms": 214.0},                                           # 4.1.35
         "www_apex_unified": {"outcome": "unified", "apex_host": d, "www_host": f"www.{d}",
                              "apex_resolves": True, "www_resolves": True,
                              # 3.5.86: www redirects to the apex, with its own HSTS header
@@ -261,6 +281,14 @@ def results(now: datetime | None = None) -> dict:
                                                    "acac_same_origin_probe": None, "acac_attacker_probe": None}},
         "clock": {"outcome": "in_sync", "skew_seconds": 0.4, "server_time": now.strftime("%Y-%m-%d %H:%M:%S UTC")},
         "page_signals": {"parsed": True, "sri_outcome": "external_without_sri", "mixed_outcome": "none",
+                         # 4.1.35
+                         "body_bytes": 61234, "scripts_total": 7, "stylesheets_total": 3, "iframe_count": 1,
+                         "third_party_origins": ["cdn.jsdelivr.net", "www.googletagmanager.com", "www.youtube.com"],
+                         "external": [
+                             {"url": "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js", "kind": "script",
+                              "integrity": False},
+                             {"url": "https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE", "kind": "script", "integrity": False},
+                             {"url": "https://www.youtube.com/embed/abc123", "kind": "frame", "integrity": None}],
                          # 3.5.68: the counts and URLs behind the SRI rating
                          "external_scripts": 2, "external_styles": 0, "sri_protected": 0, "sri_external_total": 2,
                          "sri_missing": ["https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
@@ -315,8 +343,7 @@ def _transcript(r, now):
                 f'{soa["expire"]} {soa["minimum"]}')
     v4, v6 = r["ip_routing"]["v4"]["address"], r["ip_routing"]["v6"]["address"]
     dns = [q(d, "TXT", *r["spf"]["txt_records"]),
-           q("_spf.mailhost.example", "TXT", "v=spf1 ip4:198.51.100.0/24 ~all"),
-           q("send.newsletter.example", "TXT", "v=spf1 ip4:203.0.113.64/28 ~all"),
+           *(q(name, "TXT", record) for name, record in _SPF_NAMES.items()),
            q(f"_dmarc.{d}", "TXT", r["dmarc"]["record"]), q(d, "MX", *(f"10 {h}." for h in _MX)),
            q(f"_mta-sts.{d}", "TXT", **nx), q(f"_smtp._tls.{d}", "TXT", **nx), q(f"default._bimi.{d}", "TXT", **nx),
            q(f"selector1._domainkey.{d}", "TXT", "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAexample"),

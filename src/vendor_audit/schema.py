@@ -440,12 +440,13 @@ class OsEol:
     tls_signals: list | None = None
 
 
-@result('page_signals')
+@result('page_signals', 'page_contents')
 @dataclass
 class PageSignals:
     a11y: dict | None = None
     body_bytes: int | None = None
     error: str | None = None
+    external: list | None = None
     external_scripts: int | None = None
     external_styles: int | None = None
     external_urls: list | None = None
@@ -607,6 +608,7 @@ class Spf:
     failed_lookups: list | None = None
     include_pass_all: list | None = None
     include_wide: list | None = None
+    ipv4_addresses: int | None = None
     lookup_count: int | None = None
     lookup_tree: list | None = None
     missing_includes: list | None = None

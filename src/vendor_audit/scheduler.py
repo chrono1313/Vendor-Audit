@@ -179,6 +179,12 @@ COLLECTORS = (
     Collector("page_signals", lambda au: _a.check_page_security_signals(
         au.body_html, page_url=_page_url(au), audit_domain=au.audit_domain, page=au.page), needs=(REDIRECT,),
         when=_has_body, deep_only=True, follow_up=True, error=lambda m: {"parsed": False, "error": m}),
+    # 4.1.35: the same reading of the page in a normal audit, for the Vendor
+    # profile only: no request, and no check rates it.
+    Collector("page_contents", lambda au: _a.check_page_security_signals(
+        au.body_html, page_url=_page_url(au), audit_domain=au.audit_domain, page=au.page), needs=(REDIRECT,),
+        when=lambda au: bool(au.body_html) and not au.deep, follow_up=True,
+        error=lambda m: {"parsed": False, "error": m}),
     Collector("script_domains", lambda au: _a.check_script_domains(au.body_html, au.audit_domain, page=au.page),
               needs=(REDIRECT,), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
     Collector("source_maps", lambda au: _a.check_source_maps(au.body_html, _page_url(au), page=au.page),

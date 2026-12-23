@@ -54,7 +54,7 @@ def test_every_fact_behind_a_finding_is_in_the_report():
     missing = set()
     for key in (None, *fx.FIXTURES):
         results = _results(key)
-        words = set(re.sub(r"[\\`()|]", " ", _md(results)).split())
+        words = set(re.sub(r"[\\`()|]", " ", _md(results).replace("\\*", "*")).split())
         with parity.frozen_clock(parity.GOLDEN_NOW):
             for row in Report(D, D, results, TS).finding_rows:
                 for item in ar.facts_for(row["label"], results, row["outcome"]):
@@ -73,7 +73,8 @@ def test_an_issue_shows_its_own_facts_a_pass_leaves_out_repeats():
     # Both DMARC findings show the policy, though the first already did.
     assert "Subdomain policy: sp=none" in _finding(md, "DMARC sends email")
     assert "Subdomain policy: sp=none" in _finding(md, "DMARC doesn't protect your subdomains")
-    assert md.count("v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example\n") == 1
+    findings = md[:md.index("## Vendor profile")]           # 4.1.35: the profile shows the record too
+    assert findings.count("v=DMARC1; p=quarantine; sp=none; rua=mailto:dmarc@sample-vendor.example\n") == 1
 
 
 def test_an_issue_has_its_own_why_fix_and_standard():

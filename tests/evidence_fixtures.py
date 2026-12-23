@@ -297,6 +297,8 @@ FIXTURES = {
     ("Cross-Origin-Opener-Policy", "same_origin_allow_popups"): _merge("server_header", coop="same-origin-allow-popups"),
     ("Cross-Origin-Resource-Policy", "cross_origin"): _merge("server_header", corp="cross-origin"),
     ("Cross-Origin-Resource-Policy", "same_origin_or_site"): _merge("server_header", corp="same-origin"),
+    ("Permissions-Policy", "invalid"): _merge("server_header", permissions_policy="camera 'none'; microphone 'none'"),
+    ("Permissions-Policy", "limits_nothing"): _merge("server_header", permissions_policy="camera=*, microphone=*"),
     ("Permissions-Policy", "set"): _merge("server_header", permissions_policy="camera=(), microphone=()"),
     ("Referrer-Policy", "strong"): _merge("server_header", referrer_policy="strict-origin-when-cross-origin"),
     ("Referrer-Policy", "weak"): _merge("server_header", referrer_policy="unsafe-url"),
