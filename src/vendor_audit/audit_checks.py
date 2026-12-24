@@ -1787,6 +1787,20 @@ def _ruf_outside(policy_domain, ruf):
     return sorted(x for x in dests if (_org_domain(x) or x) != org)
 
 
+def dmarc_reports_arrive(dmarc):
+    """4.1.57: whether at least one rua= address can receive reports, as far as
+    the audit knows: one in the domain's own organization, or at another that
+    has agreed to them (RFC 9990 §4). False when every address is at a domain
+    that hasn't, or whose record couldn't be read."""
+    outside = {e.get("domain"): e.get("authorized") for e in dmarc.get("rua_external") or []}
+    for uri in dmarc.get("rua") or []:
+        if _dmarc_uri_ok(uri):
+            dest = str(uri).split("!", 1)[0].rpartition("@")[2].strip().lower().rstrip(".")
+            if outside.get(dest, True):
+                return True
+    return False
+
+
 def _dmarc_external_reports(policy_domain, rua):
     """[{address, domain, authorized}] for rua addresses outside the policy
     domain's organisation. authorized is None when the lookup failed."""
@@ -2651,6 +2665,33 @@ def dkim_selector_outcome(dkim, mx):
     if provider and not found & set(selectors):
         return "unchecked" if failed & set(selectors) else "provider_missing"
     return "found" if found else "unchecked" if failed else "not_found"
+
+
+def _score_dkim(dkim, mx, _p):
+    """The four DKIM checks for one mail domain (4.1.57: a redirect target's too)."""
+    dkim = dkim or {}
+    if dkim.get("checked"):
+        _p("DKIM (common selectors)", dkim_selector_outcome(dkim, mx))
+        # Key strength is scored only when at least one selector was
+        # found — otherwise we have no key to evaluate. Maps the
+        # check's worst_strength directly to a rubric outcome key.
+        ws = dkim.get("worst_strength")
+        # 3.4.6: a 1024-bit key published beside a 2048-bit one is the
+        # usual trace of a key rotation (Microsoft 365 alternates
+        # selector1 and selector2); the stronger key is likely the one
+        # in use. Still worth retiring, so Low rather than Medium.
+        if ws == "weak" and any((k or {}).get("strength") == "good" for k in (dkim.get("keys") or {}).values()):
+            ws = "weak_rotation"
+        if ws in ("good", "weak", "weak_rotation", "broken", "unparseable", "revoked"):
+            _p("DKIM key strength", ws)
+        # 3.5.35: testing mode (t=y) and hash algorithms (h=).
+        for label, outcome in (("DKIM testing mode", dkim_testing_outcome(dkim)), ("DKIM hash algorithm", dkim_hash_outcome(dkim))):
+            if outcome:
+                _p(label, outcome)
+        # ws is None → no found selectors; not scored (consistent with
+        # 'not_found' on the parent DKIM check).
+    elif dkim.get("error"):
+        _p("DKIM (common selectors)", "unchecked")               # 4.1.13
 
 
 def is_dkim_key(record):
@@ -12554,7 +12595,10 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
             # rua= isn't a finding there.
             if rua or not sends_and_receives_no_mail(spf, dkim, mx):
                 # 3.5.62: an address email systems can't use sends nothing.
-                _p("DMARC rua reporting", ("present" if dmarc.get("rua_valid", True) else "unusable") if rua else "missing")
+                # 4.1.57: nor does one at a domain that hasn't agreed to receive
+                # them. "DMARC external reports" rates that, so this says nothing.
+                if not rua or not dmarc.get("rua_valid", True) or dmarc_reports_arrive(dmarc):
+                    _p("DMARC rua reporting", ("present" if dmarc.get("rua_valid", True) else "unusable") if rua else "missing")
             # 3.5.62: tags email systems ignore (RFC 9989 §4.7, §4.8).
             if "bad_tags" in dmarc:
                 _p("DMARC tags", "ignored" if dmarc["bad_tags"] else "valid")
@@ -13289,7 +13333,8 @@ def _collect_outcomes(results):
             rt = {"mta_sts": results.get("redirect_target_mta_sts"),
                   "mta_sts_policy": results.get("redirect_target_mta_sts_policy")}
             _score_starttls(results.get("redirect_target_starttls_mx", {}), results.get("redirect_target_dane"),
-                            mta_sts_mode(rt), lambda label, outcome: _p(f"{_REDIRECT_PREFIX}{label}", outcome))
+                            mta_sts_mode(rt), _rt)
+            _score_dkim(results.get("redirect_target_dkim"), rt_mx, _rt)      # 4.1.57
     # 3.5.86: mail client settings (RFC 6186, RFC 8314 §4.5.2).
     outcome = mail_srv_outcome(results.get("mail_srv"))
     if outcome:
@@ -13375,31 +13420,7 @@ def _collect_outcomes(results):
         if outcome:
             _p("Mail server legacy TLS", outcome)
 
-        dkim = results.get("dkim", {})
-        if dkim and dkim.get("checked"):
-            _p("DKIM (common selectors)", dkim_selector_outcome(dkim, mx))
-            # Key strength is scored only when at least one selector was
-            # found — otherwise we have no key to evaluate. Maps the
-            # check's worst_strength directly to a rubric outcome key.
-            ws = dkim.get("worst_strength")
-            # 3.4.6: a 1024-bit key published beside a 2048-bit one is the
-            # usual trace of a key rotation (Microsoft 365 alternates
-            # selector1 and selector2); the stronger key is likely the one
-            # in use. Still worth retiring, so Low rather than Medium.
-            if ws == "weak" and any((k or {}).get("strength") == "good"
-                                    for k in (dkim.get("keys") or {}).values()):
-                ws = "weak_rotation"
-            if ws in ("good", "weak", "weak_rotation", "broken", "unparseable", "revoked"):
-                _p("DKIM key strength", ws)
-            # 3.5.35: testing mode (t=y) and hash algorithms (h=).
-            for label, outcome in (("DKIM testing mode", dkim_testing_outcome(dkim)),
-                                   ("DKIM hash algorithm", dkim_hash_outcome(dkim))):
-                if outcome:
-                    _p(label, outcome)
-            # ws is None → no found selectors; not scored (consistent with
-            # 'not_found' on the parent DKIM check).
-        elif dkim.get("error"):
-            _p("DKIM (common selectors)", "unchecked")           # 4.1.13
+        _score_dkim(results.get("dkim", {}), mx, _p)
 
     # ── Server clock accuracy ─────────────────────────────────────────────────
     clock = results.get("clock", {})

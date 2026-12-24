@@ -175,7 +175,7 @@ class _Facts:
     def __init__(self, report):
         self.report = report
         self.r = report.results
-        self.domain = report.original_domain
+        self.domain = self.typed = report.original_domain
         self.site = report.audit_domain or report.original_domain
         self.titles = {rec["label"]: rec["title"] for rec in report.records}
         self.outcomes = {rec["label"]: rec["outcome"] for rec in report.records}
@@ -195,6 +195,11 @@ class _Facts:
         if self.side == "target" and key in _BOTH_KEYS:
             key = "redirect_target_" + key
         return self.r.get(key) or {}
+
+    def own(self, host):
+        """Whether a host is the vendor's: under this name or, 4.1.57, under
+        the other of the two when the domain redirects."""
+        return _org(host) in {_org(self.domain), _org(self.site), _org(self.typed)}
 
     def names(self):
         """4.1.54: this audit's domain or, when it redirects to another
@@ -276,6 +281,12 @@ def _report_readers(dmarc):
     """Host names the DMARC reports go to."""
     return _unique(str(u).split("!")[0].rpartition("@")[2].strip().lower() for u in dmarc.get("rua") or []
                    if str(u).lower().startswith("mailto:") and "@" in str(u))
+
+
+def _not_agreed(dm):
+    """4.1.57: said of report addresses at a domain that hasn't agreed to receive them (RFC 9990 §4)."""
+    no = _unique(e.get("domain") for e in dm.get("rua_external") or [] if e.get("authorized") is False)
+    return f". No reports are sent to {', '.join(no)}, which hasn't agreed to receive them" if no else ""
 
 
 def _failure_reports(f, dm):
@@ -374,8 +385,8 @@ def _email_and_dns_providers(f, add):
     readers = _report_readers(f.get("dmarc"))
     row("Reads DMARC reports",
         [services.by_suffix(h, services.REPORTS) or
-         ("The vendor itself" if _org(h) == _org(f.domain) else _org(h)) for h in readers],
-        ["Addresses at ", *(_codes(readers[:4]) or [])])
+         ("The vendor itself" if f.own(h) else _org(h)) for h in readers],
+        ["Addresses at ", *(_codes(readers[:4]) or []), _not_agreed(f.get("dmarc"))])
     ns = f.get("ns_health").get("ns_list") or f.get("ns_soa").get("nameservers") or []
     row("DNS", [services.nameserver(n) or ac.claimable_provider(n) or ("The vendor itself" if _org(n) == _org(f.domain) else _org(n)) for n in ns],
         [_count(len(ns), "nameserver") + ", such as ", _code(ns[0])] if ns else "")
@@ -416,7 +427,7 @@ def _named_by(f, found):
                 how[kind, at].append(what)
 
     def whose(host, *tables):
-        if _org(host) == _org(f.domain):
+        if f.own(host):
             return None
         return next((n for t in tables if (n := services.by_suffix(host, t))), None) or _org(host)
 
@@ -446,7 +457,7 @@ def _named_by(f, found):
             add(whose(host, services.REPORTS), use, kind, host)
     for n in f.get("ns_health").get("ns_list") or f.get("ns_soa").get("nameservers") or []:
         host = str(n).rstrip(".").lower()
-        if _org(host) != _org(f.domain):
+        if not f.own(host):
             add(services.nameserver(host) or ac.claimable_provider(host) or _org(host), "DNS", "NS", host)
     for x in (f.get("dangling_cname").get("names") or {}).values():
         for host in x.get("chain") or []:
@@ -493,6 +504,25 @@ _STOPS = {
 }
 
 
+def _stops(f, company, jobs):
+    """What stops with one company. 4.1.57: a company can keep its nameservers
+    on another's network, and then they don't stop with its web servers."""
+    text = _STOPS[tuple(jobs)]
+    if not {"website", "DNS"} <= set(jobs):
+        return text
+    v = f.get("ip_routing")
+    web = {(v.get(k) or {}).get("asn") for k in ("v4", "v6")} - {None}
+    lookups = (f.names()[-1].get("infra_routing").get("ns") or {}).get("lookups") or []
+    dns = {x.get("asn") for x in lookups}
+    if not web or not dns or None in dns or web & dns or not dns <= set(services.NETWORKS):
+        return text                             # not known whose network it is: it can be the company's own
+    whose = _unique(services.company(services.NETWORKS[a]) for a in sorted(dns))
+    if len(whose) > 1 or whose[0] == company:
+        return text
+    return (f"Its nameservers are on {whose[0]}'s network, so a problem with its web servers alone shouldn't stop DNS. "
+            "A problem with the company or the account could still stop both")
+
+
 def _shared_companies(f):
     """What one company's outage would take down: the companies that run more
     than one of the website, incoming email and DNS."""
@@ -501,7 +531,7 @@ def _shared_companies(f):
         for name in _unique(services.company(n) for r in roles for n in f.roles.get(r) or []):
             runs.setdefault(name, []).append(job)
     words = {"website": "Website", "email": "Incoming email", "DNS": "DNS"}
-    rows = [(name, ", ".join(words[j] for j in jobs), _STOPS[tuple(jobs)]) for name, jobs in runs.items() if len(jobs) > 1]
+    rows = [(name, ", ".join(words[j] for j in jobs), _stops(f, name, jobs)) for name, jobs in runs.items() if len(jobs) > 1]
     if rows:
         return Table(("Company", "Runs", "If it has an outage"), rows, "One company, several jobs")
     if {j for jobs in runs.values() for j in jobs} == set(words):
@@ -534,6 +564,9 @@ def _connected(f):
             add(org, there)
     if site != typed:
         add(site, "Visitors to this domain are sent there")
+        both = [_ms_account(one) for one in f.names()]
+        if len(both) == 2 and both[0] and both[0] == both[1]:                                  # 4.1.57
+            add(site, f"Both use the same Microsoft 365 account, {both[0]}")
     names = f.get("tls").get("cert_san_names") or []
     if len({_org(n.removeprefix("*.")) for n in names if not services.is_a_providers(n.removeprefix("*."))} - {site, typed}) <= MAX_OTHER_DOMAINS:
         for n in names:
@@ -546,7 +579,7 @@ def _connected(f):
                 ("DMARC failure reports", [str(u).split("!")[0].rpartition("@")[2] for u in dm.get("ruf") or []]),
                 ("TLS reports", re.findall(r"mailto:[^@\s,;]+@([\w.-]+)", str(one.get("tls_rpt").get("record") or "").lower()))):
             for h in hosts:
-                link(holder, h, f"{what}{at} go to it", f"Its {what} go to {typed}")
+                link(holder, h, f"{what}{at} are set to go to it", f"Its {what} are set to go to {typed}")
     for c in f.get("security_txt").get("contact") or []:
         link(site, str(c).rpartition("@")[2] if "@" in str(c) else _host(str(c)),
              "security.txt gives it as the contact", f"Its security.txt gives {typed} as the contact")
@@ -728,7 +761,8 @@ def _name_and_version(text):
     Revolution", "6.6.20"): a generator tag's name and version, "" for none."""
     text = re.sub(r"^powered by ", "", " ".join(text.split()), flags=re.I)
     m = re.match(r"(.{2,80}?)(?:[\s:/(]+(?:v|ver|version)?[\s.:]*)(\d{1,4}(?:\.\d{1,6}){1,4}|\d{1,4}(?=$|[\s;,)]))", text, re.I)
-    return (m[1].rstrip(" -(,;"), m[2]) if m else (_cut(text, 100), "")
+    # 4.1.57: "WPBakery Page Builder - drag and drop page builder…" is a name and a slogan.
+    return (m[1].rstrip(" -(,;"), m[2]) if m else (_cut(re.split(r"(?<=\w[\w!.®™])\s[-–—|]\s", text, maxsplit=1)[0], 100), "")
 
 
 _HEADER_CHECKS = (
@@ -1058,18 +1092,18 @@ def _by_name(spf):
 def _shared_senders(f, spf):
     """4.1.56: how much of what SPF allows is a service's addresses, which its
     other customers send from too."""
-    total, shared, names, todo = spf.get("ipv4_addresses") or 0, 0, [], list(spf.get("lookup_tree") or [])
+    total, sizes, todo = spf.get("ipv4_addresses") or 0, {}, list(spf.get("lookup_tree") or [])
     while todo:
         n = todo.pop(0)
         m = re.match(r"\+?(?:include:|redirect=)(\S+)", str(n.get("term") or ""), re.I)
         host = m[1].rstrip(".").lower() if m else ""
         if host in services.SHARED_SENDERS:
-            shared += n.get("ipv4") or 0
-            names.append(services.by_suffix(host, services.SENDERS))
+            who = services.by_suffix(host, services.SENDERS)
+            sizes[who] = sizes.get(who, 0) + (n.get("ipv4") or 0)
         elif host and _org(host) == _org(f.domain):
             todo += n.get("children") or []
-    names = _unique(names)
-    if not shared or not total or not names:
+    shared, names = sum(sizes.values()), sorted(sizes, key=lambda who: -sizes[who])             # 4.1.57: largest first
+    if not shared or not total:
         return None
     part = min(shared / total, 1) * 100
     much = "All" if part == 100 else f"{int(part * 10) / 10:g}%" if part >= 0.1 else "Under 0.1%"
@@ -1216,7 +1250,7 @@ def _email(f):
             ("Reports", _codes([str(x).removeprefix("mailto:") for x in dm.get("rua") or []][:4])
              or f.rated("Not set", "DMARC rua reporting"),
              ", ".join(_unique(services.by_suffix(h, services.REPORTS) or
-                               ("The vendor itself" if _org(h) == _org(d) else _org(h)) for h in readers))),
+                               ("The vendor itself" if _org(h) == _org(d) else _org(h)) for h in readers)) + _not_agreed(dm)),
             *_failure_reports(f, dm),
         ]))
     elif dm and not dm.get("error"):
@@ -1290,6 +1324,7 @@ def _dns(f):
         ("Certificates allowed from (CAA)", None if caa.get("error") or not caa else
          _codes((caa.get("records") or [])[:8]) if caa.get("present") else f.finding("CAA records") or "Anyone, no record published"),
         *_caa_in_words(caa),
+        ("Microsoft 365 account", [_code(account), ", the name its DKIM records lead to"] if (account := _ms_account(f)) else None),
         ("Primary and contact (SOA)", [_code(s["primary"]), ", ", _code(s.get("admin"))] if s.get("primary") and s.get("admin") else None),
         ("Timers (SOA)", ", ".join(f"{word} {_span(v)}" for word, v in timers if isinstance(v, int)).capitalize() or None),
         ("Names that don't exist", None if w.get("wildcard") is None else
@@ -1328,6 +1363,21 @@ def _caa_in_words(caa):
     return [("Wildcard certificates from", who(wild) if wild else "The same companies" if caa.get("issue") else None),
             ("Told when a request is refused", _codes([str(x).removeprefix("mailto:") for x in caa.get("iodef") or []][:4]) or "No one"),
             ("CAA records come from", _code(caa.get("inherited_from")))]
+
+
+# Where Microsoft has its customers' DKIM records lead: the domain with dashes,
+# then the account's own name, in the older form and the current one
+# (learn.microsoft.com/defender-office-365/email-authentication-dkim-configure).
+_MS_ACCOUNT = re.compile(r"\._domainkey\.([a-z0-9-]{1,63})\.(?:onmicrosoft\.(?:com|us)|[a-z0-9]-v1\.dkim\.mail\.microsoft)$")
+
+
+def _ms_account(f):
+    """4.1.57: the vendor's name for its Microsoft 365 account, from where its DKIM records lead, or None."""
+    for s in ("selector1", "selector2"):
+        m = _MS_ACCOUNT.search(str((f.answers("TXT", f"{s}._domainkey.{f.domain}") or {}).get("alias") or "").rstrip(".").lower())
+        if m:
+            return m[1]
+    return None
 
 
 def _ms_names(f):
@@ -1389,7 +1439,10 @@ def _dates(f):
         add(_day(other["not_after"]), ["Certificate on ", _code(other["host"]), " ends"], "The certificate")
     mail = sorted((d, h) for one in f.names() for h, x in (one.get("starttls_mx").get("results") or {}).items() if (d := _day((x or {}).get("cert_expires"))))
     if mail:
-        add(mail[0][0], ["Mail server certificate ends", " first, on " if len(mail) > 1 else ", on ", _code(mail[0][1])], "The certificate")
+        first = _unique(h for d, h in mail if d == mail[0][0])                                 # 4.1.57: all that end that day
+        add(mail[0][0], ["Mail server certificates end" if len(first) > 1 else "Mail server certificate ends",
+                         " first, on " if len({h for _d, h in mail}) > len(first) else ", on ", *_codes(first[:3]),
+                         f" and {len(first) - 3} more" if len(first) > 3 else ""], "The certificate")
     add(_day(s.get("expires")), "security.txt expires", "Its Expires line")
     ends = [v[1] for v in (f.get("ns_health").get("soa_sigs") or {}).values() if isinstance(v, (list, tuple)) and len(v) == 2 and v[1]]
     if ends:
@@ -1487,7 +1540,11 @@ def _network(f):
 def _files(f):
     s, cp, gpc = f.get("security_txt"), f.get("change_password"), f.get("gpc")
     parts = []
-    body = next((e.get("body") for e in f.http if e["url"] == s.get("found_at") and e.get("body")), None) or s.get("excerpt")
+    # 4.1.57: the file itself, when a redirect led to it on the vendor's other name.
+    where = re.sub(r"^https?://[^/]+", "", str(s.get("found_at") or "")) or "/"
+    same = [e for e in f.http if e.get("body") and e.get("status") == 200 and f.own(_host(e["url"])) and
+            re.sub(r"^https?://[^/]+", "", e["url"]) == where]
+    body = next((e["body"] for e in sorted(same, key=lambda e: e["url"] != s.get("found_at"))), None) or s.get("excerpt")
     if s.get("present") and s.get("found_at"):
         parts.append(Raw(s["found_at"] + (f"\n\n{body}" if body else ""), "security.txt"))
     parts.append(_facts(

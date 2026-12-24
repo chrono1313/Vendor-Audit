@@ -219,7 +219,7 @@ def test_a_broken_record_only_spoils_its_own_domain():
     ("All in One SEO (AIOSEO) 5.0.7", "All in One SEO (AIOSEO)", "5.0.7"),
     ("Powered by Slider Revolution 6.6.20 - responsive, Mobile-Friendly", "Slider Revolution", "6.6.20"),
     ("Elementor 3.18.3; features: a; settings: b", "Elementor", "3.18.3"), ("WPML ver:4.6.3 stt:1,4;", "WPML", "4.6.3"),
-    ("Drupal 10 (https://www.drupal.org)", "Drupal", "10"), ("Joomla! - Open Source Content Management", "Joomla! - Open Source Content Management", ""),
+    ("Drupal 10 (https://www.drupal.org)", "Drupal", "10"), ("Joomla! - Open Source Content Management", "Joomla!", ""),
     ("ASP.NET 4.0.30319", "ASP.NET", "4.0.30319"), ("WordPress", "WordPress", "")])
 def test_a_name_and_its_version(text, name, version):
     assert profile._name_and_version(text) == (name, version)

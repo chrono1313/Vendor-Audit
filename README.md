@@ -211,7 +211,7 @@ MTA-STS is published, TLS 1.0 /
 servers, versions named in the SMTP greeting, and password login offered before
 encryption (RFC 4954) (`--deep`). MX hosts and report addresses (DMARC, TLS-RPT,
 CAA `iodef`) under a domain that doesn't exist are flagged. When the site redirects to
-another domain, that domain's email records, mail servers, nameservers and their
+another domain, that domain's email records, DKIM keys, mail servers, nameservers and their
 routes are checked too.
 
 **DNS** — DNSSEC chain validation (TLD signing, DNSKEY, AD flag), signing

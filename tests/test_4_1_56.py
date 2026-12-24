@@ -49,8 +49,8 @@ def test_other_domains_and_why():
     d["dmarc"] = {**d["dmarc"], "rua": ["mailto:a@sample-sister.example!10m", "mailto:b@ag.dmarcian.com"], "ruf": ["mailto:c@sample-it.example"]}
     d["security_txt"] = {**d["security_txt"], "contact": ["mailto:x@sample-it.example", "https://hackerone.com/sample"]}
     got = _links(d)
-    assert got["sample-sister.example"] == "The website's certificate covers it too; DMARC reports go to it"
-    assert got["sample-it.example"] == "DMARC failure reports go to it; security.txt gives it as the contact"
+    assert got["sample-sister.example"] == "The website's certificate covers it too; DMARC reports are set to go to it"
+    assert got["sample-it.example"] == "DMARC failure reports are set to go to it; security.txt gives it as the contact"
     assert not {"mybluehost.me", "cloudflaressl.com", "dmarcian.com", D} & set(got)
 
 
@@ -68,7 +68,7 @@ def test_a_redirects_target_and_what_leads_back():
     d["redirect_target_dmarc"]["rua"] = [f"mailto:a@{OTHER}"]
     d["dmarc"] = {**d["dmarc"], "rua": [f"mailto:a@{OTHER}"]}
     d["tls"]["cert_san_names"] = [D, OTHER]
-    assert _links(d, typed=OTHER) == {D: f"Visitors to this domain are sent there; Its certificate covers {OTHER} too; Its DMARC reports go to {OTHER}"}
+    assert _links(d, typed=OTHER) == {D: f"Visitors to this domain are sent there; Its certificate covers {OTHER} too; Its DMARC reports are set to go to {OTHER}"}
 
 
 # ── One company, several jobs ────────────────────────────────────────────────
