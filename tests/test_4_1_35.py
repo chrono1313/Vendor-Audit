@@ -132,15 +132,17 @@ def _real():
 def test_who_runs_what():
     rows = {_plain(r[0]): _plain(r[1]) for r in profile.build(_report(_real())).providers.rows}
     assert rows == {"Website": "Amazon Web Services", "Receives email": "Microsoft 365",
-                    "Can send email": "Microsoft 365, SendGrid, The vendor itself, Mailchimp",
+                    "Can send email": "Microsoft 365, SendGrid, Mailchimp, The vendor itself",
                     "Reads DMARC reports": "Valimail, The vendor itself", "DNS": "Amazon Route 53",
                     "Certificates": "Let's Encrypt"}
 
 
 def test_services():
     rows = [[_plain(c) for c in r] for r in profile.build(_report(_real())).services.rows]
-    assert [r[0] for r in rows] == ["acme", "Google", "Microsoft 365", "OpenAI", "Not recognized"]
-    assert rows[1][2].endswith("(2 records)") and rows[-1][2].startswith("1 record ")
+    # 4.1.53: from the email records and nameservers too.
+    assert [r[0] for r in rows] == ["acme", "Amazon Route 53", "Google", "Mailchimp", "Microsoft 365", "OpenAI", "SendGrid",
+                                    "Valimail", "Not recognized"]
+    assert rows[2][2].endswith("(2 records)") and rows[-1][2].startswith("1 record ")
 
 
 def test_a_shared_selector_name_isnt_guessed():

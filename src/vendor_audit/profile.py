@@ -49,8 +49,9 @@ class Table:
 
 @dataclass(frozen=True)
 class Raw:
-    """Text as it came back. in_text: whether the text report shows it too;
-    its own Questions and answers section already has the raw answers."""
+    """Text as it came back. in_text: whether the text report shows it too.
+    4.1.53: that report is the one to send a vendor, and a long list of raw
+    answers there can look like a list of problems, so it has none."""
     text: str
     caption: str = ""
     in_text: bool = True
@@ -200,6 +201,24 @@ def _spf_includes(tree):
     return out
 
 
+def _spf_hosts(f):
+    """4.1.53: every name the domain's SPF hands sending to, looking inside the
+    vendor's own records (include:_spf.example.com) but not inside a
+    provider's. "The vendor itself" says nothing about who is listed there."""
+    out, todo = [], list(f.get("spf").get("lookup_tree") or [])
+    while todo:
+        node = todo.pop(0)
+        m = re.match(r"\+?(?:include:|redirect=|a:|mx:|exists:)(\S+)", str(node.get("term") or ""), re.I)
+        # exists:%{i}._spf.example.net: the name after the last macro says whose it is.
+        host = re.split(r"[/]", m[1].rpartition("}")[2])[0].strip(".").lower() if m else ""
+        if "." not in host:
+            continue
+        out.append(host)
+        if _org(host) == _org(f.domain):
+            todo += node.get("children") or []
+    return _unique(out)
+
+
 def _sender(f, host):
     """Whose service an SPF name is: a provider, the vendor itself, or the name's domain."""
     known = services.by_suffix(host, services.SENDERS)
@@ -252,12 +271,15 @@ def _providers(f):
         row("Receives email", names, ["MX record: ", _code(hosts[0])]
             + ([f" and {len(hosts) - 1} more"] if len(hosts) > 1 else []))
     spf, dkim = f.get("spf"), f.get("dkim")
-    includes = _spf_includes(spf.get("lookup_tree"))
+    senders = _spf_hosts(f)
+    senders = [h for h in senders if _org(h) != _org(f.domain)] or senders
     owners = {s: _selector_owner(f, s) for s in dkim.get("found") or []}
-    names = [_sender(f, h) for h, _n in includes] + [o for o in owners.values() if o]
+    names = [_sender(f, h) for h in senders] + [o for o in owners.values() if o]
+    if any(_org(h) == _org(f.domain) for h, _n in _spf_includes(spf.get("lookup_tree"))):
+        names.append("The vendor itself")
     how = []
-    if includes:
-        how += ["SPF names ", *_codes([h for h, _n in includes][:4])]
+    if senders:
+        how += ["SPF names ", *_codes(senders[:4]), f" and {len(senders) - 4} more" if len(senders) > 4 else ""]
     if any(owners.values()):
         how += ["; DKIM keys at " if how else "DKIM keys at ", *_codes([s for s, o in owners.items() if o][:6])]
     row("Can send email", names, how)
@@ -281,24 +303,85 @@ def _issuer(tls):
     return m[1] if m else text
 
 
+SERVICES_NOTE = ("These companies may hold some of the vendor's data, or yours. Each is named in the domain's DNS records. A record can "
+                 "stay behind after a service is dropped, so this doesn't show that every one is still used.")
+
+
 def _services(f):
-    """Services with a verification record, and how many records name none."""
+    """The companies the domain's DNS records name, what each is there for and
+    the records. 4.1.53: from the email records, the nameservers and the
+    website's aliases too, not only from verification records."""
     found, unknown = {}, 0
-    for record in f.get("spf").get("txt_records") or []:
+
+    def add(name, use, kind, what):
+        if name and name != "The vendor itself":
+            uses, how = found.setdefault(name, ([], {}))
+            if use and use not in uses:
+                uses.append(use)
+            if what not in how.setdefault(kind, []):
+                how[kind].append(what)
+
+    def whose(host, *tables):
+        if _org(host) == _org(f.domain):
+            return None
+        return next((n for t in tables if (n := services.by_suffix(host, t))), None) or _org(host)
+
+    records = f.get("spf").get("txt_records") or []
+    for i, record in enumerate(records):
         name, use = services.txt_service(record)
-        if name is None:
-            continue
-        if not name:
+        if name:
+            add(name, use, "TXT", (i, re.split(r"(?<=[=:])", str(record).strip('"'), maxsplit=1)[0][:80] + "…"))
+        elif name == "":
             unknown += 1
-            continue
-        row = found.setdefault((name, use), [])
-        row.append(re.split(r"(?<=[=:])", str(record).strip('"'), maxsplit=1)[0][:80])
-    rows = [(name, use or "Not known", [_code(starts[0] + "…"), f" ({len(starts)} records)" if len(starts) > 1 else ""])
-            for (name, use), starts in sorted(found.items(), key=lambda kv: kv[0][0].lower())][:MAX_ROWS]
+    mx = f.get("mx")
+    if not mx.get("null_mx"):
+        for e in mx.get("entries") or []:
+            host = str(e.get("host") or "").rstrip(".").lower()
+            if host:
+                add(whose(host, services.MX), "Receiving email", "MX", host)
+    for host in _spf_hosts(f):
+        add(_sender(f, host), "Sending email", "SPF", host)
+    for s in f.get("dkim").get("found") or []:
+        add(_selector_owner(f, s), "Sending email", "DKIM key", s)
+    for kind, use, addresses in (
+            ("DMARC", "Reading DMARC reports", _report_readers(f.get("dmarc"))),
+            ("TLS-RPT", "Reading TLS reports", _unique(re.findall(r"mailto:[^@\s,;]+@([\w.-]+)", str(f.get("tls_rpt").get("record") or "").lower())))):
+        for host in addresses:
+            add(whose(host, services.REPORTS), use, kind, host)
+    for n in f.get("ns_health").get("ns_list") or f.get("ns_soa").get("nameservers") or []:
+        host = str(n).rstrip(".").lower()
+        if _org(host) != _org(f.domain):
+            add(services.nameserver(host) or ac.claimable_provider(host) or _org(host), "DNS", "NS", host)
+    for x in (f.get("dangling_cname").get("names") or {}).values():
+        for host in x.get("chain") or []:
+            add(whose(str(host).rstrip(".").lower(), services.HOSTING, services.CLOUDS, services.WEB), "Website", "CNAME", str(host).rstrip(".").lower())
+
+    # "Probably Salesforce", from a record that doesn't say so itself, joins Salesforce.
+    for name in [n for n in found if n.startswith("Probably ") and n.removeprefix("Probably ") in found]:
+        uses, how = found.pop(name)
+        kept = found[name.removeprefix("Probably ")]
+        kept[0].extend(u for u in uses if u not in kept[0])
+        for kind, what in how.items():
+            kept[1].setdefault(kind, []).extend(what)
+
+    def shown(how):
+        cell = []
+        for kind, what in how.items():
+            if kind == "TXT":
+                starts = _unique(text for _i, text in what)
+                more = f" ({len(what)} records)" if len(what) > 1 else ""
+                what, extra = starts[:2], ""
+            else:
+                more, extra = "", f" and {len(what) - 3} more" if len(what) > 3 else ""
+                what = what[:3]
+            cell += ["; " if cell else "", f"{kind}: ", *_codes(what), extra or more]
+        return cell
+    rows = [(name, "; ".join(uses) or "Not known", shown(how))
+            for name, (uses, how) in sorted(found.items(), key=lambda kv: kv[0].lower())][:MAX_ROWS]
     if unknown:
         rows.append(("Not recognized", "Not known", _count(unknown, "record") + " that Vendor Audit can't match to a service, "
                      "listed under DNS"))
-    return Table(("Service", "Used for", "Record found"), rows) if rows else None
+    return Table(("Service", "Used for", "Records that name it"), rows) if rows else None
 
 
 # ── Technical details ────────────────────────────────────────────────────────

@@ -91,7 +91,8 @@ NAMESERVERS = (
     (r"ovh\.net", "OVHcloud"), (r"linode\.com", "Akamai (Linode)"), (r"hetzner\.(?:com|de)", "Hetzner"),
     (r"dreamhost\.com", "DreamHost"), (r"name\.com", "Name.com"), (r"hover\.com", "Hover"), (r"porkbun\.com", "Porkbun"),
     (r"he\.net", "Hurricane Electric"), (r"cscdns\.(?:net|uk)", "CSC"), (r"markmonitor\.com", "MarkMonitor"),
-    (r"stabletransit\.com", "Rackspace"), (r"domaindiscover\.com", "TierraNet"), (r"ui-dns\.(?:com|org|de|biz)", "IONOS"),
+    (r"stabletransit\.com", "Rackspace"), (r"domaindiscover\.com", "TierraNet"), (r"hichina\.com", "Alibaba Cloud"),
+    (r"desec\.(?:io|org)", "deSEC"), (r"ui-dns\.(?:com|org|de|biz)", "IONOS"),
 )
 
 # ── Whose network the website is on, where the registry's name isn't plain ───
@@ -168,6 +169,19 @@ TXT = (
     (r"yahoo-verification-key=", "Yahoo", "Reports on email sent to Yahoo"),
     (r"pax8-verification=", "Pax8", "Buying cloud software"),
     (r"smartsheet-gov-site-validation=", "Smartsheet Gov", "Project tracking"),
+    # 4.1.53: from records seen in reports. The ones that don't name the service say "Probably".
+    (r"ppe-[0-9a-f]{40}$", "Proofpoint Essentials", "Email security"),
+    (r"sending_domain\d{4,}=[0-9a-f]{64}$", "Probably Salesforce Pardot", "Marketing email"),
+    (r"amazon-business-verification=", "Amazon Business", "Purchasing"),
+    (r"bluebeam-verification=", "Bluebeam", "Marking up PDFs"),
+    (r"dell-technologies-domain-verification=", "Dell Technologies", "Not known"),
+    (r"kahoot-domain-verification=", "Kahoot!", "Quizzes and training"),
+    (r"liveramp-site-verification=", "LiveRamp", "Marketing data"),
+    (r"lucidlink-verification=", "LucidLink", "File sharing"),
+    (r"neat-pulse-domain-verification", "Neat Pulse", "Meeting room devices"),
+    (r"pendo-domain-verification=", "Pendo", "Product use statistics"),
+    (r"sinch-domain-verification=", "Sinch", "Text messages"),
+    (r"vizcom-domain-verification", "Vizcom", "Design"),
     (r"AVALARA-SAML-DOMAIN=", "Avalara", "Sales tax"),
     (r"apple-domain-verification=", "Apple", "Apple Business"),
     (r"facebook-domain-verification=", "Meta", "Facebook and Instagram ads"),

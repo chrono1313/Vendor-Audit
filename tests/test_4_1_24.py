@@ -220,7 +220,7 @@ def test_the_note_is_shown_and_never_rated():
     # The text report has the same note, once, and the deadline.
     d["hsts"] = {"present": False}
     text = " ".join(audit_txt_report.render_markdown(Report(D, D, d, "2026-12-21T00:00:00+00:00")).split())
-    detail = text[:text.find("Questions and answers")]
+    detail = text[:text.find("Full details")]
     assert detail.count("points to OpenSSL 1.1.1 (end of life") == 1
     assert "by December 31, 2016 (OMB M-15-13)" in detail
 

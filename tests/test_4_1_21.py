@@ -203,14 +203,6 @@ def test_a_report_saved_before_4_1_21_still_renders():
         assert evidence_for(f["label"], r), f["label"]
 
 
-def test_the_text_report_lists_questions_and_answers():
-    md = example.markdown()
-    part = md.split("## Questions and answers")[1]
-    for wanted in (f"TXT _dmarc.{D}: v=DMARC1", f"GET http://{D}: HTTP/1.1 302 → https://{D}/",
-                   "offered TLS 1.0 only: alert protocol version", "audit: STARTTLS"):
-        assert wanted in part, wanted
-
-
 def test_the_certificate_is_identified():
     import hashlib
     import ssl

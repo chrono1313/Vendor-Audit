@@ -758,8 +758,7 @@ def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
     for key, title, note, table in (
             ("providers", "Who runs what", "The companies behind the website, email and DNS.", prof.providers),
             ("services", "Services in use, or once in use",
-             "These companies may hold some of the vendor's data, or yours. Each left a verification record in DNS, which shows "
-             "the service was set up at some point, not that it's still used.", prof.services)):
+             vendor_profile.SERVICES_NOTE, prof.services)):
         if table:
             out.append(f'  <section class="block pf-block" id="profile-{key}"><h3>{title}</h3><p class="pf-note">{_h(note)}</p>')
             out.append(_profile_table_html(table, by_label))

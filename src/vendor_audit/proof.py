@@ -241,33 +241,6 @@ def _only_spf(e):
     return {**e, "answers": spf + [f"(and {left} other TXT record{'s' if left != 1 else ''})"]}
 
 
-def transcript_rows(results):
-    """4.1.21: the whole transcript, a line for each question, for the text
-    report: [(title, [lines])]."""
-    T = _Transcript(results)
-
-    def short(text):
-        return text if len(text) <= _LONG else text[:_LONG] + "…"
-    dns = [f'{_question(e)}: {short("; ".join(_answer(e)))}' for e in T.dns_all]
-    http = []
-    for e in T.http_all:
-        to = next((v for n, v in e.get("headers") or [] if n.lower() == "location"), None)
-        sent = "".join(f" with {k}: {v}" for k, v in (e.get("sent") or {}).items())
-        http.append(f'{e.get("method", "GET")} {e["url"]}{sent}: '
-                    + (f'no answer ({e["error"]})' if e.get("error") else f'{e.get("version")} {e.get("status")}'
-                       + (f" → {short(to)}" if to else "")))
-    tls = [f'{e["host"]}, offered {e["offered"]}: {e["reply"]}' for e in T.tls_all]
-    mail = []
-    for key in ("starttls_mx", "redirect_target_starttls_mx"):
-        for host, h in ((results.get(key) or {}).get("results") or {}).items():
-            mail += [f"{host}, {line}" for line in (h or {}).get("session") or []]
-    home = T.home()
-    page = [f"{n}: {v}" for n, v in (home or {}).get("headers") or []]
-    return [(title, rows) for title, rows in (
-        ("DNS queries", dns), ("Web requests", http), ("Headers of the home page", page),
-        ("TLS offers", tls), ("Mail server connections (port 25)", mail)) if rows]
-
-
 def _email(base, T, r, k):
     """The email checks' DNS questions."""
     d = T.domain
