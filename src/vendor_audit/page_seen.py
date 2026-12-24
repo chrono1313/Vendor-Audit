@@ -159,6 +159,53 @@ def _forms(page, base, host):
     return [[*key, n] for key, n in list(out.items())[:MAX_FORMS]]
 
 
+# ── WordPress plugins and themes (4.1.54) ────────────────────────────────────
+# Their files sit under these two folders, in a folder of their own. Bounded,
+# and no part can run over the next address (see page_tags.py).
+_WP_FILE = re.compile(r"/wp-content/(plugins|themes)/([A-Za-z0-9][\w.-]{0,60})/([^\s\"'<>()?]{0,300})(?:\?[^\s\"'<>()]{0,100}?\bver=([\w.-]{1,40}))?")
+_WP_CORE = re.compile(r"/wp-includes/[^\s\"'<>()?]{0,300}\?[^\s\"'<>()]{0,100}?\bver=(\d{1,2}(?:\.\d{1,3}){1,2})\b")
+_VERSION = re.compile(r"\d{1,4}(?:\.\d{1,4}){1,3}$")
+MAX_ADDONS = 60
+
+
+def _wordpress(html):
+    """[[kind, folder, version or None]] for each WordPress plugin and theme
+    whose files the page loads. The version is the one those files' addresses
+    carry. WordPress puts its own there for a plugin that gives none, so that
+    number is left out, and so is one that several plugins share. With more
+    than one left, which is the plugin's own can't be told."""
+    html = (html or "").replace("\\/", "/")
+    found, core = {}, set(_WP_CORE.findall(html))
+    for kind, folder, _path, version in _WP_FILE.findall(html):
+        if (kind, folder) in found or len(found) < MAX_ADDONS:
+            kept = found.setdefault((kind, folder), set())
+            if version and _VERSION.match(version):
+                kept.add(version)
+    shared = {}
+    for versions in found.values():
+        for v in versions:
+            shared[v] = shared.get(v, 0) + 1
+    core |= {v for v, n in shared.items() if n > 2}
+    return [["theme" if kind == "themes" else "plugin", folder, next(iter(versions - core)) if len(versions - core) == 1 else None]
+            for (kind, folder), versions in sorted(found.items(), key=lambda x: (x[0][0] != "themes", x[0][1].lower()))]
+
+
+# ── Who built the site (4.1.54) ──────────────────────────────────────────────
+# The link a site builder puts at the foot of its customers' pages: the start
+# of its address, and the company.
+CREDITS = (("connect.civicplus.com/referral", "CivicPlus"),)
+
+
+def _credit(page):
+    """[company, the link's address] from a "website by" link, or None."""
+    for href in page.anchors:
+        where = re.sub(r"^(?:https?:)?//", "", href.strip(), flags=re.I)
+        for start, company in CREDITS:
+            if where.lower().startswith(start):
+                return [company, start]
+    return None
+
+
 def _organization(page):
     """The organization's name in the page's structured data (schema.org), or None."""
     def look(x, depth=0):
@@ -184,9 +231,9 @@ def _organization(page):
     return None
 
 
-def read(page, page_url, org_of):
+def read(page, page_url, org_of, html=""):
     """What the page shows, as plain lists and strings; see the module's note.
-    org_of: host -> its registered domain."""
+    org_of: host -> its registered domain. html: the page's own text."""
     try:
         base = urljoin(page_url or "", page.base_href or "")
         host = (urlparse(page_url or "").hostname or "").lower()
@@ -199,5 +246,5 @@ def read(page, page_url, org_of):
         return next((" ".join(meta[n].split())[:300] for n in names if meta.get(n, "").strip()), None)
     return {**_links(page, base, host, org_of), "inline_services": _inline(page), "forms": _forms(page, base, host),
             "description": said("description", "og:description"), "site_name": said("og:site_name", "application-name"),
-            "organization": _organization(page), "languages": sorted(page.languages - {"x-default"})[:60],
+            "organization": _organization(page), "wordpress": _wordpress(html), "built_by": _credit(page), "languages": sorted(page.languages - {"x-default"})[:60],
             "feeds": page.feeds, "copyright_year": max(years) if years else None}

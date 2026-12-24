@@ -431,7 +431,10 @@ def _mail_items(base, T, st):
 def _web(base, T, r, shown):
     """The website checks' requests."""
     home = T.home()
-    if base in ("HTTP→HTTPS redirect", "Redirect first-hop hygiene", "HTTPS redirect permanent"):
+    if base == "HTTP→HTTPS redirect":                                                       # 4.1.54
+        return _http_proof(_hops(T, r.get("http_redirect") or {}) + _hops(T, r.get("http_redirect_typed") or {}),
+                           ("location",), body=True)
+    if base in ("Redirect first-hop hygiene", "HTTPS redirect permanent"):
         return _http_proof(_hops(T, r.get("http_redirect") or {}), ("location",), body=True)
     if base == "HTTP→HTTPS on www and apex":
         return _http_proof(_hops(T, r.get("http_redirect_other") or {}), ("location",), body=True)

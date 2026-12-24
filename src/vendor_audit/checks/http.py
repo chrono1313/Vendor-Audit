@@ -93,6 +93,9 @@ class HttpHttpsRedirect:
                                "read or change"),
         "https_downgrade": High("Your HTTPS address redirects back to plain HTTP — visitors end up on an "
                                 "unencrypted page"),
+        "redirecting_available": High("Your redirecting domain serves a page over plain HTTP without redirecting to "
+                                      "HTTPS — visitors who type it get a page anyone on the network can read or "
+                                      "change"),                                            # 4.1.54
         "challenge": Info("Not checked — port 80 answered with a bot check, not your site"),
     }
 

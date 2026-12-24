@@ -13,10 +13,13 @@ another. Notes and captions are one short sentence.
 from __future__ import annotations
 
 import base64
+import binascii
+import copy
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from urllib.parse import urljoin
 
 from . import audit_checks as ac
 from . import audit_txt_report as _t
@@ -155,8 +158,18 @@ def _company(f, host):
     return services.by_suffix(host, services.WEB) or services.by_suffix(host, services.CLOUDS) or ""
 
 
+# 4.1.54: when a domain redirects to another organization's, these results
+# are about the name that was typed (the other name's start with
+# "redirect_target_"), and those are about the name it leads to.
+_BOTH_KEYS = {"spf", "dmarc", "mx", "mta_sts", "mta_sts_policy", "tls_rpt", "dkim", "dane", "starttls_mx", "ns_health", "infra_routing"}
+_TYPED_ONLY_KEYS = {"bimi", "mail_srv", "mx_weak_tls", "private_addrs", "dangling_cname", "wildcard_dns", "unregistered_domains"}
+_SITE_DNS_KEYS = {"dnssec", "caa", "ns_soa", "https_rr"}
+_SITE_DNS_CHECKS = {"CAA records"}
+
+
 class _Facts:
     """What the sections read."""
+    side = ""                   # "typed" or "target", in one of names()
 
     def __init__(self, report):
         self.report = report
@@ -175,14 +188,37 @@ class _Facts:
         self.challenged = bool(self.web.get("bot_challenge") or self.refused)
 
     def get(self, key):
+        if (self.side == "target" and key in _TYPED_ONLY_KEYS) or (self.side == "typed" and key in _SITE_DNS_KEYS):
+            return {}
+        if self.side == "target" and key in _BOTH_KEYS:
+            key = "redirect_target_" + key
         return self.r.get(key) or {}
 
+    def names(self):
+        """4.1.54: this audit's domain or, when it redirects to another
+        organization's, the two of them: each a _Facts that reads only what
+        was found about its own name."""
+        if self.side or not self.r.get("redirect_target_ns_health"):
+            return [self]
+        typed, target = copy.copy(self), copy.copy(self)
+        typed.side, target.side, target.domain = "typed", "target", self.site
+        return [typed, target]
+
+    def _label(self, label):
+        """The name a check's result goes by, or None when it has none here."""
+        if self.side == "target" and label not in _SITE_DNS_CHECKS:
+            label = "redirect target: " + label
+        elif self.side == "typed" and label in _SITE_DNS_CHECKS:
+            return None
+        return label if label in self.titles else None
+
     def rated(self, text, label, good=False, code=False):
-        return Cell(str(text), code=code, check=label if label in self.titles else None, good=good)
+        return Cell(str(text), code=code, check=self._label(label), good=good)
 
     def finding(self, label):
         """A check's own sentence, linked to it; None when it didn't run."""
-        return Cell(self.titles[label], check=label) if label in self.titles else None
+        label = self._label(label)
+        return Cell(self.titles[label], check=label) if label else None
 
     def answers(self, rtype, name):
         name = (name or "").rstrip(".").lower()
@@ -254,15 +290,47 @@ def _providers(f):
     if route:
         owner = services.NETWORKS.get(route["asn"]) or route.get("asn_name") or f'AS{route["asn"]}'
         row("Website", [owner], f'{route.get("address")} belongs to AS{route["asn"]}')
-    alias = next(((n, c) for n, x in sorted((f.get("dangling_cname").get("names") or {}).items()) for c in x.get("chain") or []
+    named = _host_header(f)
+    # The aliases are the typed name's, so they say nothing about a site it leads to (4.1.54).
+    aliases = f.get("dangling_cname").get("names") or {} if len(f.names()) == 1 else {}
+    alias = next(((n, c) for n, x in sorted(aliases.items()) for c in x.get("chain") or []
                   if services.by_suffix(c, services.HOSTING)), None)
     if alias:                                                                                   # 4.1.49
         row("Website hosting", [services.by_suffix(alias[1], services.HOSTING)],
             [_code(alias[0]), " is an alias of ", _code(alias[1])])
     elif str(f.web.get("x_powered_by") or "").strip().lower() == "wp engine":
         row("Website hosting", ["WP Engine"], "The X-Powered-By header")
+    elif named and services.by_suffix(named, services.HOSTING):                                 # 4.1.54
+        row("Website hosting", [services.by_suffix(named, services.HOSTING) + (" (shared hosting)" if named.startswith("shared.") else "")],
+            ["The ", _code("host-header"), " response header, which says ", _code(named), " in Base64"])
+    built = (_page_data(f).get("seen") or {}).get("built_by")
+    if built and not f.challenged:                                                              # 4.1.54
+        row("Website platform", [built[0]], ["A credit link on the home page, to ", _code(built[1])])
     if cdn:
         row("Content delivery (CDN)", [str(cdn)], "The home page's response headers")
+    for one in f.names():
+        _email_and_dns_providers(one, row)
+    tls = f.get("tls")
+    if tls.get("cert_issuer"):
+        row("Certificates", [_issuer(tls)], "The issuer named in the website's certificate")
+    return Table(("Role", "Provider", "How we know"), rows) if rows else None
+
+
+def _host_header(f):
+    """4.1.54: what a hosting company's host-header response header says, which it writes in Base64."""
+    home = (f.web.get("final_url") or "").rstrip("/")
+    said = next((v for e in f.http if e["url"].rstrip("/") == home for n, v in e.get("headers") or [] if n.lower() == "host-header"), "")
+    try:
+        name = base64.b64decode(said, validate=True).decode("ascii").strip().lower()
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return ""
+    return name if re.fullmatch(r"[a-z0-9.-]{4,100}", name) else ""
+
+
+def _email_and_dns_providers(f, add):
+    """The rows about one name's email and DNS."""
+    def row(role, names, how):
+        add(role + (f" for {f.domain}" if f.side else ""), names, how)
     mx = f.get("mx")
     hosts = [str(e.get("host") or "").rstrip(".").lower() for e in mx.get("entries") or []]
     if hosts and not mx.get("null_mx"):
@@ -291,10 +359,6 @@ def _providers(f):
     ns = f.get("ns_health").get("ns_list") or f.get("ns_soa").get("nameservers") or []
     row("DNS", [services.nameserver(n) or ac.claimable_provider(n) or ("The vendor itself" if _org(n) == _org(f.domain) else _org(n)) for n in ns],
         [_count(len(ns), "nameserver") + ", such as ", _code(ns[0])] if ns else "")
-    tls = f.get("tls")
-    if tls.get("cert_issuer"):
-        row("Certificates", [_issuer(tls)], "The issuer named in the website's certificate")
-    return Table(("Role", "Provider", "How we know"), rows) if rows else None
 
 
 def _issuer(tls):
@@ -303,23 +367,33 @@ def _issuer(tls):
     return m[1] if m else text
 
 
-SERVICES_NOTE = ("These companies may hold some of the vendor's data, or yours. Each is named in the domain's DNS records. A record can "
+SERVICES_NOTE = ("These companies may hold some of the vendor's data, or yours. Each is named in the vendor's DNS records. A record can "
                  "stay behind after a service is dropped, so this doesn't show that every one is still used.")
 
 
 def _services(f):
     """The companies the domain's DNS records name, what each is there for and
     the records. 4.1.53: from the email records, the nameservers and the
-    website's aliases too, not only from verification records."""
+    website's aliases too, not only from verification records. 4.1.54: from
+    both names, when the domain redirects to another organization's."""
     found, unknown = {}, 0
+    for one in f.names():
+        unknown += _named_by(one, found)
+    return _services_table(f, found, unknown)
+
+
+def _named_by(f, found):
+    """Adds the companies one name's records point to, and returns how many records say nothing."""
+    unknown = 0
+    at = f" at {f.domain}" if f.side else ""
 
     def add(name, use, kind, what):
         if name and name != "The vendor itself":
             uses, how = found.setdefault(name, ([], {}))
             if use and use not in uses:
                 uses.append(use)
-            if what not in how.setdefault(kind, []):
-                how[kind].append(what)
+            if what not in how.setdefault((kind, at), []):
+                how[kind, at].append(what)
 
     def whose(host, *tables):
         if _org(host) == _org(f.domain):
@@ -355,7 +429,10 @@ def _services(f):
     for x in (f.get("dangling_cname").get("names") or {}).values():
         for host in x.get("chain") or []:
             add(whose(str(host).rstrip(".").lower(), services.HOSTING, services.CLOUDS, services.WEB), "Website", "CNAME", str(host).rstrip(".").lower())
+    return unknown
 
+
+def _services_table(f, found, unknown):
     # "Probably Salesforce", from a record that doesn't say so itself, joins Salesforce.
     for name in [n for n in found if n.startswith("Probably ") and n.removeprefix("Probably ") in found]:
         uses, how = found.pop(name)
@@ -366,7 +443,7 @@ def _services(f):
 
     def shown(how):
         cell = []
-        for kind, what in how.items():
+        for (kind, at), what in how.items():
             if kind == "TXT":
                 starts = _unique(text for _i, text in what)
                 more = f" ({len(what)} records)" if len(what) > 1 else ""
@@ -374,7 +451,7 @@ def _services(f):
             else:
                 more, extra = "", f" and {len(what) - 3} more" if len(what) > 3 else ""
                 what = what[:3]
-            cell += ["; " if cell else "", f"{kind}: ", *_codes(what), extra or more]
+            cell += ["; " if cell else "", f"{kind}{at}: ", *_codes(what), extra or more]
         return cell
     rows = [(name, "; ".join(uses) or "Not known", shown(how))
             for name, (uses, how) in sorted(found.items(), key=lambda kv: kv[0].lower())][:MAX_ROWS]
@@ -419,7 +496,7 @@ def _website(f):
         ("Cached copy", f'{w["age"]} seconds old' if w.get("age") else None),
     ))
     rows = []
-    for key in ("http_redirect", "http_redirect_other"):
+    for key in ("http_redirect_typed", "http_redirect", "http_redirect_other"):
         h = f.get(key)
         host = h.get("start_host")
         if not host or h.get("error"):
@@ -458,12 +535,18 @@ def _of_the_site(f):
 
 
 def _redirect_steps(f):
-    """4.1.52: every redirect that was followed, one step at a time."""
-    rows = []
+    """4.1.52: every redirect that was followed, one step at a time. 4.1.54:
+    only those on the way to the home page, not those of other files."""
+    steps = []
     for e in _of_the_site(f):
         to = next((v for n, v in e.get("headers") or [] if n.lower() == "location"), None)
-        if to and e.get("status") in (301, 302, 303, 307, 308) and "/.well-known/" not in e["url"]:
-            rows.append((_code(_cut(e["url"], 160)), str(e["status"]), _code(_cut(to, 160))))
+        if to and e.get("status") in (301, 302, 303, 307, 308):
+            steps.append((e["url"], str(e["status"]), to))
+    on_the_way, before = {u for u, _s, _t in steps if re.fullmatch(r"https?://[^/?#]+/?", u, re.I)}, -1
+    while len(on_the_way) != before:
+        before = len(on_the_way)
+        on_the_way |= {urljoin(u, to) for u, _s, to in steps if u in on_the_way}
+    rows = [(_code(_cut(u, 160)), s, _code(_cut(to, 160))) for u, s, to in steps if u in on_the_way]
     return _long(("Address", "Answer", "Sends visitors to"), _unique(rows), "Redirects, step by step")
 
 
@@ -521,14 +604,29 @@ def _software(f):
             ["The home page's code", *([", ", Cell("known flaws", check="Known-vulnerable libraries")]
                                        if (x.get("library"), x.get("version")) in flawed else [])])
     if not f.challenged:
-        for name in f.web.get("stack") or []:
-            # 4.1.49: "ASP.NET 4.0.30319" is the ASP.NET already listed.
-            if re.sub(r"^generator: | v?\d[\w.]*$", "", str(name).lower()) not in named:
-                rows.append((str(name), "Not shown", "Can't tell without a version", "", "The home page's code or headers"))
-    if not rows:
+        for said in f.web.get("stack") or []:
+            # 4.1.54: with the version it gives. 4.1.49: "ASP.NET 4.0.30319" is the ASP.NET already listed.
+            name, version = _name_and_version(str(said).removeprefix("Generator: "))
+            if name.lower() not in named:
+                named.add(name.lower())
+                rows.append((name, version or "Not shown", "Can't tell" if version else "Can't tell without a version", "",
+                             "The home page's generator tag" if str(said).startswith("Generator: ") else "The home page's code or headers"))
+    addons = [] if f.challenged else (_page_data(f).get("seen") or {}).get("wordpress") or []
+    if not rows and not addons:
         return None
     return Section("software", "Software and versions", "Read from response headers, the error page and the home page's code.",
-                   [Table(("Software", "Version", "Support", "Last in its line", "Where we saw it"), rows[:MAX_ROWS])])
+                   [Table(("Software", "Version", "Support", "Last in its line", "Where we saw it"), rows[:MAX_ROWS]) if rows else None,
+                    _long(("Folder", "What it is", "Version in its files' addresses"),
+                          [(_code(folder), kind.capitalize(), _code(version) or "Not shown") for kind, folder, version in addons],
+                          "WordPress themes and plugins the home page loads")])
+
+
+def _name_and_version(text):
+    """4.1.54: "Powered by Slider Revolution 6.6.20 - responsive…" -> ("Slider
+    Revolution", "6.6.20"): a generator tag's name and version, "" for none."""
+    text = re.sub(r"^powered by ", "", " ".join(text.split()), flags=re.I)
+    m = re.match(r"(.{2,80}?)(?:[\s:/(]+(?:v|ver|version)?[\s.:]*)(\d{1,4}(?:\.\d{1,6}){1,4}|\d{1,4}(?=$|[\s;,)]))", text, re.I)
+    return (m[1].rstrip(" -(,;"), m[2]) if m else (_cut(text, 100), "")
 
 
 _HEADER_CHECKS = (
@@ -607,8 +705,12 @@ def _headers(f):
     return Section("headers", "Headers and cookies", "What the home page's response tells browsers to do.", parts)
 
 
+def _page_data(f):
+    return f.get("page_signals") if f.get("page_signals").get("parsed") else f.get("page_contents")
+
+
 def _page(f):
-    p = f.get("page_signals") if f.get("page_signals").get("parsed") else f.get("page_contents")
+    p = _page_data(f)
     if not p.get("parsed") or f.challenged:
         return None
     a, red = p.get("a11y") or {}, f.get("redirect")
@@ -649,13 +751,15 @@ def _page(f):
                      "Doesn't apply" if ok is None else "Set" if ok else f.rated("None", "Subresource Integrity")))
     if rows:
         parts.append(Table(("Address", "Company", "Type", "Integrity hash"), rows, "Loaded from other sites"))
-    parts += _page_seen(f, p.get("seen") or {})
+    parts += _page_seen(f, p.get("seen") or {}, str(a.get("html_lang") or ""))
     return Section("page", "Page contents", "Read from the home page's HTML.", parts)
 
 
-def _page_seen(f, seen):
+def _page_seen(f, seen, own_lang=""):
     """4.1.52: what page_seen.read sorted out of the home page."""
-    langs, year = seen.get("languages") or [], seen.get("copyright_year")
+    mine = re.split(r"[-_]", own_lang.strip().lower())[0]
+    langs = [x for x in seen.get("languages") or [] if not mine or re.split(r"[-_]", x)[0] != mine]             # 4.1.54
+    year = seen.get("copyright_year")
     own = [(_code(h), _count(n, "link")) for h, n in seen.get("own_sites") or []]
     other = [(_code(h), _company(f, h), _count(n, "link")) for h, n in seen.get("other_sites") or []]
     more = (seen.get("other_sites_total") or 0) - len(other)
@@ -843,6 +947,11 @@ def _mail_features(f):
     return Table(("Host", "Largest message", "Supports", "Also names"), rows[:MAX_ROWS], "What the mail servers say they support") if rows else None
 
 
+def _named(key, title, f):
+    """A section's address and title: with the domain's name when there are two (4.1.54)."""
+    return (key if f.side != "target" else f"{key}-target"), title + (f" at {f.domain}" if f.side else "")
+
+
 def _email(f):
     d, parts = f.domain, []
     mx, spf, dkim, dm = f.get("mx"), f.get("spf"), f.get("dkim"), f.get("dmarc")
@@ -854,10 +963,11 @@ def _email(f):
         for e in (mx.get("entries") or [])[:MAX_ROWS]:
             host = str(e.get("host") or "").rstrip(".")
             info = (mx.get("mx_hosts") or {}).get(e.get("host")) or {}
-            addresses = (info.get("v4") or []) + (info.get("v6") or [])
+            v4, v6 = info.get("v4") or [], info.get("v6") or []
+            addresses, shown = v4 + v6, v4[:4] + v6[:4]                                        # 4.1.54: some of each
             back = _unique(p.get("name") for p in info.get("ptr") or [])
             asn = next((routes[a]["asn"] for a in addresses if (routes.get(a) or {}).get("asn")), None)
-            rows.append((_code(host), str(e.get("priority")), _codes(addresses[:4]) or "No address",
+            rows.append((_code(host), str(e.get("priority")), [*_codes(shown), f" and {len(addresses) - len(shown)} more" if len(addresses) > len(shown) else ""] if shown else "No address",
                          _codes(back[:2]) or "None", f"AS{asn}" if asn else ""))
         if rows:
             parts.append(Table(("Host", "Priority", "Addresses", "Reverse DNS", "Network"), rows, "Mail servers"))
@@ -956,7 +1066,7 @@ def _email(f):
                                if recs for x in (_code(f'{label} → {recs[0]["target"]}:{recs[0]["port"]}'), "; ")][:-1]
          or (None if f.get("mail_srv").get("error") or not f.get("mail_srv") else "None published")),
         caption="Encryption between mail servers, and extras"))
-    return Section("email", "Email", "Who receives it, who may send it, and what happens to fakes.", parts)
+    return Section(*_named("email", "Email", f), "Who receives it, who may send it, and what happens to fakes.", parts)
 
 
 def _dns(f):
@@ -989,7 +1099,7 @@ def _dns(f):
                   *([_code("." + tld["tld"])] if tld.get("tld") else [])]
     shown = _unique(x for x in un.get("checked") or [])
     parts.append(_facts(
-        ("Zone", _code(soa.get("zone") or soa.get("name"))),
+        ("Zone", _code(soa.get("zone") or soa.get("name") or (f.get("infra_routing").get("ns") or {}).get("zone"))),
         ("Listed at the parent zone", None if not parent.get("ns") else
          f.rated("The same nameservers", "Nameserver delegation match", good=True)
          if {x.rstrip(".").lower() for x in parent["ns"]} == {x.rstrip(".").lower() for x in names} else
@@ -1025,8 +1135,8 @@ def _dns(f):
             rows.append((kind, _code(_cut(str(x), 500))))
         size = f.get("spf").get("txt_size")
         parts.append(Table(("Service", "Record"), rows, f'Text records at {f.domain} ({len(rows)}'
-                           + (f", {size:,} bytes" if size else "") + ")", id="txt"))
-    return Section("dns", "DNS", "What the domain's nameservers say, and how they behave.", parts)
+                           + (f", {size:,} bytes" if size else "") + ")", id=_named("txt", "", f)[0]))
+    return Section(*_named("dns", "DNS", f), "What the domain's nameservers say, and how they behave.", parts)
 
 
 # DNSSEC algorithm numbers (IANA's registry) and, where it's fixed, the key's size in bits.
@@ -1055,7 +1165,9 @@ def _zone_keys(f, zone):
         name, bits = _KEY_ALGS.get(alg, (f"Algorithm {alg}", None))
         keys.append((flags, tag, name, bits or ac._rsa_dnskey_bits("".join(parts[3:]))))
     rows = [(str(tag), "Revoked" if flags & 0x80 else "Both" if len(keys) == 1 else "Signs the keys" if flags & 1 else "Signs the records",
-             name, f"{bits:,} bits" if bits else "", "Yes" if str(tag) in listed else "No") for flags, tag, name, bits in sorted(keys, reverse=True)]
+             name, f"{bits:,} bits" if bits else "",
+             # 4.1.54: the parent lists the key that signs the keys; the others are vouched for by it (RFC 4034 §5).
+             "Yes" if str(tag) in listed else "No" if flags & 1 or len(keys) == 1 or flags & 0x80 else "Not needed") for flags, tag, name, bits in sorted(keys, reverse=True)]
     return Table(("Key", "Role", "Algorithm", "Size", "Listed at the parent zone"), rows[:MAX_ROWS], "DNSSEC keys") if rows else None
 
 
@@ -1073,18 +1185,19 @@ def _dates(f):
     add(_day(t.get("cert_expires")), "Website certificate ends", "The certificate")
     if other.get("not_after") and other.get("host"):
         add(_day(other["not_after"]), ["Certificate on ", _code(other["host"]), " ends"], "The certificate")
-    mail = sorted((d, h) for h, x in (f.get("starttls_mx").get("results") or {}).items() if (d := _day((x or {}).get("cert_expires"))))
+    mail = sorted((d, h) for one in f.names() for h, x in (one.get("starttls_mx").get("results") or {}).items() if (d := _day((x or {}).get("cert_expires"))))
     if mail:
         add(mail[0][0], ["Mail server certificate ends", " first, on " if len(mail) > 1 else ", on ", _code(mail[0][1])], "The certificate")
     add(_day(s.get("expires")), "security.txt expires", "Its Expires line")
     ends = [v[1] for v in (f.get("ns_health").get("soa_sigs") or {}).values() if isinstance(v, (list, tuple)) and len(v) == 2 and v[1]]
     if ends:
         add(datetime.fromtimestamp(min(ends), tz=timezone.utc).date(), "DNSSEC signature ends, unless renewed first", "The signature on the SOA record")
-    for serial in _unique(str(x) for x in (f.get("ns_health").get("serials") or {}).values())[:1]:
-        m = re.fullmatch(r"(20\d\d)(\d\d)(\d\d)\d\d", serial)
-        day = _day("-".join(m.groups())) if m else None
-        if day and day <= today + timedelta(days=1):
-            add(day, "Last DNS change, probably", ["The zone's serial number, ", _code(serial), ", looks like a date"])
+    for one in f.names():
+        for serial in _unique(str(x) for x in (one.get("ns_health").get("serials") or {}).values())[:1]:
+            day, how = _serial_day(serial, one.get("ns_health").get("ns_list") or [])
+            if day and day <= today + timedelta(days=1):
+                add(day, "Last DNS change" + (f" at {one.domain}" if one.side else "") + ", probably",
+                    ["The zone's serial number, ", _code(serial), how])
     if not f.challenged:
         home = (f.web.get("final_url") or "").rstrip("/")
         sent = next(({n.lower(): v for n, v in e["headers"]} for e in f.http if e.get("headers") and e.get("status") == 200
@@ -1096,10 +1209,26 @@ def _dates(f):
         except (KeyError, ValueError, TypeError):
             pass
     shown = [(_date(day.isoformat()), "Same day" if day == today else
-              f"{_count(abs((day - today).days), 'day')} {'after' if day > today else 'before'}", what, where)
+              f"{_apart(abs((day - today).days))} {'after' if day > today else 'before'}", what, where)
              for day, what, where in sorted(rows, key=lambda r: r[0])]
     return Section("dates", "Dates", "What the domain's own records and certificates say happened, or will.",
                    [Table(("Date", "From this audit", "What", "Where we saw it"), shown)]) if shown else None
+
+
+def _apart(days):
+    """4.1.54: in years when it's two or more, since "2,937 days" says little."""
+    return _count(days, "day") if days < 730 else f"About {round(days / 365.25)} years"
+
+
+def _serial_day(serial, nameservers):
+    """The day a zone's serial number gives, and how it says so: 2026102701, or
+    4.1.54 126102713 at Bluehost, whose years count from 1900."""
+    if m := re.fullmatch(r"(20\d\d)(\d\d)(\d\d)\d\d", serial):
+        return _day("-".join(m.groups())), ", looks like a date"
+    m = re.fullmatch(r"(1\d\d)(\d\d)(\d\d)\d\d", serial)
+    if m and any(services.nameserver(n) == "Bluehost" for n in nameservers):
+        return _day(f"{1900 + int(m[1])}-{m[2]}-{m[3]}"), ", looks like a date with its years counted from 1900"
+    return None, ""
 
 
 def _day(text):
@@ -1110,20 +1239,25 @@ def _day(text):
 
 
 def _network(f):
-    v, infra, rows = f.get("ip_routing"), f.get("infra_routing"), []
+    v, rows = f.get("ip_routing"), []
     words = {"valid": "Valid", "invalid": "Invalid", "not-found": "Not signed"}
 
-    def row(what, x, label):
+    def row(what, x, label, f=f):
         if x.get("address"):
             status = x.get("rpki_status")
-            rows.append((what, _code(x["address"]), _code(x.get("prefix")) or "Not found", f'AS{x["asn"]}' if x.get("asn") else "",
+            # 4.1.54: a lookup that failed found nothing out; that isn't the same as finding no route.
+            failed = x.get("error") and x["error"] != ac.NOT_ANNOUNCED and not x.get("prefix")
+            rows.append((what, _code(x["address"]), _code(x.get("prefix")) or ("Lookup failed" if failed else "Not found"),
+                         f'AS{x["asn"]}' if x.get("asn") else "",
                          f.rated(words.get(status, status), label, good=status == "valid") if status else "Couldn't check"))
     v4, v6 = v.get("v4") or {}, v.get("v6") or {}
     row("Website", v4, "IPv4 RPKI")
     row("Website", v6, "IPv6 RPKI")
     for kind, label in (("mx", "Mail server RPKI"), ("ns", "Nameserver RPKI")):
-        for x in (infra.get(kind) or {}).get("lookups") or []:
-            row(_code(x.get("host")) or "", x, label)
+        for one in f.names():
+            for x in (one.get("infra_routing").get(kind) or {}).get("lookups") or []:
+                row(_code(x.get("host")) or "", x, label, one)
+    rows = list({(r[0].text if isinstance(r[0], Cell) else r[0], r[1].text): r for r in rows}.values())
     if not rows:
         return None
     networks = {r[3] for r in rows if r[3]}
@@ -1163,7 +1297,7 @@ def _raw_dns(f):
     lines = []
     made_up = f.get("wildcard_dns").get("name")
     for e in f.dns:
-        if e.get("server") or "," in e["type"] or (e["type"] == "TXT" and e["name"] == f.domain) or e["name"] == made_up:
+        if e.get("server") or "," in e["type"] or (e["type"] == "TXT" and e["name"] in {one.domain for one in f.names()}) or e["name"] == made_up:
             continue
         got = e.get("answers") or []
         if not got and ("._domainkey." in e["name"] or e["type"] in ("CNAME", "TLSA", "SRV") or e.get("error")):
@@ -1195,16 +1329,25 @@ def count_facts(tables):
     return sum(1 for t in tables if t for row in t.rows for cell in row[1:] if cell and _filled(cell))
 
 
+def _trim(table):
+    """4.1.54: a table without the columns that nothing fills."""
+    if not isinstance(table, Table) or len(table.heads) < 3:
+        return table
+    keep = [i for i in range(len(table.heads)) if i == 0 or any(row[i] and _filled(row[i]) for row in table.rows)]
+    return replace(table, heads=tuple(table.heads[i] for i in keep), rows=[tuple(row[i] for i in keep) for row in table.rows])
+
+
 def build(report):
     """The Profile of one audit's Report."""
     f = _Facts(report)
     sections = []
     for make in _SECTIONS:
-        s = make(f)
-        if s:
-            s.parts = [p for p in s.parts if p]
+        for s in map(make, f.names() if make in (_email, _dns) else [f]):
+            if not s:
+                continue
+            s.parts = [_trim(p) for p in s.parts if p]
             if s.parts:
                 sections.append(s)
-    providers, found = _providers(f), _services(f)
+    providers, found = _trim(_providers(f)), _trim(_services(f))
     tables = [providers, found, *(p for s in sections for p in s.parts if isinstance(p, Table))]
     return Profile(providers, found, sections, count_facts(tables), maturity.build(f))

@@ -221,6 +221,20 @@ FIXTURES = {
     ("Mail servers on IPv6", "partial"): _set(("infra_routing", "mx", "hosts"), {
         "mx1.mailhost.example": {"v4": ["198.51.100.25"], "v6": ["2001:db8:25::1"]},
         "mx2.mailhost.example": {"v4": ["198.51.100.26"], "v6": []}}),
+    # 4.1.54: one address read, the other not.
+    ("Mail server RPKI", "valid_so_far"): _set(("infra_routing", "mx", "lookups"), [
+        {"host": "mx1.mailhost.example", "address": "198.51.100.25", "prefix": "198.51.100.0/24", "asn": 64501,
+         "rpki_status": "valid", "error": None},
+        {"host": "mx2.mailhost.example", "address": "198.51.100.26", "prefix": None, "asn": None, "rpki_status": None,
+         "error": "prefix-overview: The read operation timed out"}]),
+    ("Nameserver RPKI", "valid_so_far"): _set(("infra_routing", "ns", "lookups"), [
+        {"host": "ns1.dnshost.example", "address": "203.0.113.1", "prefix": "203.0.113.0/24", "asn": 64500,
+         "rpki_status": "valid", "error": None},
+        {"host": "ns2.dnshost.example", "address": "203.0.113.2", "prefix": None, "asn": None, "rpki_status": None,
+         "error": "RIPEstat did not answer in time"}]),
+    ("HTTP→HTTPS redirect", "redirecting_available"): _set(("http_redirect_typed",), {
+        "status": "http_available", "start_host": "old-vendor.example", "final_url": "http://old-vendor.example",
+        "status_code": 200, "detail": "Page is accessible over plain HTTP (final: http://old-vendor.example)"}),
     ("Mail server RPKI", "lookup_failed"): _set(("infra_routing", "mx", "lookups"), [
         {"host": "mx1.mailhost.example", "address": "198.51.100.25", "rpki_status": None,
          "error": "RIPEstat timed out"}]),

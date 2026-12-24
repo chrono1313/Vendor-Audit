@@ -56,6 +56,7 @@ import logging
 import smtplib
 import ipaddress
 import threading
+import itertools
 import contextlib
 import urllib.parse
 from html.parser import HTMLParser
@@ -3953,6 +3954,9 @@ def infra_cached_at(infra):
     return min(times) if times else None
 
 
+NOT_ANNOUNCED = "no BGP prefix announced for this address"
+
+
 def _ripe_prefix_rpki(ip):
     """{"address", "prefix", "asn", "rpki_status", "error"} for one address
     from RIPEstat (prefix-overview, then rpki-validation)."""
@@ -3976,7 +3980,7 @@ def _ripe_prefix_rpki(ip):
         out["error"] = f"prefix-overview: {e}"
         return out
     if not out["prefix"] or out["asn"] is None:
-        out["error"] = "no BGP prefix announced for this address"
+        out["error"] = NOT_ANNOUNCED
         return out
     try:
         data = get("rpki-validation", {"resource": str(out["asn"]), "prefix": out["prefix"]})
@@ -5298,7 +5302,7 @@ def _check_tls_once(domain, port=443, ctx=None):
                         expires_ts = ssl.cert_time_to_seconds(cert["notAfter"])
                         issued  = datetime.fromtimestamp(issued_ts,  tz=timezone.utc)
                         expires = datetime.fromtimestamp(expires_ts, tz=timezone.utc)
-                        result["cert_lifetime_days"] = (expires - issued).days
+                        result["cert_lifetime_days"] = cert_days(issued, expires)
                         result["cert_issued"]  = issued.strftime("%Y-%m-%d")
                         result["cert_expires"] = expires.strftime("%Y-%m-%d")
                         # Renewal headroom. Worked in seconds, not days, so
@@ -7266,9 +7270,11 @@ def check_server_header(domain, _cached_response=None):
             if val is not None:
                 stack.append(label.replace("{v}", val) if "{v}" in label else label)
 
-        generator = next(page_tags.meta(body, "generator"), None)
-        if generator:
-            stack.append(f"Generator: {generator.strip()}")
+        # 4.1.54: every one. Plugins and themes add their own.
+        for generator in itertools.islice(page_tags.meta(body, "generator"), 12):
+            label = f"Generator: {' '.join(generator.split())[:200]}"
+            if label not in stack:
+                stack.append(label)
 
         seen = set(stack)
         for pattern, label in _BODY_SIGNALS:
@@ -10461,7 +10467,7 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
         "parsed":               True,
         "body_bytes":           len(html),
         "js_shell":             page_is_shell(html, parser),       # 4.1.51
-        "seen":                 page_seen.read(parser, page_url, _org_domain),                # 4.1.52
+        "seen":                 page_seen.read(parser, page_url, _org_domain, html),             # 4.1.52
         "scripts_total":        len(parser.scripts),
         "stylesheets_total":    len(parser.stylesheets),
         "external_scripts":     len(external_scripts),
@@ -10767,7 +10773,7 @@ def check_starttls_mx(mx_entries):
                 nb_dt = datetime.strptime(d["not_before"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
                 na_dt = datetime.strptime(d["not_after"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
                 out["cert_expires"] = na_dt.strftime("%Y-%m-%d")
-                out["cert_lifetime_days"] = (na_dt - nb_dt).days
+                out["cert_lifetime_days"] = cert_days(nb_dt, na_dt)
             except (KeyError, ValueError):
                 pass
         elif cert:
@@ -10781,7 +10787,7 @@ def check_starttls_mx(mx_entries):
                 nb_dt = datetime.fromtimestamp(nb, tz=timezone.utc)
                 na_dt = datetime.fromtimestamp(na, tz=timezone.utc)
                 out["cert_expires"]       = na_dt.strftime("%Y-%m-%d")
-                out["cert_lifetime_days"] = (na_dt - nb_dt).days
+                out["cert_lifetime_days"] = cert_days(nb_dt, na_dt)
                 life = na - nb
                 if life > 0:
                     out["cert_remaining_pct"] = round(100 * (na - time.time()) / life, 1)
@@ -12218,6 +12224,13 @@ def _soa_issues(soa):
     return issues
 
 
+def cert_days(issued, expires):
+    """4.1.54: how many days a certificate is valid. Both its first and its
+    last second count (RFC 5280 §4.1.2.5), so one that ends a second before
+    the 90 days are up is a 90-day certificate."""
+    return (expires - issued + timedelta(seconds=1)).days
+
+
 def _rpki_worst(lookups):
     """Worst RPKI status over lookups, or "lookup_failed" when none answered."""
     statuses = [l.get("rpki_status") for l in lookups or []]
@@ -12229,7 +12242,10 @@ def _rpki_worst(lookups):
     for worst in ("invalid", "not-found"):
         if worst in known:
             return worst
-    return "valid"
+    # 4.1.54: a lookup that failed isn't a route known to be valid. An address
+    # nobody announces has no route to sign.
+    failed = any(not l.get("rpki_status") and l.get("error") != NOT_ANNOUNCED for l in lookups)
+    return "valid_so_far" if failed else "valid"
 
 
 def _score_mta_sts(record, policy, pts, prefix="", mx=None):
@@ -12885,8 +12901,12 @@ def _collect_outcomes(results):
     # ── HTTP→HTTPS redirect ──────────────────────────────────────────────────
     hr = results.get("http_redirect", {})
     hr_s = hr.get("status")
-    if hr_s in ("https_only", "http_error", "http_available", "https_downgrade", "challenge") \
-            and not no_web_presence:
+    if no_web_presence:
+        pass
+    elif hr_s not in ("http_available", "https_downgrade") \
+            and (results.get("http_redirect_typed") or {}).get("status") == "http_available":
+        _p("HTTP→HTTPS redirect", "redirecting_available")          # 4.1.54
+    elif hr_s in ("https_only", "http_error", "http_available", "https_downgrade", "challenge"):
         _p("HTTP→HTTPS redirect", hr_s)
     # 3.5.87: the other form of the name (with or without www). Not rated
     # when the audited name already serves plain HTTP: one cause, one finding.

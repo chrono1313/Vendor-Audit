@@ -75,7 +75,9 @@ def _mx_entries(key):
 
 
 def _page_url(au):
-    page = au.redirect.get("final") or au.audit_domain
+    """Where the home page came from, which its relative addresses start at.
+    4.1.54: the address itself, not only the name without www."""
+    page = au.redirect.get("final_url") or au.redirect.get("final") or au.audit_domain
     return page if page.startswith("http") else f"https://{page}/"
 
 
@@ -83,7 +85,7 @@ def _page_url(au):
 # any follow-up. The source-map fetches wait for them, so the site still
 # gets the same requests at a time as before.
 _SITE_CHECKS = ("tls", "tls_legacy", "cert_variant", "redirecting_cert", "http_version", "hsts", "http_redirect", "http_redirect_other",
-                "server_header", "security_txt", "change_password", "gpc", "error_page", "cors",
+                "http_redirect_typed", "server_header", "security_txt", "change_password", "gpc", "error_page", "cors",
                 "www_apex_unified")
 
 _redirected = lambda au: au.redirect.get("redirected")                              # noqa: E731
@@ -126,6 +128,8 @@ COLLECTORS = (
     Collector("hsts", lambda au: _a.check_hsts(au.audit_domain, _cached_response=au.cached_resp), needs=(REDIRECT,)),
     Collector("http_redirect", lambda au: _a.check_http_redirect(au.audit_domain), needs=(REDIRECT,)),
     Collector("http_redirect_other", lambda au: _a.check_http_redirect_other(au.audit_domain), needs=(REDIRECT,)),
+    # 4.1.54: the name that was typed, when it leads to another organization's domain.
+    Collector("http_redirect_typed", lambda au: _a.check_http_redirect(au.web_host), needs=(REDIRECT,), when=_other_org),
     Collector("server_header", lambda au: _a.check_server_header(au.audit_domain, _cached_response=au.cached_resp),
               needs=(REDIRECT,)),
     Collector("security_txt", lambda au: _a.check_security_txt(au.audit_domain), needs=(REDIRECT,)),
@@ -412,7 +416,7 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         pool_t0 = time.monotonic()
     progress.plan([f"redirect_target_{k}" for k in ("spf", "dmarc", "mx", "mta_sts", "tls_rpt", "dkim")]
                   if redirect["redirected"] else [])
-    progress.plan(["redirect_target_ns_health", "redirect_target_infra_routing"] if au.redirected_other_org else [])
+    progress.plan(["redirect_target_ns_health", "redirect_target_infra_routing", "http_redirect_typed"] if au.redirected_other_org else [])
 
     # ── Run until every job is in, or the deadlines pass ──
     # Checks: AUDIT_WALL_DEADLINE_S from the end of the home page fetch, as

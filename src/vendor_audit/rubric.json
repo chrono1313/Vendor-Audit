@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.53",
+  "rubric_version": "4.1.54",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -1223,6 +1223,10 @@
         "high",
         "Your HTTPS address redirects back to plain HTTP — visitors end up on an unencrypted page"
       ],
+      "redirecting_available": [
+        "high",
+        "Your redirecting domain serves a page over plain HTTP without redirecting to HTTPS — visitors who type it get a page anyone on the network can read or change"
+      ],
       "challenge": [
         "info",
         "Not checked — port 80 answered with a bot check, not your site"
@@ -1985,6 +1989,10 @@
         "pass",
         "Routes to your nameservers are RPKI-valid"
       ],
+      "valid_so_far": [
+        "pass",
+        "The nameserver routes Vendor Audit could check are RPKI-valid — the lookup failed for the rest"
+      ],
       "not-found": [
         "medium",
         "A route to your nameservers has no RPKI ROA — someone who hijacks it can answer DNS for your whole domain: website, email and certificates"
@@ -2020,6 +2028,10 @@
       "valid": [
         "pass",
         "Routes to your mail servers are RPKI-valid"
+      ],
+      "valid_so_far": [
+        "pass",
+        "The mail server routes Vendor Audit could check are RPKI-valid — the lookup failed for the rest"
       ],
       "not-found": [
         "medium",

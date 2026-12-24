@@ -155,7 +155,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
         head = _DOC_HEAD.replace("__TITLE__", _h(f"Vendor Audit — {domain}"))
     head = head.replace("__THEME__", theme.HEAD, 1)                                           # 3.5.91
     parts = [head,
-             '<body>',
+             '<body><!--email_off-->',
              _render_top_bar_html(data, domain, example),
              '<div class="shell">',
              _render_side_nav_html(data, records, prof),
@@ -177,7 +177,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
     # 'self'. The ?v= query busts the browser cache when the script changes;
     # the route ignores it.
     parts.append(f'<script src="/static/result.js?v={_h(audit_txt_report.__version__)}"></script>')
-    parts.append('</body></html>')
+    parts.append('<!--/email_off--></body></html>')
     return "\n".join(parts)
 
 

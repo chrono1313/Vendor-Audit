@@ -730,7 +730,7 @@ def _ev_http_version(G):
 
 
 def _ev_http_redirect(G):
-    r = G("http_redirect")
+    r, t = G("http_redirect"), G("http_redirect_typed")
     # 3.5.32: for a redirect to HTTPS, the first https:// address (the check
     # stops there); otherwise where http:// ends up.
     where = "Redirects to" if r.get("status") == "https_only" else "Final address"
@@ -741,8 +741,12 @@ def _ev_http_redirect(G):
                ("First redirect status", codes[0] if codes else None),     # 3.5.68
                ("Final status", r.get("status_code")),
                ("Bot check", r.get("challenge")), ("Page title", r.get("page_title")),         # 3.5.94
-               ("HSTS preload list", "yes — browsers that ship the list never ask for http://" if preloaded else None)
-               ) + http_redirect_items(r, preloaded)
+               ("HSTS preload list", "yes — browsers that ship the list never ask for http://" if preloaded else None),
+               # 4.1.54: the name that was typed, when it leads to another organization's domain.
+               ("The redirecting domain", f'http://{t["start_host"]}' if t.get("start_host") else None),
+               ("Its result", t.get("detail"))
+               ) + (http_redirect_items(t) if t.get("status") == "http_available" and r.get("status") != "http_available"
+                    else http_redirect_items(r, preloaded))
 
 
 def _ev_http_redirect_other(G):

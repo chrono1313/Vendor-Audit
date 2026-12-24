@@ -278,7 +278,7 @@ class Hsts:
     present: bool | None = None
 
 
-@result('http_redirect')
+@result('http_redirect', 'http_redirect_typed')
 @dataclass
 class HttpRedirect:
     challenge: str | None = None

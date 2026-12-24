@@ -144,6 +144,7 @@ _JOB_NAMES = {
     "redirecting_cert": "certificate of the redirecting domain",
     "server_header": "home page headers", "redirect": "redirect check", "http_redirect": "HTTP redirect",
     "http_redirect_other": "HTTP redirect on the other form of the name",
+    "http_redirect_typed": "HTTP redirect on the name that redirects",
     "security_txt": "security.txt", "error_page": "error page", "cors": "CORS", "http_version": "HTTP version",
     "dnssec": "DNSSEC", "ns_soa": "nameservers", "ns_health": "nameserver health", "caa": "CAA",
     "spf": "SPF", "dmarc": "DMARC", "mx": "MX", "dkim": "DKIM", "mta_sts": "MTA-STS", "tls_rpt": "TLS-RPT",

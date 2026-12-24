@@ -635,6 +635,7 @@ EXPLANATIONS = {
             "The redirect should happen on the same hostname before any cross-host redirect. http://example.com should go to https://example.com, not directly to https://www.example.com. Why? Because HSTS is set on the host the browser landed on first — if you skip the same-host hop, the browser never sees an HSTS header for the apex domain and the next plain-HTTP request to example.com is again unprotected.",
             "Use 301 (Moved Permanently) rather than 302 — browsers cache 301s aggressively, which means subsequent visits skip the plaintext request entirely even before HSTS kicks in. A server that doesn't listen on port 80 at all also serves nothing over plain HTTP, and this audit counts that as a pass. Visitors who type the bare name then get an error instead of the site, though, so a 301 redirect is the better choice.",
             "Why a browser can behave differently from this audit: a browser that has your domain on its HSTS preload list, or has already seen your HSTS header, switches http:// to https:// before sending anything, so it never asks port 80. This audit asks as a first-time visitor without that list, as apps, scripts, link previews and older clients do. The risk remains for those visitors, and for anyone whose browser hasn't seen your HSTS header yet.",
+            "When your domain redirects to another one, both are checked. The first address a visitor types is the one an attacker on the network sees first, so a domain that only forwards visitors needs HTTPS as much as the site it leads to.",
             "Some sites answer port 80 with a bot check (Cloudflare's, or Google's reCAPTCHA) instead of the site. What a visitor gets after passing it can't be seen without passing it, so this audit doesn't rate the redirect then. The check page itself still travels unencrypted.",
         ],
     },
@@ -1285,7 +1286,8 @@ _EXTRA_NOTES = {
     "BIMI": _bimi_notes,
     "HSTS": _hsts_notes,
     "HTTP→HTTPS redirect": lambda data, row: _plain_http_notes(
-        data.results.get("http_redirect"), data.audit_domain),
+        data.results.get("http_redirect"), data.audit_domain) if row["outcome"] != "redirecting_available" else
+        _plain_http_notes(data.results.get("http_redirect_typed"), data.original_domain),
     "HTTP→HTTPS on www and apex": lambda data, row: _plain_http_notes(
         data.results.get("http_redirect_other"), (data.results.get("http_redirect_other") or {}).get("host")),
     "Certificate name match": lambda data, row: [] if row["severity"] == "pass" else _mismatch_notes(

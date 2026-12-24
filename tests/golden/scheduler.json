@@ -2594,6 +2594,7 @@
    "hsts",
    "http_redirect",
    "http_redirect_other",
+   "http_redirect_typed",
    "http_version",
    "https_rr",
    "infra_routing",
@@ -2650,6 +2651,7 @@
    "hsts",
    "http_redirect",
    "http_redirect_other",
+   "http_redirect_typed",
    "http_version",
    "https_rr",
    "infra_routing",
@@ -2823,6 +2825,11 @@
      "acme-corp.net"
     ],
     "fake": "check_http_redirect_other"
+   },
+   "http_redirect_typed": {
+    "final_url": "https://acme.com/",
+    "start_url": "http://acme.com/",
+    "status": "https_only"
    },
    "http_version": {
     "args": [
@@ -3209,6 +3216,7 @@
    "hsts",
    "http_redirect",
    "http_redirect_other",
+   "http_redirect_typed",
    "http_version",
    "https_rr",
    "infra_routing",

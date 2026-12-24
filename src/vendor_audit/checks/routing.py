@@ -128,6 +128,8 @@ class RoaMaxlength:
 class NameserverRpki:
     outcomes = {
         "valid": Pass("Routes to your nameservers are RPKI-valid"),
+        "valid_so_far": Pass("The nameserver routes Vendor Audit could check are RPKI-valid — the lookup failed for "
+                             "the rest"),                                                   # 4.1.54
         "not-found": Medium("A route to your nameservers has no RPKI ROA — someone who hijacks it can "
                             "answer DNS for your whole domain: website, email and certificates"),
         "invalid": High("A route to your nameservers is RPKI-invalid — networks that check RPKI drop it, "
@@ -170,6 +172,8 @@ class MailServersOnIpv6:
 class MailServerRpki:
     outcomes = {
         "valid": Pass("Routes to your mail servers are RPKI-valid"),
+        "valid_so_far": Pass("The mail server routes Vendor Audit could check are RPKI-valid — the lookup failed for "
+                             "the rest"),                                                   # 4.1.54
         "not-found": Medium("A route to your mail servers has no RPKI ROA — networks can't tell a "
                             "hijacked route from the real one, so email sent to you could be diverted"),
         "invalid": High("A route to your mail servers is RPKI-invalid — networks that check RPKI drop it, "

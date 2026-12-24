@@ -272,6 +272,7 @@ SIGNS = (
                                                  "handshake_refused": "HTTPS: refused", "intermittent": "HTTPS: fails at times",
                                                  "other_form_works": "HTTPS: fails on this name"}),
     ("Current standards", "HTTP→HTTPS redirect", {}, {"http_available": "Plain HTTP: serves the site without encryption",
+                                                      "redirecting_available": "Plain HTTP on the redirecting domain: not encrypted",
                                                       "https_downgrade": "HTTPS: sends visitors back to plain HTTP"}),
     ("Current standards", "HTTP→HTTPS on www and apex", {}, {"http_available": "Plain HTTP on the other name: not encrypted"}),
     ("Current standards", "HSTS max-age", {}, {"short": "HSTS: lasts under six months"}),
@@ -284,9 +285,9 @@ SIGNS = (
      {"not-found": "Signed IPv4 route: no", "invalid": "Signed IPv4 route: conflicts with its record"}),
     ("Current standards", "IPv6 RPKI", {"valid": "Signed IPv6 route: yes"},
      {"not-found": "Signed IPv6 route: no", "invalid": "Signed IPv6 route: conflicts with its record"}),
-    ("Current standards", "Nameserver RPKI", {"valid": "Signed routes to nameservers: yes"},
+    ("Current standards", "Nameserver RPKI", {o: "Signed routes to nameservers: yes" for o in ("valid", "valid_so_far")},
      {"not-found": "Signed routes to nameservers: no", "invalid": "Signed route to a nameserver: conflicts with its record"}),
-    ("Current standards", "Mail server RPKI", {"valid": "Signed routes to mail servers: yes"},
+    ("Current standards", "Mail server RPKI", {o: "Signed routes to mail servers: yes" for o in ("valid", "valid_so_far")},
      {"not-found": "Signed routes to mail servers: no", "invalid": "Signed route to a mail server: conflicts with its record"}),
     ("Current standards", "CSP script-src safety", {o: "Script rules (CSP): strict" for o in ("strict", "none", "nonce_or_hash")},
      {"missing": "Script rules (CSP): none", "report_only": "Script rules (CSP): report only",
@@ -331,6 +332,7 @@ SIGNS = (
 # of these bad signs, what the record says isn't a good one (4.1.42).
 BREAKS = {"SPF single record": "SPF", "SPF mechanisms": "SPF", "SPF lookup count": "SPF", "SPF syntax": "SPF",
           "DMARC single record": "DMARC"}
+_TARGET = "redirect target: "
 
 
 def _values(f):
@@ -464,20 +466,23 @@ def build(f):
         """A check's outcome, or None when it wasn't rated (4.1.50): the site
         refused the audit or a bot check answered, so it shows nothing."""
         return None if f.severities.get(label) == "info" else f.outcomes.get(label)
-    for area, label, good, bad in SIGNS:
-        outcome = said(label)
-        if outcome in good:
-            # What the report lists as a finding is never a good sign.
-            signs[area].append(Sign(good[outcome].format(**values), True if f.severities[label] == "pass" else None, label))
-        elif outcome in bad:
-            signs[area].append(Sign(bad[outcome].format(**values), False, label, f.severities[label] in ("high", "critical")))
-        # The domain it redirects to has findings of its own.
-        target = "redirect target: " + label
-        if said(target) in bad:
-            signs[area].append(Sign(bad[f.outcomes[target]].format(**values) + ", on the redirect target", False, target,
-                                    f.severities[target] in ("high", "critical")))
-    void = {BREAKS[s.check] for s in signs["Email control"] if s.good is False and s.serious and s.check in BREAKS}
-    signs["Email control"] = [s for s in signs["Email control"] if s.good is False or s.check.split()[0] not in void]
+    # The domain it redirects to has results of its own. 4.1.54: its good
+    # signs count as well as its bad ones.
+    for area, base, good, bad in SIGNS:
+        for label, where in ((base, ""), (_TARGET + base, ", on the redirect target")):
+            outcome = said(label)
+            if outcome in good:
+                # What the report lists as a finding is never a good sign.
+                signs[area].append(Sign(good[outcome].format(**values) + where, True if f.severities[label] == "pass" else None, label))
+            elif outcome in bad:
+                signs[area].append(Sign(bad[outcome].format(**values) + where, False, label, f.severities[label] in ("high", "critical")))
+
+    def record(check):
+        """The record a check reads: ("", "SPF"), or (_TARGET, "SPF") for the redirect target's."""
+        base = check.removeprefix(_TARGET)
+        return check[:len(check) - len(base)], BREAKS.get(base) or base.split()[0]
+    void = {record(s.check) for s in signs["Email control"] if s.good is False and s.serious and s.check.removeprefix(_TARGET) in BREAKS}
+    signs["Email control"] = [s for s in signs["Email control"] if s.good is False or record(s.check) not in void]
     signs["Follow-through"] += _spf_leftovers(f)
     areas = []
     for name, _words in AREAS:

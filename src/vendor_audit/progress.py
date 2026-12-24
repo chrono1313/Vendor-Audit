@@ -130,7 +130,7 @@ LINES = [
      "RIPEstat routing data"),
     ("TLS certificate, versions and ciphers", ("tls", "tls_legacy", "cert_variant", "redirecting_cert"), "{domain}'s web server"),
     ("HTTP headers and redirects",
-     ("http_version", "hsts", "http_redirect", "http_redirect_other", "server_header", "www_apex_unified",
+     ("http_version", "hsts", "http_redirect", "http_redirect_other", "http_redirect_typed", "server_header", "www_apex_unified",
       "error_page", "cors", "csp_nonce"),
      "{domain}'s web server"),
     ("security.txt and other well-known files", ("security_txt", "change_password", "gpc"),
