@@ -266,7 +266,8 @@ def test_page_budget():
     # 4.1.35: 285 KB, for the Vendor profile (about 20 KB, 3 KB on the wire).
     # 4.1.46: 290 KB, for the maturity tiles and the IIS check with its sources.
     # 4.1.47: 295 KB, for the links to each deadline's source.
-    check(kb < 295, f"page is {kb:.0f} KB; budget is 295 KB")
+    # 4.1.58: 305 KB, for the Full details summary, lines and search box.
+    check(kb < 305, f"page is {kb:.0f} KB; budget is 305 KB")
     # 3.5.35: 44.8 KB before the eight checks added then, 45.1 KB after.
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
     # 3.5.70: 54 KB, for the known-exploited check and its explanation.
@@ -274,7 +275,8 @@ def test_page_budget():
     # 4.1.25: 58 KB, for the deadlines and software versions 4.1.24 added.
     # 4.1.35: 61 KB, for the Vendor profile.
     # 4.1.46: 63 KB, for the IIS check and its sources.
-    check(wire < 63, f"page is {wire:.0f} KB compressed; budget is 63 KB on the wire")
+    # 4.1.58: 66 KB, for the Full details summary, lines and search box.
+    check(wire < 66, f"page is {wire:.0f} KB compressed; budget is 66 KB on the wire")
     check("2 critical and 5 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
     check('class="ring"' in page and "assessed checks passed" in page, "pass-rate ring should be on the page")
@@ -305,7 +307,7 @@ def test_saved_copy():
     saved = render_html.to_standalone(page, "https://vendoraudit.org", "<svg></svg>")
     check(saved.count(theme.HEAD) == 1, "the saved copy keeps the theme (3.5.91)")
     scripts = re.findall(r"<script\b[^>]*>", saved.replace(theme.HEAD, ""))
-    check(scripts == ["<script>"], f"saved copy should have one inline script, got {scripts}")
+    check(scripts == ['<script data-cfasync="false">'], f"saved copy should have one inline script, got {scripts}")
     check("openDrawer" in saved, "the inlined script should be the page script")
     left = re.findall(r'(?:href|src|action)="/[^"]*"', saved)
     check(not left, f"saved copy should have no site-relative links, found {left[:3]}")

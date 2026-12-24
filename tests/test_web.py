@@ -384,6 +384,7 @@ def test_downloads():
         h = _request("GET", "/audit/dl-test.example.html")
         check(h.headers.get("content-disposition", "").endswith('_2026-11-25T04-46-50Z.html"'),
               f".html name: {h.headers.get('content-disposition')}")
+        check(h.headers.get("cache-control") == "no-transform", "nothing between here and the reader may change a saved copy (4.1.58)")
         check(_request("GET", "/audit/dl-test.example.txt").status_code == 404, "old .txt links answer 404")
         check('href="/audit/dl-test.example.md"' in page and ">Download text report (.md)<" in page
               and ">Download web page (.html)<" in page, "the page links to both downloads")
@@ -513,7 +514,7 @@ def test_learn_pages():
           f"the front page links the guides, and every link works: {sorted(links)}")
     ex = _request("GET", "/learn/example-report")
     check(ex.status_code == 200 and "script-src 'self'" in ex.headers.get("content-security-policy", "")
-          and '<script src="/static/result.js' in ex.text and "<!--AGO-->" not in ex.text,
+          and '<script data-cfasync="false" src="/static/result.js' in ex.text and "<!--AGO-->" not in ex.text,
           "example report: served, with its script allowed")
     check("<loc>https://vendoraudit.org/learn/example-report</loc>" in sm.text, "sitemap lists the example report")
     check('href="/learn/example-report"' in front and 'href="/learn/example-report"' in ix.text,
@@ -523,7 +524,8 @@ def test_learn_pages():
           and 'filename="vendor-audit-example-report.md"' in md.headers.get("content-disposition", ""),
           "example report .md download")
     saved = _request("GET", "/learn/example-report.html")
-    check(saved.status_code == 200 and "<script>" in saved.text and "See the current example" in saved.text
+    check(saved.status_code == 200 and '<script data-cfasync="false">' in saved.text and "See the current example" in saved.text
+          and saved.headers.get("cache-control") == "no-transform"
           and 'filename="vendor-audit-example-report.html"' in saved.headers.get("content-disposition", ""),
           "example report .html download")
     sys.path.insert(0, os.path.dirname(__file__))

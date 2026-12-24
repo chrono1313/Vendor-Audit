@@ -80,7 +80,7 @@ def test_an_audit_with_nothing_in_it():
 
 def test_the_count_is_the_filled_cells():
     p = profile.build(_report(fx.base()))
-    n = sum(1 for t in _tables(p) for row in t.rows for c in row[1:] if _plain(c))
+    n = sum(1 for t in _tables(p) if not t.repeats for row in t.rows for c in row[1:] if _plain(c))
     assert p.facts == n > 200
 
 
@@ -266,7 +266,7 @@ def test_text_from_the_site_stays_text(key):
 def test_the_page_says_nothing_else_about_vendor_audit():
     html = _page(fx.base())
     part = html[html.index('<section class="profile"'):]
-    part = part[:part.index("  </section>\n</section>")]
+    part = part[:part.index("  </div></section>\n</section>")]
     assert "collected in 1.8 seconds" in part
     text = re.sub(r"<[^>]+>", " ", part)
     for word in ("Deep", "deep scan", "TLS connections", "web requests", "Standard scan", f"v{atr.__version__}"):

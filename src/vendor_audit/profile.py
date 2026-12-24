@@ -48,6 +48,7 @@ class Table:
     caption: str = ""
     id: str = ""
     fold: bool = False          # 4.1.52: closed on the page until it's opened
+    repeats: bool = False       # 4.1.58: the checks' own sentences: not counted as facts, and the page shows only the findings
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class Raw:
     text: str
     caption: str = ""
     in_text: bool = True
+    fold: bool = False          # 4.1.58: closed on the page until it's opened
 
 
 @dataclass
@@ -66,6 +68,7 @@ class Section:
     title: str
     note: str
     parts: list = field(default_factory=list)
+    summary: str = ""           # 4.1.58: the line that stands for it on the page until it's opened
 
 
 @dataclass
@@ -75,6 +78,8 @@ class Profile:
     sections: list
     facts: int
     maturity: maturity.Maturity
+    stands_out: list = field(default_factory=list)      # 4.1.58: a few lines, each a cell
+    services_summary: str = ""
 
 
 # ── Small helpers ────────────────────────────────────────────────────────────
@@ -133,6 +138,8 @@ def _cut(text, limit=MAX_LINE):
 
 def _org(host):
     host = (host or "").rstrip(".").lower()
+    if re.fullmatch(r"[\d.]+|[0-9a-f:]*:[0-9a-f:.]*", host):          # 4.1.58: an IP address has no domain
+        return host
     return ac._org_domain(host) or ".".join(host.split(".")[-2:])
 
 
@@ -143,6 +150,20 @@ def _pairs(digest, size, sep):
 
 def _unique(items):
     return list(dict.fromkeys(i for i in items if i))
+
+
+def _say(*parts):
+    """4.1.58: a section's summary: the parts that have something to say."""
+    return ". ".join(p for p in parts if p)
+
+
+def _and(items):
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _some(items, limit):
+    """The first few, and how many more there are."""
+    return ", ".join(items) if len(items) <= limit else ", ".join(items[:limit]) + f" and {len(items) - limit:,} more"
 
 
 def _long(heads, rows, caption, limit=8):
@@ -188,6 +209,7 @@ class _Facts:
         self.refused = ac.home_page_refused(self.r)             # 4.1.50
         self.challenged = bool(self.web.get("bot_challenge") or self.refused)
         self.roles = {}                     # 4.1.56: job -> the companies that do it, filled in by _providers
+        self.ended = []                     # 4.1.58: software without support, filled in by _software
 
     def get(self, key):
         if (self.side == "target" and key in _TYPED_ONLY_KEYS) or (self.side == "typed" and key in _SITE_DNS_KEYS):
@@ -523,13 +545,19 @@ def _stops(f, company, jobs):
             "A problem with the company or the account could still stop both")
 
 
-def _shared_companies(f):
-    """What one company's outage would take down: the companies that run more
-    than one of the website, incoming email and DNS."""
+def _runs(f):
+    """Company -> which of the website, incoming email and DNS it runs."""
     runs = {}
     for job, roles in (("website", ("Website", "Website hosting", "Content delivery (CDN)")), ("email", ("Receives email",)), ("DNS", ("DNS",))):
         for name in _unique(services.company(n) for r in roles for n in f.roles.get(r) or []):
             runs.setdefault(name, []).append(job)
+    return runs
+
+
+def _shared_companies(f):
+    """What one company's outage would take down: the companies that run more
+    than one of the website, incoming email and DNS."""
+    runs = _runs(f)
     words = {"website": "Website", "email": "Incoming email", "DNS": "DNS"}
     rows = [(name, ", ".join(words[j] for j in jobs), _stops(f, name, jobs)) for name, jobs in runs.items() if len(jobs) > 1]
     if rows:
@@ -592,8 +620,13 @@ def _connected(f):
 
 def _together(f):
     """4.1.56: what the facts say when they're read side by side."""
+    shared, connected = _shared_companies(f), _connected(f)
+    both = [f"{name} runs the {_and(jobs)}" for name, jobs in _runs(f).items() if len(jobs) > 1]
+    n = len(connected.rows) if connected else 0
     return Section("together", "How it fits together", "Worked out from the rest of this page. A connected domain may be the same "
-                   "organization's, or belong to a company that works for it.", [_shared_companies(f), _connected(f)])
+                   "organization's, or belong to a company that works for it.", [shared, connected],
+                   _say(*(both or ["The website, incoming email and DNS are each with a different company"] if shared else []),
+                        f"{_count(n, 'other domain')} {'looks' if n == 1 else 'look'} connected" if n else ""))
 
 
 # ── Technical details ────────────────────────────────────────────────────────
@@ -660,7 +693,16 @@ def _website(f):
     if rows:
         parts.append(Table(("Address", "Answer", "Goes to", "HSTS"), rows, "Every way in"))
     parts += [_redirect_steps(f), _software_by_address(f)]
-    return Section("website", "Website", "How the home page answered, and every address that leads to it.", parts)
+    plain = [h for h in map(f.get, ("http_redirect_typed", "http_redirect", "http_redirect_other")) if h.get("start_host") and not h.get("error")]
+    final = u.get("apex_final")
+    known = {u.get("apex_host"), u.get("www_host"), final}
+    one = (final and final == u.get("www_final") and u.get("apex_final_https") and u.get("www_final_https") and not f.challenged and
+           all(h.get("status") in ("unreachable", "no_answer") or h.get("status") == "https_only" and _host(h.get("final_url")) in known for h in plain))
+    return Section("website", "Website", "How the home page answered, and every address that leads to it.", parts, _say(
+        f"The site refused the audit's request ({f.refused})" if f.refused else "A bot check answered instead of the site" if f.challenged else
+        ", ".join(x for x in (version, f"answered in {ms:,.0f} ms" if ms else "") if x),
+        "Answers without encryption too" if any(h.get("status") == "http_available" for h in plain) else
+        "Every way in leads to one secure address" if one else ""))
 
 
 def _of_the_site(f):
@@ -717,6 +759,8 @@ def _software(f):
         else:
             support = "Can't tell"
         named.add(name.lower())
+        if item.get("eol_status") == "eol":
+            f.ended.append((f"{name} {version or ''}".strip(), label, support.removeprefix("Ended").strip()))
         rows.append((name, version or "Not shown", f.rated(support, label) if support != "Can't tell" else support,
                      item.get("eol_last_version") or "", where))
 
@@ -749,11 +793,15 @@ def _software(f):
     addons = [] if f.challenged else (_page_data(f).get("seen") or {}).get("wordpress") or []
     if not rows and not addons:
         return None
+    ended = _unique(name for name, _label, _day in f.ended)
+    rest = [x for x in _unique(f"{r[0]} {r[1] if r[1] != 'Not shown' else ''}".strip() for r in rows) if x not in ended]
     return Section("software", "Software and versions", "Read from response headers, the error page and the home page's code.",
                    [Table(("Software", "Version", "Support", "Last in its line", "Where we saw it"), rows[:MAX_ROWS]) if rows else None,
                     _long(("Folder", "What it is", "Version in its files' addresses"),
                           [(_code(folder), kind.capitalize(), _code(version) or "Not shown") for kind, folder, version in addons],
-                          "WordPress themes and plugins the home page loads")])
+                          "WordPress themes and plugins the home page loads")],
+                   _say(f"No longer supported: {_some(ended, 3)}" if ended else "", _some(rest, 4),
+                        _count(len(addons), "WordPress theme or plugin", "WordPress themes and plugins") if addons else ""))
 
 
 def _name_and_version(text):
@@ -858,10 +906,10 @@ def _headers(f):
     if entry:
         lines = [f'{entry.get("version") or "HTTP"} {entry["status"]}']
         lines += [_cut(f"{n}: {v}") for n, v in entry["headers"]]
-        parts.append(Raw("\n".join(lines), "The home page's response headers", in_text=False))
+        parts.append(Raw("\n".join(lines), "The home page's response headers", in_text=False, fold=True))
     rows = [(name, f.finding(label)) for name, label in _HEADER_CHECKS if label in f.titles]
     if rows:
-        parts.append(Table(("Header", "What it means here"), rows, "Security headers"))
+        parts.append(Table(("Header", "What it means here"), rows, "Security headers", repeats=True))
     parts += [_headers_in_words(f), *_policy_rules(f), *_policy_sites(f), _telling_headers(f, entry)]
     rows = []
     for c in f.web.get("cookies") or []:
@@ -876,7 +924,12 @@ def _headers(f):
                      _code(c.get("path") or "/")))
     if rows:
         parts.append(Table(("Cookie", "Secure", "HttpOnly", "SameSite", "Sent to", "Path"), rows[:MAX_ROWS], "Cookies"))
-    return Section("headers", "Headers and cookies", "What the home page's response tells browsers to do.", parts)
+    hsts, seen = f.get("hsts"), bool(f.web.get("status_code"))
+    return Section("headers", "Headers and cookies", "What the home page's response tells browsers to do.", parts, _say(
+        f"HTTPS required for {_span(hsts['max_age'])}" if hsts.get("present") and hsts.get("max_age") else "HSTS isn't on" if hsts and not hsts.get("error") else "",
+        "A security policy (CSP)" if f.web.get("csp") or _page_data(f).get("meta_csp") else "A security policy (CSP), not enforced yet" if f.web.get("csp_report_only") else
+        "No security policy (CSP)" if seen else "",
+        "" if not seen else _count(len(f.web["cookies"]), "cookie") if f.web.get("cookies") else "No cookies"))
 
 
 def _page_data(f):
@@ -926,7 +979,11 @@ def _page(f):
     if rows:
         parts.append(Table(("Address", "Company", "Type", "Integrity hash"), rows, "Loaded from other sites"))
     parts += _page_seen(f, p.get("seen") or {}, str(a.get("html_lang") or ""))
-    return Section("page", "Page contents", "Read from the home page's HTML.", parts)
+    n, inline = len(p.get("external") or []), [x[0] for x in (p.get("seen") or {}).get("inline_services") or []]
+    return Section("page", "Page contents", "Read from the home page's HTML.", parts, _say(
+        "Built by JavaScript, so there is little to read" if p.get("js_shell") else "",
+        ", ".join(x for x in (_count(a["links_total"], "link") if a.get("links_total") else "", _count(p.get("scripts_total") or 0, "script"),
+                              _count(n, "file from another site", "files from other sites") if n else "", _some(_unique(inline), 2)) if x)))
 
 
 def _page_seen(f, seen, own_lang=""):
@@ -974,6 +1031,9 @@ _PROBES = (
 # Where tls_legacy keeps what the server chose, for an audit without a transcript.
 _CHOSE = {"cbc": "cbc_suite", "rc4": "rc4_suite", "des3": "des3_suite", "dhe": "dhe_suite", "static_ecdh": "static_ecdh_suite",
           "pq": "pq_group", "sha1_sig": "sha1_sig_alg"}
+# 4.1.58: what the summary calls the ones a check finds fault with.
+_SHORT = {"cbc": "CBC ciphers", "tls1_1": "TLS 1.1", "tls1_0": "TLS 1.0", "dhe": "DHE key exchange", "static_rsa": "static RSA",
+          "static_ecdh": "static ECDH", "sha1_sig": "SHA-1 signatures", "des3": "3DES", "rc4": "RC4", "null_cipher": "unencrypted connections"}
 _ACCEPTED = {"accepted", "offered", "chosen", "secure", "insecure"}
 _REFUSED = {"refused", "not_offered"}
 
@@ -1007,7 +1067,11 @@ def _encryption(f):
     )]
     if rows:
         parts.append(Table(("Offered", "Answer", "What came back"), rows, "What the server accepts"))
-    return Section("tls", "Encryption", "What the web server said to each kind of connection.", parts)
+    weak = [_SHORT[key] for _what, key, label, wanted in _PROBES
+            if not wanted and old.get(key) in _ACCEPTED and f.severities.get(label) in ac.ISSUE_SEVERITIES]
+    return Section("tls", "Encryption", "What the web server said to each kind of connection.", parts, _say(
+        t["version"].replace("TLSv", "TLS ") + (" with post-quantum key exchange" if old.get("pq") in _ACCEPTED else ""),
+        f"Still accepts {_and(weak)}" if weak else ""))
 
 
 def _labs_grades(f):
@@ -1074,7 +1138,8 @@ def _certificate(f):
                      f.rated("No", "Cert chain completeness")))
     if rows:
         parts.append(Table(("Certificate", "Issued by", "Key", "Sent by the server"), rows, "Chain of trust"))
-    return Section("certificate", "Certificate", "The one the website sent.", parts)
+    return Section("certificate", "Certificate", "The one the website sent.", parts,
+                   _say(_issuer(t) if t.get("cert_issuer") else "", f"{'Ends' if days is None or days >= 0 else 'Ended'} {_date(t.get('cert_expires'))}"))
 
 
 def _by_name(spf):
@@ -1089,9 +1154,9 @@ def _by_name(spf):
     return False
 
 
-def _shared_senders(f, spf):
+def _shared_part(f, spf):
     """4.1.56: how much of what SPF allows is a service's addresses, which its
-    other customers send from too."""
+    other customers send from too: the percentage, in words, and whose."""
     total, sizes, todo = spf.get("ipv4_addresses") or 0, {}, list(spf.get("lookup_tree") or [])
     while todo:
         n = todo.pop(0)
@@ -1107,8 +1172,12 @@ def _shared_senders(f, spf):
         return None
     part = min(shared / total, 1) * 100
     much = "All" if part == 100 else f"{int(part * 10) / 10:g}%" if part >= 0.1 else "Under 0.1%"
-    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    return (f"{much} of them belong to {who}, whose other customers send from them too. Passing SPF alone doesn't prove an email "
+    return part, much, names
+
+
+def _shared_senders(f, spf):
+    got = _shared_part(f, spf)
+    return got and (f"{got[1]} of them belong to {_and(got[2])}, whose other customers send from them too. Passing SPF alone doesn't prove an email "
             "is from this domain")
 
 
@@ -1275,7 +1344,26 @@ def _email(f):
                                if recs for x in (_code(f'{label} → {recs[0]["target"]}:{recs[0]["port"]}'), "; ")][:-1]
          or (None if f.get("mail_srv").get("error") or not f.get("mail_srv") else "None published")),
         caption="Encryption between mail servers, and extras"))
-    return Section(*_named("email", "Email", f), "Who receives it, who may send it, and what happens to fakes.", parts)
+    return Section(*_named("email", "Email", f), "Who receives it, who may send it, and what happens to fakes.", parts, _email_in_short(f))
+
+
+def _email_in_short(f):
+    """4.1.58: who receives it, what happens to fakes and whether encryption between servers is required."""
+    mx, spf, dm, sts = f.get("mx"), f.get("spf"), f.get("dmarc"), f.get("mta_sts")
+    hosts = [str(e.get("host") or "").rstrip(".").lower() for e in mx.get("entries") or []]
+    receives = bool(hosts) and not mx.get("null_mx")
+    names = _unique(services.by_suffix(h, services.MX) or ("Its own mail servers" if f.own(h) else _org(h)) for h in hosts if h)
+    p = dm.get("policy")
+    does = {"none": "Fake email is delivered (DMARC)", "quarantine": "Fake email goes to spam (DMARC)", "reject": "Fake email is refused (DMARC)"}
+    if p != "none" and dm.get("testing"):
+        does = {p: f"DMARC is p={p}, in test mode"}
+    elif p != "none" and isinstance(dm.get("pct"), int) and dm["pct"] < 100:
+        does = {p: f"DMARC is p={p} for {dm['pct']}% of fake email"}
+    return _say(_some(names, 2) if receives else "Doesn't receive email" if mx and not mx.get("error") else "",
+                "No SPF record" if spf and not spf.get("error") and not spf.get("record") else "",
+                does.get(p, "") if dm.get("present") else "No DMARC record" if dm and not dm.get("error") else "",
+                "" if not receives or not sts or sts.get("error") or sts.get("present") is None else
+                "No MTA-STS" if not sts["present"] else "Encryption between servers required (MTA-STS)" if f.get("mta_sts_policy").get("mode") == "enforce" else "")
 
 
 def _dns(f):
@@ -1348,7 +1436,11 @@ def _dns(f):
         size = f.get("spf").get("txt_size")
         parts.append(Table(("Service", "Record"), rows, f'Text records at {f.domain} ({len(rows)}'
                            + (f", {size:,} bytes" if size else "") + ")", id=_named("txt", "", f)[0]))
-    return Section(*_named("dns", "DNS", f), "What the domain's nameservers say, and how they behave.", parts)
+    who = _unique(services.nameserver(n) or ac.claimable_provider(n) or ("Its own nameservers" if f.own(n) else _org(n)) for n in names)
+    return Section(*_named("dns", "DNS", f), "What the domain's nameservers say, and how they behave.", parts, _say(
+        _some(who, 2), f"DNSSEC is {signed[0].lower()}" if signed else "",
+        "" if not caa or caa.get("error") else "CAA records limit who may issue certificates" if caa.get("issue") or caa.get("issue_wild") else "" if caa.get("present") else "No CAA records",
+        _count(len(records), "text record") if records else ""))
 
 
 def _caa_in_words(caa):
@@ -1466,8 +1558,14 @@ def _dates(f):
     shown = [(_date(day.isoformat()), "Same day" if day == today else
               f"{_apart(abs((day - today).days))} {'after' if day > today else 'before'}", what, where)
              for day, what, where in sorted(rows, key=lambda r: r[0])]
+    # A DNSSEC signature is always about to end: the nameservers renew it every few days.
+    ahead = next(((day, what if isinstance(what, str) else what[0] if not what[0].endswith(" ") else
+                   "".join(x.text if isinstance(x, Cell) else x for x in what))
+                  for day, what, _where in sorted(rows, key=lambda r: r[0]) if day > today and "DNSSEC" not in what), None)
     return Section("dates", "Dates", "What the domain's own records and certificates say happened, or will.",
-                   [Table(("Date", "From this audit", "What", "Where we saw it"), shown)]) if shown else None
+                   [Table(("Date", "From this audit", "What", "Where we saw it"), shown)],
+                   f"Coming up: {ahead[1][0].lower()}{ahead[1][1:]}, {_date(ahead[0].isoformat())}" if ahead else
+                   _count(len(rows), "date") + ", none ahead") if shown else None
 
 
 def _apart(days):
@@ -1534,7 +1632,15 @@ def _network(f):
         ("Website on IPv6", "Yes" if v6.get("address") else f.finding("IPv6") or "No" if v and not v6.get("error") else None),
         ("Networks in total", str(len(networks)) if networks else None),
     )]
-    return Section("network", "Network", "Where each server's address is announced, from RIPEstat's public routing data.", parts)
+    said = [r[4].text if isinstance(r[4], Cell) else "" for r in rows]
+    good, bad, unknown = said.count("Valid"), said.count("Invalid"), said.count("")
+    owners = _unique(services.company(services.NETWORKS[n]) if (n := int(x[2:])) in services.NETWORKS else "" for x in sorted(networks))
+    return Section("network", "Network", "Where each server's address is announced, from RIPEstat's public routing data.", parts, _say(
+        _some(owners, 3) if owners and all(int(x[2:]) in services.NETWORKS for x in networks) else _count(len(networks), "network") if networks else "",
+        "Every address has a signed route" if good == len(rows) else
+        f"{good} of {_count(len(rows), 'address', 'addresses')} {'has' if good == 1 else 'have'} a signed route" if good or not unknown else "",
+        f"{_count(bad, 'route')} {'is' if bad == 1 else 'are'} invalid" if bad else "",
+        f"{unknown} couldn't be checked" if unknown else ""))
 
 
 def _files(f):
@@ -1555,7 +1661,10 @@ def _files(f):
         ("Change-password address", f.finding("Change-password URL") if cp else None),
         ("Global Privacy Control", f.finding("Global Privacy Control") if gpc else None),
     ))
-    return Section("files", "Published files", "Files a site can publish at standard addresses.", parts)
+    ends, today = _day(s.get("expires")), _day(f.report.timestamp)
+    return Section("files", "Published files", "Files a site can publish at standard addresses.", parts, _say(
+        "" if not s or s.get("error") or s.get("present") is None else "No security.txt" if not s["present"] else
+        "security.txt" + (f", which {'expired' if today and ends < today else 'expires'} {_date(s['expires'])}" if ends else "")))
 
 
 def _raw_dns(f):
@@ -1581,7 +1690,7 @@ def _raw_dns(f):
     if len(lines) > MAX_RAW:
         text.append(f"… and {len(lines) - MAX_RAW:,} more")
     return Section("raw", "DNS answers", "The records behind this page, as they came back. The domain's own text records are under DNS.",
-                   [Raw("\n".join(text), in_text=False)])
+                   [Raw("\n".join(text), in_text=False)], _count(len(lines), "answer") + ", as they came back")
 
 
 _SECTIONS = (_together, _website, _software, _headers, _page, _encryption, _certificate, _email, _dns, _network, _files, _dates, _raw_dns)
@@ -1593,8 +1702,9 @@ def _filled(cell):
 
 def count_facts(tables):
     """How many facts the tables hold: every filled cell beside a row's name.
-    Raw answers aren't counted, since the tables are made from them."""
-    return sum(1 for t in tables if t for row in t.rows for cell in row[1:] if cell and _filled(cell))
+    Raw answers aren't counted, since the tables are made from them, nor,
+    4.1.58, a table of the checks' own sentences."""
+    return sum(1 for t in tables if t and not t.repeats for row in t.rows for cell in row[1:] if cell and _filled(cell))
 
 
 def _trim(table):
@@ -1603,6 +1713,46 @@ def _trim(table):
         return table
     keep = [i for i in range(len(table.heads)) if i == 0 or any(row[i] and _filled(row[i]) for row in table.rows)]
     return replace(table, heads=tuple(table.heads[i] for i in keep), rows=[tuple(row[i] for i in keep) for row in table.rows])
+
+
+def _stands_out(f):
+    """4.1.58: what's worth knowing before opening anything. Each line is
+    also in a section, with its evidence."""
+    out, two = [], len(f.names()) == 2
+    if f.refused or f.challenged:
+        out.append(f"The site refused the audit's request ({f.refused}), so its page and headers aren't shown" if f.refused else
+                   "A bot check answered instead of the site, so its page and headers aren't shown")
+    if _org(f.site) != _org(f.domain):
+        out.append(["Visitors are sent to ", _code(f.site)])
+    runs = _runs(f)
+    for name, jobs in runs.items():
+        if len(jobs) > 1:
+            out.append(f"{name} runs the {_and(jobs)}" + (", so they can stop together" if _stops(f, name, jobs) == _STOPS[tuple(jobs)] else ""))
+    if f.ended:
+        ended = list({name: (name, label, day) for name, label, day in f.ended}.values())
+        line = ["No longer supported: "]
+        for name, label, day in ended[:3]:
+            line += [", " if len(line) > 1 else "", f.rated(name, label), f" (ended {day})" if day else ""]
+        out.append(line + ([f" and {len(ended) - 3} more"] if len(ended) > 3 else []))
+    for one in f.names():
+        part, much, _names = _shared_part(one, one.get("spf")) or (0, "", [])
+        if part >= 50:
+            out.append(f"{much} of the IPv4 addresses allowed to send email from {one.domain if two else 'this domain'} are shared with its email "
+                       "services' other customers")
+    linked = [r[0] for r in (_connected(f) or Table((), [])).rows if r[0].text != _org(f.site)]
+    if linked:
+        out.append([_count(len(linked), "other domain") + (" looks" if len(linked) == 1 else " look") + " connected: ", *_codes([c.text for c in linked[:3]]),
+                    f" and {len(linked) - 3} more" if len(linked) > 3 else ""])
+    if any(service == "Microsoft Intune" for one in f.names() for _label, _kind, _to, service, _use in one.get("ms_setup").get("names") or []):
+        out.append("Set up to manage staff devices with Microsoft Intune")
+    t, today = f.get("tls"), _day(f.report.timestamp)
+    issued, ends = _day(t.get("cert_issued")), _day(t.get("cert_expires"))
+    due = explain.renewal_day(issued, ends)
+    if today and ends and ends < today:
+        out.append(f"The website's certificate ended {_date(t['cert_expires'])}")
+    elif today and due:
+        out.append(f"The next website certificate {'is' if due > today else 'was'} probably due {_date(due.isoformat())}")
+    return out
 
 
 def build(report):
@@ -1618,4 +1768,6 @@ def build(report):
             if s.parts:
                 sections.append(s)
     tables = [providers, found, *(p for s in sections for p in s.parts if isinstance(p, Table))]
-    return Profile(providers, found, sections, count_facts(tables), maturity.build(f))
+    named = [r[0] for r in found.rows if r[0] != "Not recognized"] if found else []
+    return Profile(providers, found, sections, count_facts(tables), maturity.build(f), _stands_out(f),
+                   _some(named, 5) or "Only records that Vendor Audit can't match to a service")

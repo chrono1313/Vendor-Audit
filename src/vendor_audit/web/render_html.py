@@ -53,6 +53,7 @@ Site-only markup sits between <!--site--> and <!--/site-->.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import html
 import re
 from urllib.parse import quote
@@ -175,8 +176,9 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
     parts.append(_render_drawers_html(records))
     # One first-party script, loaded last. The CSP stays at script-src
     # 'self'. The ?v= query busts the browser cache when the script changes;
-    # the route ignores it.
-    parts.append(f'<script src="/static/result.js?v={_h(audit_txt_report.__version__)}"></script>')
+    # the route ignores it. 4.1.58: data-cfasync keeps Cloudflare's Rocket
+    # Loader from rewriting the tag, which left a saved copy's script dead.
+    parts.append(f'<script data-cfasync="false" src="/static/result.js?v={_h(audit_txt_report.__version__)}"></script>')
     parts.append('<!--/email_off--></body></html>')
     return "\n".join(parts)
 
@@ -184,7 +186,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
 # ── Saved copy ──────────────────────────────────────────────────────────────
 
 _SITE_ONLY_RE = re.compile(r"[ \t]*<!--site-->.*?<!--/site-->\n?", re.S)
-_SCRIPT_TAG_RE = re.compile(r'<script src="/static/result\.js\?v=[^"]*"></script>')
+_SCRIPT_TAG_RE = re.compile(r'<script data-cfasync="false" src="/static/result\.js\?v=[^"]*"></script>')
 _FAVICON_LINK = '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
 
 
@@ -208,7 +210,7 @@ def to_standalone(page: str, service_url: str, favicon_svg: str = "") -> str:
     out = out.replace('href="/', f'href="{base}/')
     # The script goes in last, so the link rewrite above never touches it.
     # It contains no "</script" (a test checks), so it cannot end the tag early.
-    out = _SCRIPT_TAG_RE.sub(lambda _m: "<script>\n" + _RESULT_JS + "</script>", out, count=1)
+    out = _SCRIPT_TAG_RE.sub(lambda _m: '<script data-cfasync="false">\n' + _RESULT_JS + "</script>", out, count=1)
     return out
 
 
@@ -330,9 +332,10 @@ def _render_side_nav_html(data, records, prof):
     # 4.1.35: its sections, listed while it is on screen.
     out.append('  <div class="nav-profile">')
     out.append('  <div class="nav-group">On this page</div>')
-    links = ([("providers", "Who runs what")] if prof.providers else []) + ([("services", "Services")] if prof.services else [])
-    for key, title in links + [(s.id, s.title) for s in prof.sections]:
-        out.append(f'  <a class="nav-link" href="#profile-{key}">{_h(title)}</a>')
+    # 4.1.58: its three parts; the last one is a list of its subjects.
+    for key, title in ([("providers", "Who runs what")] if prof.providers else []) + ([("standout", "What stands out")] if prof.stands_out else []) \
+            + [("everything", "Everything we found")]:
+        out.append(f'  <a class="nav-link" href="#profile-{key}">{title}</a>')
     out.append('  </div>')
     out.append('  <div class="nav-group">Scan</div>')
     out.append('  <a class="nav-link" href="#scan">Scan details</a>')
@@ -725,8 +728,22 @@ def _cell_html(cell, by_label):
     return f'<a class="sev-badge sev-{sev} pf-badge" href="#check-{rec["id"]}">{text}{word}</a>'
 
 
-def _profile_table_html(table, by_label, level="h4"):
-    out = []
+def _findings_in(cell, by_label):
+    """4.1.58: the checks a cell links to that found something: {check's id: severity}."""
+    if isinstance(cell, list):
+        return {k: v for c in cell for k, v in _findings_in(c, by_label).items()}
+    rec = by_label.get(cell.check) if isinstance(cell, vendor_profile.Cell) and cell.check and not cell.good else None
+    return {rec["id"]: rec["severity"]} if rec and rec["severity"] in ISSUE_SEVERITIES else {}
+
+
+def _profile_table_html(table, by_label, found=None, level="h5"):
+    """found: a dict that collects the findings its rows link to."""
+    out, rows = [], [(row, _findings_in(list(row), by_label)) for row in table.rows]
+    if table.repeats:                               # 4.1.58: All checks has the rest
+        rows = [(row, bad) for row, bad in rows if bad]
+        table = dataclasses.replace(table, caption=table.caption + " with a finding")
+    if not rows:
+        return ""
     anchor = f' id="profile-{table.id}"' if table.id else ""
     if table.fold:                                                                              # 4.1.52
         out.append(f'<details class="pf-fold"{anchor}><summary>{_h(table.caption)}</summary>')
@@ -736,11 +753,39 @@ def _profile_table_html(table, by_label, level="h4"):
     kind = "pf-two" if len(table.heads) == 2 else "pf-many"
     out.append(f'<div class="table-wrap pf-wrap"><table class="checks-table pf-table {kind}"><thead><tr>'
                + "".join(f'<th scope="col">{_h(h)}</th>' for h in table.heads) + '</tr></thead><tbody>')
-    for row in table.rows:
-        out.append(f'<tr><th scope="row">{_cell_html(row[0], by_label)}</th>'
+    for row, bad in rows:
+        if found is not None:
+            found.update(bad)
+        out.append(f'<tr{" data-f" if bad else ""}><th scope="row">{_cell_html(row[0], by_label)}</th>'
                    + "".join(f'<td>{_cell_html(c, by_label)}</td>' for c in row[1:]) + '</tr>')
     out.append('</tbody></table></div>' + ('</details>' if table.fold else ''))
     return "\n".join(out)
+
+
+def _profile_line_html(key, title, summary, note, parts, by_label):
+    """4.1.58: one subject: a line that says what's in it, and opens."""
+    found, body, under_raw = {}, [], False
+    for part in parts:
+        if isinstance(part, vendor_profile.Table):
+            inside = _profile_table_html(part, by_label, found)
+        else:
+            text = f'<pre class="pf-raw" tabindex="0">{_h(part.text)}</pre>'
+            inside = (f'<details class="pf-fold"><summary>{_h(part.caption)}</summary>{text}</details>' if part.fold else
+                      (f'<h5 class="pf-cap">{_h(part.caption)}</h5>' if part.caption else "") + text)
+        if not inside:
+            continue
+        # A record's table has no caption of its own: it goes under the record's.
+        if under_raw and isinstance(part, vendor_profile.Table) and not part.caption:
+            body[-1] += inside
+        else:
+            body.append(inside)
+        under_raw = isinstance(part, vendor_profile.Raw) and not part.fold
+    bad = list(found.values())
+    flags = "".join(f'<span class="sev-badge sev-{s}">{bad.count(s)} {_SEV_WORD[s].lower()}</span>' for s in ISSUE_SEVERITIES if s in bad)
+    return "\n".join([
+        f'  <details class="pf-line" id="profile-{key}"><summary><h4 class="pf-name">{_h(title)}</h4>'
+        f'<span class="pf-sum">{_h(summary)}</span><span class="pf-flags">{flags}</span></summary>',
+        f'  <div class="pf-body"><p class="pf-note">{_h(note)}</p>', *(f'<div class="pf-part">{x}</div>' for x in body), '  </div></details>'])
 
 
 _MATURITY_BADGE = {maturity.STRONG: "pass", maturity.MIXED: "medium", maturity.WEAK: "high", maturity.NOT_RATED: "info"}
@@ -755,26 +800,33 @@ def _render_profile_html(data, records, domain, timestamp, duration_ms, prof):
            '  <h2 class="headline">Full details</h2>',
            f'  <p class="summary-line"><strong>{prof.facts:,} facts, collected in {took}</strong> from what this domain '
            'shows anyone who asks.</p>']
-    for key, title, note, table in (
-            ("providers", "Who runs what", "The companies behind the website, email and DNS.", prof.providers),
-            ("services", "Services in use, or once in use",
-             vendor_profile.SERVICES_NOTE, prof.services)):
-        if table:
-            out.append(f'  <section class="block pf-block" id="profile-{key}"><h3>{title}</h3><p class="pf-note">{_h(note)}</p>')
-            out.append(_profile_table_html(table, by_label))
-            out.append('  </section>')
-    for s in prof.sections:
-        out.append(f'  <section class="block pf-block" id="profile-{s.id}"><h3>{_h(s.title)}</h3>'
-                   f'<p class="pf-note">{_h(s.note)}</p>')
-        for part in s.parts:
-            if isinstance(part, vendor_profile.Table):
-                out.append(_profile_table_html(part, by_label))
-            else:
-                if part.caption:
-                    out.append(f'<h4 class="pf-cap">{_h(part.caption)}</h4>')
-                out.append(f'<pre class="pf-raw" tabindex="0">{_h(part.text)}</pre>')
-        out.append('  </section>')
-    out.append('</section>')
+    lines = []
+    if prof.providers:
+        lines.append(_profile_line_html("evidence", "How we know", "The evidence for each company in Who runs what",
+                                        "The companies behind the website, email and DNS.", [prof.providers], by_label))
+    if prof.services:
+        lines.append(_profile_line_html("services", "Services named in DNS", prof.services_summary, vendor_profile.SERVICES_NOTE,
+                                        [prof.services], by_label))
+    lines += [_profile_line_html(s.id, s.title, s.summary, s.note, s.parts, by_label) for s in prof.sections]
+    everything = "\n".join(lines)
+    # 4.1.58: the search box needs the script, so the page shows it only when the script runs.
+    out.append('  <div class="pf-find"><input type="search" id="pf-q" aria-label="Search the facts" placeholder="Search, for example microsoft" '
+               'autocomplete="off" spellcheck="false">')
+    n = everything.count("<tr data-f>")
+    if n:
+        out.append('  <div class="filter-chips"><button type="button" class="filter-chip" data-only="" aria-pressed="true">Everything</button>'
+                   f'<button type="button" class="filter-chip" data-only="1" aria-pressed="false">With a finding<span>{n}</span></button></div>')
+    out.append('  <span class="pf-told" id="pf-told" role="status"></span></div>')
+    if prof.providers:
+        out.append('  <section class="block pf-block pf-top" id="profile-providers"><h3>Who runs what</h3><dl class="pf-roles">'
+                   + "".join(f'<div><dt>{_h(role)}</dt><dd>{_h(names)}</dd></div>' for role, names, *_how in prof.providers.rows) + '</dl></section>')
+    if prof.stands_out:
+        out.append('  <section class="block pf-block pf-top" id="profile-standout"><h3>What stands out</h3><ul class="pf-out">'
+                   + "".join(f'<li>{_cell_html(x, by_label)}</li>' for x in prof.stands_out) + '</ul></section>')
+    out.append('  <section class="block pf-block" id="profile-everything"><div class="pf-head"><h3>Everything we found</h3>'
+               '<button type="button" class="filter-chip pf-all">Open all</button></div>'
+               '<p class="pf-note">Open a line to see its facts.</p>')
+    out += ['  <div class="pf-list">', everything, '  </div></section>', '</section>']
     return "\n".join(out)
 
 
@@ -1035,7 +1087,7 @@ _RESULT_JS = """\
   var ISSUE = { critical: 1, high: 1, medium: 1, low: 1 };
   var rows = [].slice.call(doc.querySelectorAll('.checks-table tbody tr[data-id]'));
   var infoDivider = doc.getElementById('info-divider');
-  var chips = [].slice.call(doc.querySelectorAll('.filter-chip'));
+  var chips = [].slice.call(doc.querySelectorAll('.filter-chip[data-sev]'));
   var countEl = doc.getElementById('checks-count');
   var noMatch = doc.getElementById('no-match');
   var section = doc.getElementById('checks');
@@ -1161,7 +1213,103 @@ _RESULT_JS = """\
     // The browser can't scroll to a part that was hidden when it was asked
     // to, and doesn't on Back.
     var el = hash && hash !== 'profile' ? doc.getElementById(hash) : null;
+    if (el && want) {                              // 4.1.58: show the line it's in
+      stopFinding();
+      for (var up = el; up && up !== profile; up = up.parentNode) { if (up.tagName === 'DETAILS') { up.open = true; } }
+    }
     if (el) { el.scrollIntoView(); } else { window.scrollTo(0, want ? 0 : reportY); }
+  }
+
+  // -- Full details: the search box and "With a finding" (4.1.58) --
+  var box = doc.getElementById('pf-q'), told = doc.getElementById('pf-told'), only = false, opened = null;
+  function all(el, sel) { return [].slice.call(el.querySelectorAll(sel)); }
+  var lines = all(doc, '.pf-line'), folds = all(doc, '.pf-line, .pf-line .pf-fold'), onlyChips = all(doc, '.filter-chip[data-only]');
+  all(doc, '.pf-raw').forEach(function (pre) { pre.full = pre.textContent; });
+
+  function find() {
+    var words = box.value.toLowerCase().split(/\\s+/).filter(Boolean), on = only || words.length > 0, n = 0;
+    function has(text) { text = text.toLowerCase(); return words.every(function (w) { return text.indexOf(w) !== -1; }); }
+    if (on && !opened) { opened = folds.map(function (d) { return d.open; }); }
+    profile.classList.toggle('pf-on', on);
+    lines.forEach(function (line) {
+      var title = line.querySelector('.pf-name').textContent, any = false;
+      all(line, '.pf-part').forEach(function (part) {
+        var cap = part.querySelector('.pf-cap, summary'), lead = title + ' ' + (cap ? cap.textContent : '') + ' ', here = 0;
+        all(part, '.pf-wrap').forEach(function (wrap) {
+          var before = here;
+          all(wrap, 'tbody tr').forEach(function (tr) {
+            var ok = (!only || tr.hasAttribute('data-f')) &&
+                     has(lead + [].map.call(tr.cells, function (c) { return c.textContent; }).join(' '));
+            tr.hidden = !ok;
+            if (ok) { here++; }
+          });
+          wrap.hidden = here === before;
+        });
+        all(part, '.pf-raw').forEach(function (pre) {
+          var kept = pre.full.split('\\n').filter(function (x) { return !on || (!only && x && has(lead + x)); });
+          pre.textContent = kept.join('\\n');
+          pre.hidden = !kept.length;
+          here += kept.length;
+        });
+        part.hidden = !here;
+        if (here) { any = true; n += here; }
+      });
+      line.hidden = !any;
+    });
+    folds.forEach(function (d, i) { if (on) { d.open = true; } else if (opened) { d.open = opened[i]; } });
+    if (!on) { opened = null; }
+    onlyChips.forEach(function (b) { b.setAttribute('aria-pressed', !!b.getAttribute('data-only') === only ? 'true' : 'false'); });
+    told.textContent = !on ? '' : !n ? 'Nothing matches' : n === 1 ? '1 row' : n + ' rows';
+    mark(words);
+  }
+
+  // Marks the words without touching the page's text, where the browser can.
+  function mark(words) {
+    if (!window.CSS || !CSS.highlights || !window.Highlight) { return; }
+    var marks = new Highlight();
+    if (words.length) {
+      lines.forEach(function (line) {
+        if (line.hidden) { return; }
+        var walk = doc.createTreeWalker(line, NodeFilter.SHOW_TEXT), node;
+        while ((node = walk.nextNode())) {
+          var text = node.data.toLowerCase();
+          words.forEach(function (w) {
+            for (var at = text.indexOf(w); at !== -1 && text.length === node.data.length; at = text.indexOf(w, at + w.length)) {
+              var r = new Range();
+              r.setStart(node, at); r.setEnd(node, at + w.length);
+              marks.add(r);
+            }
+          });
+        }
+      });
+    }
+    CSS.highlights.set('pf', marks);
+  }
+
+  function stopFinding() {
+    if (box && (only || box.value)) { box.value = ''; only = false; find(); }
+  }
+
+  if (box) {
+    box.addEventListener('input', find);
+    box.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !current) { stopFinding(); } });
+    onlyChips.forEach(function (b) {
+      b.addEventListener('click', function () { only = !!b.getAttribute('data-only'); find(); });
+    });
+    // A browser can put back what was typed when the reader returns.
+    window.addEventListener('pageshow', function () { if (box.value) { find(); } });
+  }
+  var openAll = doc.querySelector('.pf-all');
+  if (openAll) {
+    openAll.addEventListener('click', function () {
+      var open = lines.some(function (d) { return !d.open; });
+      folds.forEach(function (d) { d.open = open; });
+    });
+    lines.forEach(function (d) {
+      d.addEventListener('toggle', function () {
+        openAll.textContent = lines.every(function (x) { return x.open; }) ? 'Close all' : 'Open all';
+      });
+    });
   }
 
   // -- Routing: the hash decides what is shown ---------------------------
@@ -1640,6 +1788,49 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .nav-link[aria-current="page"] { background: var(--surface-2); font-weight: 600; }
 .profile > .headline { font-size: 1.9rem; }
 .pf-block h3 { margin: 0 0 0.2rem; font-size: 1.15rem; }
+.pf-find, .pf-all { display: none; }
+.js .pf-find { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 0 0 1.5rem; }
+.js .pf-all { display: block; }
+.pf-find input {
+  flex: 0 1 22rem; min-width: 0; min-height: 40px; padding: 0.4rem 0.8rem; font: inherit;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--fg);
+}
+.pf-find input::placeholder { color: var(--muted); opacity: 1; }
+.pf-told { color: var(--muted); font-size: 0.9rem; }
+.pf-on .pf-top, .pf-on .pf-all, .pf-on .pf-note { display: none; }
+::highlight(pf) { background: #ffe58a; color: #1a1a1a; }
+.pf-roles {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); margin: 0.6rem 0 0; overflow: hidden;
+  border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface);
+}
+.pf-roles div { min-width: 0; padding: 0.65rem 1rem; box-shadow: 1px 0 var(--border-soft), 0 1px var(--border-soft); }
+.pf-roles dt { color: var(--muted); font-size: 0.84rem; }
+.pf-roles dd { margin: 0.1rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.pf-out { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+.pf-out li { margin: 0.3rem 0; }
+.pf-out code { font: 0.9rem var(--mono); }
+.pf-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.pf-list { overflow: hidden; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface); }
+.pf-line { scroll-margin-top: 1rem; }
+.pf-line + .pf-line { border-top: 1px solid var(--border-soft); }
+.pf-line > summary {
+  display: grid; grid-template-columns: 0.8rem 12.5rem minmax(0, 1fr) auto; gap: 0.2rem 0.8rem; align-items: baseline;
+  padding: 0.75rem 1rem; cursor: pointer; list-style: none;
+}
+.pf-line > summary::-webkit-details-marker { display: none; }
+.pf-line > summary::before {
+  content: ""; width: 0.42rem; height: 0.42rem; align-self: center; border: solid var(--muted); border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.pf-line[open] > summary::before { transform: rotate(45deg); }
+.pf-line > summary:hover, .pf-line[open] > summary { background: var(--surface-hover); }
+.pf-line > summary:focus-visible { outline-offset: -2px; }
+.pf-name { margin: 0; font-size: 0.95rem; }
+.pf-sum { color: var(--muted); font-size: 0.92rem; }
+.pf-flags { display: flex; gap: 0.35rem; }
+.pf-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 0.9rem 1rem 1.3rem; border-top: 1px solid var(--border-soft); }
+.pf-body .pf-note { margin: 0; }
+.pf-raw + .pf-wrap { margin-top: 0.75rem; }
 .pf-more { font-weight: 600; text-decoration: none; }
 .nav-caret {
   display: inline-block; width: 0.38rem; height: 0.38rem; margin-left: 0.55rem; vertical-align: 0.18rem;
@@ -1656,13 +1847,10 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .pf-signs a { color: var(--fg); text-decoration: none; }
 .pf-signs a:hover { text-decoration: underline; }
 .pf-note { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.9rem; max-width: 48rem; }
-.pf-cap { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; scroll-margin-top: 1rem; }
-.pf-fold { margin-top: 1.1rem; }
+.pf-cap { margin: 0 0 0.5rem; font-size: 0.95rem; scroll-margin-top: 1rem; }
 .pf-fold summary { cursor: pointer; font-size: 0.95rem; font-weight: 700; }
 .pf-fold[open] summary { margin-bottom: 0.5rem; }
-.pf-fold + .pf-wrap { margin-top: 1.1rem; }
 .pf-wrap { overflow-x: auto; }
-.pf-wrap + .pf-wrap, .pf-raw + .pf-wrap { margin-top: 0.75rem; }
 .pf-table tbody tr:hover { background: none; }
 .pf-table tbody th, .pf-table tbody td {
   padding: 0.55rem 1rem; vertical-align: top; text-align: left; border-top: 1px solid var(--border-soft);
@@ -1700,6 +1888,13 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
   }
   .nav-group, .show-profile .nav-profile { display: none; }
   .profile > .headline { font-size: 1.45rem; }
+  .pf-find input { flex-basis: 100%; }
+  .pf-roles { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+  .pf-line > summary { grid-template-columns: 0.8rem minmax(0, 1fr) auto; }
+  .pf-line > summary::before { grid-row: 1; }
+  .pf-flags { grid-area: 1 / 3; }
+  .pf-sum { grid-area: 2 / 2 / auto / 4; }
+  .pf-body { padding: 0.8rem 0.7rem 1.1rem; }
   .nav-link { flex: 0 0 auto; min-height: 44px; gap: 0.4rem; }
   .nav-link.nav-ext { display: none; }
   .phone-tools { display: block; }
@@ -1727,14 +1922,15 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
     --fg: #1a1a1a; --muted: #4a4a47; --border: #999; --border-soft: #c0c0bc; --accent: #1d4ed8;
   }
   body { background: white; }
-  .side-nav, .top-actions, .filters, .footer-actions, .phone-tools, .drawer-backdrop, .icon-btn, .drawer-pos, .more { display: none !important; }
+  .side-nav, .top-actions, .filters, .footer-actions, .phone-tools, .drawer-backdrop, .icon-btn, .drawer-pos, .more, .pf-find, .pf-all { display: none !important; }
   .shell { display: block; }
   .report { max-width: none; padding: 0; }
-  .checks-table tr[hidden] { display: table-row !important; }
+  .checks-table tr[data-id][hidden] { display: table-row !important; }
   .drawer { display: block; position: static; }
   .drawer-panel { width: auto; height: auto; overflow: visible; border: none; box-shadow: none; background: white; padding: 1rem 0; border-top: 1px solid #999; break-inside: avoid; }
   html.js .reference { display: block; }
   .reference details > *, .ov-foot details > *, .ov-more > * { display: revert !important; }
+  details::details-content { display: block; content-visibility: visible; height: auto; }          /* 4.1.58 */
   .sev-badge { border: 1px solid #999; background: white !important; color: #1a1a1a !important; }
   a { color: inherit; text-decoration: none; }
 }

@@ -893,13 +893,19 @@ async def example_report_md(request: Request):
         headers={"Content-Disposition": f'attachment; filename="{example.FILENAME}.md"'})
 
 
+# 4.1.58: a saved copy has to arrive as it was made. Cloudflare changes the
+# pages it passes on (it swaps scripts for Rocket Loader and adds its analytics
+# script), and the header tells it not to (RFC 9111 §5.2.2.6).
+_AS_SENT = {"Cache-Control": "no-transform"}
+
+
 @app.get(example.PATH + ".html", response_class=HTMLResponse)
 @limiter.limit(LIMIT_FORM)
 async def example_report_html(request: Request):
     page = render_html.render_result(example.envelope())
     return HTMLResponse(
         content=render_html.to_standalone(page, SERVICE_URL, _FAVICON_SVG),
-        headers={"Content-Disposition": f'attachment; filename="{example.FILENAME}.html"'})
+        headers={**_AS_SENT, "Content-Disposition": f'attachment; filename="{example.FILENAME}.html"'})
 
 
 @app.get("/learn/{topic}", response_class=HTMLResponse)
@@ -1408,7 +1414,7 @@ async def download_html(request: Request, domain: str, deep: int = 0):
     disposition = md_headers["Content-Disposition"]
     if disposition.endswith('.md"'):
         disposition = disposition[: -len('.md"')] + '.html"'
-    return HTMLResponse(content=body, headers={"Content-Disposition": disposition})
+    return HTMLResponse(content=body, headers={**_AS_SENT, "Content-Disposition": disposition})
 
 
 @app.get("/healthz", response_class=PlainTextResponse)

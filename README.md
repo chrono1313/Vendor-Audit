@@ -32,8 +32,9 @@ command-line tool. The report is one page:
   company's outage would take down, other domains that look connected, the
   sites the home page links to and what its security policy allows, the
   dates its records give, and the technical details down to the raw DNS
-  answers. A rating shown beside a fact is the check's own and links
-  to it
+  answers. It opens with a summary and one line per subject, each of which
+  opens in place, and a search box finds a word anywhere in it. A rating
+  shown beside a fact is the check's own and links to it
 
 A link to a report can point at one check. Every report can be downloaded
 as a text file or a web page. The text report (`.md`) is the one to share
