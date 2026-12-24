@@ -132,6 +132,13 @@
      doesn't crowd the primary action. The label is the click target;
      the input is positioned for alignment, not styled into a custom
      control — native checkboxes are perfectly fine and accessible. */
+  /* 4.1.55: pulled up into the space the form leaves below itself. */
+  .count {
+    margin: -1.7rem 0 2.4rem;
+    font-size: 0.92rem;
+    color: var(--muted-soft);
+  }
+  .count strong { color: var(--fg); font-weight: 600; }
   .options {
     grid-column: 1 / -1;
     margin: 0 0 2.6rem;
@@ -252,7 +259,8 @@
     </label>
   </div>
 </form>
-
+{% if audits_run %}<p class="count"><strong>{{ audits_run[0] }}</strong> {{ audits_run[1] }}</p>
+{% endif %}
 <section class="what">
   <h2>What it is</h2>
   <p>A fast, passive check of a domain's best-practice alignment, from email and DNS to routing, TLS and the website itself, with every rating backed by the standard that defines it.<br>

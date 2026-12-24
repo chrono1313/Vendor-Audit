@@ -39,7 +39,8 @@ This is intentional: a single uvicorn worker is the deployment target, and
 we don't need cross-instance coordination. If we ever go multi-worker we'll
 plug in a Redis backend and update this comment.
 
-No shared state between requests. The app is stateless. Audit results aren't
+No shared state between requests. The app keeps one number on disk, how many
+audits it has run (counter.py), and nothing else. Audit results aren't
 cached (the handoff explicitly defers caching). Refreshing the result page
 re-runs the audit; that's fine for v1 traffic.
 """
@@ -77,7 +78,7 @@ from .. import progress as audit_progress
 from ..report import Report
 from markupsafe import Markup
 
-from . import example, learn, render_html, theme
+from . import counter, example, learn, render_html, theme
 from .validate import ValidationError, validate_domain_input
 
 log = logging.getLogger("vendor_audit.web")
@@ -831,7 +832,7 @@ async def form_page(request: Request):
         request=request,
         name="form.html",
         context={"version": audit.__version__, "counts": audit_checks.check_counts(),
-                 "figures": front_page_figures()},
+                 "figures": front_page_figures(), "audits_run": counter.line()},
     )
 
 
@@ -1647,6 +1648,9 @@ async def _run_audit_shared(pool: ProcessPoolExecutor, domain: str,
                 os.remove(_progress_path(job_id))
             except OSError:
                 pass
+            # 4.1.55: an audit that gave a result, counted once however many asked for it.
+            if not t.cancelled() and not t.exception() and t.result().get("ok"):
+                asyncio.get_running_loop().run_in_executor(None, counter.add)
         task.add_done_callback(_done)
     # shield: a visitor who closes the tab cancels their own request, not
     # the audit other requests are waiting for.

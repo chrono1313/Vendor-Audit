@@ -260,6 +260,22 @@ The script itself (`deploy/vendor-audit-update`) runs from the repository,
 so it changes with your releases; the two unit files only need installing
 again if they change.
 
+## The audit count
+
+The front page says how many audits have been run. The number is in
+`/var/lib/vendor-audit/audit-count.json`, which holds nothing else: no
+domains, no addresses. An audit counts when it gives
+a result; one answered from a recent result doesn't count again.
+
+To start from the audits still in the 30-day log rather than from zero, run
+this once, before the service first starts with the counter:
+
+```bash
+sudo python3 /opt/vendor-audit/deploy/vendor-audit-count-start
+```
+
+To have no count, take `StateDirectory=` out of the unit file.
+
 ## The audit log
 
 Each audit a visitor asks for is logged with their IP address and the
@@ -420,7 +436,7 @@ sudo rm /etc/systemd/system/vendor-audit.service /etc/systemd/system/vendor-audi
 sudo rm /etc/systemd/journald@vendor-audit.conf /usr/local/bin/vendor-audit-log
 sudo systemctl daemon-reload
 
-sudo rm -rf /etc/vendor-audit
+sudo rm -rf /etc/vendor-audit /var/lib/vendor-audit
 sudo rm -rf /opt/vendor-audit
 
 sudo userdel vendor-audit

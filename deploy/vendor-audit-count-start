@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""vendor-audit-count-start — starts the front page's audit count from the
+audits still in the service's 30-day log.
+
+    sudo python3 /opt/vendor-audit/deploy/vendor-audit-count-start
+
+Run it once, before the service first starts with the counter. It counts the
+audits that were run, not the ones answered from a recent result, and writes
+that number to /var/lib/vendor-audit/audit-count.json. If a count is already
+there, it changes nothing; --replace starts over from the log.
+Standard library only.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+FOLDER, OWNER = "/var/lib/vendor-audit", "vendor-audit"
+# The line's own words come first, so nothing a visitor typed can match.
+LINE = re.compile(r"^\d{4}-\d\d-\d\dT\S+ .*?vendor_audit\.web: (audit request: original=|audit joined a run in progress: )")
+
+
+def count(lines):
+    """How many audits the log's lines show. Two visitors asking for one
+    domain at the same time share a run, so the one who joined isn't counted."""
+    audits = 0
+    for text in lines:
+        m = LINE.match(text)
+        if m:
+            audits += 1 if m[1].startswith("audit request") else -1
+    return max(audits, 0)
+
+
+def main():
+    where = os.path.join(FOLDER, "audit-count.json")
+    if os.path.exists(where) and "--replace" not in sys.argv[1:]:
+        with open(where, encoding="utf-8") as f:
+            print("Nothing changed. There is already a count:", f.read().strip())
+        return 0
+    log = subprocess.run(["journalctl", "--namespace=vendor-audit", "-u", "vendor-audit", "-o", "short-iso", "--no-pager", "--quiet"],
+                         capture_output=True, text=True, errors="replace", check=True).stdout
+    audits = count(log.splitlines())
+    if not audits:
+        print("Nothing changed. The log has no audits in it.")
+        return 1
+    os.makedirs(FOLDER, mode=0o700, exist_ok=True)
+    with open(where + ".new", "w", encoding="utf-8") as f:
+        json.dump({"audits": audits}, f)
+        f.write("\n")
+    os.chmod(where + ".new", 0o600)
+    for name in (FOLDER, where + ".new"):
+        shutil.chown(name, OWNER, OWNER)
+    os.replace(where + ".new", where)
+    print(f"The count starts at {audits:,}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
