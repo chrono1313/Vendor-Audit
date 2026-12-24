@@ -350,6 +350,20 @@ class IpRouting:
     v6: dict | None = None
 
 
+@result('ms_setup', 'redirect_target_ms_setup')
+@dataclass
+class MsSetup:
+    error: str | None = None
+    names: list | None = None
+
+
+@result('site_names')
+@dataclass
+class SiteNames:
+    error: str | None = None
+    names: list | None = None
+
+
 @result('mail_srv')
 @dataclass
 class MailSrv:

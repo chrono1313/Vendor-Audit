@@ -28,10 +28,11 @@ command-line tool. The report is one page:
   it matters and how to fix it
 - **Full details**, a page of its own: everything the audit learned,
   arranged by subject instead of by check. It lists who runs the website,
-  email, DNS and certificates, the services that left a verification record
-  in DNS, the sites the home page links to and the sites its security policy
-  allows, the dates its records give, and the technical details down to the
-  raw DNS answers. A rating shown beside a fact is the check's own and links
+  email, DNS and certificates, the services its DNS records name, what one
+  company's outage would take down, other domains that look connected, the
+  sites the home page links to and what its security policy allows, the
+  dates its records give, and the technical details down to the raw DNS
+  answers. A rating shown beside a fact is the check's own and links
   to it
 
 A link to a report can point at one check. Every report can be downloaded

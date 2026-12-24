@@ -103,6 +103,7 @@ COLLECTORS = (
     Collector("bimi", lambda au: _a.check_bimi(au.domain)),
     Collector("dkim", lambda au: _a.check_dkim_common(au.domain)),
     Collector("mail_srv", lambda au: _a.check_mail_srv(au.domain)),
+    Collector("ms_setup", lambda au: _a.check_ms_setup(au.domain)),                             # 4.1.56
     # Its mail servers, once MX is in.
     Collector("mta_sts_policy", lambda au: _a.check_mta_sts_policy(au.domain), needs=("mx",),
               when=lambda au: bool(_mx_entries("mx")(au)), error=_not_fetched),
@@ -120,6 +121,7 @@ COLLECTORS = (
     Collector("wildcard_dns", lambda au: _a.check_wildcard_dns(au.domain)),
     # ── The website and its domain, after the home page fetch ──
     Collector("ip_routing", lambda au: _a.check_ip_routing(au.audit_domain), needs=(REDIRECT,)),
+    Collector("site_names", lambda au: _a.check_site_names(au.audit_domain), needs=(REDIRECT,)),   # 4.1.56
     Collector("dnssec", lambda au: _a.check_dnssec(au.audit_domain), needs=(REDIRECT,)),
     Collector("tls", lambda au: _a.check_tls(au.audit_domain), needs=(REDIRECT,)),
     Collector("tls_legacy", lambda au: _a.check_tls_legacy(au.audit_domain), needs=(REDIRECT,)),
@@ -153,6 +155,7 @@ COLLECTORS = (
               when=_other_org),
     Collector("redirect_target_infra_routing", lambda au: _a.check_infra_routing(au.audit_domain), needs=(REDIRECT,),
               when=_other_org),
+    Collector("redirect_target_ms_setup", lambda au: _a.check_ms_setup(au.audit_domain), needs=(REDIRECT,), when=_other_org),
     # ── Steps on results already in (no network) ──
     Collector("csp_analysis", lambda au: _a.analyze_csp(
         (au.results.get("server_header") or {}).get("csp"),
@@ -416,7 +419,8 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
         pool_t0 = time.monotonic()
     progress.plan([f"redirect_target_{k}" for k in ("spf", "dmarc", "mx", "mta_sts", "tls_rpt", "dkim")]
                   if redirect["redirected"] else [])
-    progress.plan(["redirect_target_ns_health", "redirect_target_infra_routing", "http_redirect_typed"] if au.redirected_other_org else [])
+    progress.plan(["redirect_target_ns_health", "redirect_target_infra_routing", "http_redirect_typed",
+                   "redirect_target_ms_setup"] if au.redirected_other_org else [])
 
     # ── Run until every job is in, or the deadlines pass ──
     # Checks: AUDIT_WALL_DEADLINE_S from the end of the home page fetch, as

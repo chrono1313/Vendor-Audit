@@ -111,6 +111,48 @@ HOSTING = (
     ("bluehost.com", "Bluehost"),                       # 4.1.54: named in the host-header response header
 )
 
+# ── Who runs a server: the end of its reverse DNS name (4.1.56) ──────────────
+SERVERS = (
+    ("bluehost.com", "Bluehost"), ("justhost.com", "Just Host"), ("hostgator.com", "HostGator"), ("websitewelcome.com", "HostGator"),
+    ("secureserver.net", "GoDaddy"), ("dreamhost.com", "DreamHost"), ("inmotionhosting.com", "InMotion Hosting"),
+    ("web-hosting.com", "Namecheap"), ("amazonaws.com", "Amazon Web Services"), ("googleusercontent.com", "Google Cloud"),
+    ("linodeusercontent.com", "Akamai (Linode)"), ("vultrusercontent.com", "Vultr"), ("your-server.de", "Hetzner"),
+    ("kasserver.com", "ALL-INKL"), ("ovh.net", "OVHcloud"), ("wpengine.com", "WP Engine"),
+)
+
+# ── SPF includes that hold the same addresses for every customer (4.1.56) ────
+SHARED_SENDERS = {
+    "spf.protection.outlook.com", "_spf.google.com", "amazonses.com", "sendgrid.net", "servers.mcsv.net", "spf.mandrillapp.com",
+    "spf.constantcontact.com", "mailgun.org", "spf.mtasv.net", "_spf.salesforce.com", "mail.zendesk.com", "spf.sendinblue.com",
+    "_spf.psm.knowbe4.com", "zoho.com", "zohomail.com", "spf.mailjet.com",
+}
+
+# Names for one company: services run by the same one (4.1.56).
+_FAMILY = {"azure": "Microsoft", "microsoft": "Microsoft", "amazon": "Amazon", "google": "Google", "cloudflare": "Cloudflare", "akamai": "Akamai",
+           "unified": "Bluehost", "bluehost": "Bluehost"}
+
+
+def company(name):
+    """The company behind a service's name: "Microsoft 365" -> "Microsoft"."""
+    return _FAMILY.get(name.split()[0].lower(), name) if name.split() else name
+
+
+# ── Names that come from a hosting company, not its customer (4.1.56) ────────
+PROVIDER_NAMES = (
+    "mybluehost.me", "hostgator.com", "cloudflaressl.com", "sucuri.net", "wpengine.com", "azurewebsites.net", "cloudapp.net",
+    "myshopify.com", "wixsite.com", "squarespace.com", "webflow.io", "netlify.app", "vercel.app", "herokuapp.com", "pages.dev",
+    "github.io", "kinsta.cloud", "pantheonsite.io", "websitewelcome.com", "cprapid.com", "secureserver.net", "onmicrosoft.com",
+)
+
+
+def is_a_providers(host):
+    """Whether a name belongs to a company that serves many customers."""
+    host = (host or "").lower().rstrip(".")
+    if any(host == p or host.endswith("." + p) for p in PROVIDER_NAMES) or nameserver(host):
+        return True
+    return any(by_suffix(host, t) for t in (MX, SENDERS, REPORTS, HOSTING, SERVERS, WEB, CLOUDS, BROWSER_REPORTS))
+
+
 # ── Whose script or style sheet it is: the end of the host ───────────────────
 WEB = (
     ("googletagmanager.com", "Google"), ("google-analytics.com", "Google"), ("googleapis.com", "Google"),

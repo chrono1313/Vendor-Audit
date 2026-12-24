@@ -2278,6 +2278,63 @@ def check_mail_srv(domain):
     return out
 
 
+# 4.1.56: the DNS names Microsoft tells its customers to set up, where each
+# points (its commercial and US government clouds), and what it's for:
+# learn.microsoft.com/microsoft-365/enterprise/external-domain-name-system-records
+# and .../microsoft-365/domains/create-dns-records-at-cloudflare.
+MS_SETUP = (
+    ("autodiscover", "CNAME", ("outlook.com", "office365.us"), "Microsoft 365", "Setting up Outlook"),
+    ("enterpriseregistration", "CNAME", ("windows.net", "microsoftonline.us"), "Microsoft Entra ID", "Registering staff devices"),
+    ("enterpriseenrollment", "CNAME", ("manage.microsoft.com", "manage.microsoft.us"), "Microsoft Intune", "Managing staff devices"),
+    ("_sipfederationtls._tcp", "SRV", ("lync.com", "skypeforbusiness.us"), "Microsoft Teams", "Chat with other organizations"),
+)
+
+
+def check_ms_setup(domain):
+    """4.1.56: which of the names in MS_SETUP lead to Microsoft, for the
+    report's Full details; no check rates it. {"names": [[name, record type,
+    target, service, what it's for]], "error": str | None}. One that leads
+    elsewhere, as every name does under a wildcard record, is left out."""
+    def ask(label, kind):
+        name = f"{label}.{domain}"
+        if kind == "CNAME":
+            chain, end = _cname_chain(name)
+            return chain, end == "error"
+        recs = resolve(name, kind, lifetime=3.0)
+        failed = bool(resolve_error(recs))
+        return [] if failed else [r.split()[-1].rstrip(".").lower() for r in recs if r.split()], failed
+    got = _run_bounded({label: (ask, (label, kind)) for label, kind, *_rest in MS_SETUP}, 4.0, len(MS_SETUP))
+    out = {"names": [], "error": None}
+    for label, kind, ends, service, use in MS_SETUP:
+        res = got.get(label)
+        targets, failed = res if isinstance(res, tuple) else ([], True)
+        if failed:
+            out["error"] = out["error"] or f"{label}: the lookup failed"
+        target = next((t for t in targets if any(t == e or t.endswith("." + e) for e in ends)), None)
+        if target:
+            out["names"].append([label, kind, target, service, use])
+    return out
+
+
+def check_site_names(domain):
+    """4.1.56: the name the website's first IPv4 and IPv6 addresses go by in
+    reverse DNS, which often names the hosting company. For Full details; not
+    rated."""
+    addresses = []
+    for rtype in ("A", "AAAA"):
+        got = resolve(domain, rtype)
+        addresses += [] if resolve_error(got) else [a for a in got if _is_global(a)][:1]
+    got = _run_bounded({a: (_reverse_dns, (a,)) for a in addresses}, 3.0, 2)
+    return {"names": [got[a] for a in addresses if isinstance(got.get(a), dict)]}
+
+
+def _is_global(address):
+    try:
+        return ipaddress.ip_address(address).is_global
+    except ValueError:
+        return False
+
+
 def mail_srv_outcome(srv):
     """3.5.86: "implicit_tls" when the SRV records offer a service encrypted
     from the start, "starttls_only" when they only offer ones that start

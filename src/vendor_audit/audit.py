@@ -75,6 +75,8 @@ from .audit_checks import (  # noqa: F401
     check_dkim_common,
     check_http_redirect_other,
     check_mail_srv,
+    check_ms_setup,
+    check_site_names,
     check_dmarc,
     check_dnssec,
     check_error_page,
