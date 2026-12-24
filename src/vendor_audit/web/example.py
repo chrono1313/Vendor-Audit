@@ -131,6 +131,7 @@ def results(now: datetime | None = None) -> dict:
         # 3.5.65
         "ca_keys": [{"name": "R12", "key": "RSA 2048-bit", "curve": None},
                     {"name": "ISRG Root X1", "key": "RSA 4096-bit", "curve": None}],
+        "cert_checked": "DV", "cert_uses": ["server"], "cert_crl": ["r12.c.lencr.org"],       # 4.1.52
         "cert_issuer": "R12",
         "cert_aki": "00B529F22D8E6F31E89B4CAD783EFADCE90CD1D2",      # Let's Encrypt R12 (CCADB)
         # 3.5.90: the names, and the root for the Chrome Root Store check (ISRG Root X1).
@@ -297,6 +298,14 @@ def results(now: datetime | None = None) -> dict:
                          "third_party_script_origins": ["cdn.jsdelivr.net", "www.googletagmanager.com"],
                          "external_urls": ["https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
                                            "https://www.googletagmanager.com/gtag/js?id=G-EXAMPLE"],      # 4.1.21
+                         # 4.1.52
+                         "seen": {"own_sites": [[f"app.{d}", 3], [f"status.{d}", 1]],
+                                  "other_sites": [["www.example.org", 2], ["partner.example.net", 1]], "other_sites_total": 2,
+                                  "profiles": [["LinkedIn", "linkedin.com/company/sample-vendor-example"]],
+                                  "inline_services": [["Google Analytics or Ads", "Visitor statistics and ads", ["G-EXAMPLE"]]],
+                                  "forms": [[d, "/login", "POST", True, 1]], "description": "Payroll for small teams.",
+                                  "site_name": "Sample Vendor", "organization": "Sample Vendor, Inc.", "languages": [],
+                                  "feeds": 1, "copyright_year": now.year},
                          # 3.5.35
                          "forms_total": 1, "forms_https_page": True, "forms_http_action": [],
                          "a11y": {"html_lang_set": True, "html_lang": "en", "images_total": 12,

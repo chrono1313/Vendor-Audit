@@ -728,7 +728,9 @@ def _cell_html(cell, by_label):
 def _profile_table_html(table, by_label, level="h4"):
     out = []
     anchor = f' id="profile-{table.id}"' if table.id else ""
-    if table.caption:
+    if table.fold:                                                                              # 4.1.52
+        out.append(f'<details class="pf-fold"{anchor}><summary>{_h(table.caption)}</summary>')
+    elif table.caption:
         out.append(f'<{level} class="pf-cap"{anchor}>{_h(table.caption)}</{level}>')
     # Two columns fit a phone; more scroll sideways inside their own box.
     kind = "pf-two" if len(table.heads) == 2 else "pf-many"
@@ -737,7 +739,7 @@ def _profile_table_html(table, by_label, level="h4"):
     for row in table.rows:
         out.append(f'<tr><th scope="row">{_cell_html(row[0], by_label)}</th>'
                    + "".join(f'<td>{_cell_html(c, by_label)}</td>' for c in row[1:]) + '</tr>')
-    out.append('</tbody></table></div>')
+    out.append('</tbody></table></div>' + ('</details>' if table.fold else ''))
     return "\n".join(out)
 
 
@@ -1656,6 +1658,10 @@ a.icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
 .pf-signs a:hover { text-decoration: underline; }
 .pf-note { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.9rem; max-width: 48rem; }
 .pf-cap { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; scroll-margin-top: 1rem; }
+.pf-fold { margin-top: 1.1rem; }
+.pf-fold summary { cursor: pointer; font-size: 0.95rem; font-weight: 700; }
+.pf-fold[open] summary { margin-bottom: 0.5rem; }
+.pf-fold + .pf-wrap { margin-top: 1.1rem; }
 .pf-wrap { overflow-x: auto; }
 .pf-wrap + .pf-wrap, .pf-raw + .pf-wrap { margin-top: 0.75rem; }
 .pf-table tbody tr:hover { background: none; }

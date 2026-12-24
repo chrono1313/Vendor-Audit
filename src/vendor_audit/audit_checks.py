@@ -76,7 +76,7 @@ import dns.name
 import httpx
 import tldextract as _tldextract
 
-from . import checks as _checks, netguard, page_tags, tls_hello, transcript
+from . import checks as _checks, netguard, page_seen, page_tags, tls_hello, transcript
 
 # ── tldextract: bundled PSL only, no network and no cache writes ──────────────
 # suffix_list_urls=() prevents tldextract from fetching the PSL over HTTP.
@@ -4827,6 +4827,59 @@ def _der_cn(der, start, end):
     return None
 
 
+# 4.1.52: how the CA checked who asked for the certificate: the CA/Browser
+# Forum's reserved policy identifiers (Baseline Requirements §7.1.6.1).
+_CERT_CHECKED = {"2.23.140.1.2.1": "DV", "2.23.140.1.2.2": "OV", "2.23.140.1.2.3": "IV", "2.23.140.1.1": "EV"}
+_CERT_USES = {"1.3.6.1.5.5.7.3.1": "server", "1.3.6.1.5.5.7.3.2": "client"}
+
+
+def _der_find(buf, start, end, wanted, depth=0):
+    """The contents of every element tagged `wanted`, however deep."""
+    out = []
+    for tag, s, e in _der_children(buf, start, end):
+        if tag == wanted:
+            out.append(buf[s:e])
+        elif tag & 0x20 and depth < 8:
+            out += _der_find(buf, s, e, wanted, depth + 1)
+    return out
+
+
+def _cert_about(der):
+    """4.1.52: what a certificate says besides its names, dates and key: the
+    organization in its subject, how the CA checked it (DV, OV, IV or EV), what
+    it may be used for, and where its revocation is published."""
+    _t, cs, ce = _der(der, 0)
+    tbs = _der_children(der, cs, ce)[0]
+    fields = _der_children(der, tbs[1], tbs[2])
+    if fields and fields[0][0] == 0xA0:
+        fields = fields[1:]
+    said = {}
+    for _s, ss, se in _der_children(der, fields[4][1], fields[4][2]):
+        for _q, qs, qe in _der_children(der, ss, se):
+            parts = _der_children(der, qs, qe)
+            if len(parts) == 2 and parts[0][0] == 0x06:
+                said.setdefault(_oid(der, parts[0][1], parts[0][2]), der[parts[1][1]:parts[1][2]].decode("utf-8", "replace"))
+
+    def oids(name):
+        v = _cert_extension(der, name)
+        return [_oid(x, 0, len(x)) for x in _der_find(v, 0, len(v), 0x06)] if v else []
+
+    def hosts(name, method=None):
+        v, urls = _cert_extension(der, name), []
+        if v:
+            for tag, s, e in _der_children(v, *_der(v, 0)[1:]):
+                part = v[s:e]
+                if tag == 0x30 and (method is None or method in [_oid(x, 0, len(x)) for x in _der_find(part, 0, len(part), 0x06)]):
+                    urls += [u.decode("ascii", "replace") for u in _der_find(part, 0, len(part), 0x86)]
+        return sorted({urlparse(u).hostname or u[:100] for u in urls}) or None
+    where = ", ".join(said[k] for k in ("2.5.4.7", "2.5.4.8", "2.5.4.6") if said.get(k))
+    org = said.get("2.5.4.10")
+    return {"cert_org": f"{org} ({where})" if org and where else org,
+            "cert_checked": next((_CERT_CHECKED[x] for x in oids("2.5.29.32") if x in _CERT_CHECKED), None),
+            "cert_uses": [_CERT_USES.get(x, x) for x in oids("2.5.29.37")] or None,
+            "cert_crl": hosts("2.5.29.31"), "cert_ocsp": hosts("1.3.6.1.5.5.7.1.1", "1.3.6.1.5.5.7.48.1")}
+
+
 def _cert_details(der):
     """{"not_before", "not_after", "issuer_cn", "subject_cn"} from a DER certificate."""
     _t, cs, ce = _der(der, 0)
@@ -5236,6 +5289,7 @@ def _check_tls_once(domain, port=443, ctx=None):
                     der = ssock.getpeercert(binary_form=True)
                     result.update(_cert_key_info(der))
                     result["cert_aki"] = _cert_aki(der)     # 3.5.25: which CA certificate issued it
+                    result.update(_cert_about(der))         # 4.1.52
                 except Exception:       # noqa: BLE001 — an odd certificate, not a TLS failure
                     pass
                 if cert:
@@ -9908,6 +9962,16 @@ class _DeepHTMLParser(HTMLParser):
         self._in_script     = False
         self._in_style      = False
         self.text_chars     = 0      # 4.1.51: text a visitor sees without scripts
+        # 4.1.52: for page_seen.py, which sorts it.
+        self.anchors        = []     # every link's address
+        self.metas          = {}     # <meta> name or property -> content, the first of each
+        self.languages      = set()  # <link rel="alternate" hreflang>
+        self.feeds          = 0      # RSS and Atom feeds
+        self.base_href      = None
+        self.inline_code    = []     # the text of inline scripts
+        self.structured_data = []    # <script type="application/ld+json">
+        self.copyright_years = []
+        self._script_text   = None   # which of the two the open script's text goes to
         self._in_button     = False
         self._in_anchor     = False
         self._button_text   = []
@@ -9956,12 +10020,22 @@ class _DeepHTMLParser(HTMLParser):
                 "inline": not a.get("src"),
             })
             self._in_script = True
+            kind = a.get("type", "").lower()
+            self._script_text = None if a.get("src") else self.structured_data if kind == "application/ld+json" else \
+                self.inline_code if kind in ("", "module") or "javascript" in kind else None
+        elif tag == "base" and self.base_href is None:
+            self.base_href = a.get("href")
         elif tag == "style":
             self._in_style = True
         elif tag == "frameset":
             self.text_chars += _SHELL_TEXT_MAX + 1          # the page is in its frames
         elif tag == "link":
             rel = a.get("rel", "").lower()
+            if "alternate" in rel.split():                      # 4.1.52
+                if a.get("hreflang"):
+                    self.languages.add(a["hreflang"].lower()[:20])
+                elif a.get("type", "").lower() in ("application/rss+xml", "application/atom+xml"):
+                    self.feeds += 1
             if "stylesheet" in rel:
                 self.stylesheets.append({
                     "href": a.get("href", ""),
@@ -10006,6 +10080,8 @@ class _DeepHTMLParser(HTMLParser):
             self._anchor_href = a.get("href", "")
             if "href" in a:
                 self.links_total += 1
+                if len(self.anchors) < 5000:
+                    self.anchors.append(a["href"][:1000])
             if a.get("aria-label") or a.get("aria-labelledby") or a.get("title"):
                 self._anchor_text = ["[aria]"]
             if self.privacy_link is None and _PRIVACY_WORDS.search(
@@ -10043,6 +10119,9 @@ class _DeepHTMLParser(HTMLParser):
             if f:
                 self._labels.add(f)
         elif tag == "meta":
+            name = (a.get("name") or a.get("property") or "").lower()
+            if name and len(self.metas) < 100:
+                self.metas.setdefault(name, a.get("content", "")[:1000])
             if a.get("http-equiv", "").lower() == "content-security-policy":
                 self.has_meta_csp = True
                 self.meta_csp_value = a.get("content", "")
@@ -10112,6 +10191,11 @@ class _DeepHTMLParser(HTMLParser):
             self._anchor_text.append(data)
         if not (self._in_title or self._in_script or self._in_style or self._noscript_depth):
             self.text_chars += len("".join(data.split()))
+            year = page_seen.copyright_year(data)               # 4.1.52
+            if year:
+                self.copyright_years.append(year)
+        elif self._in_script and self._script_text is not None:
+            self._script_text.append(data)
         # we deliberately ignore script bodies; we don't analyze inline JS
 
     def finalize(self):
@@ -10377,6 +10461,7 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
         "parsed":               True,
         "body_bytes":           len(html),
         "js_shell":             page_is_shell(html, parser),       # 4.1.51
+        "seen":                 page_seen.read(parser, page_url, _org_domain),                # 4.1.52
         "scripts_total":        len(parser.scripts),
         "stylesheets_total":    len(parser.stylesheets),
         "external_scripts":     len(external_scripts),

@@ -87,4 +87,5 @@ def test_nothing_is_left_of_the_old_layout():
     css = html[html.index("<style>"):html.index("</style>")]
     used = set(re.findall(r"[\w-]+", " ".join(re.findall(r'class="([^"]*)"', html))))
     for name in set(re.findall(r"\.((?:ov|ring|grade|cat|tile|panel|pf)[\w-]*)", css)):
-        assert name in used or name in render_html._RESULT_JS or name.startswith(("grade-", "ring-")), name
+        assert name in used or name in render_html._RESULT_JS or name.startswith(("grade-", "ring-")) \
+            or name == "pf-fold", name              # 4.1.52: only a long list has it (test_4_1_52.py)

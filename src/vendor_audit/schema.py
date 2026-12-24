@@ -463,6 +463,7 @@ class PageSignals:
     mixed_outcome: str | None = None
     parsed: bool | None = None
     scripts_total: int | None = None
+    seen: dict | None = None
     sri_external_total: int | None = None
     sri_missing: list | None = None
     sri_outcome: str | None = None
@@ -664,6 +665,8 @@ class Tls:
     ca_keys: list | None = None
     ca_keys_read: str | None = None
     cert_aki: str | None = None
+    cert_checked: str | None = None
+    cert_crl: list | None = None
     cert_earliest_sct: str | None = None
     cert_error_reason: str | None = None
     cert_expires: str | None = None
@@ -675,6 +678,8 @@ class Tls:
     cert_key_type: str | None = None
     cert_lifetime_days: int | None = None
     cert_names_match: bool | None = None
+    cert_ocsp: list | None = None
+    cert_org: str | None = None
     cert_remaining_pct: float | None = None
     cert_remaining_seconds: int | None = None
     cert_san_names: list | None = None
@@ -682,12 +687,13 @@ class Tls:
     cert_serial: str | None = None
     cert_sha256: str | None = None
     cert_sig_alg: str | None = None
+    cert_uses: list | None = None
     chain_key_ids: list | None = None
+    chain_missing: str | None = None
     chain_root_name: str | None = None
     chain_root_sha256: str | None = None
     chain_sent: list | None = None
     chain_sent_count: int | None = None
-    chain_missing: str | None = None
     chain_status: str | None = None
     chain_verified: list | None = None
     chain_verified_count: int | None = None

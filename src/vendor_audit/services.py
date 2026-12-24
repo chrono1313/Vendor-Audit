@@ -133,6 +133,28 @@ WEB = (
     ("typeform.com", "Typeform"), ("calendly.com", "Calendly"), ("drift.com", "Drift"), ("tawk.to", "tawk.to"),
 )
 
+# ── Whose servers a host name is on: used after WEB (4.1.52) ─────────────────
+CLOUDS = (
+    ("cloudfront.net", "Amazon CloudFront"), ("amazonaws.com", "Amazon Web Services"), ("azureedge.net", "Microsoft Azure"),
+    ("windows.net", "Microsoft Azure"), ("azurewebsites.net", "Microsoft Azure"), ("azurefd.net", "Microsoft Azure"),
+    ("akamaihd.net", "Akamai"), ("akamaized.net", "Akamai"), ("fastly.net", "Fastly"), ("cloudflare.com", "Cloudflare"),
+    ("microsoft.com", "Microsoft"), ("microsoftonline.com", "Microsoft"), ("office.com", "Microsoft"), ("live.com", "Microsoft"),
+    ("sharepoint.com", "Microsoft"), ("amazon.com", "Amazon"), ("apple.com", "Apple"), ("google.com", "Google"),
+    ("x.com", "X"), ("instagram.com", "Meta"), ("youtu.be", "YouTube"), ("arcgis.com", "Esri"), ("esri.com", "Esri"),
+    ("granicus.com", "Granicus"), ("govdelivery.com", "Granicus"), ("qualtrics.com", "Qualtrics"), ("fullstory.com", "Fullstory"),
+    ("cloudinary.com", "Cloudinary"), ("sentry.io", "Sentry"), ("datadoghq.com", "Datadog"), ("zoominfo.com", "ZoomInfo"),
+    ("livechatinc.com", "LiveChat"), ("mailchimp.com", "Mailchimp"), ("list-manage.com", "Mailchimp"), ("trustpilot.com", "Trustpilot"),
+    ("adsrvr.org", "The Trade Desk"), ("6sc.co", "6sense"), ("datatables.net", "DataTables"), ("digitalgov.gov", "US General Services Administration"),
+    ("docusign.com", "Docusign"), ("zoom.us", "Zoom"), ("atlassian.net", "Atlassian"), ("freshdesk.com", "Freshdesk"),
+    ("workday.com", "Workday"), ("myworkdayjobs.com", "Workday"), ("greenhouse.io", "Greenhouse"), ("lever.co", "Lever"),
+)
+
+# ── Who reads the error reports browsers send (4.1.52) ───────────────────────
+BROWSER_REPORTS = (
+    ("nel.cloudflare.com", "Cloudflare"), ("nel.heroku.com", "Heroku"), ("report-uri.com", "Report URI"), ("uriports.com", "URIports"),
+    ("csp.withgoogle.com", "Google"), ("sentry.io", "Sentry"), ("datadoghq.com", "Datadog"),
+)
+
 # ── Verification records: how the record starts, whose it is, what it's for ──
 TXT = (
     (r"google-site-verification=", "Google", "Search Console or Workspace"),

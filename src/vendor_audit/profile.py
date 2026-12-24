@@ -12,8 +12,11 @@ another. Notes and captions are one short sentence.
 """
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 
 from . import audit_checks as ac
 from . import audit_txt_report as _t
@@ -41,6 +44,7 @@ class Table:
     rows: list
     caption: str = ""
     id: str = ""
+    fold: bool = False          # 4.1.52: closed on the page until it's opened
 
 
 @dataclass(frozen=True)
@@ -94,7 +98,6 @@ def _yn(value, yes="Yes", no="No"):
 
 def _date(day):
     """"2027-02-18" -> "February 18, 2027"."""
-    from datetime import date
     try:
         d = date.fromisoformat(str(day)[:10])
     except ValueError:
@@ -136,6 +139,19 @@ def _pairs(digest, size, sep):
 
 def _unique(items):
     return list(dict.fromkeys(i for i in items if i))
+
+
+def _long(heads, rows, caption, limit=8):
+    """A table that opens on a click when it has more than `limit` rows."""
+    return Table(heads, rows, f"{caption} ({len(rows)})" if len(rows) > limit else caption, fold=len(rows) > limit) if rows else None
+
+
+def _company(f, host):
+    """Whose site a host is: a company, the vendor itself, or "" when the name says it already."""
+    host = host.removeprefix("*.")
+    if _org(host) in (_org(f.domain), _org(f.site)):
+        return "The vendor itself"
+    return services.by_suffix(host, services.WEB) or services.by_suffix(host, services.CLOUDS) or ""
 
 
 class _Facts:
@@ -348,7 +364,38 @@ def _website(f):
                          _code(sent) or "Not sent"))
     if rows:
         parts.append(Table(("Address", "Answer", "Goes to", "HSTS"), rows, "Every way in"))
+    parts += [_redirect_steps(f), _software_by_address(f)]
     return Section("website", "Website", "How the home page answered, and every address that leads to it.", parts)
+
+
+def _of_the_site(f):
+    """4.1.52: the audit's own requests to the vendor's hosts, without the made-up addresses."""
+    ours = {_org(f.domain), _org(f.site)}
+    return [e for e in f.http if _org(_host(e["url"])) in ours and "vendor-audit" not in e["url"] and not e.get("sent")]
+
+
+def _redirect_steps(f):
+    """4.1.52: every redirect that was followed, one step at a time."""
+    rows = []
+    for e in _of_the_site(f):
+        to = next((v for n, v in e.get("headers") or [] if n.lower() == "location"), None)
+        if to and e.get("status") in (301, 302, 303, 307, 308) and "/.well-known/" not in e["url"]:
+            rows.append((_code(_cut(e["url"], 160)), str(e["status"]), _code(_cut(to, 160))))
+    return _long(("Address", "Answer", "Sends visitors to"), _unique(rows), "Redirects, step by step")
+
+
+def _software_by_address(f):
+    """4.1.52: the software each address names, when they don't all say the same."""
+    seen = {}
+    for e in _of_the_site(f):
+        said = {n.lower(): v for n, v in e.get("headers") or []}
+        if said:
+            m = re.match(r"https?://[^/:?#]+", e["url"], re.I)
+            seen.setdefault(m[0].lower() if m else e["url"], tuple(said.get(k, "") for k in ("server", "x-powered-by", "via")))
+    if len(set(seen.values())) < 2:
+        return None
+    rows = [(_code(where), *(_code(_cut(x, 80)) or "Not sent" for x in said)) for where, said in seen.items()]
+    return _long(("Address", "Server", "X-Powered-By", "Via"), rows, "Software each address names")
 
 
 _SEEN_IN = {"x_powered_by": "X-Powered-By header", "server_header": "Server header",
@@ -411,6 +458,41 @@ _HEADER_CHECKS = (
 )
 
 
+# What a CSP directive lets a listed site do, in a few words (CSP Level 3).
+_CSP_FOR = {"script-src": "Scripts", "script-src-elem": "Scripts", "style-src": "Styles", "style-src-elem": "Styles",
+            "img-src": "Images", "font-src": "Fonts", "connect-src": "Data requests", "frame-src": "Frames",
+            "child-src": "Frames", "media-src": "Video and audio", "form-action": "Receiving forms", "object-src": "Plugins",
+            "worker-src": "Workers", "manifest-src": "App manifest", "default-src": "Anything not listed",
+            "frame-ancestors": "Framing this site"}
+_CSP_HOST = re.compile(r"(?:(?:https?|wss?)://)?((?:\*\.)?[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.[a-z][a-z0-9-]+)(?::[\d*]+)?(?:/\S*)?$", re.I)
+
+
+def _policy_sites(f):
+    """4.1.52: the sites the Content-Security-Policy names, and who gets the browser's error reports."""
+    sites, enforced = {}, bool(f.web.get("csp"))
+    for policy in str(f.web.get("csp") or f.web.get("csp_report_only") or "").split(","):
+        for directive, values in ac._parse_csp_header(policy).items():
+            for v in values:
+                m = _CSP_HOST.match(v) if directive in _CSP_FOR else None
+                if m:
+                    sites.setdefault(m[1].lower(), []).append(_CSP_FOR[directive])
+    rows = [(_code(h), _company(f, h), ", ".join(_unique(uses))) for h, uses in sorted(sites.items(), key=lambda x: (_org(x[0]), x[0]))]
+    said = " ".join(str(f.web.get(k) or "") for k in ("report_to", "reporting_endpoints"))
+    said += " " + " ".join(re.findall(r"(?i)report-uri\s+([^;,]+)", str(f.web.get("csp") or "") + "," + str(f.web.get("csp_report_only") or "")))
+    readers = _unique(_host(u) for u in re.findall(r"https?://[^\s\"',;>]+", said, re.I))
+    told = []
+    for h in readers[:8]:
+        who = _reader(f, h)
+        told += [", " if told else "", _code(h), f" ({who})" if who else ""]
+    return [_long(("Site", "Company", "Allowed for"), rows[:MAX_ROWS * 2],
+                  "Sites the security policy (CSP) allows" if enforced else "Sites the security policy (CSP) names, not enforced yet"),
+            _facts(("Browser error reports go to", told))]
+
+
+def _reader(f, host):
+    return services.by_suffix(host, services.BROWSER_REPORTS) or _company(f, host)
+
+
 def _headers(f):
     if f.challenged:
         return None
@@ -425,6 +507,7 @@ def _headers(f):
     rows = [(name, f.finding(label)) for name, label in _HEADER_CHECKS if label in f.titles]
     if rows:
         parts.append(Table(("Header", "What it means here"), rows, "Security headers"))
+    parts += _policy_sites(f)
     rows = []
     for c in f.web.get("cookies") or []:
         issues = c.get("issues") or []
@@ -483,7 +566,34 @@ def _page(f):
                      "Doesn't apply" if ok is None else "Set" if ok else f.rated("None", "Subresource Integrity")))
     if rows:
         parts.append(Table(("Address", "Company", "Type", "Integrity hash"), rows, "Loaded from other sites"))
+    parts += _page_seen(f, p.get("seen") or {})
     return Section("page", "Page contents", "Read from the home page's HTML.", parts)
+
+
+def _page_seen(f, seen):
+    """4.1.52: what page_seen.read sorted out of the home page."""
+    langs, year = seen.get("languages") or [], seen.get("copyright_year")
+    own = [(_code(h), _count(n, "link")) for h, n in seen.get("own_sites") or []]
+    other = [(_code(h), _company(f, h), _count(n, "link")) for h, n in seen.get("other_sites") or []]
+    more = (seen.get("other_sites_total") or 0) - len(other)
+    if more > 0:
+        other.append((_count(more, "more site"), "", ""))
+    forms = [(_code(_cut(host + path, 140)), _company(f, host) or _org(host), how, "Yes" if password else "No", str(n))
+             for host, path, how, password, n in seen.get("forms") or []]
+    return [
+        _facts(("Site name", seen.get("site_name")), ("Organization", seen.get("organization")),
+               ("Description", seen.get("description")),
+               ("Other languages", f"{len(langs)}: {', '.join(langs[:30])}" + (" and more" if len(langs) > 30 else "") if langs else None),
+               ("News feeds", str(seen["feeds"]) if seen.get("feeds") else None),
+               ("Copyright year", str(year) if year else None), caption="What the page says about itself"),
+        _long(("Service", "Used for", "Its ID here"),
+              [(name, use, _codes(ids) or "") for name, use, ids in seen.get("inline_services") or []],
+              "Services started by code inside the page"),
+        _long(("Goes to", "Whose site", "Method", "Asks for a password", "Forms"), forms, "Where forms send"),
+        _long(("Site", "On this page"), own, "The vendor's other sites this page links to"),
+        _long(("Site", "Account or app"), [(name, _code(where)) for name, where in seen.get("profiles") or []], "Social media and apps"),
+        _long(("Site", "Company", "On this page"), other, "Other sites this page links to"),
+    ]
 
 
 # (what was offered, the key in tls_legacy, the check that rates it, whether
@@ -538,6 +648,12 @@ def _encryption(f):
     return Section("tls", "Encryption", "What the web server said to each kind of connection.", parts)
 
 
+_CERT_CHECKED = {"DV": "Control of the domain only (DV)", "OV": "Control of the domain, and the organization's identity (OV)",
+                 "IV": "Control of the domain, and a person's identity (IV)",
+                 "EV": "Control of the domain, and the organization's identity in depth (EV)"}
+_CERT_USES = {"server": "websites", "client": "signing in as a client"}
+
+
 def _certificate(f):
     t = f.get("tls")
     if not t.get("cert_expires"):
@@ -553,6 +669,11 @@ def _certificate(f):
     parts = [_facts(
         ("Names covered", (_codes(names[:12]) or []) + ([f" and {len(names) - 12} more"] if len(names) > 12 else [])),
         ("Issued by", _t._expand_cert_issuer(t.get("cert_issuer"))),
+        ("Organization named in it", t.get("cert_org")),                                        # 4.1.52
+        ("How the owner was checked", _CERT_CHECKED.get(t.get("cert_checked"))),
+        ("What it's for", ", ".join(_CERT_USES.get(x, f"other ({x})") for x in t.get("cert_uses") or []).capitalize() or None),
+        ("Revocation list at", _codes(t.get("cert_crl") or [])),
+        ("Live revocation answers (OCSP) at", _codes(t.get("cert_ocsp") or [])),
         ("Valid from", _date(t.get("cert_issued"))),
         ("Valid until", _date(t.get("cert_expires"))),
         ("Time left", f.rated(f"{days:,} of {life:,} days" if life else _count(days, "day"), "Certificate renewal")
@@ -566,6 +687,12 @@ def _certificate(f):
         ("Serial number", _code(_pairs(t.get("cert_serial"), 2, ":"))),
         ("SHA-256 fingerprint", _code(_pairs(t.get("cert_sha256"), 4, " "))),
     )]
+    if len(names) > 12:                                                                         # 4.1.52
+        by_org = {}
+        for n in names:
+            by_org.setdefault(_org(n.removeprefix("*.")), []).append(n)
+        parts.append(Table(("Domain", "Names"), [(_code(o), _codes(x)) for o, x in sorted(by_org.items())],
+                           f"Every name it covers ({len(names)})", fold=True))
     keys = {k.get("name"): k.get("key") for k in t.get("ca_keys") or []}
     chain = t.get("chain_verified") or t.get("chain_sent") or []
     sent, rows = set(t.get("chain_sent") or []), []
@@ -611,6 +738,28 @@ def _spf_tree(f, spf):
     return "\n".join(_cut(f"{a:<{width}}  {b}".rstrip()) for a, b in lines[:60])
 
 
+# Mail server features (EHLO keywords) and what they let a sender do.
+_MAIL_CAN = {"SMTPUTF8": "international addresses", "CHUNKING": "sending in chunks", "BINARYMIME": "binary content",
+             "DSN": "delivery receipts", "REQUIRETLS": "mail that must stay encrypted", "PIPELINING": "several commands at once",
+             "8BITMIME": "8-bit text", "ENHANCEDSTATUSCODES": "detailed error codes", "STARTTLS": "encryption"}
+
+
+def _mail_features(f):
+    """4.1.52: what each mail server said it supports, before encryption (RFC 5321 §4.1.1.1)."""
+    rows = []
+    for host, s in (f.get("starttls_mx").get("results") or {}).items():
+        line = next((x for x in (s or {}).get("session") or [] if x.startswith("server: 250 ")), "")
+        said = [x.strip() for x in line.split(" | ")[1:] if x.strip()]
+        if not said:
+            continue
+        size = next((m[1] for x in said if (m := re.match(r"SIZE (\d{1,15})$", x, re.I))), None)
+        words = [x.split()[0].upper() for x in said]
+        rows.append((_code(host), "Not said" if size is None else "No set limit" if int(size) == 0 else f"{int(size) / 1048576:,.0f} MB",
+                     ", ".join(_MAIL_CAN[w] for w in words if w in _MAIL_CAN).capitalize(),
+                     _codes([w for w in words if w not in _MAIL_CAN and w != "SIZE"]) or ""))
+    return Table(("Host", "Largest message", "Supports", "Also names"), rows[:MAX_ROWS], "What the mail servers say they support") if rows else None
+
+
 def _email(f):
     d, parts = f.domain, []
     mx, spf, dkim, dm = f.get("mx"), f.get("spf"), f.get("dkim"), f.get("dmarc")
@@ -645,6 +794,7 @@ def _email(f):
     if rows:
         parts.append(Table(("Host", "Encryption", "Certificate from", "Valid until", "TLS 1.0 and 1.1"), rows[:MAX_ROWS],
                            "Encryption on the mail servers"))
+    parts.append(_mail_features(f))
     if spf.get("record"):
         tree = _spf_tree(f, spf)
         parts.append(Raw(_cut(spf["record"], 2000) + (f"\n\n{tree}" if tree else ""), "Who may send email (SPF)"))
@@ -782,6 +932,7 @@ def _dns(f):
                                          ". " if un.get("missing") or not un.get("unknown") else "",
                                          f.finding("Unregistered domains in records") or ""] if shown else None),
     ))
+    parts.append(_zone_keys(f, soa.get("zone") or dom.get("zone") or f.domain))
     records = f.get("spf").get("txt_records") or []
     if records:
         rows = []
@@ -793,6 +944,86 @@ def _dns(f):
         parts.append(Table(("Service", "Record"), rows, f'Text records at {f.domain} ({len(rows)}'
                            + (f", {size:,} bytes" if size else "") + ")", id="txt"))
     return Section("dns", "DNS", "What the domain's nameservers say, and how they behave.", parts)
+
+
+# DNSSEC algorithm numbers (IANA's registry) and, where it's fixed, the key's size in bits.
+_KEY_ALGS = {5: ("RSA with SHA-1", None), 7: ("RSA with SHA-1", None), 8: ("RSA with SHA-256", None), 10: ("RSA with SHA-512", None),
+             13: ("ECDSA P-256", 256), 14: ("ECDSA P-384", 384), 15: ("Ed25519", 256), 16: ("Ed448", 456)}
+
+
+def _key_tag(flags, protocol, alg, key):
+    """RFC 4034, appendix B: the number a DS record knows a key by."""
+    data = flags.to_bytes(2, "big") + bytes((protocol, alg)) + key
+    total = sum(b if i & 1 else b << 8 for i, b in enumerate(data))
+    return (total + (total >> 16)) & 0xFFFF
+
+
+def _zone_keys(f, zone):
+    """4.1.52: each DNSSEC key, from the DNSKEY and DS answers."""
+    listed = {x.split()[0] for x in (f.answers("DS", zone) or {}).get("answers") or [] if x.split()}
+    keys = []
+    for record in (f.answers("DNSKEY", zone) or {}).get("answers") or []:
+        parts = record.split()
+        try:
+            flags, protocol, alg = (int(x) for x in parts[:3])
+            tag = _key_tag(flags, protocol, alg, base64.b64decode("".join(parts[3:]), validate=True))
+        except ValueError:                      # cut short, or not a key
+            continue
+        name, bits = _KEY_ALGS.get(alg, (f"Algorithm {alg}", None))
+        keys.append((flags, tag, name, bits or ac._rsa_dnskey_bits("".join(parts[3:]))))
+    rows = [(str(tag), "Revoked" if flags & 0x80 else "Both" if len(keys) == 1 else "Signs the keys" if flags & 1 else "Signs the records",
+             name, f"{bits:,} bits" if bits else "", "Yes" if str(tag) in listed else "No") for flags, tag, name, bits in sorted(keys, reverse=True)]
+    return Table(("Key", "Role", "Algorithm", "Size", "Listed at the parent zone"), rows[:MAX_ROWS], "DNSSEC keys") if rows else None
+
+
+def _dates(f):
+    """4.1.52: the dates the vendor's own records and certificates give, in order."""
+    today, rows = _day(f.report.timestamp), []
+    if today is None:
+        return None
+
+    def add(day, what, where):
+        if day:
+            rows.append((day, what, where))
+    t, other, s = f.get("tls"), f.get("cert_variant"), f.get("security_txt")
+    add(_day(t.get("cert_issued")), "Website certificate issued", "The certificate")
+    add(_day(t.get("cert_expires")), "Website certificate ends", "The certificate")
+    if other.get("not_after") and other.get("host"):
+        add(_day(other["not_after"]), ["Certificate on ", _code(other["host"]), " ends"], "The certificate")
+    mail = sorted((d, h) for h, x in (f.get("starttls_mx").get("results") or {}).items() if (d := _day((x or {}).get("cert_expires"))))
+    if mail:
+        add(mail[0][0], ["Mail server certificate ends", " first, on " if len(mail) > 1 else ", on ", _code(mail[0][1])], "The certificate")
+    add(_day(s.get("expires")), "security.txt expires", "Its Expires line")
+    ends = [v[1] for v in (f.get("ns_health").get("soa_sigs") or {}).values() if isinstance(v, (list, tuple)) and len(v) == 2 and v[1]]
+    if ends:
+        add(datetime.fromtimestamp(min(ends), tz=timezone.utc).date(), "DNSSEC signature ends, unless renewed first", "The signature on the SOA record")
+    for serial in _unique(str(x) for x in (f.get("ns_health").get("serials") or {}).values())[:1]:
+        m = re.fullmatch(r"(20\d\d)(\d\d)(\d\d)\d\d", serial)
+        day = _day("-".join(m.groups())) if m else None
+        if day and day <= today + timedelta(days=1):
+            add(day, "Last DNS change, probably", ["The zone's serial number, ", _code(serial), ", looks like a date"])
+    if not f.challenged:
+        home = (f.web.get("final_url") or "").rstrip("/")
+        sent = next(({n.lower(): v for n, v in e["headers"]} for e in f.http if e.get("headers") and e.get("status") == 200
+                     and e["url"].rstrip("/") == home), {})
+        try:
+            changed, now = (parsedate_to_datetime(sent[k]) for k in ("last-modified", "date"))
+            if (now - changed).total_seconds() > 3600:          # otherwise the page is made afresh for each visitor
+                add(changed.date(), "Home page last changed", "Its Last-Modified header")
+        except (KeyError, ValueError, TypeError):
+            pass
+    shown = [(_date(day.isoformat()), "Same day" if day == today else
+              f"{_count(abs((day - today).days), 'day')} {'after' if day > today else 'before'}", what, where)
+             for day, what, where in sorted(rows, key=lambda r: r[0])]
+    return Section("dates", "Dates", "What the domain's own records and certificates say happened, or will.",
+                   [Table(("Date", "From this audit", "What", "Where we saw it"), shown)]) if shown else None
+
+
+def _day(text):
+    try:
+        return date.fromisoformat(str(text)[:10]) if text else None
+    except ValueError:
+        return None
 
 
 def _network(f):
@@ -868,7 +1099,7 @@ def _raw_dns(f):
                    [Raw("\n".join(text), in_text=False)])
 
 
-_SECTIONS = (_website, _software, _headers, _page, _encryption, _certificate, _email, _dns, _network, _files, _raw_dns)
+_SECTIONS = (_website, _software, _headers, _page, _encryption, _certificate, _email, _dns, _network, _files, _dates, _raw_dns)
 
 
 def _filled(cell):
