@@ -171,6 +171,14 @@ def _long(heads, rows, caption, limit=8):
     return Table(heads, rows, f"{caption} ({len(rows)})" if len(rows) > limit else caption, fold=len(rows) > limit) if rows else None
 
 
+def _as(asn):
+    """4.1.59: "AS13335, Cloudflare": a network's number, and its company when we know it."""
+    if not asn:
+        return ""
+    who = services.NETWORKS.get(int(asn)) if str(asn).isdigit() else None
+    return f"AS{asn}" + (f", {services.company(who)}" if who else "")
+
+
 def _company(f, host):
     """Whose site a host is: a company, the vendor itself, or "" when the name says it already."""
     host = host.removeprefix("*.")
@@ -892,6 +900,26 @@ def _telling_headers(f, entry):
     return Table(("Header", "Sent by", "What that is"), rows, "What other headers give away") if rows else None
 
 
+# Headers that differ on every answer and say nothing about the server, and
+# two that the page shows elsewhere or that only describe the answer.
+_PASSING = {"location", "content-type", "date", "age", "expires", "last-modified", "etag", "content-length", "vary", "connection", "keep-alive", "accept-ranges", "nel",
+            "report-to", "cf-ray", "x-request-id", "x-amz-cf-id", "x-amz-request-id", "x-amz-id-2", "x-timer", "server-timing"}
+
+
+def _other_answers(f, home, entry):
+    """4.1.59: what the site's other answers (redirects, a page that doesn't
+    exist) say that the home page's headers don't."""
+    ours, seen, blocks = {_org(f.domain), _org(f.site)}, {(n.lower(), v) for n, v in (entry or {}).get("headers") or []}, []
+    for e in f.http:
+        if _org(_host(e["url"])) not in ours or e.get("sent") or not e.get("status") or e["url"].rstrip("/") == home.rstrip("/"):
+            continue
+        lines = [f"  {_cut(f'{n}: {v}', 200)}" for n, v in e.get("headers") or [] if n.lower() not in _PASSING and (n.lower(), v) not in seen]
+        if lines:
+            made_up = "   (an address that doesn't exist)" if "vendor-audit" in e["url"] else ""
+            blocks.append("\n".join([f"{_cut(e['url'], 160)}{made_up}", f"  {e.get('version') or 'HTTP'} {e['status']}", *lines[:25]]))
+    return Raw("\n\n".join(_unique(blocks)[:8]), "What the site's other answers add to those headers", in_text=False, fold=True) if blocks else None
+
+
 def _reader(f, host):
     return services.by_suffix(host, services.BROWSER_REPORTS) or _company(f, host)
 
@@ -907,6 +935,7 @@ def _headers(f):
         lines = [f'{entry.get("version") or "HTTP"} {entry["status"]}']
         lines += [_cut(f"{n}: {v}") for n, v in entry["headers"]]
         parts.append(Raw("\n".join(lines), "The home page's response headers", in_text=False, fold=True))
+    parts.append(_other_answers(f, home, entry))
     rows = [(name, f.finding(label)) for name, label in _HEADER_CHECKS if label in f.titles]
     if rows:
         parts.append(Table(("Header", "What it means here"), rows, "Security headers", repeats=True))
@@ -996,6 +1025,7 @@ def _page_seen(f, seen, own_lang=""):
     more = (seen.get("other_sites_total") or 0) - len(other)
     if more > 0:
         other.append((_count(more, "more site"), "", ""))
+    loads = {_host(x["url"]) for x in _page_data(f).get("external") or []} | {h for h, _n in seen.get("image_sites") or []}     # 4.1.59
     forms = [(_code(_cut(host + path, 140)), _company(f, host) or _org(host), how, "Yes" if password else "No", str(n))
              for host, path, how, password, n in seen.get("forms") or []]
     return [
@@ -1007,6 +1037,13 @@ def _page_seen(f, seen, own_lang=""):
         _long(("Service", "Used for", "Its ID here"),
               [(name, use, _codes(ids) or "") for name, use, ids in seen.get("inline_services") or []],
               "Services started by code inside the page"),
+        _long(("Service", "Used for", "Tag"), [(who, use, _code(name)) for who, use, name in seen.get("tags") or []],
+              "Accounts and apps the page's tags name"),
+        _long(("Site", "Company", "What the page loads from it"),
+              [(_code(h), _company(f, h), "A file or an image" if h in loads else "Nothing in the HTML. A script or style sheet may use it") for h in seen.get("early_sites") or []],
+              "Sites the page tells browsers to get ready for"),
+        _long(("Site", "Company", "On this page"), [(_code(h), _company(f, h), _count(n, "image")) for h, n in seen.get("image_sites") or []],
+              "Images from other sites"),
         _long(("Goes to", "Whose site", "Method", "Asks for a password", "Forms"), forms, "Where forms send"),
         _long(("Site", "On this page"), own, "The vendor's other sites this page links to"),
         _long(("Site", "Account or app"), [(name, _code(where)) for name, where in seen.get("profiles") or []], "Social media and apps"),
@@ -1120,6 +1157,8 @@ def _certificate(f):
         ("Trusted by browsers", f.finding("Certificate in browser root store")),
         ("Serial number", _code(_pairs(t.get("cert_serial"), 2, ":"))),
         ("SHA-256 fingerprint", _code(_pairs(t.get("cert_sha256"), 4, " "))),
+        ("Also used by", [*_codes(same[:4]), f" and {len(same) - 4} more" if len(same) > 4 else "", ", which needs the same private key"]
+         if (same := _same_certificate(f)) else None),                                          # 4.1.59
     )]
     if len(names) > 12:                                                                         # 4.1.52
         by_org = {}
@@ -1138,8 +1177,35 @@ def _certificate(f):
                      f.rated("No", "Cert chain completeness")))
     if rows:
         parts.append(Table(("Certificate", "Issued by", "Key", "Sent by the server"), rows, "Chain of trust"))
+    parts.append(_other_certificates(f))
     return Section("certificate", "Certificate", "The one the website sent.", parts,
                    _say(_issuer(t) if t.get("cert_issuer") else "", f"{'Ends' if days is None or days >= 0 else 'Ended'} {_date(t.get('cert_expires'))}"))
+
+
+def _same_certificate(f):
+    """4.1.59: the mail servers that show the website's own certificate."""
+    mine = f.get("tls").get("cert_sha256")
+    return _unique(h for one in f.names() for h, s in (one.get("starttls_mx").get("results") or {}).items()
+                   if mine and (s or {}).get("cert_sha256") == mine)
+
+
+def _other_certificates(f):
+    """4.1.59: the certificates on the vendor's other addresses: the name with
+    or without www, and the domain that redirects here."""
+    mine, rows = f.get("tls").get("cert_sha256"), []
+    bad = {"expired": "Expired", "untrusted": "Not trusted", "no_https": "No HTTPS here", "missing_variant": "Doesn't cover this name",
+           "no_match": "Doesn't cover this name"}
+    for key, label in (("cert_variant", "Cert covers www variant"), ("redirecting_cert", "Redirecting domain certificate")):
+        v = f.get(key)
+        if not v.get("host") or not v.get("outcome"):
+            continue
+        same, names = mine and v.get("sha256") == mine, v.get("names") or []
+        rows.append((_code(v["host"]), f.rated(bad[v["outcome"]], label) if v["outcome"] in bad else "The website's own" if same else
+                     "One of its own" if mine and v.get("sha256") else "Covers this name",
+                     _t._expand_cert_issuer(v.get("issuer")) or "", _date(v.get("not_after")) or "",
+                     [*_codes(names[:3]), f" and {len(names) - 3} more" if len(names) > 3 else ""] if names else ""))
+    return Table(("Address", "Certificate", "Issued by", "Valid until", "Names it covers"), rows,
+                 "Certificates on the vendor's other addresses") if rows else None
 
 
 def _by_name(spf):
@@ -1223,6 +1289,42 @@ def _mail_features(f):
     return Table(("Host", "Largest message", "Supports", "Also names", "Calls itself"), rows[:MAX_ROWS], "What the mail servers say they support") if rows else None
 
 
+def _mail_encryption(f):
+    """How each mail server encrypts, and, 4.1.59, the certificate it shows."""
+    old, rows, certs = f.get("mx_weak_tls").get("results") or {}, [], []
+    why = {"expired": "expired", "not_yet_valid": "not valid yet", "self_signed": "self-signed", "untrusted": "issuer not trusted"}
+    for host, s in (f.get("starttls_mx").get("results") or {}).items():
+        s = s or {}
+        login = s.get("auth_before_tls")
+        asks = "" if login is None else "None" if not login else f.rated(", ".join(login), "Mail server password login") \
+            if ac._PLAINTEXT_AUTH & set(login) else ", ".join(login)
+        if s.get("error"):
+            # 4.1.59: a server that answers and offers no encryption did answer.
+            rows.append((_code(host), f.rated("Not offered", "STARTTLS-MX") if "does not advertise STARTTLS" in str(s["error"]) else "No answer",
+                         "", "", asks))
+            continue
+        legacy = (old.get(host) or {}).get("legacy")
+        done = next((x for x in s.get("session") or [] if x.startswith("TLS handshake completed: ")), "").rpartition(", ")[2]
+        rows.append((_code(host), str(s.get("tls_version") or "None").replace("TLSv", "TLS "), _code(done),
+                     f.rated("Accepted", "Mail server legacy TLS") if legacy == "accepted" else
+                     "Refused" if legacy == "refused" else "", asks))
+        names = s.get("cert_names") or [x for x in (s.get("cert_subject"),) if x]
+        if not s.get("cert_issuer") and not names:
+            continue
+        key = " ".join(str(x) for x in (s.get("cert_key_type"), f'{s["cert_key_bits"]}-bit' if s.get("cert_key_bits") else None) if x)
+        ok = s.get("cert_verified")
+        trusted = "Yes" if ok else "No, " + why.get(s.get("cert_verify_reason"), "it didn't validate")
+        certs.append((_code(host), _t._expand_cert_issuer(s.get("cert_issuer")) or "",
+                      [*_codes(names[:2]), f" and {len(names) - 2} more" if len(names) > 2 else ""] if names else "",
+                      "" if ok is None else f.rated(trusted, "Mail server certificates", good=ok),
+                      (_date(s.get("cert_expires")) or "") + (f' ({_count(s["cert_lifetime_days"], "day")} in all)' if s.get("cert_lifetime_days") else ""),
+                      [key, _code(", " + s["cert_sig_alg"]) if key else _code(s["cert_sig_alg"])] if s.get("cert_sig_alg") else key))
+    return [Table(("Host", "Encryption", "Cipher", "TLS 1.0 and 1.1", "Login before encryption"), rows[:MAX_ROWS],
+                  "Encryption on the mail servers") if rows else None,
+            Table(("Host", "Issued by", "Names it covers", "Trusted", "Valid until", "Key and signature"), certs[:MAX_ROWS],
+                  "Certificates on the mail servers") if certs else None]
+
+
 def _named(key, title, f):
     """A section's address and title: with the domain's name when there are two (4.1.54)."""
     return (key if f.side != "target" else f"{key}-target"), title + (f" at {f.domain}" if f.side else "")
@@ -1244,25 +1346,12 @@ def _email(f):
             back = _unique(p.get("name") for p in info.get("ptr") or [])
             asn = next((routes[a]["asn"] for a in addresses if (routes.get(a) or {}).get("asn")), None)
             rows.append((_code(host), str(e.get("priority")), [*_codes(shown), f" and {len(addresses) - len(shown)} more" if len(addresses) > len(shown) else ""] if shown else "No address",
-                         _codes(back[:2]) or "None", f"AS{asn}" if asn else ""))
+                         _codes(back[:2]) or "None", _as(asn)))
         if rows:
             parts.append(Table(("Host", "Priority", "Addresses", "Reverse DNS", "Network"), rows, "Mail servers"))
         elif mx and not mx.get("error"):
             parts.append(_facts(("Receives email", "No MX record"), caption="Mail servers"))
-    old, rows = f.get("mx_weak_tls").get("results") or {}, []
-    for host, s in (f.get("starttls_mx").get("results") or {}).items():
-        s = s or {}
-        if s.get("error"):
-            rows.append((_code(host), "No answer", "", "", ""))
-            continue
-        legacy = (old.get(host) or {}).get("legacy")
-        rows.append((_code(host), str(s.get("tls_version") or "None").replace("TLSv", "TLS "),
-                     _t._expand_cert_issuer(s.get("cert_issuer")) or "", _date(s.get("cert_expires")) or "",
-                     f.rated("Accepted", "Mail server legacy TLS") if legacy == "accepted" else
-                     "Refused" if legacy == "refused" else ""))
-    if rows:
-        parts.append(Table(("Host", "Encryption", "Certificate from", "Valid until", "TLS 1.0 and 1.1"), rows[:MAX_ROWS],
-                           "Encryption on the mail servers"))
+    parts += _mail_encryption(f)
     parts.append(_mail_features(f))
     if spf.get("record"):
         tree = _spf_tree(f, spf)
@@ -1308,6 +1397,8 @@ def _email(f):
                                          else f"{what.capitalize()} for a subdomain counts too")
         readers = _report_readers(dm)
         parts.append(Table(("Setting", "Value", "What it means"), [
+            *([("Record found at", _code(dm["inherited_from"]), "A parent domain's record covers this name too")]      # 4.1.59
+              if dm.get("inherited_from") else []),
             ("Policy", f.rated(f"p={p}", "DMARC policy", code=True), does.get(p, "")),
             *([("Applies to", f'{dm["pct"]}% of fake email', "The rest gets the next weaker treatment")]
               if isinstance(dm.get("pct"), int) and dm["pct"] < 100 else []),
@@ -1527,8 +1618,9 @@ def _dates(f):
         add(due, "Next website certificate probably due" if due > today else "Next website certificate was probably due",
             f"It lasts {t.get('cert_lifetime_days')} days, and tools that renew by themselves usually do it with a third left"
             if (t.get("cert_lifetime_days") or 0) >= 10 else "A certificate this short is usually renewed halfway")
-    if other.get("not_after") and other.get("host"):
-        add(_day(other["not_after"]), ["Certificate on ", _code(other["host"]), " ends"], "The certificate")
+    for v in (other, f.get("redirecting_cert")):                                                # 4.1.59: both, unless it's the website's own
+        if v.get("not_after") and v.get("host") and not (v.get("sha256") and v["sha256"] == t.get("cert_sha256")):
+            add(_day(v["not_after"]), ["Certificate on ", _code(v["host"]), " ends"], "The certificate")
     mail = sorted((d, h) for one in f.names() for h, x in (one.get("starttls_mx").get("results") or {}).items() if (d := _day((x or {}).get("cert_expires"))))
     if mail:
         first = _unique(h for d, h in mail if d == mail[0][0])                                 # 4.1.57: all that end that day
@@ -1540,6 +1632,12 @@ def _dates(f):
     if ends:
         add(datetime.fromtimestamp(min(ends), tz=timezone.utc).date(), "DNSSEC signature ends, unless renewed first", "The signature on the SOA record")
     for one in f.names():
+        stamp = str(one.get("mta_sts").get("id") or "")                                         # 4.1.59
+        m = re.match(r"(20\d\d)-?(\d\d)-?(\d\d)", stamp)
+        day = _day("-".join(m.groups())) if m else None
+        if day and date(2018, 1, 1) <= day <= today + timedelta(days=1):
+            add(day, "MTA-STS policy last changed" + (f" at {one.domain}" if one.side else "") + ", probably",
+                ["Its ID, ", _code(stamp), ", looks like a date"])
         for serial in _unique(str(x) for x in (one.get("ns_health").get("serials") or {}).values())[:1]:
             day, how = _serial_day(serial, one.get("ns_health").get("ns_list") or [])
             if day and day <= today + timedelta(days=1):
@@ -1609,7 +1707,7 @@ def _network(f):
             # 4.1.54: a lookup that failed found nothing out; that isn't the same as finding no route.
             failed = x.get("error") and x["error"] != ac.NOT_ANNOUNCED and not x.get("prefix")
             rows.append((what, _code(x["address"]), _code(x.get("prefix")) or ("Lookup failed" if failed else "Not found"),
-                         f'AS{x["asn"]}' if x.get("asn") else "",
+                         _as(x.get("asn")),
                          f.rated(words.get(status, status), label, good=status == "valid") if status else "Couldn't check"))
     v4, v6 = v.get("v4") or {}, v.get("v6") or {}
     row("Website", v4, "IPv4 RPKI")
@@ -1621,7 +1719,7 @@ def _network(f):
     rows = list({(r[0].text if isinstance(r[0], Cell) else r[0], r[1].text): r for r in rows}.values())
     if not rows:
         return None
-    networks = {r[3] for r in rows if r[3]}
+    networks = {int(m[1]) for r in rows if (m := re.match(r"AS(\d+)", r[3]))}
     roas = v4.get("roas") or []
     parts = [Table(("Server", "Address", "Announced as", "Network", "Route signed (RPKI)"), rows[:MAX_ROWS]), _facts(
         ("Website's network", [f'AS{v4["asn"]}', f', {v4["asn_name"]}' if v4.get("asn_name") else ""] if v4.get("asn") else None),
@@ -1634,9 +1732,9 @@ def _network(f):
     )]
     said = [r[4].text if isinstance(r[4], Cell) else "" for r in rows]
     good, bad, unknown = said.count("Valid"), said.count("Invalid"), said.count("")
-    owners = _unique(services.company(services.NETWORKS[n]) if (n := int(x[2:])) in services.NETWORKS else "" for x in sorted(networks))
+    owners = _unique(services.company(services.NETWORKS[n]) for n in sorted(networks) if n in services.NETWORKS)
     return Section("network", "Network", "Where each server's address is announced, from RIPEstat's public routing data.", parts, _say(
-        _some(owners, 3) if owners and all(int(x[2:]) in services.NETWORKS for x in networks) else _count(len(networks), "network") if networks else "",
+        _some(owners, 3) if owners and all(n in services.NETWORKS for n in networks) else _count(len(networks), "network") if networks else "",
         "Every address has a signed route" if good == len(rows) else
         f"{good} of {_count(len(rows), 'address', 'addresses')} {'has' if good == 1 else 'have'} a signed route" if good or not unknown else "",
         f"{_count(bad, 'route')} {'is' if bad == 1 else 'are'} invalid" if bad else "",
@@ -1739,6 +1837,9 @@ def _stands_out(f):
         if part >= 50:
             out.append(f"{much} of the IPv4 addresses allowed to send email from {one.domain if two else 'this domain'} are shared with its email "
                        "services' other customers")
+    if same := _same_certificate(f):                                                            # 4.1.59
+        out.append(["The website and ", _code(same[0]) if len(same) == 1 else _count(len(same), "mail server"),
+                    " use the same certificate, so a stolen key would let someone pose as both"])
     linked = [r[0] for r in (_connected(f) or Table((), [])).rows if r[0].text != _org(f.site)]
     if linked:
         out.append([_count(len(linked), "other domain") + (" looks" if len(linked) == 1 else " look") + " connected: ", *_codes([c.text for c in linked[:3]]),

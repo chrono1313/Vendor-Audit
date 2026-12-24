@@ -30,8 +30,9 @@ command-line tool. The report is one page:
   arranged by subject instead of by check. It lists who runs the website,
   email, DNS and certificates, the services its DNS records name, what one
   company's outage would take down, other domains that look connected, the
-  sites the home page links to and what its security policy allows, the
-  dates its records give, and the technical details down to the raw DNS
+  sites the home page links to and loads from, what its security policy
+  allows, the certificates on its website and mail servers, the dates its
+  records give, and the technical details down to the raw DNS
   answers. It opens with a summary and one line per subject, each of which
   opens in place, and a search box finds a word anywhere in it. A rating
   shown beside a fact is the check's own and links to it

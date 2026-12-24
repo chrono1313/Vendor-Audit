@@ -74,6 +74,20 @@ INLINE = (
     ("consent.cookiebot.com", "Cookiebot", "Cookie choices", None),
 )
 
+# ── Tags in the page that name an account or an app (4.1.59) ─────────────────
+# (the <meta> name, the service, what it's for). Each is the tag the service
+# tells its customers to paste. One can stay behind after an account is closed.
+TAGS = (
+    ("google-site-verification", "Google", "Search Console and other Google tools"),
+    ("google-adsense-account", "Google", "AdSense ads"),
+    ("msvalidate.01", "Microsoft", "Bing Webmaster Tools"),
+    ("facebook-domain-verification", "Meta", "Facebook and Instagram business account"),
+    ("p:domain_verify", "Pinterest", "Pinterest account"),
+    ("yandex-verification", "Yandex", "Yandex Webmaster"),
+    ("apple-itunes-app", "Apple", "Offers its iPhone app"),
+)
+
+
 # "© 2019–2026", "Copyright 2024".
 _COPYRIGHT = re.compile(r"(?:©|\(c\)|copyright)[^\d<>]{0,20}((?:19|20)\d\d)(?:\s{0,2}[-–—]\s{0,2}((?:19|20)\d\d))?", re.I)
 
@@ -132,6 +146,22 @@ def _links(page, base, host, org_of):
         return [[h, n] for h, n in sorted(found.items(), key=lambda x: (-x[1], x[0]))[:MAX_LINKS]]
     return {"own_sites": most(own), "other_sites": most(others), "other_sites_total": len(others),
             "profiles": [[name, where] for where, name in list(profiles.items())[:20]]}
+
+
+def _outside(urls, base, host, org_of):
+    """4.1.59: {host: how many of `urls` lead there}, for other organizations' hosts, most first."""
+    def registered(name):
+        return org_of(name) or ".".join(name.split(".")[-2:])
+    found, org = {}, registered(host)
+    for url in urls:
+        try:
+            u = urlparse(urljoin(base, url))
+            to = (u.hostname or "").rstrip(".").lower()
+        except ValueError:
+            continue
+        if u.scheme in ("http", "https") and "." in to and registered(to) != org:
+            found[to] = found.get(to, 0) + 1
+    return [[h, n] for h, n in sorted(found.items(), key=lambda x: (-x[1], x[0]))[:MAX_LINKS]]
 
 
 def _inline(page):
@@ -244,7 +274,10 @@ def read(page, page_url, org_of, html=""):
 
     def said(*names):
         return next((" ".join(meta[n].split())[:300] for n in names if meta.get(n, "").strip()), None)
-    return {**_links(page, base, host, org_of), "inline_services": _inline(page), "forms": _forms(page, base, host),
+    return {**_links(page, base, host, org_of),
+            "tags": [[who, use, name] for name, who, use in TAGS if meta.get(name, "").strip()],                       # 4.1.59
+            "early_sites": [h for h, _n in _outside(page.hints, base, host, org_of)],
+            "image_sites": _outside(page.images, base, host, org_of), "inline_services": _inline(page), "forms": _forms(page, base, host),
             "description": said("description", "og:description"), "site_name": said("og:site_name", "application-name"),
             "organization": _organization(page), "wordpress": _wordpress(html), "built_by": _credit(page), "languages": sorted(page.languages - {"x-default"})[:60],
             "feeds": page.feeds, "copyright_year": max(years) if years else None}

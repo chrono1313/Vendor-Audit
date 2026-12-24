@@ -8100,12 +8100,12 @@ def check_clock_skew(server_date_header, age_header=None):
 def _presented_certificate(host):
     """4.1.24: the certificate a host presents, read as a browser reads it.
 
-    {"host", "status", "names", "not_after", "issuer", "error"}; status is
+    {"host", "status", "names", "not_after", "issuer", "sha256", "error"}; status is
     "ok" (verified, whatever names it carries), "expired", "untrusted",
     "missing_intermediate", "no_https" (nothing on port 443, or it refuses
     TLS), or None when that couldn't be told (no address, a timeout)."""
     out = {"host": host, "status": None, "names": [], "not_after": None, "issuer": None, "error": None,
-           "tls_version": None}
+           "tls_version": None, "sha256": None}
     if not _has_a_or_aaaa(host):
         out["error"] = "no address"
         return out
@@ -8115,8 +8115,17 @@ def _presented_certificate(host):
         with socket.create_connection((host, 443), timeout=_http_timeout) as sock:
             sock.settimeout(_http_timeout)
             with _TLS_CTX.wrap_socket(sock, server_hostname=host) as tls:
-                _covered, out["names"] = _cert_matches_domain(host, tls.getpeercert() or {})
+                cert = tls.getpeercert() or {}
+                _covered, out["names"] = _cert_matches_domain(host, cert)
                 out["status"] = "ok"
+                try:                                            # 4.1.59: for Full details; before, only a failure said these
+                    by = dict(x[0] for x in cert.get("issuer", []))
+                    out["issuer"] = by.get("commonName") or by.get("organizationName")
+                    out["not_after"] = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]),
+                                                              tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    out["sha256"] = _cert_key_info(tls.getpeercert(binary_form=True))["cert_sha256"]
+                except Exception:                               # noqa: BLE001 — a detail, never the check's problem
+                    pass
                 out["tls_version"] = tls.version()                                              # 4.1.50
                 note = f"{tls.version()}, a certificate for {', '.join(out['names'][:10])}"
     except ssl.SSLCertVerificationError as e:
@@ -10071,6 +10080,8 @@ class _DeepHTMLParser(HTMLParser):
         self.metas          = {}     # <meta> name or property -> content, the first of each
         self.languages      = set()  # <link rel="alternate" hreflang>
         self.feeds          = 0      # RSS and Atom feeds
+        self.hints          = []     # 4.1.59: <link rel="preconnect"> and "dns-prefetch" addresses
+        self.images         = []     # 4.1.59: the addresses of images every visitor loads
         self.base_href      = None
         self.inline_code    = []     # the text of inline scripts
         self.structured_data = []    # <script type="application/ld+json">
@@ -10140,6 +10151,8 @@ class _DeepHTMLParser(HTMLParser):
                     self.languages.add(a["hreflang"].lower()[:20])
                 elif a.get("type", "").lower() in ("application/rss+xml", "application/atom+xml"):
                     self.feeds += 1
+            if {"preconnect", "dns-prefetch"} & set(rel.split()) and len(self.hints) < 500:     # 4.1.59
+                self.hints.append(a.get("href", ""))
             if "stylesheet" in rel:
                 self.stylesheets.append({
                     "href": a.get("href", ""),
@@ -10148,6 +10161,8 @@ class _DeepHTMLParser(HTMLParser):
                 })
         elif tag == "img":
             self.images_total += 1
+            if a.get("src") and not self._noscript_depth and len(self.images) < 5000:           # 4.1.59
+                self.images.append(a["src"][:2000])
             if "alt" not in a:
                 self.images_no_alt += 1
                 self._example("images_no_alt", a.get("src") or _describe("img", a))

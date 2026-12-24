@@ -87,6 +87,7 @@ class CertVariant:
     names: list | None = None
     not_after: str | None = None
     outcome: str | None = None
+    sha256: str | None = None
     tls_version: str | None = None
 
 
@@ -99,6 +100,7 @@ class RedirectingCert:
     names: list | None = None
     not_after: str | None = None
     outcome: str | None = None
+    sha256: str | None = None
     tls_version: str | None = None
 
 

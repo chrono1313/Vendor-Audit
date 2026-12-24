@@ -240,6 +240,8 @@ def results(now: datetime | None = None) -> dict:
                        "dhe": "refused",                                                 # 3.5.90
                        "ems": "yes", "sha1_sig": "refused"},                              # 4.1.13
         "cert_variant": {"outcome": "covers", "host": f"www.{d}", "names": [d, f"www.{d}"], "missing": [],
+                         "issuer": "R12", "not_after": f"{(now + timedelta(days=60)):%Y-%m-%d}T00:00:00Z",
+                         "sha256": "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826",   # 4.1.59
                          "error": None},                                                 # 4.1.23
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
                  "preload_directive": False, "preloaded": False},
@@ -305,7 +307,11 @@ def results(now: datetime | None = None) -> dict:
                                   "inline_services": [["Google Analytics or Ads", "Visitor statistics and ads", ["G-EXAMPLE"]]],
                                   "forms": [[d, "/login", "POST", True, 1]], "description": "Payroll for small teams.",
                                   "site_name": "Sample Vendor", "organization": "Sample Vendor, Inc.", "languages": [],
-                                  "feeds": 1, "copyright_year": now.year},
+                                  "feeds": 1, "copyright_year": now.year,
+                                  # 4.1.59
+                                  "tags": [["Google", "Search Console and other Google tools", "google-site-verification"]],
+                                  "early_sites": ["fonts.gstatic.com", "www.googletagmanager.com"],
+                                  "image_sites": [["images.example.net", 3]]},
                          # 3.5.35
                          "forms_total": 1, "forms_https_page": True, "forms_http_action": [],
                          "a11y": {"html_lang_set": True, "html_lang": "en", "images_total": 12,
