@@ -33,12 +33,10 @@ def _script_files():
 
 
 def test_one_list_of_data_files():
-    assert _script_files() == refresh_data.DATA_FILES + refresh_data.GOLDEN_FILES
+    assert _script_files() == refresh_data.DATA_FILES
     workflow = open(WORKFLOW, encoding="utf-8").read()
     allowed = re.search(r"\^src/vendor_audit/\((.*?)\)\\\.json\$", workflow).group(1)
     assert {f"src/vendor_audit/{n}.json" for n in allowed.split("|")} == set(refresh_data.DATA_FILES)
-    for f in refresh_data.GOLDEN_FILES:
-        assert f in workflow and os.path.exists(os.path.join(ROOT, f))
     for _name, script, files in refresh_data.SOURCES:
         assert os.path.exists(os.path.join(ROOT, "tools", script))
         for f in files:

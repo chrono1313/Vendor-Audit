@@ -971,25 +971,52 @@ class ThirdPartyScripts:
            "stays external with Subresource Integrity and a Content-Security-Policy.")
 
 
-@check("Script source domains", category="Website", topic="page_analysis",
-       standard="OWASP Third-Party JavaScript Management", rank=21, deep_only=True)
-class ScriptSourceDomains:
+@check("Domains the page uses", category="Website", topic="page_analysis",
+       standard="OWASP Third-Party JavaScript Management; CSP Level 3", rank=21, deep_only=True)
+class DomainsThePageUses:
+    """3.5.35 as "Script source domains"; 4.1.60 reads the page's forms,
+    frames, style sheets, images and security policy too."""
     outcomes = {
-        "ok": Pass("Every site your page loads scripts from exists, and none is a known-untrusted CDN"),
+        "ok": Pass("Every other domain your page uses exists, and none is a known-untrusted CDN"),
         "missing": High("Your page loads scripts from a domain that no longer exists — whoever registers "
                         "it can run code on your page"),
+        "missing_form": High("A form on your page sends what visitors type to a domain that doesn't exist — whoever "
+                             "registers it receives it",
+                             what="Where the forms on your page send what visitors type. The evidence names the domain.",
+                             why="Anyone can register a domain that doesn't exist. From then on they get whatever visitors put in the "
+                                 "form: names, email addresses, passwords. Until then, the form doesn't work.",
+                             fix="Point the form at the right address, or remove it."),
+        "missing_frame": Medium("Your page shows a frame or uses a style sheet from a domain that doesn't exist — whoever "
+                                "registers it can change what visitors see",
+                                what="The other sites your page shows in frames or takes style sheets from. The evidence names the "
+                                     "domain.",
+                                why="Anyone can register a domain that doesn't exist. A frame then shows whatever they like inside your "
+                                    "page, and a style sheet can hide or replace parts of it, such as a phone number.",
+                                fix="Remove the frame or style sheet, or point it at the right address."),
+        "missing_csp": Low("Your Content-Security-Policy trusts a domain that doesn't exist — whoever registers it gets "
+                           "past the policy",
+                           what="The other sites your Content-Security-Policy lets your page use. The evidence names the domain.",
+                           why="The policy tells browsers which sites your page may load from. If one of them has no owner, "
+                               "an attacker can register it and serve from an address the policy allows. They still need "
+                               "a way to put a link to it in your page, so this is Low.",
+                           fix="Remove the domain from the policy, or correct a mistyped one."),
+        "missing_image": Low("Your page shows an image from a domain that doesn't exist — whoever registers it chooses the "
+                             "picture",
+                             what="The other sites your page shows images from. The evidence names the domain.",
+                             why="Anyone can register a domain that doesn't exist, and then show any picture they like on your page. "
+                                 "Until then, visitors see a broken image.",
+                             fix="Remove the image, or serve a copy from your own site."),
         "untrusted_cdn": High("Your page loads scripts from a CDN run by the operator behind the 2024 "
                               "polyfill.io attack — it can serve malware to your visitors"),
-        "unchecked": LookupFailed("Some sites your page loads scripts from",
-                                  "each site your page loads scripts from"),
+        "unchecked": LookupFailed("Some other domains your page uses", "each other domain your page uses"),
     }
-    what = ("The other sites your page loads scripts from, checked in DNS, and against domains run by the "
+    what = ("The other domains your page loads scripts, frames, style sheets and images from, sends forms to, or trusts in its "
+            "Content-Security-Policy. Each is looked up in DNS, and the script ones are compared with domains run by the "
             "operator behind the 2024 polyfill.io supply-chain attack.")
-    why = ("A script runs with your page's full power. If its domain no longer exists, whoever registers "
-           "it next can serve their own code to every visitor to your site. polyfill.io did serve malware "
-           "to over 100,000 sites in 2024; its operator's other CDNs (polyfill.com, bootcdn.net, "
-           "bootcss.com, staticfile.net, staticfile.org) shared its account, so they can't be trusted "
-           "either.")
+    why = ("A domain that doesn't exist was never registered, or has expired, and anyone can register it. Whoever does gets "
+           "whatever part your page gives it. A script runs with your page's full power, and a form hands over what visitors "
+           "type. polyfill.io did serve malware to over 100,000 sites in 2024; its operator's other CDNs (polyfill.com, "
+           "bootcdn.net, bootcss.com, staticfile.net, staticfile.org) shared its account, so they can't be trusted either.")
     fix = ("Remove the script, or serve a copy from your own site (with Subresource Integrity if it stays "
            "external).")
 

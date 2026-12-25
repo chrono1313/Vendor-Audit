@@ -75,7 +75,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 152 checks in one to two seconds. `--deep` adds 28 more
+A default run makes 153 checks in one to two seconds. `--deep` adds 28 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -184,7 +184,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 181 checks in six categories: 152 run on every scan, 28 more
+Vendor Audit has 182 checks in six categories: 153 run on every scan, 28 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -282,15 +282,15 @@ disclosure policy), change-password URL, Global Privacy Control
 support file, default error page, CORS, server clock,
 end-of-life detection for the operating system, server software and
 client-side libraries, library versions with known vulnerabilities (from
-retire.js's data), versions on CISA's Known Exploited Vulnerabilities list
+retire.js's data, with FIRST's EPSS odds that each is exploited), versions on CISA's Known Exploited Vulnerabilities list
 (Exchange, SharePoint, Confluence, Jira, Jenkins, Grafana, Kibana, Roundcube,
 WordPress, Drupal, Joomla, TYPO3 and JavaScript libraries), and under `--deep` a regex-light page parse for
 Subresource Integrity, mixed content, forms that send to `http://`, password
 forms sent with GET, password fields that block pasting, scripts that point
 to their source maps (the page's own scripts are read; the maps aren't), page language, title and `<h1>`, zoom, image alt text, form
-labels, link, button and frame names, and the other sites the
-page runs scripts from, with a DNS check that each of those sites still exists
-and isn't a CDN run by the operator behind the 2024 polyfill.io attack.
+labels, link, button and frame names, and the other domains the
+page uses (scripts, forms, frames, style sheets, images, its CSP), with a DNS
+check that each still exists and that no script comes from a CDN run by the operator behind the 2024 polyfill.io attack.
 
 The checks that open extra connections to the audited server are the TLS
 1.0 / 1.1, cipher, key-exchange, renegotiation and signature probes: thirteen connections, in parallel,
@@ -516,7 +516,7 @@ has to remember to bump a version floor.
 | --- | --- | --- |
 | `os_eol.json` | CentOS, CentOS Stream, RHEL, AlmaLinux, Rocky, Oracle Linux, Scientific Linux, Ubuntu, Debian / Raspbian, FreeBSD, IIS → Windows Server | `Server` header, PHP package suffix, default error page |
 | `tech_eol.json` | Apache httpd, nginx, OpenSSL, PHP, Tomcat, Jetty, Python, Ruby, Perl, ASP.NET, ASP.NET MVC, SharePoint Server, Exchange Server, Jenkins, Confluence, Jira, Grafana, Kibana, Roundcube, Varnish, Squid, Exim, BIND | `Server`, `Via`, `X-Powered-By`, `X-AspNet*`, `MicrosoftSharePointTeamServices`, `X-OWA-Version`, `X-Jenkins`, `kbn-version`, the Outlook Web App / Grafana / Roundcube pages, the Confluence / Jira version tag, default error page, the nameservers' `version.bind` answer, the mail server's SMTP greeting (deep scans) |
-| `library_eol.json` | ~50 of the ~185 client-side libraries and CMSes the detector recognises | page HTML |
+| `library_eol.json` | ~50 of the ~185 client-side libraries and CMSes the detector recognizes | page HTML |
 
 Most dates come from [endoflife.date](https://endoflife.date). Nothing is
 fetched while auditing; the files are refreshed by a maintainer script:
@@ -552,7 +552,7 @@ It runs on its own every day (see [Automatic data updates](#automatic-data-updat
 
 ### Automatic data updates
 
-Five sources are bundled with the package, and nothing is fetched from them
+Six sources are bundled with the package, and nothing is fetched from them
 while auditing:
 
 | Data | Source | File | Script |
@@ -560,13 +560,14 @@ while auditing:
 | End-of-life dates | endoflife.date | `tech_eol.json`, `os_eol.json`, `library_eol.json` | `tools/update_eol_data.py` |
 | Known exploited vulnerabilities | CISA KEV and CVE records | `kev.json` | `tools/update_kev_data.py` |
 | Vulnerable JavaScript libraries | retire.js | `library_vulns.json` | `tools/update_vuln_data.py` |
+| Chance that a library flaw is exploited | FIRST's EPSS | `epss.json` | `tools/update_epss_data.py` |
 | Browser root store | Chromium source (Chrome Root Store) | `chrome_roots.json` | `tools/update_chrome_roots.py` |
 | CAA identifiers | CCADB | `caa_identifiers.json` | `tools/update_caa_data.py` |
 
-`tools/refresh_data.py` runs all five and keeps only real changes: a file
-whose only change is its date is put back. When anything changed, it also
-rewrites the golden test files (`tests/golden/`), whose expected reports
-show the data. Every day at 10:11 UTC,
+`tools/refresh_data.py` runs all six and keeps only real changes: a file
+whose only change is its date is put back. The golden test
+(`tests/golden/`) reads its own copy of the data, so a refresh doesn't change
+what it expects. Every day at 10:11 UTC,
 `.github/workflows/data-refresh.yml` runs it, then the tests, and opens a
 pull request with the result. When the tests pass, it merges the pull request
 itself; when they fail, the pull request stays open for a person. It needs

@@ -26,19 +26,17 @@ PY="$REPO/.venv/bin/python"
 RESTART=${VA_UPDATE_RESTART:-systemctl restart vendor-audit}
 HEALTHY=${VA_UPDATE_HEALTHY:-}
 
-# The same list as tools/refresh_data.py, DATA_FILES then GOLDEN_FILES
-# (tests/test_4_1_7.py checks): the data, and the golden test files the
-# refresh rewrites with it.
+# The same list as DATA_FILES in tools/refresh_data.py (tests/test_4_1_7.py
+# checks).
 DATA_FILES="
 src/vendor_audit/tech_eol.json
 src/vendor_audit/os_eol.json
 src/vendor_audit/library_eol.json
 src/vendor_audit/kev.json
 src/vendor_audit/library_vulns.json
+src/vendor_audit/epss.json
 src/vendor_audit/chrome_roots.json
 src/vendor_audit/caa_identifiers.json
-tests/golden/base.json
-tests/golden/cases.jsonl
 "
 
 log() { echo "vendor-audit-update: $*"; }

@@ -1186,7 +1186,8 @@ def test_checks_3_5_35():
           f"other sites' domains: {ac.script_source_domains(page, 'example.com')}")
     with mock.patch.object(ac, "_domain_exists", side_effect=lambda n, lifetime=2.0: n != "gone-cdn-test.com"):
         sd = ac.check_script_domains(page, "example.com")
-    check(sd == {"checked": ["gone-cdn-test.com", "jsdelivr.net", "polyfill.io"], "untrusted": ["polyfill.io"],
+    check(sd == {"checked": ["gone-cdn-test.com", "jsdelivr.net", "polyfill.io"],
+                 "uses": {"gone-cdn-test.com": "script", "jsdelivr.net": "script", "polyfill.io": "script"}, "untrusted": ["polyfill.io"],
                  "missing": ["gone-cdn-test.com"], "unknown": []}, f"script domains: {sd}")
     check(ac.script_domains_outcome(sd) == "untrusted_cdn", "the polyfill operator ranks first")
     check(ac.script_domains_outcome({**sd, "untrusted": []}) == "missing", "then a domain that doesn't exist")
@@ -1208,7 +1209,7 @@ def test_checks_3_5_35():
             check(ac._domain_exists("x.com") is want, f"{type(exc).__name__}: exists={want}")
     d = sample()
     d["script_domains"] = sd
-    check(f(d).get("Script source domains") == ("high", "untrusted_cdn"), f"rated: {f(d).get('Script source domains')}")
+    check(f(d).get("Domains the page uses") == ("high", "untrusted_cdn"), f"rated: {f(d).get('Script source domains')}")
 
     # NSEC3 (RFC 9276), read from NSEC3PARAM.
     def dnssec_with(nsec3param):
@@ -1250,11 +1251,11 @@ def test_checks_3_5_35():
                          ("HIGH", "Your page loads scripts from a ")):
         check(re.search(rf"^\s+{word}\s+.*{re.escape(phrase)}", txt, re.M) is not None, f"report line {word}: {phrase}")
     new = ("SPF address ranges", "DKIM testing mode", "DKIM hash algorithm", "NSEC3 parameters",
-           "Forms submit over HTTPS", "Script source domains", "Page zoom allowed", "Page title")
+           "Forms submit over HTTPS", "Domains the page uses", "Page zoom allowed", "Page title")
     for label in new:
         check(ar.evidence_for(label, d), f"{label}: evidence")
         check(ar.topic_for(label) and ar.check_explanation(label), f"{label}: topic and explanation")
-    check({"Forms submit over HTTPS", "Page zoom allowed", "Page title", "Script source domains"} <= ac.DEEP_ONLY_CHECKS,
+    check({"Forms submit over HTTPS", "Page zoom allowed", "Page title", "Domains the page uses"} <= ac.DEEP_ONLY_CHECKS,
           "the page checks are deep-only")
 
 

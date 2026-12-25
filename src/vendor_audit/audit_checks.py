@@ -77,7 +77,7 @@ import dns.name
 import httpx
 import tldextract as _tldextract
 
-from . import checks as _checks, netguard, page_seen, page_tags, tls_hello, transcript
+from . import broken_keys, checks as _checks, netguard, page_seen, page_tags, tls_hello, transcript
 
 # ── tldextract: bundled PSL only, no network and no cache writes ──────────────
 # suffix_list_urls=() prevents tldextract from fetching the PSL over HTTP.
@@ -2616,6 +2616,7 @@ def _parse_dkim_record(rec):
             mod_len -= 1
         bits = mod_len * 8
         out["bits"] = bits
+        out["fault"] = broken_keys.fault(broken_keys.dkim_modulus(der)) or "none"      # 4.1.60
     except (IndexError, ValueError):
         return out
 
@@ -4357,7 +4358,7 @@ def check_dnssec(domain):
         if records and not resolve_error(records):
             # "flags protocol algorithm key" — keep the algorithm numbers.
             algs = set()
-            rsa_bits = []
+            rsa_bits, key_faults = [], []
             for rec in records:
                 parts = rec.split()
                 if len(parts) >= 3 and parts[2].isdigit():
@@ -4367,9 +4368,11 @@ def check_dnssec(domain):
                         bits = _rsa_dnskey_bits("".join(parts[3:]))
                         if bits:
                             rsa_bits.append(bits)
+                            key_faults.append([bits, broken_keys.fault(broken_keys.dnskey_modulus("".join(parts[3:]))) or "none"])
             result["domain"]["algorithms"] = sorted(algs)
             if rsa_bits:
                 result["domain"]["rsa_bits"] = sorted(rsa_bits)
+                result["domain"]["key_faults"] = key_faults                 # 4.1.60
         err = resolve_error(records)
         if err:
             return {"error": err, "dnskey": False}
@@ -4648,6 +4651,13 @@ def _cert_key_info(der):
             "cert_sig_alg": _OID_NAMES.get(sig, sig),
             "cert_serial": der[serial[1]:serial[2]].hex().upper(),
             "cert_sha256": hashlib.sha256(der).hexdigest().upper()}
+
+
+def _cert_key_fault(der):
+    """4.1.60: {"cert_key_fault": what's wrong with the certificate's RSA key,
+    or "none"}; {} for another kind of key, which isn't tested."""
+    n = broken_keys.cert_modulus(der)
+    return {"cert_key_fault": broken_keys.fault(n) or "none"} if n else {}
 
 
 def _chain_names(ders, names=None):
@@ -5055,6 +5065,7 @@ def _cert_failure(domain, port, err):
         if der:
             details = _cert_details(der)
             details.update(_cert_key_info(der))
+            details.update(_cert_key_fault(der))
             out["cert_failed_details"] = details
             # 4.1.23: the expired certificate is one above the site's own.
             if out["cert_error_reason"] == "expired" and \
@@ -5390,6 +5401,7 @@ def _check_tls_once(domain, port=443, ctx=None):
                 try:
                     der = ssock.getpeercert(binary_form=True)
                     result.update(_cert_key_info(der))
+                    result.update(_cert_key_fault(der))     # 4.1.60
                     result["cert_aki"] = _cert_aki(der)     # 3.5.25: which CA certificate issued it
                     result.update(_cert_about(der))         # 4.1.52
                 except Exception:       # noqa: BLE001 — an odd certificate, not a TLS failure
@@ -8869,6 +8881,22 @@ _KEV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kev.json")
 with open(_KEV_PATH, encoding="utf-8") as _f:
     KEV = json.load(_f)
 
+# 4.1.60: FIRST's Exploit Prediction Scoring System: how likely each library
+# vulnerability is to be exploited in the next 30 days (tools/update_epss_data.py).
+_EPSS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "epss.json")
+with open(_EPSS_PATH, encoding="utf-8") as _f:
+    EPSS = json.load(_f)
+
+
+def exploit_chance(cves):
+    """4.1.60: "about 36%", "under 3%" or "over 96%" for the likeliest of `cves` to be
+    exploited in the next 30 days, or None when EPSS scores none of them."""
+    known = [EPSS["scores"][c] for c in cves or [] if c in EPSS["scores"]]
+    # A stored score is within 2 points of the day's (see the tool).
+    top = max(known, default=None)
+    return None if top is None else "under 3%" if top < 2 else "over 96%" if top > 97 else f"about {top}%"
+
+
 _LIBRARY_VULNS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library_vulns.json")
 with open(_LIBRARY_VULNS_PATH, encoding="utf-8") as _f:
     LIBRARY_VULNS = json.load(_f)["libraries"]
@@ -10832,6 +10860,7 @@ def check_starttls_mx(mx_entries):
                     # 3.5.90: the certificate's key and signature, as for the website's.
                     try:
                         out.update(_cert_key_info(ssl_sock.getpeercert(binary_form=True)))
+                        out.update(_cert_key_fault(ssl_sock.getpeercert(binary_form=True)))         # 4.1.60
                     except Exception:   # noqa: BLE001 — an odd certificate is skipped
                         pass
                     # 4.1.13: the names it covers, and digests of the chain
@@ -11842,7 +11871,6 @@ def viewport_blocks_zoom(content):
 # are rated as untrusted, not as proven malicious.
 UNTRUSTED_SCRIPT_DOMAINS = ("polyfill.io", "polyfill.com", "bootcdn.net", "bootcss.com",
                             "staticfile.net", "staticfile.org")
-SCRIPT_DOMAINS_MAX = 20
 
 
 def _domain_exists(name, lifetime=2.0):
@@ -12010,18 +12038,71 @@ def script_source_domains(html, audit_domain, page=None):
     return sorted(orgs)
 
 
-def check_script_domains(html, audit_domain, page=None):
+PAGE_DOMAINS_MAX = 40
+
+
+def _csp_hosts(policy):
+    """4.1.60: the host names a Content-Security-Policy trusts."""
+    out = []
+    for name, values in _parse_csp_header(policy).items():
+        if name in ("report-uri", "report-to", "sandbox") or (name.startswith("script-src") and "'strict-dynamic'" in values):
+            continue                        # 'strict-dynamic' has browsers ignore the hosts listed beside it
+        for v in values:
+            m = re.fullmatch(r"(?:[a-z][a-z0-9+.-]*://)?(?:\*\.)?([a-z0-9_-]+(?:\.[a-z0-9_-]+)+)(?::(?:\d+|\*))?(?:/.*)?", v.lower())
+            if m:
+                out.append(m.group(1))
+    return out
+
+
+def page_source_domains(html, audit_domain, page=None, page_url=None, csp=None):
+    """4.1.60: {registrable domain: how the page uses it} for other
+    organizations' domains, worst use first: "script", "form", "frame" (a
+    frame or a style sheet), "csp" or "image"."""
+    parser = page or parse_page(html)
+    own, out = _org_domain(audit_domain) or audit_domain, {}
+    base = urllib.parse.urljoin(page_url or f"https://{audit_domain}/", parser.base_href or "")
+
+    def add(use, host):
+        host = (host or "").lower().rstrip(".")
+        org = _org_domain(host)
+        if org and org != own and not out.get(org):
+            out[org] = use
+
+    def host_of(url):
+        try:
+            u = urlparse(urllib.parse.urljoin(base, url or ""))
+            return u.hostname if u.scheme in ("http", "https") else None
+        except ValueError:
+            return None
+
+    for org in script_source_domains(html, audit_domain, parser):
+        out[org] = "script"
+    for use, urls in (("form", parser.form_actions), ("frame", [*parser.iframes, *(s["href"] for s in parser.stylesheets)])):
+        for url in urls:
+            add(use, host_of(url))
+    for policy in (csp, parser.meta_csp_value):
+        for host in _csp_hosts(policy or ""):
+            add("csp", host)
+    for url in parser.images:
+        add("image", host_of(url))
+    return out
+
+
+def check_script_domains(html, audit_domain, page=None, page_url=None, csp=None):
     """3.5.35 (deep): whether the other sites the page loads scripts from
     still exist in DNS, and whether any is a known-untrusted CDN. A script
     domain that doesn't exist (unregistered, expired or suspended) can be
-    registered by someone else, who then runs code on the page."""
-    orgs = script_source_domains(html, audit_domain, page)[:SCRIPT_DOMAINS_MAX]
+    registered by someone else, who then runs code on the page. 4.1.60: also
+    the domains its forms, frames, style sheets, images and CSP name."""
+    uses = page_source_domains(html, audit_domain, page, page_url, csp)
+    rank = {"script": 0, "form": 1, "frame": 2, "csp": 3, "image": 4}
+    orgs = sorted(uses, key=lambda o: (rank[uses[o]], o))[:PAGE_DOMAINS_MAX]
     exists = {}
     if orgs:
-        with ThreadPoolExecutor(max_workers=min(8, len(orgs))) as ex:
+        with ThreadPoolExecutor(max_workers=min(16, len(orgs))) as ex:
             exists = dict(zip(orgs, ex.map(_domain_exists, orgs)))
-    return {"checked": orgs,
-            "untrusted": [o for o in orgs if o in UNTRUSTED_SCRIPT_DOMAINS],
+    return {"checked": orgs, "uses": {o: uses[o] for o in orgs},
+            "untrusted": [o for o in orgs if o in UNTRUSTED_SCRIPT_DOMAINS and uses[o] == "script"],
             "missing": [o for o in orgs if exists.get(o) is False],
             "unknown": [o for o in orgs if exists.get(o) is None]}
 
@@ -12032,7 +12113,10 @@ def script_domains_outcome(sd):
     if sd.get("untrusted"):
         return "untrusted_cdn"
     if sd.get("missing"):
-        return "missing"
+        # 4.1.60: by the worst use. An older audit read only the scripts.
+        found = {(sd.get("uses") or {}).get(o, "script") for o in sd["missing"]}
+        return next(o for use, o in (("script", "missing"), ("form", "missing_form"), ("frame", "missing_frame"),
+                                     ("csp", "missing_csp"), ("image", "missing_image")) if use in found)
     return "unchecked" if sd.get("unknown") else "ok"            # 4.1.13
 
 
@@ -12737,6 +12821,9 @@ def _collect_outcomes(results):
 
     # ── Email — source domain (always) ───────────────────────────────────────
     _score_email(spf, dmarc, mx, pts, dkim=results.get("dkim"), unreg=results.get("unregistered_domains"))
+    outcome = broken_keys.outcome(results)                                  # 4.1.60
+    if outcome:
+        pts.append(("Known-broken keys", outcome))
     outcome = unregistered_outcome(results.get("unregistered_domains"))     # 3.5.90
     if outcome:
         pts.append(("Unregistered domains in records", outcome))
@@ -13658,10 +13745,10 @@ def _collect_outcomes(results):
         outcome = source_map_outcome(results.get("source_maps"))
         if outcome:
             _p("Source maps", outcome)
-    # 3.5.35 (deep): the domains the page loads scripts from.
+    # 3.5.35 (deep): the domains the page loads scripts from; 4.1.60: and the others it uses.
     sd_outcome = script_domains_outcome(results.get("script_domains"))
     if sd_outcome and not no_web_presence:
-        _p("Script source domains", sd_outcome)
+        _p("Domains the page uses", sd_outcome)
 
     # ── EOL versioned libraries (2.9.0) ───────────────────────────────────────
     # Each detected EOL library is its own 0/1 penalty. Detected libraries
@@ -14313,7 +14400,7 @@ _FILLED_BY_SCRIPT = {"Page title", "Page language declared", "Page heading", "Im
                      "Button names", "Frame titles", "Forms submit over HTTPS", "Password form method",
                      "Password paste allowed", "Privacy policy link"}
 # and these are only right when they find something: the script can add more.
-_ADDED_BY_SCRIPT = {"Subresource Integrity", "Mixed content (in-page)", "Third-party scripts", "Script source domains",
+_ADDED_BY_SCRIPT = {"Subresource Integrity", "Mixed content (in-page)", "Third-party scripts", "Domains the page uses",
                     "Known-vulnerable libraries"}
 
 

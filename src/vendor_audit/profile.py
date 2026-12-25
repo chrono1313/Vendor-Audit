@@ -23,7 +23,7 @@ from urllib.parse import urljoin
 
 from . import audit_checks as ac
 from . import audit_txt_report as _t
-from . import explain, maturity, services
+from . import broken_keys, explain, maturity, services
 
 MAX_ROWS = 40                # rows of one table that a site can make long
 MAX_RAW = 200                # lines of the raw DNS answers
@@ -1150,6 +1150,7 @@ def _certificate(f):
         ("Time left", f.rated(f"{days:,} of {life:,} days" if life else _count(days, "day"), "Certificate renewal")
          if days is not None and days >= 0 else None),
         ("Public key", f.rated(key, "Certificate key size") if key else None),
+        ("Known faults in the key", _key_faults(f, "web")),                                      # 4.1.60
         ("Signature", f.rated(t["cert_sig_alg"], "Certificate signature", code=True) if t.get("cert_sig_alg") else None),
         ("First publicly logged", [f"{_date(sct)}, {sct[11:19]} UTC", f", in {_count(logs, 'log')}" if logs else ""]
          if len(sct) >= 19 else None),
@@ -1180,6 +1181,13 @@ def _certificate(f):
     parts.append(_other_certificates(f))
     return Section("certificate", "Certificate", "The one the website sent.", parts,
                    _say(_issuer(t) if t.get("cert_issuer") else "", f"{'Ends' if days is None or days >= 0 else 'Ended'} {_date(t.get('cert_expires'))}"))
+
+
+def _key_faults(f, place):
+    """4.1.60: what the tests for broken keys found in the keys of one place, or None."""
+    found = [x for where, _name, x in broken_keys.tested(f.r) if where == place]
+    bad = [x for x in found if x != "none"]
+    return f.rated(broken_keys.FAULTS[bad[0]], "Known-broken keys") if bad else "None found" if found else None
 
 
 def _same_certificate(f):

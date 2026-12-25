@@ -49,7 +49,7 @@ _STANDARD = _checks.standards()
 
 # Short display names for topics, used to title the background reading.
 TOPIC_TITLES = {
-    "kev": "Known exploited vulnerabilities",
+    "kev": "Known exploited vulnerabilities", "broken_keys": "Known-broken keys",
     "spf": "SPF", "dmarc": "DMARC", "dkim": "DKIM", "mta_sts": "MTA-STS",
     "tls_rpt": "TLS-RPT", "bimi": "BIMI", "mx": "MX records",
     "mail_transport": "Mail transport security", "dnssec": "DNSSEC", "caa": "CAA",
@@ -988,13 +988,16 @@ def _ev_kev(G):
 
 
 def _ev_vulnerable_libs(G):
+    from .audit_checks import exploit_chance
     v = G("versioned_libs").get("vulnerable") or {}
     out = []
     for lib in v.get("libraries") or []:
         rows = []
         for x in lib.get("vulnerabilities") or []:
             ids = ", ".join(x.get("cve") or []) or x.get("id") or "no identifier"
-            rows.append(f'{x["severity"].capitalize()}: {ids}' + (f' — {x["summary"]}' if x.get("summary") else ""))
+            chance = exploit_chance(x.get("cve"))                                                   # 4.1.60
+            rows.append(f'{x["severity"].capitalize()}: {ids}' + (f' — {x["summary"]}' if x.get("summary") else "")
+                        + (f" (chance of being exploited somewhere in the next 30 days: {chance})" if chance else ""))
         out += _list(f'{lib["library"]} {lib["version"]}', rows)
     if (G("redirect") or {}).get("body_truncated"):              # 4.1.13
         cap = G("redirect").get("body_cap_used")
@@ -1003,6 +1006,9 @@ def _ev_vulnerable_libs(G):
         out.append(("note", "Versions are read from script addresses and the page itself. "
                             "A library bundled into the site's own files is not seen."))
     out.append(("note", "Vulnerability data: retire.js (github.com/RetireJS/retire.js)."))
+    if v.get("libraries"):
+        out.append(("note", "Chances: the Exploit Prediction Scoring System (EPSS) from FIRST (first.org/epss). They cover every "
+                            "site on the internet, not this one, and don't change the rating."))
     return out
 
 
@@ -1047,9 +1053,19 @@ def _ev_forms(G):
             + _list("Forms sending to http://", p.get("forms_http_action")))
 
 
+def _ev_broken_keys(G):
+    """4.1.60: each RSA key tested, the broken ones first."""
+    from . import broken_keys
+    rows = sorted(broken_keys.tested(G("__all__")), key=lambda x: x[2] == "none")
+    return (_kv(*((name, broken_keys.FAULTS.get(found, found)) for _place, name, found in rows))
+            + [("note", "Only RSA keys are tested. Each fault comes from the software or device that made the key.")])
+
+
 def _ev_script_domains(G):
     sd = G("script_domains")
-    return (_list("Script domains checked", sd.get("checked"))
+    # 4.1.60: how the page uses each one. An older audit read only the scripts.
+    word = {"script": "scripts", "form": "a form", "frame": "a frame or style sheet", "csp": "security policy", "image": "images"}
+    return (_list("Domains checked", [f"{o} ({word[(sd.get('uses') or {}).get(o, 'script')]})" for o in sd.get("checked") or []])
             + _list("Don't exist in DNS", sd.get("missing"))
             + _list("Known-untrusted CDNs", sd.get("untrusted"))
             + _list("Lookup failed", sd.get("unknown")))
@@ -1782,7 +1798,7 @@ _EVIDENCE = {
     "Obsolete ciphers": _legacy_rows("Obsolete ciphers"), "TLS 1.2 CBC ciphers": _legacy_rows("TLS 1.2 CBC ciphers"),
     "Post-quantum key exchange": _legacy_rows("Post-quantum key exchange"),
     "Known-vulnerable libraries": _ev_vulnerable_libs, "Third-party scripts": _ev_third_party_scripts,
-    "Known exploited vulnerabilities": _ev_kev,
+    "Known exploited vulnerabilities": _ev_kev, "Known-broken keys": _ev_broken_keys,
     "Image alt text": _a11y_count("Images without alt text", "images_missing_alt", "images_total",
                                   "images_no_alt", "Images without alt text (up to 5)"),
     "Form labels": _a11y_count("Form fields without a label", "inputs_unlabeled", "inputs_total",
@@ -1790,7 +1806,7 @@ _EVIDENCE = {
     # 3.5.35
     "SPF address ranges": _ev_spf_ranges, "DKIM testing mode": _ev_dkim_flags,
     "DKIM hash algorithm": _ev_dkim_flags, "NSEC3 parameters": _ev_nsec3,
-    "Forms submit over HTTPS": _ev_forms, "Script source domains": _ev_script_domains,
+    "Forms submit over HTTPS": _ev_forms, "Domains the page uses": _ev_script_domains,
     "Page zoom allowed": _ev_zoom, "Page title": _ev_title,
     "Cache-Control on cookie responses": _ev_cache_cookies, "Wildcard DNS": _ev_wildcard,
     "US .gov or locality domain": _ev_us_locality,

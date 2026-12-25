@@ -529,6 +529,63 @@ class CertificateKeySize:
     fix = "Issue a new certificate with an ECDSA P-384 key, or an RSA key of 3072 bits or more."
 
 
+@check("Known-broken keys", category="TLS", topic="broken_keys",
+       standard="CA/B Forum BR §6.1.1.3; CVE-2008-0166; CVE-2017-15361", rank=11)
+class KnownBrokenKeys:
+    """4.1.60: judged by broken_keys.py from keys the audit already has."""
+    outcomes = {
+        "none": Pass("None of the RSA keys Vendor Audit read is known to be broken"),
+        "dkim": Critical("Anyone can work out the private half of a DKIM key you publish — they can sign email as you",
+                         what="A DKIM key you publish was made in a way that lets anyone find its private half. The evidence says how.",
+                         why="Email signed with that key passes DKIM as yours, and so passes DMARC too. Nothing in it looks wrong to the person who gets it, even if you never sent it.",
+                         fix="Remove that key's DNS record today. Then make a new key under a new selector, with current "
+                             "software, and sign with it. If a provider signs for you, ask it for a new key."),
+        "web": Critical("Anyone can work out your website's private key — they can pose as your site",
+                        what="The key in your website's certificate was made in a way that lets anyone find its private half. The evidence says how.",
+                         why="With the private key, someone between a visitor and your site can answer as your site with your own certificate, and the browser shows no warning. They see and can change everything sent.",
+                         fix="Make a new key with current software, get a new certificate for it and install both. Then "
+                            "ask your certificate authority to revoke the old certificate, because the key is "
+                            "compromised."),
+        "mail": High("Anyone can work out your mail server's private key — they can pose as it to servers that send you "
+                     "email",
+                     what="The key in your mail server's certificate was made in a way that lets anyone find its private half. The evidence says how.",
+                          why="With the private key, someone on the network path can answer as your mail server and read or change email sent to you. MTA-STS and DANE don't stop them, because the certificate is really yours.",
+                          fix="Make a new key with current software, get a new certificate for it and install both on the mail "
+                         "server. If a provider runs it, tell them."),
+        "roca": High("One of your keys has the ROCA flaw — working out its private half is far easier than it should be",
+                     what="One of your keys carries the mark of a chip library whose keys are weak. The evidence says which key.",
+                     why="ROCA is a flaw in a chip library that many smart cards and security modules used until 2017. "
+                         "The library chose primes in a pattern, and the pattern shows in the public key. For a 2048-bit "
+                         "key, its discoverers estimated the work at about 140 years for one processor, which rented "
+                         "computers can share. Whoever does it can use the key as you.",
+                     fix="Update the smart card, security module or other device that made the key, or make the key in "
+                         "software. Then use the new key everywhere the old one was."),
+        "dnssec": Medium("Anyone can work out the private half of one of your DNSSEC keys — they can forge your DNS "
+                         "answers, as if the domain weren't signed",
+                         what="A key in your DNSKEY records was made in a way that lets anyone find its private half. The evidence says how.",
+                         why="DNSSEC's signatures prove that an answer came from you. With the private key, anyone can sign false answers for your domain, so you have the work of DNSSEC and none of its protection.",
+                         fix="Replace the key: publish a new one made with current software, sign with it, update the DS "
+                             "record if it's a key-signing key, then remove the old one. If a DNS provider signs for "
+                             "you, ask it to."),
+    }
+    what = ("Whether an RSA key the audit saw is one whose private half can be worked out: the keys in your DKIM and DNSSEC "
+            "records, and in the certificates of your website and mail servers. The key can be long enough and still be "
+            "broken, because it was made by faulty software.")
+    why = ("A private key is what proves that email, a website or a DNS answer is yours. Debian's and Ubuntu's OpenSSL "
+           "could make only a few hundred thousand different keys from 2006 to 2008, and every one of them is published. "
+           "Researchers still found them in hundreds of DKIM records in 2024. Certificate authorities must refuse such "
+           "keys, but nobody checks the ones you put in DNS yourself.")
+    fix = "Make a new key with current software and stop using the old one everywhere."
+    sources = (
+        ("CA/Browser Forum: Baseline Requirements, §6.1.1.3",
+         "https://cabforum.org/working-groups/server/baseline-requirements/"),
+        ("NVD: CVE-2008-0166 (Debian OpenSSL)", "https://nvd.nist.gov/vuln/detail/CVE-2008-0166"),
+        ("NVD: CVE-2017-15361 (ROCA)", "https://nvd.nist.gov/vuln/detail/CVE-2017-15361"),
+        ("NVD: CVE-2022-26320 (close primes)", "https://nvd.nist.gov/vuln/detail/CVE-2022-26320"),
+        ("badkeys: the tests this check uses", "https://badkeys.info/"),
+    )
+
+
 @check("Certificate signature", category="TLS", topic="tls", standard="CA/B Forum BR §7.1.3.2", rank=45)
 class CertificateSignature:
     outcomes = {

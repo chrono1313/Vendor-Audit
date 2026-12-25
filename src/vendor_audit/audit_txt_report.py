@@ -863,6 +863,27 @@ EXPLANATIONS = {
             "Vendors list only the versions they still support. A version past end of life usually isn't assessed for a new vulnerability at all, so it isn't matched here; its end-of-life finding says how many known-exploited vulnerabilities the product has.",
         ],
     },
+    # 4.1.60
+    "broken_keys": {
+        "what": "A broken key is a public key whose private half anyone can work out, because of how the key was made. It can be the right size and still be broken.",
+        "why":  "The private key is what proves that email, a website or a DNS answer is yours. Someone who has it can sign email as you or pose as your site, and nothing looks wrong to the people they fool.",
+        "fix":  "Make a new key with current software, switch to it, then remove or revoke the old one everywhere it was used.",
+        "details": [
+            {"lead": "Vendor Audit tests every RSA key it already receives, so it makes no extra request:",
+             "items": ["the DKIM keys it finds",
+                       "the DNSSEC keys of the zone",
+                       "the website's certificate, one browsers don't trust included",
+                       "the mail servers' certificates, with the Deep option"]},
+            {"lead": "It looks for five faults:",
+             "items": ["Debian and Ubuntu (CVE-2008-0166): from 2006 to 2008 their OpenSSL chose among only a few hundred thousand keys, and all of them are published. Vendor Audit has the list of the 1024-bit and 2048-bit ones, 589,824 in all.",
+                       "Close primes (CVE-2022-26320): an RSA key is the product of two secret primes. When they are almost equal, a method from 1643 finds them in moments. Some printers made such keys.",
+                       "Shared primes: some devices started with so little randomness that two of them picked the same prime, and comparing their public keys gives both away.",
+                       "Very small prime factors, usually the mark of faulty software.",
+                       "ROCA (CVE-2017-15361): a chip library used in smart cards and security modules until 2017 chose its primes in a pattern."]},
+            "Certificate authorities must refuse the Debian, close-prime and ROCA keys (CA/Browser Forum Baseline Requirements §6.1.1.3), so they are rare on public websites. DKIM and DNSSEC keys go straight into DNS and nobody checks them. In early 2024 researchers still found the 2008 Debian keys in hundreds of DKIM records, those of well-known companies among them.",
+            "A pass means that none of these faults was found in the RSA keys the audit could read. A DKIM key under a selector name the audit doesn't know isn't seen, and a key can leak in ways no public test can show. The tests are those of the badkeys project (badkeys.info).",
+        ],
+    },
     "page_analysis": {
         "what": "A passive read of the homepage HTML for known-vulnerable library versions, Subresource Integrity, mixed content, the other sites it runs scripts from, and basic accessibility signals.",
         "why":  "Without SRI on third-party scripts, a compromise at the other site runs code on yours; mixed content lets anyone on the network tamper with your HTTPS pages; a vulnerable library gives attackers a known way to run code in your visitors' browsers.",
@@ -870,6 +891,8 @@ EXPLANATIONS = {
         "details": [
             "Page analysis is a single GET of the homepage with the response body parsed for a small set of signals. It runs only in a deep scan because it's slower (the body has to be fetched and parsed) and noisier (sites behind bot-mitigation challenges produce unreliable findings). The output is a parser inventory and a handful of derived findings. The one exception is the known-vulnerable library check, which runs on every scan: it needs only the script addresses in the first part of the page.",
             "Library versions are read from the script addresses (jquery-3.4.1.min.js, /ajax/libs/lodash.js/4.17.15/) and the page itself, and checked against the vulnerability list maintained by the retire.js project, with each vulnerability's affected versions and CVE numbers. No script is downloaded, so a library bundled into the site's own files is not seen; a clean result means nothing visible, not nothing at all.",
+            "Beside each library vulnerability Vendor Audit shows how likely attackers are to exploit it somewhere in the next 30 days. The number comes from the Exploit Prediction Scoring System (EPSS), which FIRST, the group behind CVSS, updates daily (first.org/epss). It covers every site on the internet, not this one, so it doesn't change the rating.",
+            "Vendor Audit also looks up every other domain the page loads scripts, frames, style sheets and images from, sends forms to, or trusts in its Content-Security-Policy. A domain that doesn't exist can be registered by anyone, who then gets that part of the page.",
             "Subresource Integrity (SRI, W3C standard) is a hash attribute on <script> and <link> tags that lets the browser verify the resource's bytes match an expected hash before executing it. Without SRI, a third-party CDN compromise injects code into every page that loads from it. The 2018 Ticketmaster breach came through a third-party chat script that attackers modified; Magecart attacks like it are the reason SRI exists. With SRI on every external resource, the same compromise causes scripts to fail to load instead of executing attacker code.",
             "Mixed content is HTTP resources loaded by an HTTPS page. Browsers block it by default for scripts and stylesheets (active mixed content) but allow it for images and audio with a console warning (passive mixed content). Either way, a network attacker can substitute the unencrypted resource — for a script, that's full control of the page; for an image it's smaller but still a tracking and tampering vector.",
             "The accessibility signals are not a substitute for a proper a11y audit: empty buttons, missing alt= attributes, missing form labels, missing <html lang=>. They're the kind of thing a quick visual scan catches that automated WAVE/Axe/pa11y tooling would catch in much more depth. A clean signal here means nothing structural is obviously broken; it doesn't mean the site is fully accessible.",
@@ -1791,6 +1814,13 @@ def _render_versioned_libraries_section(data):
     return "\n".join(parts + lines)
 
 
+def _render_broken_keys_section(data):
+    lines = _check_lines(_rows("broken_keys"))
+    if not lines:
+        return ""
+    return "\n".join(["", _heading("KNOWN-BROKEN KEYS"), "", *_section_explanation_lines("broken_keys"), *lines])
+
+
 def _render_kev_section(data):
     lines = _check_lines(_rows("kev"))
     if not lines:
@@ -2240,6 +2270,7 @@ _SECTIONS = (
     _render_server_disclosure_section,
     _render_versioned_libraries_section,
     _render_kev_section,
+    _render_broken_keys_section,
     _render_browser_security_headers_section,
     _render_well_known_section,
     _render_error_page_section,

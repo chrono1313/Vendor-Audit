@@ -193,8 +193,9 @@ COLLECTORS = (
         au.body_html, page_url=_page_url(au), audit_domain=au.audit_domain, page=au.page), needs=(REDIRECT,),
         when=lambda au: bool(au.body_html) and not au.deep, follow_up=True,
         error=lambda m: {"parsed": False, "error": m}),
-    Collector("script_domains", lambda au: _a.check_script_domains(au.body_html, au.audit_domain, page=au.page),
-              needs=(REDIRECT,), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
+    Collector("script_domains", lambda au: _a.check_script_domains(
+        au.body_html, au.audit_domain, page=au.page, page_url=_page_url(au),
+        csp=(au.results.get("server_header") or {}).get("csp")), needs=(REDIRECT, "server_header"), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
     Collector("source_maps", lambda au: _a.check_source_maps(au.body_html, _page_url(au), page=au.page),
               needs=(REDIRECT, *_SITE_CHECKS), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
     Collector("redirect_target_mta_sts_policy", lambda au: _a.check_mta_sts_policy(au.audit_domain),

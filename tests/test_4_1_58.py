@@ -2,6 +2,7 @@
 a search box, and a saved copy arrives as it was made."""
 import copy
 import re
+from datetime import date, timedelta
 
 import evidence_fixtures as fx
 import pytest
@@ -13,6 +14,12 @@ from vendor_audit.report import Report
 from vendor_audit.web import render_html
 
 D, TS = "sample-vendor.example", "2026-12-23T16:00:00Z"
+
+
+def _later(day, days):
+    """`day` moved by `days`, as the report writes it. The example's dates move with today's."""
+    d = date.fromisoformat(day) + timedelta(days=days)
+    return f"{d:%B} {d.day}, {d.year}"
 
 
 def _plain(cell):
@@ -57,7 +64,7 @@ def test_what_stands_out():
         "99.9% of the IPv4 addresses allowed to send email from this domain are shared with its email services' other customers",
         "1 other domain looks connected: sample-sister.example",
         "Set up to manage staff devices with Microsoft Intune",
-        "The next website certificate is probably due January 23, 2027"]
+        f"The next website certificate is probably due {_later(d['tls']['cert_expires'], -30)}"]
 
 
 def test_a_shared_company_that_does_not_stop_both(monkeypatch):

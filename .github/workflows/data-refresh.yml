@@ -3,18 +3,18 @@
 #
 #   When:   every day at 10:11 UTC (02:11 Pacific standard time), and by
 #           hand: Actions → data-refresh → Run workflow.
-#   What:   tools/refresh_data.py runs the five refresh scripts:
+#   What:   tools/refresh_data.py runs the six refresh scripts:
 #             end-of-life dates   endoflife.date      tech_eol, os_eol, library_eol.json
 #             exploited vulns     CISA KEV + CVE      kev.json
 #             JavaScript vulns    retire.js           library_vulns.json
+#             exploit odds        FIRST EPSS          epss.json
 #             browser root store  Chromium source     chrome_roots.json
 #             CAA identifiers     CCADB               caa_identifiers.json
 #           One that fails is skipped and named in the pull request; the
 #           others still go through. A file whose only change is its date
-#           is put back, so a quiet day changes nothing. The golden test
-#           files are rewritten for the new data (reports show it).
+#           is put back, so a quiet day changes nothing.
 #   Checks: the full test suite runs on the refreshed data. Only the data
-#           files above and tests/golden/ may be in the commit.
+#           files above may be in the commit.
 #   Result: a pull request from data/<date>-run<N>, merged at once when the tests
 #           passed. When they failed it stays open, unmerged, for a person
 #           to look at. Older open refresh pull requests are closed.
@@ -86,9 +86,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add src/vendor_audit/*.json tests/golden/base.json tests/golden/cases.jsonl
-          # Only the refreshed data files and the golden files may be in this commit.
-          extra=$(git diff --cached --name-only | grep -v -E '^src/vendor_audit/(tech_eol|os_eol|library_eol|kev|library_vulns|chrome_roots|caa_identifiers)\.json$' | grep -v -E '^tests/golden/(base\.json|cases\.jsonl)$' || true)
+          git add src/vendor_audit/*.json
+          # Only the refreshed data files may be in this commit.
+          extra=$(git diff --cached --name-only | grep -v -E '^src/vendor_audit/(tech_eol|os_eol|library_eol|kev|library_vulns|epss|chrome_roots|caa_identifiers)\.json$' || true)
           if [ -n "$extra" ]; then
             echo "::error::Unexpected files in the data commit: $extra"
             exit 1

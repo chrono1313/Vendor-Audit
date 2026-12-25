@@ -291,6 +291,16 @@ PAGES = {
                         "vulnerabilities attackers are exploiting, what it can and can't see, and what to do."),
         "related": ["end-of-life", "server-headers", "page-content"],
     },
+    # 4.1.60
+    "broken-keys": {
+        "group": "Vulnerabilities", "name": "Broken keys", "topics": ["broken_keys"],
+        "how": "How Vendor Audit finds broken keys", "in_sentence": "broken key", "lower": "keys for known faults",
+        "title": "Known-broken RSA keys in DKIM, DNSSEC and certificates",
+        "h1": "Known-broken keys",
+        "description": ("How Vendor Audit finds RSA keys whose private half anyone can work out: the 2008 Debian "
+                        "OpenSSL keys, close or shared primes, and ROCA, and how to replace one."),
+        "related": ["dkim", "tls", "dnssec"],
+    },
 }
 
 _SEVERITY_ORDER = ["pass", "critical", "high", "medium", "low", "info"]
@@ -299,6 +309,8 @@ _SEVERITY_LABEL = {"pass": "PASS", "critical": "Critical", "high": "High", "medi
 
 # Standards that aren't RFCs, by the name the report cites them under.
 _STANDARD_URLS = {
+    "CVE-2008-0166": "https://nvd.nist.gov/vuln/detail/CVE-2008-0166",
+    "CVE-2017-15361": "https://nvd.nist.gov/vuln/detail/CVE-2017-15361",
     "M3AAWG": "https://www.m3aawg.org/published-documents",
     "MDN": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Choosing_between_www_and_non-www_URLs",
     "hstspreload.org": "https://hstspreload.org/",

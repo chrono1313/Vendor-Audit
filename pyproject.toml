@@ -89,6 +89,9 @@ vendor_audit = [
     "library_vulns.json",
     "caa_identifiers.json",
     "chrome_roots.json",
+    "epss.json",
+    "debian_weak_rsa.bin",
+    "broken_key_primes.bin",
 ]
 # The web layer ships HTML templates that need to be installed alongside
 # the .py files (Jinja2 loads them by file path at runtime).

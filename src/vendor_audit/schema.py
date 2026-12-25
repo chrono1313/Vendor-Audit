@@ -529,6 +529,7 @@ class ScriptDomains:
     missing: list | None = None
     unknown: list | None = None
     untrusted: list | None = None
+    uses: dict | None = None
 
 
 @result('security_txt')
@@ -691,6 +692,7 @@ class Tls:
     cert_issuer: str | None = None
     cert_key_bits: int | None = None
     cert_key_curve: str | None = None
+    cert_key_fault: str | None = None
     cert_key_type: str | None = None
     cert_lifetime_days: int | None = None
     cert_names_match: bool | None = None

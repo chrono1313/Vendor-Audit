@@ -161,8 +161,8 @@
 <ul class="toc">
   <li><a href="#how-it-works">{{ p.how }}</a></li>
   <li><a href="#fix">How to fix it</a></li>
-  {% if p.lists %}<li><a href="#tracked">What Vendor Audit recognises</a></li>{% endif %}
-  {% if n %}<li><a href="#checks">The {{ n }} {{ p.in_sentence }} check{{ "s" if n != 1 }} Vendor Audit runs</a></li>{% endif %}
+  {% if p.lists %}<li><a href="#tracked">What Vendor Audit recognizes</a></li>{% endif %}
+  {% if n %}<li><a href="#checks">The {% if n != 1 %}{{ n }} {% endif %}{{ p.in_sentence }} check{{ "s" if n != 1 }} Vendor Audit runs</a></li>{% endif %}
 </ul>
 
 <h2 id="how-it-works">{{ p.how }}</h2>
@@ -180,7 +180,7 @@
 {% endfor %}
 
 {% if p.lists %}
-<h2 id="tracked">What Vendor Audit recognises</h2>
+<h2 id="tracked">What Vendor Audit recognizes</h2>
 <p>Each of these is judged against its published end-of-life dates, from endoflife.date or from the project's own announcement. End-of-life findings are rated separately and are not counted among the checks.</p>
 {% for heading, names in p.lists %}
 <section class="tracked">
@@ -191,7 +191,7 @@
 {% endif %}
 
 {% if n %}
-<h2 id="checks">The {{ n }} {{ p.in_sentence }} check{{ "s" if n != 1 }} Vendor Audit runs</h2>
+<h2 id="checks">The {% if n != 1 %}{{ n }} {% endif %}{{ p.in_sentence }} check{{ "s" if n != 1 }} Vendor Audit runs</h2>
 <p>Each check has a fixed set of results, and each result has one rating. These are the exact words the report uses.</p>
 {% endif %}
 {% for c in p.checks %}

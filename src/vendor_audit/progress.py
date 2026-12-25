@@ -135,7 +135,7 @@ LINES = [
      "{domain}'s web server"),
     ("security.txt and other well-known files", ("security_txt", "change_password", "gpc"),
      "{domain}'s web server"),
-    ("Page scripts and libraries", ("versioned_libs", "page_signals", "page_contents", "script_domains", "source_maps"), "the script hosts"),
+    ("Page scripts and libraries", ("versioned_libs", "page_signals", "page_contents", "script_domains", "source_maps"), "the other sites it uses"),
     ("Mail servers: STARTTLS and DANE", ("starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx",
                                          "mx_weak_tls"),
      "the mail servers"),

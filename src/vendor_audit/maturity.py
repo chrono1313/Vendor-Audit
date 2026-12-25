@@ -267,6 +267,9 @@ SIGNS = (
     ("Key care", "DNSSEC algorithm", {}, {"deprecated": "DNSSEC keys: use SHA-1"}),
     ("Key care", "DNSSEC DS digest", {}, {"sha1_only": "DNSSEC DS record: only SHA-1"}),
     ("Key care", "DNSSEC RSA key size", {}, {"small": "DNSSEC keys: too short"}),
+    ("Key care", "Known-broken keys", {}, {"dkim": "DKIM key: anyone can work it out", "web": "Website key: anyone can work it out",
+                                           "mail": "Mail server key: anyone can work it out", "roca": "A key: has the ROCA flaw",
+                                           "dnssec": "DNSSEC key: anyone can work it out"}),
 
     ("Current standards", "TLS connection", {}, {"old_tls_only": "HTTPS: only TLS 1.0 or 1.1", "no_tls": "HTTPS: none",
                                                  "handshake_refused": "HTTPS: refused", "intermittent": "HTTPS: fails at times",
@@ -324,7 +327,11 @@ SIGNS = (
                                                       "most_dropped": "HTTPS requests: most dropped"}),
     ("Follow-through", "Forms submit over HTTPS", {}, {"http": "A form: sends what's typed without encryption"}),
     ("Follow-through", "Password form method", {}, {"get": "A password form: puts passwords in the address"}),
-    ("Follow-through", "Script source domains", {}, {"missing": "Outside script: from a domain nobody owns",
+    ("Follow-through", "Domains the page uses", {}, {"missing": "Outside script: from a domain nobody owns",
+                                                     "missing_form": "A form: sends to a domain nobody owns",
+                                                     "missing_frame": "Outside frame or style sheet: from a domain nobody owns",
+                                                     "missing_csp": "Security policy: trusts a domain nobody owns",
+                                                     "missing_image": "Outside image: from a domain nobody owns",
                                                      "untrusted_cdn": "Outside script: from an untrusted CDN"}),
 )
 

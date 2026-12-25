@@ -41,7 +41,7 @@ _HEADERS = {
 _PAGE = {"Subresource Integrity", "Mixed content (in-page)", "Page language declared", "Known-vulnerable libraries",
          "Third-party scripts", "Image alt text", "Form labels", "Link names", "Button names", "Frame titles",
          "Forms submit over HTTPS", "Password form method", "Page zoom allowed", "Page title", "Page heading",
-         "Privacy policy link", "Password paste allowed", "Source maps", "Script source domains"}
+         "Privacy policy link", "Password paste allowed", "Source maps", "Domains the page uses"}
 
 # Checks of the certificate the site presents.
 _CERT = {"Certificate lifetime", "Certificate renewal", "Certificate name match",
@@ -484,13 +484,24 @@ def _web(base, T, r, shown):
         p, rd = r.get("page_signals") or {}, r.get("redirect") or {}
         size = p.get("body_bytes")
         domains = [e for n in (r.get("script_domains") or {}).get("missing") or [] for e in T.dns("NS", n)]
-        return (_dns_proof(domains, shown) if base == "Script source domains" and domains else []) + _kv(
+        return (_dns_proof(domains, shown) if base == "Domains the page uses" and domains else []) + _kv(
                    ("Page read", f'{home["url"]} ({home.get("version")} {home.get("status")}'
                     + (f", {size:,} characters" if size else "") + ")"),
                    ("Cut off", f'the audit reads the first {rd["body_cap_used"] // 1024:,} KB' if rd.get("body_truncated")
                     and rd.get("body_cap_used") else None),
                    ("Check it yourself", http_command(home, body=True)))
     return []
+
+
+def _badkeys(results):
+    """4.1.60: an independent program that tests the same keys."""
+    from . import broken_keys
+    domain, keys = (results.get("transcript") or {}).get("domain"), broken_keys.tested(results)
+    names = [f"{name}.{domain}" for place, name, _found in keys if place == "dkim" and domain and name.endswith("._domainkey")]
+    host = ((results.get("tls") or {}).get("host") or "").rsplit(":", 1)[0]
+    web = host and any(place == "web" for place, _name, _found in keys)
+    return _kv(("Check the DKIM key" + ("s" if len(names) > 1 else ""), names and _sh("badkeys", "--all", "--dkim-dns", *names)),
+               ("Check the website's key", _sh("badkeys", "--all", "--tls", "--tls-ports", "443", host) if web else None))
 
 
 def proof_for(base, results, k, shown="", redirect_target=False):
@@ -509,6 +520,8 @@ def proof_for(base, results, k, shown="", redirect_target=False):
             name = t["host"].rsplit(":", 1)[0]
             items = _kv(("Check it yourself", _sh("openssl", "s_client", "-connect", t["host"], "-servername", name)
                          + " </dev/null"))
+    elif base == "Known-broken keys":
+        items = _badkeys(results)
     elif not results.get("transcript"):
         items = []
         if base in _MAIL_TLS:

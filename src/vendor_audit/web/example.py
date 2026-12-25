@@ -166,7 +166,7 @@ def results(now: datetime | None = None) -> dict:
                   "adkim": "r", "aspf": "r"},
         "dkim": {"checked": ["selector1", "selector2", "google", "default"], "found": ["selector1"],
                  "worst_strength": "good",
-                 "keys": {"selector1": {"algorithm": "rsa", "bits": 2048, "strength": "good",
+                 "keys": {"selector1": {"algorithm": "rsa", "bits": 2048, "strength": "good", "fault": "none",
                                         "testing": False, "hashes": None}}},
         "mx": {"entries": [{"priority": 10, "host": h} for h in _MX], "null_mx": False,
                "mx_targets_ip": [], "mx_targets_cname": [],
@@ -192,7 +192,7 @@ def results(now: datetime | None = None) -> dict:
                 "session": [f"server: 220 {h} ESMTP Postfix", "audit: EHLO",
                             f"server: 250 {h} | PIPELINING | SIZE 52428800 | STARTTLS | 8BITMIME", "audit: STARTTLS",
                             "TLS handshake completed: TLSv1.3, TLS_AES_256_GCM_SHA384"],
-                "cert_key_type": "RSA", "cert_key_bits": 2048,
+                "cert_key_type": "RSA", "cert_key_bits": 2048, "cert_key_fault": "none",
                 "cert_sig_alg": "sha256WithRSAEncryption"}
             for h in _MX}},
         "mx_weak_tls": {"results": {h: {"legacy": "refused", "legacy_version": None, "obsolete": "refused",
@@ -331,7 +331,8 @@ def results(now: datetime | None = None) -> dict:
                                                "buttons_unnamed": [],
                                                "iframes_untitled": ["https://www.youtube.com/embed/abc123"]}}},
         "script_domains": {"checked": ["googletagmanager.com", "jsdelivr.net"], "untrusted": [],
-                           "missing": [], "unknown": []},
+                           "missing": [], "unknown": [],
+                           "uses": {"googletagmanager.com": "script", "jsdelivr.net": "script"}},
         "source_maps": {"checked": [f"https://{d}/assets/app.min.js"], "maps": [], "errors": []},   # 3.5.90
         # End-of-life: judged live against the bundled end-of-life data.
         "os_eol": ac.check_os_eol("Apache", tls, today=today),

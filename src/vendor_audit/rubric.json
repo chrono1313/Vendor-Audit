@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.59",
+  "rubric_version": "4.1.60",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -227,6 +227,7 @@
       "Redirecting domain certificate",
       "Cert chain completeness",
       "Certificate key size",
+      "Known-broken keys",
       "Certificate signature",
       "Certificate CA key",
       "Certificate in browser root store",
@@ -300,7 +301,7 @@
       "Known-vulnerable libraries",
       "Known exploited vulnerabilities",
       "Third-party scripts",
-      "Script source domains",
+      "Domains the page uses",
       "Source maps",
       "Image alt text",
       "Form labels",
@@ -2624,14 +2625,30 @@
         "A password form on your page submits with GET — passwords end up in the address, where server logs, browser history and other sites can see them"
       ]
     },
-    "Script source domains": {
+    "Domains the page uses": {
       "ok": [
         "pass",
-        "Every site your page loads scripts from exists, and none is a known-untrusted CDN"
+        "Every other domain your page uses exists, and none is a known-untrusted CDN"
       ],
       "missing": [
         "high",
         "Your page loads scripts from a domain that no longer exists — whoever registers it can run code on your page"
+      ],
+      "missing_form": [
+        "high",
+        "A form on your page sends what visitors type to a domain that doesn't exist — whoever registers it receives it"
+      ],
+      "missing_frame": [
+        "medium",
+        "Your page shows a frame or uses a style sheet from a domain that doesn't exist — whoever registers it can change what visitors see"
+      ],
+      "missing_csp": [
+        "low",
+        "Your Content-Security-Policy trusts a domain that doesn't exist — whoever registers it gets past the policy"
+      ],
+      "missing_image": [
+        "low",
+        "Your page shows an image from a domain that doesn't exist — whoever registers it chooses the picture"
       ],
       "untrusted_cdn": [
         "high",
@@ -2639,7 +2656,7 @@
       ],
       "unchecked": [
         "info",
-        "Some sites your page loads scripts from couldn't be checked — the DNS lookup failed or timed out"
+        "Some other domains your page uses couldn't be checked — the DNS lookup failed or timed out"
       ]
     },
     "Page zoom allowed": {
@@ -3012,6 +3029,32 @@
       "not_seen": [
         "low",
         "Your website runs on Microsoft IIS, and Vendor Audit didn't find a proxy or web application firewall in front of it — without one, a new flaw in IIS or Windows can be used against your server before an update exists"
+      ]
+    },
+    "Known-broken keys": {
+      "none": [
+        "pass",
+        "None of the RSA keys Vendor Audit read is known to be broken"
+      ],
+      "dkim": [
+        "critical",
+        "Anyone can work out the private half of a DKIM key you publish — they can sign email as you"
+      ],
+      "web": [
+        "critical",
+        "Anyone can work out your website's private key — they can pose as your site"
+      ],
+      "mail": [
+        "high",
+        "Anyone can work out your mail server's private key — they can pose as it to servers that send you email"
+      ],
+      "roca": [
+        "high",
+        "One of your keys has the ROCA flaw — working out its private half is far easier than it should be"
+      ],
+      "dnssec": [
+        "medium",
+        "Anyone can work out the private half of one of your DNSSEC keys — they can forge your DNS answers, as if the domain weren't signed"
       ]
     }
   }

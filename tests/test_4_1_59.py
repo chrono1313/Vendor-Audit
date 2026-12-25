@@ -8,6 +8,7 @@ import evidence_fixtures as fx
 import pytest
 from test_4_1_24 import BAD, _presented, _run
 from test_4_1_54 import OTHER, _redirecting
+from test_4_1_58 import _later
 
 from vendor_audit import audit_checks as ac
 from vendor_audit import profile, services
@@ -49,7 +50,7 @@ def test_mail_server_certificates():
     d = _mail(cert_names=["*.mail.example", "mail.example", "mx.example"], cert_verified=False, cert_verify_reason="self_signed", cert_lifetime_days=365)
     assert _table(d, "email", "Certificates on the mail")[0] == [
         "mx1.mailhost.example", "Example CA R3", "*.mail.example, mail.example and 1 more", "No, self-signed",
-        "February 3, 2027 (365 days in all)", "RSA 2048-bit, sha256WithRSAEncryption"]
+        f"{_later(d['starttls_mx']['results']['mx1.mailhost.example']['cert_expires'], 0)} (365 days in all)", "RSA 2048-bit, sha256WithRSAEncryption"]
     assert _table(_mail(cert_verified=None), "email", "Certificates on the mail")[0][3] == ""
     assert _table(_mail(cert_verified=False, cert_verify_reason=None), "email", "Certificates on the mail")[0][3] == "No, it didn't validate"
 

@@ -46,7 +46,7 @@ def test_unplaced_finding_goes_under_other_findings():
     from unittest import mock
     sections = tuple(s for s in atr._SECTIONS if s is not atr._render_page_analysis_section)   # drop the section
     with mock.patch.object(atr, "_SECTIONS", sections), parity.frozen_clock(parity.GOLDEN_NOW):
-        r = fx.FIXTURES[("Script source domains", "missing")](fx.base())
+        r = fx.FIXTURES[("Domains the page uses", "missing")](fx.base())
         text = atr.render_detail_sections(Report("sample-vendor.example", "sample-vendor.example", r,
                                                  "2026-12-12T00:00:00Z"))
     text = re.sub(r"\s+", " ", atr.strip_tags(text))

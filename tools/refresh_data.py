@@ -7,9 +7,8 @@ others), then compares each data file with the committed copy, ignoring
 with nothing new upstream changes nothing. A file whose committed date is
 REFRESH_AFTER_DAYS or more old keeps its new date even with no other change,
 so the age tests (a data file must be under a year old) keep passing while
-upstream is quiet. When anything changed it rewrites the golden test files
-(tools/parity.py golden --write): reports show the data (the KEV catalog
-version, end-of-life dates), so new data changes their expected output.
+upstream is quiet. The golden test doesn't depend on these files: it reads
+its own copy (tests/golden/data.json.gz, 4.1.60).
 
     python3 tools/refresh_data.py              # refresh and keep the real changes
     python3 tools/refresh_data.py --only kev   # one source
@@ -39,12 +38,11 @@ SOURCES = (
     ("eol", "update_eol_data.py", ("tech_eol.json", "os_eol.json", "library_eol.json")),
     ("kev", "update_kev_data.py", ("kev.json",)),
     ("retirejs", "update_vuln_data.py", ("library_vulns.json",)),
+    ("epss", "update_epss_data.py", ("epss.json",)),            # after retirejs, whose CVEs it scores
     ("roots", "update_chrome_roots.py", ("chrome_roots.json",)),
     ("caa", "update_caa_data.py", ("caa_identifiers.json",)),
 )
 DATA_FILES = tuple(os.path.join(DATA_DIR, f) for _n, _s, files in SOURCES for f in files)
-# Rewritten with the data, and so also allowed in a data-only update.
-GOLDEN_FILES = ("tests/golden/base.json", "tests/golden/cases.jsonl")
 REFRESH_AFTER_DAYS = 90
 
 
@@ -116,13 +114,6 @@ def main(argv=None) -> int:
             changed.append(path)
             lines.append(f"- {os.path.basename(path)}: "
                          + ("updated" if kind == "changed" else "no upstream change; date refreshed"))
-
-    if changed:
-        run = subprocess.run([sys.executable, os.path.join("tools", "parity.py"), "golden", "--write"],
-                             cwd=ROOT, capture_output=True, text=True)
-        sys.stdout.write(run.stdout + run.stderr)
-        lines.append("- golden test files rewritten for the new data" if run.returncode == 0
-                     else f"- golden test files NOT rewritten (exit {run.returncode})")
 
     summary = "\n".join(lines) or "- no changes"
     print("\n" + summary)

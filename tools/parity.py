@@ -138,6 +138,49 @@ def pinned_version():
         rubric["rubric_version"] = rubric_version
 
 
+# ── The refreshed data (4.1.60) ─────────────────────────────────────────────
+# Reports show data that a daily job refreshes: the KEV catalog's version,
+# end-of-life dates, EPSS scores. The golden files are compared on their own
+# copy of it, so a refresh can't fail the golden test, nor can a release that
+# was packaged before one. `golden --write --data` takes a new copy.
+
+PINNED = {"kev.json": "KEV", "epss.json": "EPSS", "tech_eol.json": "TECH_EOL", "os_eol.json": "OS_EOL", "library_eol.json": "LIBRARY_EOL"}
+
+
+def _pinned_path():
+    return os.path.join(GOLDEN_DIR, "data.json.gz")
+
+
+def pin_data():
+    import gzip
+    from vendor_audit import audit_checks
+    raw = json.dumps({name: getattr(audit_checks, attr) for name, attr in PINNED.items()}, sort_keys=True).encode()
+    with open(_pinned_path(), "wb") as fh:
+        fh.write(gzip.compress(raw, mtime=0))
+
+
+@contextlib.contextmanager
+def pinned_data():
+    """audit_checks holds the golden files' copy of the data inside the block."""
+    import gzip
+    from vendor_audit import audit_checks
+    with open(_pinned_path(), "rb") as fh:
+        pinned = json.loads(gzip.decompress(fh.read()))
+    kept = {}
+    for name, attr in PINNED.items():
+        now = getattr(audit_checks, attr)
+        kept[attr] = dict(now)
+        now.clear()
+        now.update(pinned[name])
+    try:
+        yield
+    finally:
+        for attr, was in kept.items():
+            now = getattr(audit_checks, attr)
+            now.clear()
+            now.update(was)
+
+
 # ── What one input produces ─────────────────────────────────────────────────
 # The only place that calls into Vendor Audit. When 4.0 moves these entry
 # points, this function learns the new ones and keeps the snapshot's shape.
@@ -372,7 +415,8 @@ def _delta(base, entry):
 
 
 def golden_build():
-    snap = snapshot(cases=True)
+    with pinned_data():
+        snap = snapshot(cases=True)
     base = snap["entries"].pop("case:base")
     cases = {eid[len("case:"):]: _delta(base, e) for eid, e in snap["entries"].items()}
     base = {k: v for k, v in base.items() if k != "terminal"}
@@ -485,6 +529,7 @@ def main(argv=None):
     c.add_argument("--limit", type=int, default=50)
     gd = sub.add_parser("golden", help="compare with, or rewrite, tests/golden/")
     gd.add_argument("--write", action="store_true", help="accept the current output")
+    gd.add_argument("--data", action="store_true", help="with --write: compare on a new copy of the refreshed data")
     t = sub.add_parser("timing", help="audit and collector times in a corpus")
     t.add_argument("--corpus", required=True)
     args = ap.parse_args(argv)
@@ -514,6 +559,8 @@ def main(argv=None):
     if args.cmd == "golden":
         _use_src(os.path.join(ROOT, "src"))
         if args.write:
+            if args.data or not os.path.exists(_pinned_path()):
+                pin_data()
             golden_write(*golden_build())
             print(f"wrote {os.path.relpath(GOLDEN_DIR, ROOT)}/base.json and cases.jsonl")
             return 0
