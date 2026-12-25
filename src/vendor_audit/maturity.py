@@ -187,6 +187,8 @@ SIGNS = (
     ("Current standards", "DNSSEC", {"ok": "DNSSEC: yes"}, {"not_enabled": "DNSSEC: no", "chain_incomplete": "DNSSEC: broken"}),
     ("Current standards", "Post-quantum key exchange", {"offered": "Post-quantum key exchange: yes"},
      {o: "Post-quantum key exchange: no" for o in ("not_offered", "not_offered_p256", "not_offered_x25519")}),
+    ("Current standards", "Mail server post-quantum key exchange", {"offered": "Post-quantum mail encryption: yes"},
+     {"not_offered": "Post-quantum mail encryption: no"}),
 
     ("Current standards", "Obsolete ciphers", {}, {"3des": "3DES encryption: still on", "rc4": "RC4 encryption: still on"}),
     ("Current standards", "Forward secrecy", {}, {o: "Forward secrecy: not for every connection" for o in

@@ -75,7 +75,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 153 checks in one to two seconds. `--deep` adds 28 more
+A default run makes 153 checks in one to two seconds. `--deep` adds 29 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -184,7 +184,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 182 checks in six categories: 153 run on every scan, 28 more
+Vendor Audit has 183 checks in six categories: 153 run on every scan, 29 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -209,7 +209,7 @@ address), BIMI, mail client SRV records (RFC 6186, RFC 8314), DANE TLSA on MX
 and whether it matches the certificate the server presents (`--deep`),
 STARTTLS-MX, the mail servers' certificates, their keys, and the names in them when
 MTA-STS is published, TLS 1.0 /
-1.1, RC4 and 3DES still accepted over STARTTLS, Exchange Server run on your own
+1.1, RC4 and 3DES still accepted over STARTTLS, post-quantum key exchange there (RFC 10024), Exchange Server run on your own
 servers, versions named in the SMTP greeting, and password login offered before
 encryption (RFC 4954) (`--deep`). MX hosts and report addresses (DMARC, TLS-RPT,
 CAA `iodef`) under a domain that doesn't exist are flagged. When the site redirects to
@@ -308,8 +308,8 @@ of the audit's requests to that site use HTTP/1.1 too. The audit gives its own n
 Otherwise the home page is loaded once for all the checks that read it, and once or twice more by
 the CORS check, whose answer depends on the `Origin` header it sends. A site that serves separate
 pages at its bare and www names has the other one loaded too.
-With `--deep`, each of up to three MX hosts gets two more STARTTLS connections
-(TLS 1.0 / 1.1, then RC4 or 3DES), one after the other, and up to five of the
+With `--deep`, each of up to three MX hosts gets up to three more STARTTLS connections
+(TLS 1.0 / 1.1, then RC4 or 3DES, then post-quantum key exchange), one after the other, and up to five of the
 page's own scripts are fetched, as a browser would.
 
 Every web request identifies itself as
@@ -461,8 +461,19 @@ positive rate on bot-mitigated sites:
   labels)
 
 Default-mode runs typically complete in 1–3 seconds per domain. `--deep` adds
-28 more checks. They run alongside the others, so they add little time unless
+29 more checks. They run alongside the others, so they add little time unless
 a mail server is slow to answer.
+
+### Looking for wrong results
+
+`tools/find_contradictions.py` audits a list of domains, each twice, and
+prints only the results that disagree: two that can't both be true, one the
+raw answer doesn't back up, or one that changed between the two audits. Run
+it on the server, with the list outside the repository or in `input/`:
+
+```bash
+sudo .venv/bin/python tools/find_contradictions.py --file /tmp/domains.txt
+```
 
 ### SSL Labs
 
@@ -581,7 +592,7 @@ stay a manual step. Installation: `deploy/INSTALL.md`, "Automatic data
 updates".
 
 ```bash
-python3 tools/refresh_data.py              # all five, by hand
+python3 tools/refresh_data.py              # all six, by hand
 python3 tools/refresh_data.py --only kev   # one source
 ```
 

@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.60",
+  "rubric_version": "4.1.61",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -156,6 +156,7 @@
       "Mail server certificates",
       "Mail server certificate key",
       "Mail server legacy TLS",
+      "Mail server post-quantum key exchange",
       "Mail server password login",
       "Mail client settings",
       "Mail server software",
@@ -3055,6 +3056,16 @@
       "dnssec": [
         "medium",
         "Anyone can work out the private half of one of your DNSSEC keys — they can forge your DNS answers, as if the domain weren't signed"
+      ]
+    },
+    "Mail server post-quantum key exchange": {
+      "offered": [
+        "pass",
+        "Your mail servers offer hybrid post-quantum key exchange (ML-KEM, RFC 10024)"
+      ],
+      "not_offered": [
+        "low",
+        "A mail server doesn't offer post-quantum key exchange — email sent to you and recorded today can be decrypted once its key exchange is broken"
       ]
     }
   }

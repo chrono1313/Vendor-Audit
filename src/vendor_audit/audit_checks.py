@@ -10975,12 +10975,13 @@ def check_starttls_mx(mx_entries):
 
 # ── Mail server legacy TLS (3.5.90, --deep) ──────────────────────────────────
 # The website's legacy-TLS probes, over STARTTLS on each MX host: TLS 1.0 or
-# 1.1 (RFC 8996), and RC4 or 3DES (RFC 7465, RFC 9325 §4.1). Two connections
-# per host, one after the other, so a server that limits connections from
+# 1.1 (RFC 8996), and RC4 or 3DES (RFC 7465, RFC 9325 §4.1). 4.1.61: then
+# post-quantum key exchange (RFC 10024), when the server answered either of
+# those. Up to three connections per host, one after the other, so a server that limits connections from
 # one address isn't asked for more at once than the STARTTLS check asks.
 
 _MX_WEAK_STEP_TIMEOUT = 2.8
-_MX_WEAK_BUDGET = 6.0
+_MX_WEAK_BUDGET = 8.4
 _MX_WEAK_HOSTS = 3
 
 
@@ -11023,10 +11024,12 @@ def check_mx_weak_tls(mx_entries):
     """3.5.90 (deep): for the first few MX hosts, whether STARTTLS accepts
     TLS 1.0/1.1 ("legacy", with "legacy_version") and RC4 or 3DES
     ("obsolete", with "obsolete_suite"), each "accepted", "refused",
-    "unreachable" or "unprobed"."""
+    "unreachable" or "unprobed". 4.1.61: and "pq": "offered", "not_offered"
+    or "unreachable", with "pq_group"."""
     hosts = [e["host"] for e in (mx_entries or []) if e.get("host")][:_MX_WEAK_HOSTS]
 
     log = transcript.current()
+    results = {h: {"legacy": "unreachable", "obsolete": "unreachable"} for h in hosts}
 
     def _probe(host):
         legacy, version = _smtp_legacy_version_probe(host)
@@ -11038,15 +11041,28 @@ def check_mx_weak_tls(mx_entries):
                                      prelude=tls_hello.smtp_starttls_prelude(host))
         transcript.note_tls(log, f"{host}:{_SMTP_PORT}", "only RC4 and 3DES cipher suites, after STARTTLS",
                             raw.get("reply") or "no answer to the TLS hello")
-        return host, {"legacy": legacy, "legacy_version": version,
-                      "obsolete": raw.get("result"), "obsolete_suite": raw.get("suite")}
+        answered = {"legacy": legacy, "legacy_version": version,
+                    "obsolete": raw.get("result"), "obsolete_suite": raw.get("suite")}
+        results[host] = answered                    # kept even when the next question runs out of time
+        if "refused" not in (legacy, raw.get("result")) and "accepted" not in (legacy, raw.get("result")):
+            return
+        pq = tls_hello.pq_probe(host, port=_SMTP_PORT, timeout=_MX_WEAK_STEP_TIMEOUT,
+                                prelude=tls_hello.smtp_starttls_prelude(host))
+        transcript.note_tls(log, f"{host}:{_SMTP_PORT}", f"{TLS_OFFERS['pq']}, after STARTTLS",
+                            pq.get("reply") or "no answer to the TLS hello")
+        results[host] = {**answered, "pq": pq["result"], "pq_group": pq["group"]}
 
-    got = _run_bounded({h: (_probe, (h,)) for h in hosts}, _MX_WEAK_BUDGET, 3) if hosts else {}
-    results = {}
-    for h in hosts:
-        res = got.get(h)
-        results[h] = res[1] if isinstance(res, tuple) else {"legacy": "unreachable", "obsolete": "unreachable"}
-    return {"results": results}
+    if hosts:
+        _run_bounded({h: (_probe, (h,)) for h in hosts}, _MX_WEAK_BUDGET, 3)
+    return {"results": dict(results)}
+
+
+def mail_pq_outcome(weak):
+    """4.1.61: "not_offered" when an MX host refuses post-quantum key
+    exchange, "offered" when every host that answered offers it, None when
+    none was asked or answered."""
+    said = {r.get("pq") for r in ((weak or {}).get("results") or {}).values()}
+    return "not_offered" if "not_offered" in said else "offered" if "offered" in said else None
 
 
 def mail_weak_tls_outcome(weak):
@@ -13521,6 +13537,9 @@ def _collect_outcomes(results):
         outcome = mail_weak_tls_outcome(results.get("mx_weak_tls"))        # 3.5.90
         if outcome:
             _p("Mail server legacy TLS", outcome)
+        outcome = mail_pq_outcome(results.get("mx_weak_tls"))              # 4.1.61
+        if outcome:
+            _p("Mail server post-quantum key exchange", outcome)
 
         _score_dkim(results.get("dkim", {}), mx, _p)
 

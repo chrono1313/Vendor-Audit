@@ -553,8 +553,13 @@ def _items(base, T, results, k, shown):
         rows = [(f'{e["host"]} offered {e["offered"]}', e["reply"]) for e in T.tls_all if e["host"] == f"{host}:443"]
         return ([("kv", rows)] + _kv(("Check it yourself", _sh("openssl", "s_client", "-connect", f"{host}:443",
                                                                "-servername", host) + " </dev/null"))) if rows else []
-    if base == "Mail server legacy TLS":
-        rows = [(f'{e["host"]} offered {e["offered"]}', e["reply"]) for e in T.tls_all if e["host"].endswith(":25")]
+    if base in ("Mail server legacy TLS", "Mail server post-quantum key exchange"):
+        pq = base != "Mail server legacy TLS"
+        asked = [e for e in T.tls_all if e["host"].endswith(":25") and ("post-quantum" in e["offered"]) == pq]
+        rows = [(f'{e["host"]} offered {e["offered"]}', e["reply"]) for e in asked]
+        if rows and pq:
+            rows.append(("Check it yourself", _sh("openssl", "s_client", "-starttls", "smtp", "-connect", asked[0]["host"],
+                                                  "-tls1_3", "-groups", "X25519MLKEM768") + " </dev/null   (OpenSSL 3.5 or later)"))
         return [("kv", rows[:12])] if rows else []
     entries = _email(base, T, results, k)
     if entries is None:

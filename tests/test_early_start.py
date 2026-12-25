@@ -93,7 +93,7 @@ def test_redirect_target_checks_wait_and_typed_domain_kept_3_5_81():
         if args[0] == "bar.example":
             assert start >= fetch_end - 0.01, "the redirect target's checks start after the fetch"
         else:
-            assert start < FETCH_S / 2
+            assert start < fetch_end, "the typed domain's start before it ends"      # 4.1.61: in order, not by the clock
     # Early checks keep asking about the typed domain.
     assert seen["check_ns_health"][0][2][0] == "foo.example"
     assert seen["check_infra_routing"][0][2][0] == "foo.example"

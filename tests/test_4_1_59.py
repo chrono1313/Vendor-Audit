@@ -56,7 +56,7 @@ def test_mail_server_certificates():
 
 
 def test_how_a_mail_server_encrypts():
-    assert _table(fx.base(), "email", "Encryption on the mail")[0] == ["mx1.mailhost.example", "TLS 1.3", "TLS_AES_256_GCM_SHA384", "Refused", "None"]
+    assert _table(fx.base(), "email", "Encryption on the mail")[0] == ["mx1.mailhost.example", "TLS 1.3", "TLS_AES_256_GCM_SHA384", "Refused", "Not offered", "None"]
     assert _table(_mail(auth_before_tls=["LOGIN", "NTLM"]), "email", "Encryption on the mail")[0][-1] == "LOGIN, NTLM"
     row = _part(_mail(auth_before_tls=["LOGIN"]), "email", "Encryption on the mail").rows[0]
     assert row[-1].check == "Mail server password login"

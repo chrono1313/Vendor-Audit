@@ -196,7 +196,8 @@ def results(now: datetime | None = None) -> dict:
                 "cert_sig_alg": "sha256WithRSAEncryption"}
             for h in _MX}},
         "mx_weak_tls": {"results": {h: {"legacy": "refused", "legacy_version": None, "obsolete": "refused",
-                                        "obsolete_suite": None} for h in _MX}},          # 3.5.90
+                                        "obsolete_suite": None, "pq": "not_offered", "pq_group": None}  # 4.1.61
+                                    for h in _MX}},                                      # 3.5.90
         "unregistered_domains": {"checked": ["mailhost.example", "dnshost.example"], "missing": {},
                                  "unknown": []},                                         # 3.5.90
         # ── DNS ──
@@ -426,6 +427,8 @@ def _transcript(r, now):
     tls = [{"host": f"{d}:443", "offered": TLS_OFFERS[k], "reply": v} for k, v in replies.items()]
     tls += [{"host": f"{h}:25", "offered": o, "reply": "handshake refused"} for h in _MX
             for o in ("TLS 1.0 and 1.1 only, after STARTTLS", "only RC4 and 3DES cipher suites, after STARTTLS")]
+    tls += [{"host": f"{h}:25", "offered": "TLS 1.3 with only post-quantum key exchange, after STARTTLS",
+             "reply": "alert 40 (handshake_failure)"} for h in _MX]                       # 4.1.61
     tls.append({"host": f"{www}:443", "offered": "TLS 1.2 and 1.3, as a browser does",
                 "reply": f"TLSv1.3, a certificate for {d}, {www}"})
     return {"domain": d, "site": d, "dns": dns, "http": http, "tls": tls}

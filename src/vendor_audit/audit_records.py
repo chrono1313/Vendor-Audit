@@ -1420,6 +1420,13 @@ def _ev_mx_weak(G):
     return [("kv", rows)] if rows else []
 
 
+def _ev_mail_pq(G):
+    """4.1.61"""
+    word = {"offered": "offered", "not_offered": "not offered", "unreachable": "no answer"}
+    return _kv(*((host, word.get(r.get("pq"), "not asked") + (f' ({r["pq_group"]})' if r.get("pq_group") else ""))
+                 for host, r in (G("mx_weak_tls").get("results") or {}).items()))
+
+
 def _ev_mail_cert_key(G):
     rows = []
     for host, r in (G("starttls_mx").get("results") or {}).items():
@@ -1748,7 +1755,7 @@ _EVIDENCE = {
     # 3.5.90
     "Unregistered domains in records": _ev_unregistered, "Certificate in browser root store": _ev_chrome_trust,
     "Wildcard certificate": _ev_wildcard_cert, "DHE key exchange": _legacy_rows("DHE key exchange"),
-    "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
+    "Mail server post-quantum key exchange": _ev_mail_pq, "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
     "Mail server software": _ev_mail_greeting, "Mail server version shown": _ev_mail_greeting,
     "CSP form-action": _ev_csp, "CSP Trusted Types": _ev_csp, "CSP delivery": _ev_csp_meta, "Password paste allowed": _ev_paste,
     "Source maps": _ev_source_maps, "DNSSEC zone listing": _ev_nsec, "CAA wildcard rule": _ev_caa_wild,

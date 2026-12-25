@@ -691,6 +691,12 @@
    "Your mail servers refuse TLS 1.0 and 1.1, RC4 and 3DES"
   ],
   [
+   "Mail server post-quantum key exchange",
+   "not_offered",
+   "low",
+   "A mail server doesn't offer post-quantum key exchange — email sent to you and recorded today can be decrypted once its key exchange is broken"
+  ],
+  [
    "DKIM (common selectors)",
    "found",
    "pass",
@@ -3544,6 +3550,21 @@
     ]
    ]
   ],
+  "Mail server post-quantum key exchange": [
+   [
+    "kv",
+    [
+     [
+      "mx1.mailhost.example",
+      "not offered"
+     ],
+     [
+      "mx2.mailhost.example",
+      "not offered"
+     ]
+    ]
+   ]
+  ],
   "DKIM (common selectors)": [
    [
     "kv",
@@ -4176,12 +4197,12 @@
    "critical": 1,
    "high": 1,
    "medium": 5,
-   "low": 20,
+   "low": 21,
    "info": 13,
    "pass": 115
   },
   "verdict": "Critical issues found",
-  "passed_pct": 81,
+  "passed_pct": 80,
   "headline": "sample-vendor.example has 1 critical and 1 high findings"
  },
  "csv": {
@@ -4361,19 +4382,19 @@
   "tech_os_eol": "",
   "tech_os_eol_count": "0",
   "tech_os_tls_old_stack": "no",
-  "findings_sort_key": "1001005020",
-  "findings_issues": "27",
+  "findings_sort_key": "1001005021",
+  "findings_issues": "28",
   "findings_critical_high": "2",
-  "findings_passed_pct": "81",
+  "findings_passed_pct": "80",
   "findings_critical": "1",
   "findings_high": "1",
   "findings_medium": "5",
-  "findings_low": "20",
+  "findings_low": "21",
   "findings_info": "13",
   "findings_passed": "115",
   "findings_verdict": "Critical issues found",
   "findings_grade": "D",
-  "findings_email_issues": "4",
+  "findings_email_issues": "5",
   "findings_email_worst": "high",
   "findings_dns_issues": "2",
   "findings_dns_worst": "medium",
@@ -4395,11 +4416,11 @@
   "",
   "**Grade: D** — 1 critical finding",
   "",
-  "**1 critical · 1 high · 5 medium · 20 low** — Critical issues found",
+  "**1 critical · 1 high · 5 medium · 21 low** — Critical issues found",
   "",
   "| Category | Findings | Passed |",
   "| --- | --- | --- |",
-  "| Email | 1 high · 1 medium · 2 low | 28 |",
+  "| Email | 1 high · 1 medium · 3 low | 28 |",
   "| DNS | 1 medium · 1 low | 17 |",
   "| Routing | 1 medium | 8 |",
   "| TLS | 4 low | 23 |",
@@ -4424,7 +4445,7 @@
   "- **MEDIUM** Website — External scripts or stylesheets load without Subresource Integrity — whoever can change those files on the other site can run code on yours",
   "- **MEDIUM** Routing — Your website's IPv6 route has no RPKI ROA — networks can't tell a hijacked route from the real one, so visitors could be sent elsewhere",
   "",
-  "### Low (20)",
+  "### Low (21)",
   "",
   "- **LOW** Email — DMARC sends email that pretends to be from you to spam instead of rejecting it (p=quarantine)",
   "- **LOW** TLS — HSTS doesn't include subdomains — an attacker can use a plain-HTTP subdomain to plant cookies for your site, and you can't join the preload list",
@@ -4446,6 +4467,7 @@
   "- **LOW** Website — Some frames have no title — visitors using screen readers can't tell what's in them (WCAG 2.2 SC 4.1.2)",
   "- **LOW** DNS — Your CAA records don't restrict wildcard certificates — the CAs you allow can also issue \\*. certificates for your domain",
   "- **LOW** TLS — No post-quantum key exchange, and your server picks X25519 over P-384 — the NSA's December 2026 advisory leaves X25519 out, and Firefox now prefers P-384 when hybrid key exchange isn't available",
+  "- **LOW** Email — A mail server doesn't offer post-quantum key exchange — email sent to you and recorded today can be decrypted once its key exchange is broken",
   "",
   "### Informational (13)",
   "",
@@ -4467,7 +4489,7 @@
   "",
   "Strong: automation and key care. Mixed: current standards and follow-through. Weak: software upkeep and email control.",
   "",
-  "Inferred from 34 signs that anyone can see from outside. It isn't the grade: the grade rates how serious the problems are, and this rates how well things are looked after.",
+  "Inferred from 35 signs that anyone can see from outside. It isn't the grade: the grade rates how serious the problems are, and this rates how well things are looked after.",
   "",
   "| Area | Result | Good signs | Bad signs | Not counted |",
   "| --- | --- | --- | --- | --- |",
@@ -4475,7 +4497,7 @@
   "| Automation | Strong | Certificate lifetime: 90 days; Certificate renewal: on time, 60 days left; Server clock: accurate; Nameservers: in step with each other |  |  |",
   "| Key care | Strong | CAA records: published; Certificate authority keys: no P-256 |  | Certificate key: EC 256-bit |",
   "| Email control | Weak | DMARC reports: requested; SPF: ends in ~all; DKIM keys: strong; Mail server encryption: TLS 1.3 | DMARC on subdomains: not enforced; MTA-STS: none | DMARC policy: quarantine |",
-  "| Current standards | Mixed | TLS 1.3: yes; TLS 1.0 and 1.1: off; HSTS: yes; IPv6: yes; Signed IPv4 route: yes; Signed routes to nameservers: yes; Signed routes to mail servers: yes; Clickjacking protection: yes; File-type guessing: turned off; Cookies: sent only over HTTPS; Cookies: hidden from scripts | DNSSEC: no; Post-quantum key exchange: no; Signed IPv6 route: no; Script rules (CSP): none; Outside scripts: not checked for changes | HTTP/2: yes, HTTP/3: no |",
+  "| Current standards | Mixed | TLS 1.3: yes; TLS 1.0 and 1.1: off; HSTS: yes; IPv6: yes; Signed IPv4 route: yes; Signed routes to nameservers: yes; Signed routes to mail servers: yes; Clickjacking protection: yes; File-type guessing: turned off; Cookies: sent only over HTTPS; Cookies: hidden from scripts | DNSSEC: no; Post-quantum key exchange: no; Post-quantum mail encryption: no; Signed IPv6 route: no; Script rules (CSP): none; Outside scripts: not checked for changes | HTTP/2: yes, HTTP/3: no |",
   "| Follow-through | Mixed | security.txt: up to date; Error page: the site's own; Old DNS aliases: none | X-Powered-By header: still sent |  |",
   "",
   "15 other Low findings aren't counted here. See the findings above.",
@@ -5241,6 +5263,14 @@
   "- **PASS** Your mail servers refuse TLS 1.0 and 1.1, RC4 and 3DES",
   "    - mx1.mailhost.example, TLS 1.0 or 1.1: refused · mx1.mailhost.example, RC4 or 3DES: refused · mx2.mailhost.example, TLS 1.0 or 1.1: refused",
   "    - mx2.mailhost.example, RC4 or 3DES: refused",
+  "- **LOW** A mail server doesn't offer post-quantum key exchange — email sent to you and recorded today can be decrypted once its key exchange is broken",
+  "    - mx1.mailhost.example: not offered · mx2.mailhost.example: not offered",
+  "    - Why: Email often stays sensitive for years, so it's worth recording now and decrypting later. Hybrid key exchange protects it as soon as the sending server supports it too. The UK's NCSC includes it in the TLS 1.3 settings it recommends for mail servers (October 15, 2026). A sender without it still connects, so turning it on loses no email. US federal agencies have until December 31, 2030 to move their most sensitive systems to it (Executive Order 14412).",
+  "    - Fix: It works only in TLS 1.3, so turn that on first. Then upgrade the mail server to a TLS library that supports it, such as OpenSSL 3.5 (released April 2025, supported until April 8, 2030) or later. If a provider runs your email, ask it when it will offer X25519MLKEM768 on port 25.",
+  "    - Standard: RFC 10024; NIST FIPS 203",
+  "    - Source: NCSC: Using TLS to protect data, version 1.2 (October 2026), https://www.ncsc.gov.uk/guidance/using-tls-to-protect-data",
+  "    - Source: RFC 10024: hybrid key agreement for TLS 1.3, https://www.rfc-editor.org/rfc/rfc10024",
+  "    - Source: Executive Order 14412: Securing the Nation Against Advanced Cryptographic Attacks, https://www.govinfo.gov/content/pkg/FR-2026-06-25/pdf/2026-12909.pdf",
   "- **PASS** No mail server offers password login before encryption",
   "    - mx1.mailhost.example, before STARTTLS: no login offered · mx2.mailhost.example, before STARTTLS: no login offered",
   "    - PLAIN and LOGIN send the password itself; methods such as CRAM-MD5, NTLM or XOAUTH2 don't.",
@@ -5249,7 +5279,7 @@
   "",
   "## Full details",
   "",
-  "305 facts about sample-vendor.example, from what it shows anyone who asks.",
+  "307 facts about sample-vendor.example, from what it shows anyone who asks.",
   "",
   "### Who runs what",
   "",
@@ -5511,10 +5541,10 @@
   "",
   "**Encryption on the mail servers**",
   "",
-  "| Host | Encryption | Cipher | TLS 1.0 and 1.1 | Login before encryption |",
-  "| --- | --- | --- | --- | --- |",
-  "| mx1.mailhost.example | TLS 1.3 | TLS_AES_256_GCM_SHA384 | Refused | None |",
-  "| mx2.mailhost.example | TLS 1.3 | TLS_AES_256_GCM_SHA384 | Refused | None |",
+  "| Host | Encryption | Cipher | TLS 1.0 and 1.1 | Post-quantum | Login before encryption |",
+  "| --- | --- | --- | --- | --- | --- |",
+  "| mx1.mailhost.example | TLS 1.3 | TLS_AES_256_GCM_SHA384 | Refused | Not offered | None |",
+  "| mx2.mailhost.example | TLS 1.3 | TLS_AES_256_GCM_SHA384 | Refused | Not offered | None |",
   "",
   "**Certificates on the mail servers**",
   "",
@@ -5670,5 +5700,5 @@
   "Generated by vendor_audit 9.9.9-parity · [vendoraudit.org](https://vendoraudit.org) · [GitHub](https://github.com/chrono1313/Vendor-Audit)",
   ""
  ],
- "html": "3a893419d5f6f77a"
+ "html": "0a16ea451c4403ae"
 }

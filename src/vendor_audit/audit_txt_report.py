@@ -1471,7 +1471,8 @@ def _render_executive_summary(data):
 
 # Checks with a section of their own, away from the rest of their topic.
 _PROBE_CHECKS = ("STARTTLS-MX", "Mail server certificates", "MTA-STS certificate names", "DANE record match",
-                 "Mail server certificate key", "Mail server legacy TLS", "Mail server password login",
+                 "Mail server certificate key", "Mail server legacy TLS", "Mail server post-quantum key exchange",
+                 "Mail server password login",
                  "Mail server software", "Mail server version shown")
 _ADDRESS_CHECKS = ("Nameservers on IPv6", "Nameserver networks", "Nameserver RPKI", "Mail servers on IPv6", "Mail server RPKI")
 _ACCESSIBILITY_CHECKS = ("Page language declared", "Image alt text", "Form labels", "Link names", "Button names",

@@ -307,14 +307,14 @@ def cipher_probe(host, suites, port=443, timeout=1.5, prelude=None):
     return out
 
 
-def pq_probe(host, port=443, timeout=1.5):
+def pq_probe(host, port=443, timeout=1.5, prelude=None):
     """Does the server offer a hybrid post-quantum key exchange in TLS 1.3?
     One connection; the ClientHello names only the PQ groups and sends no
     key share, so a server that supports one answers with a
     HelloRetryRequest naming it.
 
     {"result": "offered" | "not_offered" | "unreachable", "group": name or None}"""
-    got = _exchange(host, port, client_hello(host, TLS13_SUITES, tls13=True, groups=list(PQ_GROUPS)), timeout)
+    got = _exchange(host, port, client_hello(host, TLS13_SUITES, tls13=True, groups=list(PQ_GROUPS)), timeout, prelude=prelude)
     out = {"result": "unreachable", "group": None, "reply": _reply_words(got)}
     if got[0] == "refused" or (got[0] == "reply" and got[1] == "alert"):
         out["result"] = "not_offered"

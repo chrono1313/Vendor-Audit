@@ -91,6 +91,9 @@ DEADLINES = {
     "STARTTLS-MX": (Deadline(_SMTP_TLS, ("no_starttls",), _BOD_18_01),),
     "Mail server legacy TLS": (Deadline("US federal agencies had to turn off RC4 on their mail servers by February 13, "
                                         "2018 (CISA BOD 18-01).", ("accepted",), _BOD_18_01),),
+    "Mail server post-quantum key exchange": (                                                        # 4.1.61
+        Deadline("US federal agencies have until December 31, 2030 to move their most sensitive systems to it (Executive "
+                 "Order 14412).", ("not_offered",), _EO_14412),),
     "DNSSEC": (Deadline("US federal agencies had to sign their .gov domains by December 2009 (OMB M-08-23).",
                         ("not_enabled", "chain_incomplete"), _M_08_23),),
     "IPv6": (Deadline(_IPV6, ("missing", "unrouted"), _IPV6_2010),),

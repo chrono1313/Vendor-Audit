@@ -942,6 +942,32 @@ class MailServerLegacyTls:
            "If a provider runs your email, this is its responsibility.")
 
 
+@check("Mail server post-quantum key exchange", category="Email", topic="mail_transport",
+       standard="RFC 10024; NIST FIPS 203", rank=113, deep_only=True)
+class MailServerPostQuantum:
+    """4.1.61"""
+    outcomes = {
+        "offered": Pass("Your mail servers offer hybrid post-quantum key exchange (ML-KEM, RFC 10024)"),
+        "not_offered": Low("A mail server doesn't offer post-quantum key exchange — email sent to you and recorded today can "
+                           "be decrypted once its key exchange is broken"),
+    }
+    what = ("Hybrid key exchange (X25519MLKEM768, RFC 10024) combines classic elliptic-curve key agreement with ML-KEM, a "
+            "post-quantum algorithm (NIST FIPS 203). With a deep scan, Vendor Audit asks each of up to three MX hosts "
+            "whether it offers it in TLS 1.3, over STARTTLS, in one connection.")
+    why = ("Email often stays sensitive for years, so it's worth recording now and decrypting later. Hybrid key exchange "
+           "protects it as soon as the sending server supports it too. The UK's NCSC includes it in the TLS 1.3 settings "
+           "it recommends for mail servers (October 15, 2026). A sender without it still connects, so turning it on "
+           "loses no email.")
+    fix = ("It works only in TLS 1.3, so turn that on first. Then upgrade the mail server to a TLS library that supports it, "
+           "such as OpenSSL 3.5 (released April 2025, supported until April 8, 2030) or later. If a provider runs your email, ask it when it will offer X25519MLKEM768 on "
+           "port 25.")
+    sources = (
+        ("NCSC: Using TLS to protect data, version 1.2 (October 2026)",
+         "https://www.ncsc.gov.uk/guidance/using-tls-to-protect-data"),
+        ("RFC 10024: hybrid key agreement for TLS 1.3", "https://www.rfc-editor.org/rfc/rfc10024"),
+    )
+
+
 @check("Mail server password login", category="Email", topic="mail_transport",
        standard="RFC 4954 §4", rank=39, deep_only=True)
 class MailServerPasswordLogin:

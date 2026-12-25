@@ -822,6 +822,10 @@ FIXTURES = {
     ("Mail server certificate key", "weak_key"): _merge_mx("mx1.mailhost.example", cert_key_bits=1024),
     ("Mail server certificate key", "weak_signature"): _merge_mx("mx2.mailhost.example",
                                                                  cert_sig_alg="sha1WithRSAEncryption"),
+    # 4.1.61
+    ("Mail server post-quantum key exchange", "not_offered"): lambda r: r,
+    ("Mail server post-quantum key exchange", "offered"): _set(("mx_weak_tls", "results"), {
+        "mx1.mailhost.example": {"legacy": "refused", "obsolete": "refused", "pq": "offered", "pq_group": "X25519MLKEM768"}}),
     ("Mail server legacy TLS", "accepted"): _set(("mx_weak_tls", "results", "mx2.mailhost.example"),
                                                  {"legacy": "accepted", "legacy_version": "TLSv1",
                                                   "obsolete": "accepted",

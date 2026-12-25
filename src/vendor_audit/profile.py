@@ -1309,13 +1309,16 @@ def _mail_encryption(f):
         if s.get("error"):
             # 4.1.59: a server that answers and offers no encryption did answer.
             rows.append((_code(host), f.rated("Not offered", "STARTTLS-MX") if "does not advertise STARTTLS" in str(s["error"]) else "No answer",
-                         "", "", asks))
+                         "", "", "", asks))
             continue
         legacy = (old.get(host) or {}).get("legacy")
+        pq = (old.get(host) or {}).get("pq")                    # 4.1.61
         done = next((x for x in s.get("session") or [] if x.startswith("TLS handshake completed: ")), "").rpartition(", ")[2]
         rows.append((_code(host), str(s.get("tls_version") or "None").replace("TLSv", "TLS "), _code(done),
                      f.rated("Accepted", "Mail server legacy TLS") if legacy == "accepted" else
-                     "Refused" if legacy == "refused" else "", asks))
+                     "Refused" if legacy == "refused" else "",
+                     (old[host].get("pq_group") or "Offered") if pq == "offered" else
+                     f.rated("Not offered", "Mail server post-quantum key exchange") if pq == "not_offered" else "", asks))
         names = s.get("cert_names") or [x for x in (s.get("cert_subject"),) if x]
         if not s.get("cert_issuer") and not names:
             continue
@@ -1327,7 +1330,7 @@ def _mail_encryption(f):
                       "" if ok is None else f.rated(trusted, "Mail server certificates", good=ok),
                       (_date(s.get("cert_expires")) or "") + (f' ({_count(s["cert_lifetime_days"], "day")} in all)' if s.get("cert_lifetime_days") else ""),
                       [key, _code(", " + s["cert_sig_alg"]) if key else _code(s["cert_sig_alg"])] if s.get("cert_sig_alg") else key))
-    return [Table(("Host", "Encryption", "Cipher", "TLS 1.0 and 1.1", "Login before encryption"), rows[:MAX_ROWS],
+    return [Table(("Host", "Encryption", "Cipher", "TLS 1.0 and 1.1", "Post-quantum", "Login before encryption"), rows[:MAX_ROWS],
                   "Encryption on the mail servers") if rows else None,
             Table(("Host", "Issued by", "Names it covers", "Trusted", "Valid until", "Key and signature"), certs[:MAX_ROWS],
                   "Certificates on the mail servers") if certs else None]
