@@ -359,7 +359,9 @@ the journal; the web app itself still can't read its own log.
 5. Open `https://log.vendoraudit.org` on your phone. Cloudflare asks for
    your email and sends a code; after that the page shows the last 24
    hours, with 7 and 30 days, a busiest-visitors view, and a search box
-   for a domain or visitor IP.
+   for a domain or visitor IP. **Hide** beside an address, or the **Hide
+   visitors** box, leaves out visitors such as yourself. The list is kept in
+   a cookie, so each browser has its own.
 
 Updating: `git reset` on `/opt/vendor-audit` updates the page too; restart
 it with `sudo systemctl restart vendor-audit-logview`.

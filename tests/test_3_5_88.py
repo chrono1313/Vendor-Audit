@@ -62,7 +62,7 @@ def test_intermittent():
           f"{ac.https_got_through(d)}")
     # Nothing got through: the plain failure, as before.
     d["www_apex_unified"].update(www_final=None, www_final_https=None)
-    check(found(d, "TLS connection")[1] in ("no_tls", "handshake_refused"), f"{found(d, 'TLS connection')}")
+    check(found(d, "TLS connection")[1] in ("no_tls_no_http", "handshake_refused"), f"{found(d, 'TLS connection')}")
     # The other form ending somewhere else still works (3.5.85).
     d["www_apex_unified"].update(www_final="www.badssl.example", www_final_https=True)
     check(found(d, "TLS connection") == ("high", "other_form_works"), "other form works")

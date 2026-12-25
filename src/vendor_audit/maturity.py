@@ -274,7 +274,7 @@ SIGNS = (
                                            "mail": "Mail server key: anyone can work it out", "roca": "A key: has the ROCA flaw",
                                            "dnssec": "DNSSEC key: anyone can work it out"}),
 
-    ("Current standards", "TLS connection", {}, {"old_tls_only": "HTTPS: only TLS 1.0 or 1.1", "no_tls": "HTTPS: none",
+    ("Current standards", "TLS connection", {}, {"old_tls_only": "HTTPS: only TLS 1.0 or 1.1", "no_tls": "HTTPS: none", "no_tls_no_http": "HTTPS: none",
                                                  "handshake_refused": "HTTPS: refused", "intermittent": "HTTPS: fails at times",
                                                  "other_form_works": "HTTPS: fails on this name"}),
     ("Current standards", "HTTP→HTTPS redirect", {}, {"http_available": "Plain HTTP: serves the site without encryption",

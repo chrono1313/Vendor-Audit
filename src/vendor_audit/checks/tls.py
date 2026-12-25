@@ -2,6 +2,16 @@
 from . import Critical, High, Info, LookupFailed, Low, Medium, Pass, check
 
 
+# 4.1.67: the panel when neither address answered the audit.
+_SILENCE = {
+    "what": "The audit tried https:// (port 443) and http:// (port 80). Neither sent a page.",
+    "why": ("Some firewalls silently ignore automated visitors, and from one location that looks the same as a "
+            "site that's down."),
+    "fix": ("Open your site from another network. If it loads, a firewall is ignoring the audit. If it doesn't, "
+            "check the server."),
+}
+
+
 @check("TLS connection", category="TLS", topic="tls", standard="RFC 9846", rank=15)  # rank: TLS broken = users can't reach site safely
 class TlsConnection:
     outcomes = {
@@ -101,13 +111,30 @@ class TlsConnection:
                                      "with software that supports TLS 1.2 and 1.3."),
         "no_tls": Critical("No HTTPS — the TLS connection to your site failed, so pages, passwords and "
                            "cookies travel unprotected",
-                           what="The server does not complete an HTTPS (TLS) connection on port 443.",
-                           why="If the site still answers over plain HTTP, every page, password and "
-                               "cookie travels readable and changeable by anyone on the network path, and "
-                               "browsers mark it Not Secure. If it doesn't, visitors can't reach it at "
-                               "all.",
+                           what="https:// (port 443) doesn't work, and http:// (port 80) serves your site.",
+                           why="Every page, password and cookie travels readable and changeable by anyone "
+                               "on the network path, and browsers mark the site Not Secure.",
                            fix="Enable HTTPS on port 443 with a certificate from a public CA, then "
                                "redirect HTTP to HTTPS."),
+        # 4.1.67
+        "no_tls_no_http": Critical("No HTTPS — the TLS connection to your site failed, so visitors get an "
+                                   "error instead of your site",
+                                   what="https:// (port 443) doesn't work, and http:// (port 80) doesn't "
+                                        "serve your site.",
+                                   why="Neither address shows visitors your site. A redirect from http:// "
+                                       "to https:// only takes them to the address that fails.",
+                                   fix="Enable HTTPS on port 443 with a certificate from a public CA, and "
+                                       "keep http:// redirecting to it."),
+        "silent": Info("Not checked — your server accepted the audit's connection but never replied, so it "
+                       "may be blocking the audit", **_SILENCE),
+        "no_answer": Info("Not checked — nothing answered at http:// or https://, so your site may be down or "
+                          "blocking the audit", **_SILENCE),
+        "no_website": Info("No website answers at this name — http:// and https:// both refused the connection",
+                           what="Nothing accepts web connections at this name's address.",
+                           why="That's normal for a name used only for email or other services. If it should "
+                               "have a website, visitors get an error.",
+                           fix="If this name should have a website, start the web server or point its DNS at "
+                               "the right one."),
         "unchecked": LookupFailed("The HTTPS connection to your site", "your website's address"),
     }
 

@@ -1710,8 +1710,10 @@ def _render_http_section(data):
                                 ["Includes DNS + TCP + TLS handshake — not a pure HTTP RTT"]))
     port80 = data.results.get("http_redirect") or {}
     if port80.get("status") in ("no_answer", "unreachable"):              # 3.5.32: not rated, and not the same
-        lines.append(_status("", "HTTP port 80 accepted the connection but did not answer in time"
-                             if port80["status"] == "no_answer" else "HTTP port 80 not reachable",
+        from .audit_checks import _PORT80_WORDS
+        lines.append(_status("", "http:// (port 80) accepted the connection but did not answer in time"
+                             if port80["status"] == "no_answer" else
+                             _PORT80_WORDS.get(port80.get("port"), "http:// (port 80) couldn't be reached"),
                              _plain_http_notes(port80, data.audit_domain)))
     version = data.results.get("http_version") or {}
     if version.get("error"):
@@ -2114,7 +2116,7 @@ def site_down_note(results):
             "again.",
         ]
     return "Website not reachable", [
-        "your website didn't answer on port 443 (HTTPS) or port 80 (HTTP)",
+        "your website didn't answer at https:// (port 443) or http:// (port 80)",
         "during this audit, so the checks that read your site couldn't run and",
         "aren't rated. Email, DNS and routing checks don't need your site and",
         "still ran.",

@@ -2521,7 +2521,7 @@ def test_tls_failure_causes_3_5_72():
     check(line(detail(d), "CRITICAL", "Your server refuses HTTPS connections"), "refused report line")
     d["tls"]["error"] = "[Errno 111] Connection refused"
     sev, outcome, text = got(d)
-    check(outcome == "no_tls" and "can't reach it securely, or at all" in text, f"nothing on 443, no HTTP: {text}")
+    check(outcome == "no_tls_no_http" and "get an error instead of your site" in text, f"nothing on 443, no HTTP: {text}")
     d["http_redirect"] = {"status": "http_available"}
     check("travel unprotected" in got(d)[2], "plain HTTP answers: data travels unprotected")
     from vendor_audit import audit_records as ar

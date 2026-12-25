@@ -18,6 +18,10 @@ Access is refused even if the tunnel or DNS were ever misconfigured.
                      the text (".gov", "sam", "198.51."), likewise
         ?view=top    busiest visitors and domains
         ?all=1       include re-audits' follow-up cache hits
+        ?hidden=1    include the hidden visitors, this once
+    POST /hide       add an address or range (add=) to the hidden visitors,
+                     or take one off (remove=), then back to the page. The
+                     list is kept in a cookie, so each browser has its own
     GET /healthz     "ok" (no sign-in; says nothing about the log)
 
 Configuration (deploy/vendor-audit-logview.service, EnvironmentFile
@@ -53,7 +57,7 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 
 def _load_log_tool():
@@ -70,6 +74,59 @@ SINCE = {"24h": "24 hours ago", "7d": "7 days ago", "30d": "30 days ago"}
 MAX_ROWS = 1000
 _TEAM_RE = re.compile(r"[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com")
 _AUD_RE = re.compile(r"[0-9a-f]{64}")
+
+
+# ── Hidden visitors ─────────────────────────────────────────────────────────
+# 4.1.67: addresses and ranges left out of the page, such as your own. Kept
+# in a cookie, so nothing is stored here: "203.0.113.7|198.51.100.0/24".
+
+COOKIE = "__Host-hidden"
+COOKIE_DAYS = 400                                 # the longest a browser keeps one; renewed on each visit
+MAX_HIDDEN = 60
+
+
+def parse_net(text):
+    """An address or range as an ip_network, or None."""
+    try:
+        return ipaddress.ip_network(str(text).strip(), strict=False)
+    except ValueError:
+        return None
+
+
+def net_text(net):
+    """"203.0.113.7", or "203.0.113.0/24" for a range."""
+    return str(net.network_address) if net.prefixlen == net.max_prefixlen else str(net)
+
+
+def hidden_from_cookie(header):
+    """The hidden networks in a Cookie header, in order and without repeats."""
+    for part in (header or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == COOKIE:
+            nets = [parse_net(x) for x in unquote(value).split("|")[:MAX_HIDDEN]]
+            return list(dict.fromkeys(n for n in nets if n is not None))
+    return []
+
+
+def cookie_for(nets):
+    value = "|".join(net_text(n) for n in nets)
+    age = COOKIE_DAYS * 86400 if nets else 0
+    return f"{COOKIE}={value}; Path=/; Max-Age={age}; Secure; HttpOnly; SameSite=Lax"
+
+
+def is_hidden(ip, nets):
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(addr.version == n.version and addr in n for n in nets)
+
+
+def own_net(ip):
+    """The viewer's address to offer hiding: an IPv6 device changes its
+    address within its network's /64, so that is hidden whole."""
+    net = parse_net(ip)
+    return net.supernet(new_prefix=64) if net is not None and net.version == 6 else net
 
 
 # ── Cloudflare Access token check ───────────────────────────────────────────
@@ -222,6 +279,13 @@ button{padding:7px 12px;font:inherit;border:1px solid var(--line);border-radius:
 .row .d a:first-child{font-weight:600;word-break:break-all}
 .row .d a.v{white-space:nowrap;font-size:14px}
 .row .m{color:var(--mute);font-size:13px;word-break:break-all}
+.row form,.top form,.hid form{display:inline;margin:0}
+.lk{padding:0;border:0;background:none;color:var(--link);font-size:inherit;cursor:pointer}
+.hid{margin:0 0 12px;font-size:14px}
+.hid summary{cursor:pointer;color:var(--mute);font-size:13px}
+.hid ul{list-style:none;margin:8px 0;padding:0}
+.hid li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--line);word-break:break-all}
+.hid form.add{display:flex;gap:6px}
 .top h2{font-size:16px;margin:18px 0 6px}
 .top div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--line);word-break:break-all}
 """
@@ -237,8 +301,37 @@ def _result_url(site, domain, deep=False):
     return f"{site}/audit/result?" + urlencode({"domain": domain, **({"deep": "1"} if deep else {})})
 
 
-def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.org"):
-    """The page for a query dict (from parse_qs); rows_for(since) reads the log."""
+def _hide_button(value, back, word="Hide", field="add", title=""):
+    """A button that changes the hidden list, then comes back to this page."""
+    esc = html.escape
+    return (f'<form method=post action="/hide"><input type=hidden name={field} value="{esc(value)}">'
+            f'<input type=hidden name=back value="{esc(back)}"><button class=lk title="{esc(title or f"{word} {value}")}">'
+            f'{esc(word)}</button></form>')
+
+
+def _hidden_box(hidden, counts, back, mine, showing, other):
+    """The list of hidden visitors, folded away: each with its requests in
+    this period and a way to take it off, and a box to add one."""
+    esc = html.escape
+    n = sum(counts.values())
+    said = (f"Hidden: {len(hidden)} visitor{'s' if len(hidden) != 1 else ''}, {n} request{'s' if n != 1 else ''}"
+            + (" (shown now)" if showing else "")) if hidden else "Hide visitors"
+    items = "".join(f'<li><span>{esc(net_text(h))} · {counts.get(h, 0)}</span>'
+                    f'{_hide_button(net_text(h), back, "Stop hiding", "remove")}</li>' for h in hidden)
+    toggle = f'<a href="{esc(other)}">{"Leave them out again" if showing else "Show them for now"}</a>' if hidden else ""
+    own = own_net(mine)
+    offer = (f'<p>{_hide_button(net_text(own), back, f"Hide my address ({net_text(own)})")}</p>'
+             if own is not None and not is_hidden(mine, hidden) else "")
+    return (f"<details class=hid><summary>{said}</summary>" + (f"<ul>{items}</ul>" if items else "")
+            + '<form class=add method=post action="/hide"><input name=add placeholder="Address or range, such as 198.51.100.0/24" '
+              'aria-label="Address or range to hide" autocapitalize=off autocorrect=off spellcheck=false>'
+              f'<input type=hidden name=back value="{esc(back)}"><button>Hide</button></form>' + offer
+            + (f"<p>{toggle}</p>" if toggle else "") + "<p class=mute>Saved in this browser only.</p></details>")
+
+
+def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.org", hidden=(), mine=""):
+    """The page for a query dict (from parse_qs); rows_for(since) reads the
+    log. hidden: the networks to leave out; mine: the viewer's own address."""
     q = {k: (v[0] if v else "") for k, v in query.items()}
     ip = q.get("ip", "").strip()[:64]
     domain = q.get("domain", "").strip().lower().rstrip(".")[:253]
@@ -265,8 +358,16 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
         rows = [r for r in rows if r["domain"].lower() == domain]
     if term:
         rows = [r for r in rows if term in r["domain"].lower() or term in r["ip"]]
+    # 4.1.67: hidden visitors, except when the page is about one of them.
+    hidden = list(hidden)
+    showing = q.get("hidden") == "1"
+    counts = Counter()
+    for r in rows:
+        counts.update([h for h in hidden if is_hidden(r["ip"], [h])][:1])
+    if hidden and not showing and not ip:
+        rows = [r for r in rows if not is_hidden(r["ip"], hidden)]
 
-    keep = dict(ip=ip, domain=domain, q=term, all="1" if show_all else "")
+    keep = dict(ip=ip, domain=domain, q=term, all="1" if show_all else "", hidden="1" if showing else "")
     top = "top" if view == "top" else ""
     chips = []
     # The period and Top are separate: a period chip keeps the view, and Top
@@ -278,7 +379,7 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
     chips.append(f'<a{cls} href="{esc(_href(since=since, view="" if top else "top", **keep))}">Top</a>')
     # An X in the search bar clears the search or filter, keeping the
     # period and the view.
-    clear = (f'<a class=x href="{esc(_href(since=since, view=top, all=keep["all"]))}" '
+    clear = (f'<a class=x href="{esc(_href(since=since, view=top, all=keep["all"], hidden=keep["hidden"]))}" '
              'title="Clear search" aria-label="Clear search">\u00d7</a>') if (ip or domain or term) else ""
 
     parts = [f"<h1>Audit log</h1><div class=mute>{len(rows)} request{'s' if len(rows) != 1 else ''}, "
@@ -292,7 +393,14 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
              f'<input type=hidden name=since value="{esc(since)}">'
              + (f'<input type=hidden name=view value="{top}">' if top else "")
              + ('<input type=hidden name=all value="1">' if show_all else "")
+             + ('<input type=hidden name=hidden value="1">' if showing else "")
              + '<button>Filter</button></form>']
+    back = _href(since=since, view=top, **keep)
+    parts.append(_hidden_box(hidden, counts, back, mine, showing or bool(ip),
+                             _href(since=since, view=top, **{**keep, "hidden": "" if showing else "1"})))
+
+    def hide(addr):
+        return "" if is_hidden(addr, hidden) or parse_net(addr) is None else f" · {_hide_button(addr, back)}"
     if error:
         parts.append(f"<p>Could not read the log: {esc(error)}</p>")
     elif view == "top":
@@ -301,9 +409,9 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
                                    ("Domains", Counter(r["domain"] for r in rows), "domain")):
             parts.append(f"<h2>{title} ({len(counts)})</h2>")
             for name, n in counts.most_common(25):
-                link = esc(_href(since=since, **{key: name}))
+                link = esc(_href(since=since, hidden=keep["hidden"], **{key: name}))
                 result = (f' · <a href="{esc(_result_url(site, name))}" target=_blank rel="noopener noreferrer">View</a>'
-                          if key == "domain" else "")
+                          if key == "domain" else hide(name))
                 parts.append(f'<div><span><a href="{link}">{esc(name)}</a>{result}</span><span>{n}</span></div>')
         parts.append("</div>")
     else:
@@ -313,15 +421,15 @@ def render(query, rows_for, tz_name="UTC", viewer="", site="https://vendoraudit.
             deep = "deep" in r["what"]
             view = esc(_result_url(site, r["domain"], deep))
             parts.append(
-                f'<div class=row><div class=d><a href="{esc(_href(domain=r["domain"], since=since))}">'
+                f'<div class=row><div class=d><a href="{esc(_href(domain=r["domain"], since=since, hidden=keep["hidden"]))}">'
                 f'{esc(r["domain"])}</a><a class=v href="{view}" target=_blank rel="noopener noreferrer">'
                 f'View{" deep" if deep else ""} \u203a</a></div><div class=m>{esc(when)} · {esc(r["what"])} · '
-                f'<a href="{esc(_href(ip=r["ip"], since=since))}">{esc(r["ip"])}</a></div></div>')
+                f'<a href="{esc(_href(ip=r["ip"], since=since))}">{esc(r["ip"])}</a>{hide(r["ip"])}</div></div>')
         if len(rows) > MAX_ROWS:
             parts.append(f"<p class=mute>Showing the newest {MAX_ROWS}. Narrow it with a filter.</p>")
         if not rows:
             parts.append("<p class=mute>Nothing in this period.</p>")
-    other = _href(since=since, ip=ip, domain=domain, q=term, view=top, all="" if show_all else "1")
+    other = _href(since=since, ip=ip, domain=domain, q=term, view=top, all="" if show_all else "1", hidden=keep["hidden"])
     parts.append(f'<p class=mute><a href="{esc(other)}">'
                  + ("Fold re-audit follow-ups" if show_all else "Show re-audit follow-ups") + "</a>"
                  + (f" · signed in as {esc(viewer)}" if viewer else "")
@@ -349,12 +457,12 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "vendor-audit-logview"
     sys_version = ""
 
-    def _send(self, status, body, ctype="text/plain; charset=utf-8"):
+    def _send(self, status, body, ctype="text/plain; charset=utf-8", **extra):
         data = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        for k, v in _HEADERS.items():
+        for k, v in (_HEADERS | {k.replace("_", "-"): v for k, v in extra.items()}).items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
@@ -373,10 +481,48 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(url.query, max_num_fields=10)
         except ValueError:
             query = {}
+        hidden = hidden_from_cookie(self.headers.get("Cookie"))
         page = render(query,
                       lambda since, all_: read_rows(since, cfg["tz"], cfg["namespace"], all_),
-                      cfg["tz_name"], claims.get("email", ""), cfg["site"])
-        self._send(200, page, "text/html; charset=utf-8")
+                      cfg["tz_name"], claims.get("email", ""), cfg["site"], hidden,
+                      self.headers.get("Cf-Connecting-Ip", ""))
+        self._send(200, page, "text/html; charset=utf-8", **({"Set_Cookie": cookie_for(hidden)} if hidden else {}))
+
+    def do_POST(self):
+        """/hide: change the cookie, nothing else. Only from this page: another
+        site's form could otherwise hide its own visits."""
+        self.close_connection = True              # whatever isn't read below
+        if self.server.verifier.verify(self.headers.get("Cf-Access-Jwt-Assertion", "")) is None:
+            return self._send(403, "Forbidden: sign in through Cloudflare Access.\n")
+        if urlsplit(self.path).path != "/hide":
+            return self._send(404, "Not found\n")
+        if self.headers.get("Sec-Fetch-Site") != "same-origin":
+            return self._send(403, "Forbidden: use the buttons on the log page.\n")
+        length = self.headers.get("Content-Length", "")
+        if not length.isdigit() or int(length) > 4096:
+            return self._send(400, "Bad request\n")
+        try:
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(length)).decode("utf-8", "replace"),
+                                                 max_num_fields=5).items()}
+        except ValueError:
+            return self._send(400, "Bad request\n")
+        hidden = hidden_from_cookie(self.headers.get("Cookie"))
+        gone = parse_net(form.get("remove", ""))
+        hidden = [h for h in hidden if h != gone]
+        if form.get("add", "").strip():
+            net = parse_net(form["add"])
+            if net is None:
+                return self._send(400, "That isn't an IP address or range, such as 203.0.113.7 or 198.51.100.0/24. "
+                                       "Go back and try again.\n")
+            if net.prefixlen == 0:
+                return self._send(400, "That range is every visitor. Go back and try a smaller one.\n")
+            if net not in hidden:
+                hidden.append(net)
+        if len(hidden) > MAX_HIDDEN:
+            return self._send(400, f"The list holds {MAX_HIDDEN}. Go back and take one off first.\n")
+        back = form.get("back", "")
+        self._send(303, "", Set_Cookie=cookie_for(hidden),
+                   Location=back if re.fullmatch(r"/\?[A-Za-z0-9=&%.+_*~-]*", back) else "/")
 
     def log_message(self, fmt, *args):            # one short line per request, no query string
         print(f"{self.command} {urlsplit(self.path).path} {args[1] if len(args) > 1 else ''}",

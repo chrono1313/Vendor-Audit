@@ -609,6 +609,24 @@ def home_page_missing(results):
     return bool(rd.get("error") and sh.get("error") and tls.get("version"))
 
 
+def port_state(exc):
+    """4.1.67: what a port did with the audit's connection, from the error:
+    "refused", "ignored" (no response at all), "accepted" (it connected, and
+    the page never came), or None when nothing was tried or it can't be told."""
+    text = f"{type(exc).__name__} {exc}" if isinstance(exc, BaseException) else str(exc or "")
+    low = text.lower()
+    if "non-public" in low or any(x in low for x in ("name resolution", "name or service", "no address associated", "nodename nor")):
+        return None
+    if "refused" in low:
+        return "refused"
+    if any(x in low for x in ("connecttimeout", "connect timeout", "no route to host", "unreachable", "timed out waiting")):
+        return "ignored"
+    if isinstance(exc, (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)) \
+            or any(x in low for x in ("handshake operation timed out", "reset by peer", "unexpected_eof", "eof occurred")):
+        return "accepted"
+    return None
+
+
 # ── Hard-deadline watchdog ────────────────────────────────────────────────────
 
 def _run_with_hard_timeout(fn, timeout, on_timeout=None):
@@ -5448,6 +5466,7 @@ def _check_tls_once(domain, port=443, ctx=None):
         "ca_keys":            None,    # [{"name", "key", "curve"}] for the CA certificates (3.5.65)
         "host":               f"{domain}:{port}",   # 3.5.68: what was connected to, for the evidence
         "address":            None,               # 3.5.68: the IP address reached
+        "port":               None,               # 4.1.67: "accepted", "refused", "ignored" (port_state)
         "cipher":             None,               # 4.1.21: the cipher suite agreed on
         "chain_sent":         None,               # 4.1.21: each chain's certificates, by name
         "chain_verified":     None,
@@ -5458,7 +5477,15 @@ def _check_tls_once(domain, port=443, ctx=None):
         sock_holder = [None]
 
         def _connect():
-            sock_holder[0] = socket.create_connection((domain, port), timeout=_http_timeout)
+            try:
+                sock_holder[0] = socket.create_connection((domain, port), timeout=_http_timeout)
+            except TimeoutError:
+                result["port"] = "ignored"
+                raise
+            except OSError as e:
+                result["port"] = port_state(e)
+                raise
+            result["port"] = "accepted"
             try:
                 result["address"] = sock_holder[0].getpeername()[0]     # 3.5.68
             except OSError:
@@ -5475,6 +5502,7 @@ def _check_tls_once(domain, port=443, ctx=None):
         try:
             sock = _run_with_hard_timeout(_connect, timeout=_http_timeout, on_timeout=_close_sock)
         except TimeoutError:
+            result["port"] = "ignored"
             raise socket.timeout(f"TLS connect timeout after {_http_timeout}s") from None
 
         sock.settimeout(_http_timeout)
@@ -6045,16 +6073,23 @@ def check_http_redirect(domain):
             return result
         result["status"] = "unreachable"
         result["detail"] = f"More than {HTTP_REDIRECT_MAX_HOPS} redirects over http:// without reaching HTTPS"
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError):
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as e:
         result["status"] = "unreachable"
-        result["detail"] = "HTTP port 80 not reachable"
+        result["port"] = port_state(e)
+        result["detail"] = _PORT80_WORDS.get(result["port"], "http:// (port 80) couldn't be reached")
     except httpx.TimeoutException:
         result["status"] = "no_answer"
+        result["port"] = "accepted"
         result["detail"] = f"{url} accepted the connection but did not answer in time"
     except Exception as e:
         result["status"] = "unreachable"
-        result["detail"] = f"HTTP port 80 error: {e}"
+        result["port"] = port_state(e)
+        result["detail"] = f"http:// (port 80) error: {e}"
     return result
+
+
+_PORT80_WORDS = {"refused": "http:// (port 80) refused the connection", "ignored": "http:// (port 80) didn't respond",
+                 "accepted": "http:// (port 80) accepted the connection, then closed it without a page"}
 
 
 # ── www / apex unification ────────────────────────────────────────────────────
@@ -14601,8 +14636,9 @@ def tls_failure_outcome(results):
     when another request during the audit reached this name over HTTPS,
     "old_tls_only" (4.1.24) when it accepts TLS 1.0 or 1.1 and nothing newer,
     "handshake_refused"
-    when the server answered on 443 and refused the handshake, else
-    "no_tls" (nothing listening, or no answer)."""
+    when the server answered on 443 and refused the handshake, one of
+    website_silence's three (4.1.67) when http:// gave nothing either, else
+    "no_tls", or "no_tls_no_http" when http:// answers without serving the site."""
     if web_lookup_failed(results):
         return "unchecked"
     if other_form_works(results):
@@ -14614,7 +14650,29 @@ def tls_failure_outcome(results):
         return "old_tls_only"
     if _TLS_REFUSED.search(str((results.get("tls") or {}).get("error") or "")):
         return "handshake_refused"
-    return "no_tls"
+    return website_silence(results) or ("no_tls" if serves_plain_http(results) else "no_tls_no_http")
+
+
+def website_silence(results):
+    """4.1.67: when neither https:// nor http:// gave the audit any answer:
+    "silent" (a port accepted the connection and nothing came), "no_website"
+    (both refused it), "no_answer" (anything else: down, or a firewall that
+    drops the audit's packets, which look the same from here); else None."""
+    tls, http = results.get("tls") or {}, results.get("http_redirect") or {}
+    if not tls.get("error") or tls.get("tls_cert_error") or not (results.get("redirect") or {}).get("error"):
+        return None
+    if http.get("status") not in (None, "unreachable", "no_answer") or http.get("redirect_codes") or http.get("status_code"):
+        return None                         # http:// answered
+    said = str(tls["error"])
+    if "non-public" in said:
+        return None                         # the audit didn't try
+    https = tls.get("port") or port_state(said)
+    if https == "accepted" and "[SSL" in said and "EOF" not in said:
+        return None                         # it answered, only not with TLS
+    plain = http.get("port") or ("accepted" if http.get("status") == "no_answer" else None)
+    if "accepted" in (https, plain):
+        return "silent"
+    return "no_website" if https == plain == "refused" else "no_answer"
 
 
 def reliability_text(results, outcome):
@@ -14700,9 +14758,6 @@ def assess_results(results):
             text = f"{label}: not checked — JavaScript builds the page, and Vendor Audit doesn't run it"
         if label in ("TLS 1.3", "IPv6"):
             text = _name_the_form(results, label, outcome, text)            # 4.1.50
-        if label == "TLS connection" and outcome == "no_tls" and not serves_plain_http(results):
-            # 3.5.72: nothing travels unprotected when plain HTTP doesn't answer either.
-            text = "No HTTPS — the TLS connection to your site failed, so visitors can't reach it securely, or at all"
         if label == "Connection reliability":
             text = reliability_text(results, outcome) or text
         if label == "DMARC policy" and (results.get("dmarc") or {}).get("inherited_from"):

@@ -291,6 +291,7 @@ class HttpRedirect:
     first_hop_url: str | None = None
     page_moves: dict | None = None
     page_title: str | None = None
+    port: str | None = None
     redirect_codes: list | None = None
     redirect_hops: list | None = None
     start_host: str | None = None
@@ -309,6 +310,7 @@ class HttpRedirectOther:
     host: str | None = None
     page_moves: dict | None = None
     page_title: str | None = None
+    port: str | None = None
     redirect_codes: list | None = None
     redirect_hops: list | None = None
     resolves: bool | None = None
@@ -722,6 +724,7 @@ class Tls:
     cipher: str | None = None
     error: str | None = None
     host: str | None = None
+    port: str | None = None
     retried: bool | None = None
     tls_cert_error: bool | None = None
     version: str | None = None

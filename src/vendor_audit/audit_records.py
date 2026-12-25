@@ -568,6 +568,19 @@ def _tls_error_words(err):
     return None
 
 
+_PORT_WORDS = {"accepted": "accepted the connection, then sent nothing", "refused": "refused the connection",
+               "ignored": "no response to the connection"}
+
+
+def _ports(tls, http):
+    """What each port did, when HTTPS failed and http:// gave no page."""
+    if not tls.get("error") or tls.get("tls_cert_error") or http.get("status") not in ("unreachable", "no_answer"):
+        return []
+    plain = http.get("port") or ("accepted" if http.get("status") == "no_answer" else None)
+    return [("https:// (port 443)", _PORT_WORDS.get(tls.get("port")) if "[SSL" not in str(tls["error"]) else None),
+            ("http:// (port 80)", _PORT_WORDS.get(plain))]
+
+
 def _ev_tls(G):
     t = G("tls")
     # 3.5.68: where it connected, what the error means, and how the other
@@ -584,6 +597,10 @@ def _ev_tls(G):
             if name and name.lower() != host:
                 final, err = w.get(f"{side}_final"), w.get(f"{side}_error")
                 other = (name, f"works (ends at {final})" if final else (f"fails too ({err})" if err else None))
+        # 4.1.67: the www check's page may not have come, but its certificate check connected.
+        v = G("cert_variant")
+        if v.get("host") and not v.get("error") and v.get("outcome") == "covers" and not (other and "works" in str(other[1])):
+            other = (v["host"], "answers over HTTPS, with a certificate that covers it")
     host = t.get("host")
     if host and t.get("address"):
         host = f'{host} ({t["address"]})'
@@ -593,6 +610,7 @@ def _ev_tls(G):
               ("What it means", _tls_error_words(t.get("error")) if not t.get("tls_cert_error") else None),
               ("Connected to" if t.get("version") else "Host tried", host),
               ("Tries", "2 (the first was reset or timed out)" if t.get("retried") else None),
+              *_ports(t, G("http_redirect")),                           # 4.1.67
               other or (None, None),
               ("Got through over HTTPS", got))
     c = t.get("cert_failed_details") or {}

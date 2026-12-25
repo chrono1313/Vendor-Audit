@@ -591,12 +591,29 @@ FIXTURES = {
         "error": "RIPEstat timed out"}}) for v in (4, 6) for c in ("RPKI", "IRR/RIS")},
     # TLS
     # 3.5.86: with the www form failing too (the example's www works).
-    ("TLS connection", "no_tls"): _all(
-        _merge("tls", error="[Errno 111] Connection refused", version=None,
-               tls_cert_error=False, host="sample-vendor.example:443"),
+    **{("TLS connection", outcome): _all(
+        _merge("tls", error=error, version=None, tls_cert_error=False, host="sample-vendor.example:443", port=https),
         _merge("www_apex_unified", www_final=None, www_final_https=None, www_error="Connection refused",
                apex_final=None, apex_final_https=None, apex_error="Connection refused"),
-        _merge("redirect", final_url=None, error="unreachable")),
+        _merge("redirect", final_url=None, error="unreachable"),
+        _set(("http_redirect",), http))
+       for outcome, error, https, http in (
+           ("no_tls", "[Errno 111] Connection refused", "refused",
+            {"status": "http_available", "status_code": 200, "start_host": "sample-vendor.example",
+             "final_url": "http://sample-vendor.example", "detail": "Page is accessible over plain HTTP"}),
+           ("no_tls_no_http", "[Errno 111] Connection refused", "refused",
+            {"status": "https_only", "redirect_codes": [301], "start_host": "sample-vendor.example",
+             "final_url": "https://sample-vendor.example/", "detail": "http:// redirects to HTTPS"}),
+           # 4.1.67: neither address answered
+           ("silent", "TLS connect timeout after 5s", "ignored",
+            {"status": "no_answer", "port": "accepted", "start_host": "sample-vendor.example",
+             "detail": "http://sample-vendor.example accepted the connection but did not answer in time"}),
+           ("no_answer", "TLS connect timeout after 5s", "ignored",
+            {"status": "unreachable", "port": "ignored", "start_host": "sample-vendor.example",
+             "detail": "http:// (port 80) didn't respond"}),
+           ("no_website", "[Errno 111] Connection refused", "refused",
+            {"status": "unreachable", "port": "refused", "start_host": "sample-vendor.example",
+             "detail": "http:// (port 80) refused the connection"}))},
     ("TLS connection", "unchecked"): _all(
         _merge("tls", error="[Errno -3] Temporary failure in name resolution", version=None,
                tls_cert_error=False, host="sample-vendor.example:443", address=None),

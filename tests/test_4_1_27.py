@@ -138,7 +138,7 @@ def test_what_isnt_rated_is_still_said():
     d["hsts"] = {**d["hsts"], "preloaded": None, "preload_error": "HTTP 503"}
     d["tls_legacy"] = {"tls1_0": "unreachable", "tls1_1": "unreachable"}
     md = _md(d)
-    for said in ("HTTP port 80 accepted the connection but did not answer in time",
+    for said in ("http:// (port 80) accepted the connection but did not answer in time",
                  "The HTTP version couldn't be checked: timed out", "The preload list couldn't be checked: HTTP 503",
                  "TLS 1.0 and 1.1 not determined — the probe got no answer"):
         assert f"- {said}" in md

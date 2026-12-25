@@ -58,14 +58,16 @@ def test_failed_lookup_is_not_a_finding(error, v4, v6):
     ("[Errno 104] Connection reset by peer", FAILED4, FAILED6),
     (f"[Errno -2] {D} resolves only to non-public addresses; not connecting", None, "no AAAA record"),
 ])
-def test_a_connection_that_failed_is_still_critical(error, v4, v6):
-    assert _rating(_audit(error, v4, v6)) == ("no_tls", "critical")
+def test_a_connection_that_failed_is_still_rated_when_http_answers(error, v4, v6):
+    d = _audit(error, v4, v6)
+    d["http_redirect"] = {"status": "http_available"}
+    assert _rating(d) == ("no_tls", "critical")
 
 
-def test_a_connection_that_reached_an_address_is_still_critical():
+def test_a_connection_that_reached_an_address_was_tried():
     d = _audit("timed out", FAILED4, FAILED6)
     d["tls"]["address"] = "192.0.2.80"
-    assert _rating(d) == ("no_tls", "critical")
+    assert _rating(d) == ("no_answer", "info")              # 4.1.67: http:// didn't answer either
 
 
 def test_a_name_with_no_address_is_still_skipped():

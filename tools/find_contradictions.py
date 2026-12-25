@@ -42,7 +42,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 # Two results that can't both be true: (check, outcomes, check, outcomes, why).
 # None for the outcomes means any rated result at all.
-_NO_TLS = ("no_tls", "handshake_refused")
+_NO_TLS = ("no_tls", "no_tls_no_http", "silent", "no_answer", "no_website", "handshake_refused")
 _DMARC_PARTS = ("DMARC sp", "DMARC pct", "DMARC testing mode", "DMARC rua reporting", "DMARC alignment", "DMARC external reports",
                 "DMARC failure reports")
 _SIGNED_ONLY = ("DNSSEC algorithm", "DNSSEC DS digest", "NSEC3 parameters", "DNSSEC signature expiry", "DNSSEC RSA key size")

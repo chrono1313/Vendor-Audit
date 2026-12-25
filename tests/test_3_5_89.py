@@ -43,7 +43,7 @@ def _md(d):
 def test_site_down_note():
     d = _down()
     md = _md(d)
-    check(f"**{HEAD}** your website didn't answer on port 443 (HTTPS) or port 80 (HTTP) during this audit" in md,
+    check(f"**{HEAD}** your website didn't answer at https:// (port 443) or http:// (port 80) during this audit" in md,
           "note in the report")
     check(md.index(HEAD) < md.index("## Findings"), "at the top")
     check(md.count(HEAD) == 1, "once")

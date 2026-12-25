@@ -5,16 +5,20 @@ the Access token, the page it renders, and the unit that runs it.
 """
 import base64
 import hashlib
+import http.client
 import json
 import os
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from unittest import mock
+
+import pytest
 
 _HERE = os.path.dirname(__file__)
 _DEPLOY = os.path.join(_HERE, "..", "deploy")
@@ -328,3 +332,87 @@ def run():
 
 if __name__ == "__main__":
     sys.exit(0 if run() else 1)
+
+
+# ── 4.1.67: hidden visitors, kept in a cookie ────────────────────────────────
+
+ME, YOU, OTHER = "203.0.113.7", "198.51.100.9", "192.0.2.44"
+
+
+@pytest.fixture
+def page():
+    lv = _tool()
+    journal = _journal((NOW - 300, _req("mine.example", ME)), (NOW - 200, _req("yours.example", YOU)),
+                       (NOW - 100, _req("theirs.example", OTHER)))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), lv.Handler)
+    server.verifier, _ = verifier(lv)
+    from zoneinfo import ZoneInfo
+    server.config = {"tz": ZoneInfo("UTC"), "tz_name": "UTC", "namespace": "vendor-audit", "site": "https://site.example"}
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def ask(method, path, body=None, cookie=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        h = {"Cf-Access-Jwt-Assertion": sign(good_claims()), "Sec-Fetch-Site": "same-origin",
+             "Content-Type": "application/x-www-form-urlencoded", **({"Cookie": cookie} if cookie else {}),
+             **{k.replace("_", "-"): v for k, v in headers.items()}}
+        c.request(method, path, urllib.parse.urlencode(body) if body else None, {k: v for k, v in h.items() if v is not None})
+        r = c.getresponse()
+        return r.status, r.read().decode(), r.headers
+    with mock.patch.object(lv.subprocess, "run", return_value=mock.Mock(stdout=journal, stderr="", returncode=0)):
+        yield ask
+    server.shutdown()
+    server.server_close()
+
+
+def _jar(headers):
+    return headers["Set-Cookie"].split(";")[0]
+
+
+def _domains(body):
+    return {d for d in ("mine", "yours", "theirs") if f">{d}.example<" in body}
+
+
+def test_hiding_visitors(page):
+    assert _domains(page("GET", "/")[1]) == {"mine", "yours", "theirs"}
+    status, _, h = page("POST", "/hide", {"add": ME, "back": "/?since=7d"})
+    assert status == 303 and h["Location"] == "/?since=7d"
+    for part in ("__Host-hidden=203.0.113.7;", "Max-Age=34560000", "Secure", "HttpOnly", "SameSite=Lax", "Path=/"):
+        assert part in h["Set-Cookie"]
+    status, body, h = page("GET", "/", cookie=_jar(h))
+    assert _domains(body) == {"yours", "theirs"} and "Hidden: 1 visitor, 1 request" in body and "2 requests, last 24 hours" in body
+    jar = _jar(h)                                              # each visit renews it
+    jar = _jar(page("POST", "/hide", {"add": " 198.51.100.0/24 "}, cookie=jar)[2])
+    body = page("GET", "/", cookie=jar)[1]
+    assert _domains(body) == {"theirs"} and "Hidden: 2 visitors, 2 requests" in body and "198.51.100.0/24 · 1" in body
+    body = page("GET", "/?view=top", cookie=jar)[1]
+    assert "Visitors (1)" in body and "Domains (1)" in body
+    # Shown for now, and kept while moving around.
+    body = page("GET", "/?hidden=1", cookie=jar)[1]
+    assert _domains(body) == {"mine", "yours", "theirs"} and "since=7d&amp;hidden=1" in body
+    # Asked for one of them by address: shown.
+    assert _domains(page("GET", f"/?ip={ME}", cookie=jar)[1]) == {"mine"}
+    jar = _jar(page("POST", "/hide", {"remove": "198.51.100.0/24"}, cookie=jar)[2])
+    assert _domains(page("GET", "/", cookie=jar)[1]) == {"yours", "theirs"}
+    assert "Max-Age=0" in page("POST", "/hide", {"remove": ME}, cookie=jar)[2]["Set-Cookie"]
+
+
+def test_the_viewers_own_address_is_offered(page):
+    body = page("GET", "/", Cf_Connecting_Ip=ME)[1]
+    assert f"Hide my address ({ME})" in body
+    assert "Hide my address" not in page("GET", "/", cookie=f"__Host-hidden={ME}", Cf_Connecting_Ip=ME)[1]
+    assert "Hide my address (2001:db8:1:2::/64)" in page("GET", "/", Cf_Connecting_Ip="2001:db8:1:2:3:4:5:6")[1]
+
+
+def test_what_the_hidden_list_refuses(page):
+    for add in ("nonsense", "0.0.0.0/0", "::/0", "<script>"):
+        status, body, h = page("POST", "/hide", {"add": add})
+        assert status == 400 and "Set-Cookie" not in h and "<script>" not in body, add
+    for site in ("cross-site", "none", "same-site", None):     # another site's form, or none at all
+        assert page("POST", "/hide", {"add": ME}, Sec_Fetch_Site=site)[0] == 403
+    assert page("POST", "/hide", {"add": ME}, Cf_Access_Jwt_Assertion=None)[0] == 403
+    assert page("POST", "/other", {"add": ME})[0] == 404 and page("POST", "/hide", {"add": "1" * 5000})[0] == 400
+    for back in ("https://evil.example", "//evil.example", "/\\evil.example", "/?a=1\r\nX: y"):
+        assert page("POST", "/hide", {"add": ME, "back": back})[2]["Location"] == "/", back
+    # A cookie that was tampered with: what can't be read is left out.
+    status, body, _ = page("GET", "/", cookie=f"a=b; __Host-hidden=<b>|{ME}|x")
+    assert status == 200 and _domains(body) == {"yours", "theirs"} and "<b>" not in body
