@@ -83,6 +83,16 @@ class EncryptedClientHello:
            "publishing an ECH key in the HTTPS record and serving it from your TLS server.")
 
 
+# 4.1.66: the panel for a site that refused the audit both ways.
+_TURNED_AWAY = {
+    "what": ("The audit asked for http:// (port 80) and https:// (port 443). Both answered, but with an "
+             "error page such as 403 Forbidden, or a bot check, instead of your site."),
+    "why": ("Some firewalls turn automated requests away but let visitors through, so Vendor Audit can't "
+            "tell whether http:// sends visitors to HTTPS."),
+    "fix": ("Open the http:// address in a private browser window. It should move to https:// right away."),
+}
+
+
 @check("HTTP→HTTPS redirect", category="HTTP", topic="http_redirect", standard="RFC 6797 §7.2", rank=56)
 class HttpHttpsRedirect:
     outcomes = {
@@ -96,8 +106,9 @@ class HttpHttpsRedirect:
         "redirecting_available": High("Your redirecting domain serves a page over plain HTTP without redirecting to "
                                       "HTTPS — visitors who type it get a page anyone on the network can read or "
                                       "change"),                                            # 4.1.54
-        "challenge": Info("Not checked — port 80 answered with a bot check, not your site"),
-        "refused": Info("Not checked — port 80 refused the audit's request, as your site did over HTTPS"),
+        "challenge": Info("Not checked — http:// answered with a bot check, not your site"),
+        "refused": Info("Not checked — your site turned the audit away at both http:// and https://",
+                        **_TURNED_AWAY),
     }
 
 
@@ -112,10 +123,10 @@ class HttpHttpsOnWwwAndApex:
         "http_available": High("The other form of your domain (with or without www) serves your site over "
                                "plain HTTP without redirecting to HTTPS — visitors who type it get a page "
                                "anyone on the network can read or change"),
-        "challenge": Info("Not checked — port 80 on the other form of your domain answered with a bot "
-                          "check, not your site"),
-        "refused": Info("Not checked — port 80 on the other form of your domain refused the audit's "
-                        "request, as your site did over HTTPS"),
+        "challenge": Info("Not checked — the other form of your domain (with or without www) answered "
+                          "http:// with a bot check, not your site"),
+        "refused": Info("Not checked — your site turned the audit away at https://, and so did the other "
+                        "form of your domain (with or without www) at http://", **_TURNED_AWAY),
     }
     what = ("Whether the other form of your domain, with or without www, also sends visitors who use plain "
             "http:// to HTTPS.")

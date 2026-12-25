@@ -69,7 +69,7 @@ def test_challenge():
     check(found(d, "HTTP→HTTPS redirect") == ("info", "challenge"), f"{found(d, 'HTTP→HTTPS redirect')}")
     data = Report("sample-vendor.example", "sample-vendor.example", d, "2026-12-12T00:00:00Z", "3.5.94")
     text = re.sub(r"\s+", " ", atr.strip_tags(atr.render_detail_sections(data)))
-    check("INFO Not checked — port 80 answered with a bot check, not your site" in text and "Google reCAPTCHA" in text,
+    check("INFO Not checked — http:// answered with a bot check, not your site" in text and "Google reCAPTCHA" in text,
           "report line")
     check("Page title: Checking your browser - reCAPTCHA" in text, "names the page")
     ev = dict(ar.evidence_for("HTTP→HTTPS redirect", d)[0][1])

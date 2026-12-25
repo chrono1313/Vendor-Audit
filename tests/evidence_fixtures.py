@@ -214,7 +214,7 @@ FIXTURES = {
         "(final: http://www.sample-vendor.example)"),
     ("HTTP→HTTPS on www and apex", "http_error"): _merge(
         "http_redirect_other", status="http_error", final_url="http://www.sample-vendor.example",
-        status_code=403, redirect_codes=None, detail="HTTP port 80 open but returned 403 with no HTTPS redirect"),
+        status_code=403, redirect_codes=None, detail="http:// (port 80) answered 403, with no redirect to HTTPS"),
     ("ROA maxLength", "loose"): _set(("ip_routing", "v4", "roas"),
                                      [{"prefix": "192.0.2.0/23", "max_length": 25, "origin": "64496"}]),
     ("security.txt", "expires_far"): _merge("security_txt", expires="2030-01-01T00:00:00Z", expires_far=True),
@@ -666,7 +666,7 @@ FIXTURES = {
         "status_code": 200, "detail": "Page is accessible over plain HTTP (final: http://sample-vendor.example/)"}),
     ("HTTP→HTTPS redirect", "http_error"): _set(("http_redirect",), {
         "status": "http_error", "start_host": "sample-vendor.example", "final_url": "http://sample-vendor.example/",
-        "status_code": 403, "detail": "HTTP port 80 open but returned 403"}),
+        "status_code": 403, "detail": "http:// (port 80) answered 403"}),
     ("HTTP→HTTPS redirect", "https_downgrade"): _set(("http_redirect",), {
         "status": "https_downgrade", "start_host": "sample-vendor.example",
         "final_url": "http://sample-vendor.example/home", "status_code": 200, "redirect_codes": [301, 302],
@@ -788,22 +788,22 @@ FIXTURES = {
     ("HTTP→HTTPS redirect", "refused"): _all(
         _merge("server_header", status_code=403),
         _set(("http_redirect",), {"status": "http_error", "status_code": 403, "final_url": "http://sample-vendor.example",
-                                  "detail": "HTTP port 80 open but returned 403 with no HTTPS redirect "
+                                  "detail": "http:// (port 80) answered 403, with no redirect to HTTPS "
                                             "(final: http://sample-vendor.example)"})),
     ("HTTP→HTTPS on www and apex", "refused"): _all(
         _merge("server_header", status_code=403),
         _set(("http_redirect_other",), {"status": "http_error", "status_code": 403, "start_host": "www.sample-vendor.example",
                                         "final_url": "http://www.sample-vendor.example",
-                                        "detail": "HTTP port 80 open but returned 403 with no HTTPS redirect "
+                                        "detail": "http:// (port 80) answered 403, with no redirect to HTTPS "
                                                   "(final: http://www.sample-vendor.example)"})),
     ("HTTP→HTTPS redirect", "challenge"): _set(("http_redirect",), {
         "status": "challenge", "challenge": "Google reCAPTCHA", "status_code": 200,
         "final_url": "http://sample-vendor.example", "page_title": "Checking your browser - reCAPTCHA",
-        "detail": "Port 80 answered with a bot check (Google reCAPTCHA), not the site"}),
+        "detail": "http:// (port 80) answered with a bot check (Google reCAPTCHA), not the site"}),
     ("HTTP→HTTPS on www and apex", "challenge"): _set(("http_redirect_other",), {
         "status": "challenge", "challenge": "Cloudflare", "status_code": 200, "host": "www.sample-vendor.example",
         "resolves": True, "final_url": "http://www.sample-vendor.example", "page_title": "Just a moment...",
-        "detail": "Port 80 answered with a bot check (Cloudflare), not the site"}),
+        "detail": "http:// (port 80) answered with a bot check (Cloudflare), not the site"}),
     # 3.5.93
     ("CSP Trusted Types", "set"): _csp("require-trusted-types-for 'script', script-src 'nonce-abc'",
                                        trusted_types_outcome="set", script_src_outcome="nonce_or_hash",

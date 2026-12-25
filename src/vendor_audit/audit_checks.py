@@ -3099,14 +3099,16 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             # a question without EDNS is answered right after. One lost packet
             # or one busy moment said "broken" for servers that are fine, and
             # the cache repeated it for hours.
-            bad, good = [], False
+            # 4.1.66: a reply that can't be read counts as neither.
+            bad, good, unread = [], False, False
             for wait in (quick, min(timeout, 2 * quick), min(timeout, max(1.5, 2 * quick))):
                 try:
                     r0 = ask(0, wait)
                 except dns.exception.Timeout:
                     continue
                 except (dns.exception.DNSException, OSError):
-                    break
+                    unread = True
+                    continue
                 if r0.edns >= 0 and r0.rcode() == dns.rcode.NOERROR:
                     good = True
                     break
@@ -3129,15 +3131,17 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                         break
             elif len(bad) == 2:
                 outcome = bad[-1]
-            elif bad:
+            elif bad or unread:
                 return
             else:
                 try:
                     plain = dns.message.make_query(domain, "SOA")
                     plain.flags &= ~dns.flags.RD
-                    _ask(ns_host, ns_ip, dns.query.udp, plain, min(timeout, max(1.0, 2 * quick)), "no EDNS")
+                    rp = _ask(ns_host, ns_ip, dns.query.udp, plain, min(timeout, max(1.0, 2 * quick)), "no EDNS")
                 except (dns.exception.DNSException, OSError):
                     return                       # it isn't answering anything now
+                if not rp.flags & dns.flags.AA:
+                    return                       # a filter's answer, not the nameserver's
                 outcome = "no_answer"
             with results_lock:
                 edns[ns_host] = outcome
@@ -6030,11 +6034,11 @@ def check_http_redirect(domain):
                 # 3.5.94: what a visitor gets after passing it can't be
                 # seen without passing it, so this isn't rated.
                 result.update(status="challenge", challenge=challenge, page_title=title,
-                              detail=f"Port 80 answered with a bot check ({challenge}), not the site")
+                              detail=f"http:// (port 80) answered with a bot check ({challenge}), not the site")
             elif code >= 400:
                 result["status"] = "http_error"
-                result["detail"] = (f"HTTP port 80 open but returned {code} "
-                                    f"with no HTTPS redirect (final: {url})")
+                result["detail"] = (f"http:// (port 80) answered {code}, with no redirect to HTTPS "
+                                    f"(final: {url})")
             else:
                 result.update(status="http_available", page_title=title)
                 result["detail"] = f"Page is accessible over plain HTTP (final: {url})"

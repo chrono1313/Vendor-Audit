@@ -1,7 +1,6 @@
-"""4.1.65: wrong results found by auditing 152 sites."""
+"""4.1.65: wrong results, corrected."""
 import importlib.util
 import os
-import re
 from unittest import mock
 
 import dns.flags
@@ -293,6 +292,10 @@ def _silent(_q):
     raise dns.exception.Timeout
 
 
+def _garbled(_q):
+    raise dns.message.TrailingJunk
+
+
 def _no_opt(q):
     r = _good(q)
     r.use_edns(-1)
@@ -301,7 +304,8 @@ def _no_opt(q):
 
 @pytest.mark.parametrize("what, until, outcome", [
     (_servfail, 1, "ok"), (_silent, 2, "ok"), (_no_opt, 1, "ok"),          # once isn't enough
-    (_servfail, 99, "error"), (_no_opt, 99, "no_edns"), (_silent, 99, "no_answer"), (_refused, 99, None)])
+    (_servfail, 99, "error"), (_no_opt, 99, "no_edns"), (_silent, 99, "no_answer"), (_refused, 99, None),
+    (_garbled, 1, "ok"), (_garbled, 99, None)])                            # 4.1.66: a reply that can't be read
 def test_edns_is_broken_only_when_it_stays_broken(what, until, outcome):
     assert _probe(_with_edns_only(what, until))["edns"].get(NS) == outcome
 
@@ -311,6 +315,15 @@ def test_a_server_that_went_silent_says_nothing_about_edns():
         if dns.rdatatype.to_text(q.question[0].rdtype) == "NS":
             return _good(q)
         raise dns.exception.Timeout
+    assert _probe(udp)["edns"] == {}
+
+
+def test_a_filter_answering_for_the_server_says_nothing_about_edns():
+    """4.1.66: silence to EDNS, and an answer cut short to a plain question."""
+    def udp(q, n):
+        if q.edns < 0 and dns.rdatatype.to_text(q.question[0].rdtype) == "SOA":
+            return _cut_short(q)
+        return _with_edns_only(_silent)(q, n)
     assert _probe(udp)["edns"] == {}
 
 
@@ -349,8 +362,3 @@ def test_an_spf_macro_is_not_raw_program_text():
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
     assert not tool._RAW_TEXT.search("exists:%{i}._spf.sample-vendor.example") and tool._RAW_TEXT.search("Your site is {domain}")
-
-
-def test_port_80_pages_named_in_the_new_words():
-    from vendor_audit.checks import http
-    assert re.search("refused the audit's request", http.HttpHttpsRedirect.outcomes["refused"].text)
