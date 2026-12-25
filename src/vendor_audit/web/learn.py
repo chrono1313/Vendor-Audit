@@ -536,7 +536,8 @@ _AREA_NOTES = {
     "Software upkeep": ("Whether the software the site shows is still supported. It reads every version the site gives away: server "
                         "software, the operating system and the page's JavaScript libraries. Each one past its end of life, or with "
                         "a known flaw, counts against, and each supported one counts for. One of the first kind is enough to make "
-                        "the area weak. A site that shows no version isn't rated here: hiding it is good practice."),
+                        "the area weak. Microsoft IIS 10.0 counts for neither: it comes with four Windows Server releases, and "
+                        "their support ends on different dates. A site that shows no version isn't rated here: hiding it is good practice."),
     "Automation": "Whether routine jobs, such as renewing certificates and signatures, happen by themselves and on time.",
     "Key care": "Whether certificates and signing keys are strong, valid and issued only by the right authority.",
     "Email control": "Whether the vendor decides who may send email in its name, and protects email sent to it.",

@@ -254,9 +254,9 @@ def test_names_added():
     assert services.txt_service("00D600000006xrP=1TBxx00000001Qj") == ("Probably Salesforce", "Customer records")
     assert services.txt_service("00D6=1") == ("", "")
     d = fx.base()
-    d["os_eol"] = {**d["os_eol"], "os_findings": [{"os": "iis", "name": "Microsoft IIS", "version": "10.0", "eol_status": "ok",
+    d["os_eol"] = {**d["os_eol"], "os_findings": [{"os": "iis", "name": "Microsoft IIS", "version": "10.0", "eol_status": "varies",
                                                    "source": "server_header_iis"}]}
-    assert "| Microsoft IIS | 10.0 | Supported |  | Server header |" in atr.markdown_report(_report(d))
+    assert "| Microsoft IIS | 10.0 | Can't tell |  | Server header |" in atr.markdown_report(_report(d))
 
 
 def test_it_sits_under_the_findings():

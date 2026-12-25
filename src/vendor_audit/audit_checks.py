@@ -9017,10 +9017,11 @@ def _annotate_library_eol(library: str, version: str, today=None) -> dict:
 _MAX_COPIES = 5                     # versions of one library listed from a page
 
 
-def check_versioned_libraries(html: str, generator_header: str = "") -> dict:
+def check_versioned_libraries(html: str, generator_header: str = "", files=None) -> dict:
     """Detect versioned client-side libraries in static HTML, and the site
     software its generator tag names. generator_header: the X-Generator header,
     which says the same on sites that leave the tag out (4.1.69).
+    files: check_site_files' "libraries", read inside the site's own files (4.1.70).
 
     Returns:
       {
@@ -9038,8 +9039,9 @@ def check_versioned_libraries(html: str, generator_header: str = "") -> dict:
     multiple worker threads. Returns {"libraries": [], "any_eol": False} when
     html is empty or no patterns match.
     """
-    if not html:
+    if not html and not files:
         return {"libraries": [], "any_eol": False}
+    html = html or ""
 
     # Run every pattern, collect (library, version) pairs. Several patterns
     # can match one library: "3.6" beside "3.6.4" is the same copy, less
@@ -9056,9 +9058,6 @@ def check_versioned_libraries(html: str, generator_header: str = "") -> dict:
     for library, pattern in _LIB_PATTERNS:
         for match in pattern.finditer(html):
             _hit(library, match.group(1))
-    for library, pattern in _DRUPAL_PATTERNS:
-        for match in pattern.finditer(html):
-            _hit(library, match.group(1))
     for content in [*page_tags.meta(html, "generator"), str(generator_header or "")[:300]]:
         for library, pattern in _GENERATOR_PATTERNS:
             if match := pattern.match(content.lstrip()):
@@ -9073,19 +9072,52 @@ def check_versioned_libraries(html: str, generator_header: str = "") -> dict:
             _hit(library, match.group(1))
             if library == "jquery" and match.group(1).startswith("1."):
                 patched.add((library, match.group(1)))
+    # 4.1.70: Drupal does the same: SA-CORE-2020-002 fixed the jQuery 3.5.0
+    # flaws in the older jQuery that Drupal 7, 8.7 and 8.8 ship.
+    for library, pattern in _DRUPAL_PATTERNS:
+        for match in pattern.finditer(html):
+            _hit(library, match.group(1))
+            if library == "jquery":
+                patched.add((library, match.group(1)))
+    # 4.1.70: and versions read inside the site's own files. A style sheet has a
+    # library's version but not its flaws, which are in the script.
+    where, parts = {}, []
+    on_page = {(lib, ver) for lib, versions in raw_hits.items() for ver in versions}
+    for x in files or ():
+        library, version = _OUR_NAMES.get(x["library"], x["library"]), x["version"]
+        if library in _LIBRARY_PARTS:
+            if not x.get("eol_only"):
+                parts.append((library, version))
+                where.setdefault((library, version), x["file"])
+            continue
+        _hit(library, version)
+        where.setdefault((library, version), x["file"])
+        if x.get("eol_only"):
+            patched.add((library, version))
+        else:
+            elsewhere.add((library, version))
 
     copies = [(lib, ver) for lib in sorted(raw_hits) for ver in sorted(raw_hits[lib], key=_version_parts)]
     libraries = [_annotate_library_eol(lib, ver) for lib, ver in copies]
+    for item in libraries:
+        copy = (item["library"], item["version"])
+        if copy in where and copy not in on_page:
+            item["file"] = where[copy]
     any_eol = any(item.get("eol_status") == "eol" for item in libraries)
-    return {"libraries": libraries, "any_eol": any_eol,
-            "vulnerable": check_vulnerable_libraries(html, [c for c in copies if c not in patched - elsewhere])}
+    vulnerable = check_vulnerable_libraries(html, [c for c in copies if c not in patched - elsewhere] + parts)
+    named = {(_retire_name(*c), c[1]): f for c, f in where.items() if c not in on_page}
+    for item in vulnerable["libraries"]:
+        if (item["library"], item["version"]) in named:
+            item["file"] = named[(item["library"], item["version"])]
+    return {"libraries": libraries, "any_eol": any_eol, "vulnerable": vulnerable}
 
 
 # ── Known-vulnerable libraries (3.5.25) ──────────────────────────────────────
 # library_vulns.json is built from retire.js by tools/update_vuln_data.py.
 # Versions come from two places, both already in hand: the libraries the
 # patterns above found, and retire.js's own patterns matched against each
-# <script src> address. No script is downloaded.
+# <script src> address. 4.1.70: a deep audit adds a third, the inside of the
+# site's own scripts and style sheets (check_site_files).
 
 # 3.5.70: CISA's Known Exploited Vulnerabilities, with the affected version
 # ranges of the server software whose version we read (tools/update_kev_data.py).
@@ -9124,6 +9156,41 @@ _RETIRE_NAMES = {
     "mustache": "mustache.js", "prototype": "prototypejs", "three.js": "threejs", "tinymce": "tinyMCE",
     "underscore": "underscore.js", "yui": "YUI",
 }
+_OUR_NAMES = {theirs: ours for ours, theirs in _RETIRE_NAMES.items()}
+_LIBRARY_PARTS = {"jquery-ui-autocomplete", "jquery-ui-dialog", "jquery-ui-tooltip"}    # with their own flaws, in jQuery UI
+# 4.1.70: (library, text to look for, pattern) for the inside of a file.
+_CONTENT_PATTERNS = [(name, text, re.compile(p.replace("§§version§§", _RETIRE_VERSION)))
+                     for name, lib in LIBRARY_VULNS.items() for text, p in lib.get("content") or []]
+# lodash.min.js up to 4.17.15 fits none of retire.js's patterns.
+_CONTENT_PATTERNS.append(("lodash", "bind bindKey curry curryRight partial partialRight", re.compile(
+    r'\.VERSION="(\d+\.\d+\.\d+)",\w{1,3}\("bind bindKey curry')))
+_STYLE_PATTERNS = [("bootstrap", "getbootstrap.com", re.compile(r"Bootstrap\s+v(\d+\.\d+\.\d+)\s+\(https?://getbootstrap\.com"))]
+# jQuery UI's flaws are in its date picker, positioning and checkbox parts, so
+# a file with only its small widget base, which many plugins include, has none.
+_JQUERY_UI_FLAWED_RE = re.compile(r"(?<!fn)\.datepicker\s*=\s*new\b|ui\.checkboxradio")
+_CONTENT_AROUND = 9000                  # how far from the text its version can be; the longest pattern spans 8,000
+_CONTENT_TIMES = 3                      # places tried for one pattern in one file
+
+
+def libraries_in_file(text, style=False):
+    """4.1.70: the (library, version) pairs a script or style sheet contains, by
+    retire.js's names. A pattern is tried only near its own fixed text, so a
+    large file costs little and no pattern runs over all of it."""
+    out = {}
+    for name, literal, rx in _STYLE_PATTERNS if style else _CONTENT_PATTERNS:
+        at = text.find(literal)
+        for _ in range(_CONTENT_TIMES):
+            if at < 0:
+                break
+            end = at + _CONTENT_AROUND
+            for m in rx.finditer(text, max(0, at - _CONTENT_AROUND), end):
+                version = _clean_version(m.group(1))
+                if re.match(r"\d+\.\d", version):
+                    out[(name, version)] = True
+            at = text.find(literal, end)
+    return list(out)
+
+
 # 4.1.17: enough for any real page. Each script address is matched against
 # every pattern, so a page listing a million of them mustn't decide the cost.
 _MAX_SCRIPTS = 1000
@@ -10194,7 +10261,9 @@ def _annotate_os_eol(os_key: str, version: str, source: str, today=None) -> dict
         return out
 
     j = _eol_judge(entry, "" if version in ("", "?") else "1" if row else version, today)
-    out["eol_status"] = j["status"]
+    # 4.1.70: IIS 10.0 comes with four Windows Server releases, so its number
+    # says nothing about support: "varies", not "ok".
+    out["eol_status"] = "varies" if j.get("reason") == "never_flag" else j["status"]
     if j["status"] == "eol":
         out["eol_message"] = f"{name} {version}".strip() + " — " + _eol_phrase(j, version)
         if j.get("date"):
@@ -12600,78 +12669,149 @@ def script_domains_outcome(sd):
     return "unchecked" if sd.get("unknown") else "ok"            # 4.1.13
 
 
-# ── Source maps (3.5.90, --deep) ──────────────────────────────────────────────
+# ── The site's own files (4.1.70, --deep) ─────────────────────────────────────
+# The scripts and style sheets the home page loads from the site's own
+# addresses, read as a browser reads them. Two checks use them: Source maps
+# (3.5.90), and the library versions, which a site that serves its own
+# copies often shows only inside the file.
+#
 # A script that ends with "//# sourceMappingURL=…" (or is served with a
 # SourceMap header) tells anyone where its source map is, and the map
-# usually holds the original, unminified source with its comments. Only the
-# scripts are fetched, as a browser does; the maps are not.
+# usually holds the original, unminified source with its comments. The maps
+# themselves are not fetched.
 
-SOURCE_MAP_SCRIPTS_MAX = 5
-SOURCE_MAP_READ_BYTES = 3_000_000
-SOURCE_MAP_BUDGET = 6.0
+SITE_FILES_MAX = 10
+SITE_STYLES_MAX = 3
+SITE_FILES_AT_ONCE = 6                  # as many as a browser opens to one site
+SITE_FILES_BUDGET = 2.0
+SITE_FILE_READ_BYTES = 3_000_000        # to reach the end of a large script, where the source map is named
+SITE_FILE_SEARCH_BYTES = 1_000_000      # of which the library versions are looked for in this much
+SITE_FILES_SEARCH_S = 1.0               # processor time for that, over all files
 _SOURCE_MAP_RE = re.compile(r"//[#@]\s*sourceMappingURL=([^\s'\"<>]+)")
+_HAS_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
+_LIKELY_LIBRARY_RE = re.compile(
+    r"jquery|bootstrap|angular|react|vue|moment|lodash|underscore|knockout|vendor|bundle|plugin|lib|common|chunk|main|app"
+    r"|script|global|core|combined|all|head|site|theme|index", re.I)
+# Folders of site software that fixes flaws in the library copies it ships and
+# keeps their version numbers: WordPress, Drupal, Joomla and Magento.
+_MAKER_PATCHES_RE = re.compile(r"/wp-includes/|/misc/|/core/|/media/jui/|/media/vendor/|/static/version\d+/")
 
 
-def first_party_scripts(html, page_url, page=None):
-    """3.5.90: the https:// scripts the page loads from its own registered
-    domain, as absolute URLs, at most SOURCE_MAP_SCRIPTS_MAX."""
+def _own_address(url, org):
+    u = urlparse(url)
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and bool(host) and (_org_domain(host) or host) == org
+
+
+def site_file_addresses(html, page_url, page=None):
+    """4.1.70: [(address, "script" or "style")] of the site's own files to
+    read, at most SITE_FILES_MAX: those the page loads over https:// from its
+    own registered domain. When there are more, the likeliest to hold a library
+    come first; a file whose address already gives a version comes last."""
     parser = page or parse_page(html)
     host = (urlparse(page_url).hostname or "").lower()
     org = _org_domain(host) or host
-    out = []
-    for sc in parser.scripts:
-        if not sc["src"]:
-            continue
-        url = urllib.parse.urljoin(page_url, sc["src"])
-        h = (urlparse(url).hostname or "").lower()
-        if urlparse(url).scheme == "https" and h and (_org_domain(h) or h) == org and url not in out:
-            out.append(url)
-    return out[:SOURCE_MAP_SCRIPTS_MAX]
+    found = {}
+    for kind, addresses in (("script", [s["src"] for s in parser.scripts]), ("style", [s["href"] for s in parser.stylesheets])):
+        for address in addresses:
+            try:
+                url = urllib.parse.urldefrag(urllib.parse.urljoin(page_url, address or "")).url
+                if address and len(url) <= _MAX_SCRIPT_ADDRESS and _own_address(url, org):
+                    found.setdefault(url, kind)
+            except ValueError:          # not an address
+                continue
+
+    def rank(item):
+        url, kind = item
+        path = urlparse(url).path
+        return (bool(_HAS_VERSION_RE.search(path)), kind == "style" and "bootstrap" not in path.lower(),
+                not _LIKELY_LIBRARY_RE.search(path.rsplit("/", 1)[-1]))
+    out, styles = [], 0
+    for url, kind in sorted(found.items(), key=rank):
+        styles += kind == "style"
+        if kind == "script" or styles <= SITE_STYLES_MAX:
+            out.append((url, kind))
+    return out[:SITE_FILES_MAX]
 
 
-def _script_source_map(url):
-    """(source map reference or None, error or None) for one script."""
+def _read_site_file(url, kind, org, deadline):
+    """One file: {"text", "map"} or {"error"}. A redirect is followed only to
+    the site's own addresses."""
     try:
-        with _get_client().stream("GET", url, follow_redirects=True,
-                                  timeout=httpx.Timeout(3.0, connect=_http_connect_timeout)) as resp:
-            ref = resp.headers.get("SourceMap") or resp.headers.get("X-SourceMap")
-            if resp.status_code != 200:
-                return None, f"HTTP {resp.status_code}"
-            body = b""
-            for chunk in resp.iter_bytes():
-                body += chunk
-                if len(body) >= SOURCE_MAP_READ_BYTES:
-                    break
-    except Exception as e:              # noqa: BLE001 — a script not read is "not determined"
-        return None, str(e)[:120]
-    if ref:
-        return ref.strip(), None
-    tail = body[-4096:].decode("utf-8", "replace")
-    m = list(_SOURCE_MAP_RE.finditer(tail))
-    return (m[-1].group(1) if m else None), None
+        for _hop in range(4):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return {"error": "out of time"}
+            with _get_client().stream("GET", url, follow_redirects=False,
+                                      timeout=httpx.Timeout(left, connect=min(left, _http_connect_timeout))) as resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    url = urllib.parse.urljoin(url, resp.headers.get("Location") or "")
+                    if not _own_address(url, org):
+                        return {"error": "redirects to another site"}
+                    continue
+                if resp.status_code != 200:
+                    return {"error": f"HTTP {resp.status_code}"}
+                if "html" in (resp.headers.get("Content-Type") or "").lower():
+                    return {"error": "a web page, not a file"}
+                ref = resp.headers.get("SourceMap") or resp.headers.get("X-SourceMap")
+                body = bytearray()
+                for chunk in resp.iter_bytes():
+                    body += chunk
+                    if len(body) >= (SITE_FILE_READ_BYTES if kind == "script" else SITE_FILE_SEARCH_BYTES):
+                        break
+                    if time.monotonic() > deadline:
+                        return {"error": "out of time"}
+            if kind == "script" and not ref:
+                m = list(_SOURCE_MAP_RE.finditer(body[-4096:].decode("utf-8", "replace")))
+                ref = m[-1].group(1) if m else None
+            return {"text": body[:SITE_FILE_SEARCH_BYTES].decode("utf-8", "replace"), "map": ref.strip() if ref else None}
+    except Exception as e:              # noqa: BLE001 — a file not read is "not determined"
+        return {"error": str(e)[:120] or type(e).__name__}
+    return {"error": "too many redirects"}
 
 
-def check_source_maps(html, page_url, page=None):
+def check_site_files(html, page_url, page=None):
+    """4.1.70 (deep): read the site's own scripts and style sheets. {"files":
+    [{"file", "kind", "map"}] read, "not_read": [{"file", "kind", "why"}],
+    "libraries": [{"library", "version", "file", "eol_only"}]}, where eol_only
+    marks a copy whose flaws can't be told from its version."""
+    wanted = site_file_addresses(html, page_url, page)
+    host = (urlparse(page_url).hostname or "").lower()
+    org = _org_domain(host) or host
+    deadline = time.monotonic() + SITE_FILES_BUDGET
+    got = _run_bounded({url: (_read_site_file, (url, kind, org, deadline)) for url, kind in wanted},
+                       SITE_FILES_BUDGET, SITE_FILES_AT_ONCE)
+    files, not_read, libraries, spent = [], [], [], 0.0
+    for url, kind in wanted:
+        res = got.get(url)
+        if not isinstance(res, dict) or res.get("error"):
+            not_read.append({"file": url, "kind": kind, "why": res["error"] if isinstance(res, dict) else "out of time"})
+            continue
+        files.append({"file": url, "kind": kind, "map": res["map"]})
+        if spent < SITE_FILES_SEARCH_S:
+            began = time.perf_counter()
+            for library, version in libraries_in_file(res["text"], style=kind == "style"):
+                libraries.append({"library": library, "version": version, "file": url,
+                                  "eol_only": kind == "style" or bool(_MAKER_PATCHES_RE.search(urlparse(url).path))
+                                  or (library == "jquery-ui" and not _JQUERY_UI_FLAWED_RE.search(res["text"]))})
+            spent += time.perf_counter() - began
+    return {"files": files, "not_read": not_read, "libraries": libraries}
+
+
+def check_source_maps(html, site_files):
     """3.5.90 (deep): which of the page's own scripts point to a source map,
-    in an inline script or a fetched one. {"checked": [urls read], "maps":
-    [{"script", "map"}], "errors": [urls not read]}."""
+    in an inline script or a file check_site_files read. {"checked": [urls
+    read], "maps": [{"script", "map"}], "errors": [urls not read]}."""
     maps = []
     for m in _SOURCE_MAP_RE.finditer(html or ""):
         ref = m.group(1)
         maps.append({"script": "(inline script)", "map": "embedded (data: URL)" if ref.startswith("data:") else ref})
         break
-    urls = first_party_scripts(html, page_url, page)
-    got = _run_bounded({u: (_script_source_map, (u,)) for u in urls}, SOURCE_MAP_BUDGET, 5) if urls else {}
-    checked, errors = [], []
-    for u in urls:
-        res = got.get(u)
-        if not isinstance(res, tuple) or res[1]:
-            errors.append(u)
-            continue
-        checked.append(u)
-        if res[0]:
-            maps.append({"script": u, "map": "embedded (data: URL)" if res[0].startswith("data:") else res[0]})
-    return {"checked": checked, "maps": maps, "errors": errors}
+    scripts = [f for f in (site_files or {}).get("files") or [] if f["kind"] == "script"]
+    maps += [{"script": f["file"], "map": "embedded (data: URL)" if f["map"].startswith("data:") else f["map"]}
+             for f in scripts if f["map"]]
+    return {"checked": [f["file"] for f in scripts], "maps": maps,
+            "errors": [f["file"] for f in (site_files or {}).get("not_read") or [] if f["kind"] == "script"]}
 
 
 def source_map_outcome(sm):

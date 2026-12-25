@@ -619,6 +619,16 @@ class ServerHeader:
     x_xss_protection: str | None = None
 
 
+@result('site_files')
+@dataclass
+class SiteFiles:
+    error: str | None = None
+    fetched: bool | None = None
+    files: list | None = None
+    libraries: list | None = None
+    not_read: list | None = None
+
+
 @result('source_maps')
 @dataclass
 class SourceMaps:

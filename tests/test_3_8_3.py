@@ -26,8 +26,8 @@ def test_shared_parse_gives_the_same_answers():
         ac.check_page_security_signals(PAGE, URL, "example.com")
     assert ac.script_source_domains(PAGE, "example.com", page) == \
         ac.script_source_domains(PAGE, "example.com") == ["example.net"]
-    assert ac.first_party_scripts(PAGE, URL, page) == ac.first_party_scripts(PAGE, URL) == \
-        ["https://www.example.com/js/app.js", "https://www.example.com/js/b.js"]
+    assert ac.site_file_addresses(PAGE, URL, page) == ac.site_file_addresses(PAGE, URL) == \
+        [("https://www.example.com/js/app.js", "script"), ("https://www.example.com/js/b.js", "script")]
 
 
 def test_broken_markup_keeps_what_was_read():

@@ -337,6 +337,8 @@ def results(now: datetime | None = None) -> dict:
         "script_domains": {"checked": ["googletagmanager.com", "jsdelivr.net"], "untrusted": [],
                            "missing": [], "unknown": [],
                            "uses": {"googletagmanager.com": "script", "jsdelivr.net": "script"}},
+        "site_files": {"files": [{"file": f"https://{d}/assets/app.min.js", "kind": "script", "map": None}],          # 4.1.70
+                       "not_read": [], "libraries": []},
         "source_maps": {"checked": [f"https://{d}/assets/app.min.js"], "maps": [], "errors": []},   # 3.5.90
         # End-of-life: judged live against the bundled end-of-life data.
         "os_eol": ac.check_os_eol("Apache", tls, today=today),

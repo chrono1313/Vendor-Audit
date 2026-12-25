@@ -341,7 +341,7 @@ def test_os_inference():
     check(os_("nginx/1.18.0 (Ubuntu)", today="2027-07-01")["ubuntu"]["eol_status"] == "eol",
           "nginx 1.18.0 (Ubuntu) is flagged once both 20.04 and 22.04 are EOL")
     check(os_("Microsoft-IIS/8.5")["iis"]["eol_status"] == "eol", "IIS 8.5 (Server 2012 R2) is EOL")
-    check(os_("Microsoft-IIS/10.0", today="2031-01-01")["iis"]["eol_status"] == "ok",
+    check(os_("Microsoft-IIS/10.0", today="2031-01-01")["iis"]["eol_status"] == "varies",
           "IIS 10.0 spans four Windows Server releases and must never be flagged")
 
 

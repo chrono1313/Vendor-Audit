@@ -338,6 +338,17 @@ _LIB_DISPLAY_NAMES = {
     "mui":             "MUI",
     "ionic":           "Ionic",
     "ckeditor":        "CKEditor",
+    "ckeditor5":       "CKEditor 5",
+    "react-dom":       "React DOM",
+    "nextjs":          "Next.js",
+    "svelte":          "Svelte",
+    "jquery.datatables": "DataTables",
+    "highlightjs":     "highlight.js",
+    "mathjax":         "MathJax",
+    "jszip":           "JSZip",
+    "video.js":        "Video.js",
+    "pdf.js":          "PDF.js",
+    "bootstrap-select": "bootstrap-select",
     "tinymce":         "TinyMCE",
     "lodash":          "Lodash",
     "axios":           "Axios",
@@ -734,7 +745,7 @@ EXPLANATIONS = {
         "fix":  "Upgrade to a supported OS version. If business constraints require staying on this version, isolate it heavily and document the risk.",
         "details": [
             "Operating systems have defined support lifecycles after which their vendors stop releasing security updates. Once an OS is end-of-life, every newly-discovered kernel, library, or service vulnerability is permanent — no patch will ever be issued, and any exploit becomes a zero-day for the lifetime of the deployment.",
-            "Vendor Audit infers the OS from what the web server volunteers. An IIS version maps to one Windows Server release. A distro named in the Server header (\"Apache/2.4.29 (Ubuntu)\") is resolved to a release from the package version, because distributions freeze the upstream version for the life of a release: Apache 2.4.29 shipped in Ubuntu 18.04 and nowhere else. A distro-packaged PHP version (\"PHP/7.3.31-1~deb10u5\") names the release outright. The release is then compared with its end-of-support date; those dates come from endoflife.date and are checked against today's date on every audit, so a release is flagged from the day its support ends.",
+            "Vendor Audit infers the OS from what the web server volunteers. An IIS version up to 8.5 maps to one Windows Server release. IIS 10.0 comes with 2016, 2019, 2022 and 2025, so its number alone is neither a good sign nor a bad one. A distro named in the Server header (\"Apache/2.4.29 (Ubuntu)\") is resolved to a release from the package version, because distributions freeze the upstream version for the life of a release: Apache 2.4.29 shipped in Ubuntu 18.04 and nowhere else. A distro-packaged PHP version (\"PHP/7.3.31-1~deb10u5\") names the release outright. The release is then compared with its end-of-support date; those dates come from endoflife.date and are checked against today's date on every audit, so a release is flagged from the day its support ends.",
             "Mail servers and nameservers can name their system too. The mail service in IIS gives its Windows build in its greeting, and Windows DNS and most Linux makers' BIND packages give theirs to anyone who asks a nameserver for its version. A build maps to one Windows Server release: 8.5.9600 is Windows Server 2012 R2. These findings say \"on a mail server\" or \"on a nameserver\".",
             "Detection is best-effort. Sites behind Cloudflare, Akamai, or AWS CloudFront usually return the CDN's Server header, masking the origin entirely — the audit can't see what's running underneath. Some operators set the Server header to a custom string for the same reason. A clean EOL OS check on a CDN-fronted site means the audit couldn't determine the origin OS, not that the origin is supported.",
             "The date used is the end of free security support: Ubuntu standard support, Debian LTS, RHEL maintenance support, Windows extended support. Paid extensions (Ubuntu Pro / ESM, RHEL ELS, Debian ELTS, Windows ESU) keep patches flowing for a few more years, and the audit cannot see from outside whether a server has one. Where one is still on sale the finding says so. If this server is covered, the finding does not apply; a paid extension is a bridge while migrating, not a permanent position.",
@@ -746,7 +757,7 @@ EXPLANATIONS = {
         "fix":  "Upgrade to the current major version of the library, or migrate to a supported alternative.",
         "details": [
             "Client-side JavaScript libraries have their own support lifecycles — usually shorter than operating systems, often 18-36 months from a major release. jQuery, Bootstrap, Angular, Vue, Ember, the WordPress / Drupal / Joomla CMSes, and many smaller libraries publish a support policy that names which majors still receive security fixes.",
-            "Vendor Audit recognizes about 185 client-side libraries and CMSes via static HTML inspection — script src attributes, inline version markers, generator tags. About 50 of them have end-of-life data: release dates from endoflife.date where the project publishes a support policy (jQuery UI, Bootstrap, Angular, Vue, Ember, Drupal, Joomla, TYPO3, MediaWiki and others), and projects whose own maintainers have declared them discontinued (Moment.js, AngularJS, CryptoJS, oidc-client-js and others). Dates are checked against today's date on every audit. The remaining libraries are reported with their version but not judged — an end-of-life claim needs a source to cite.",
+            "Vendor Audit recognizes about 185 client-side libraries and CMSes via static HTML inspection — script src attributes, inline version markers, generator tags. A deep audit also looks inside the site's own scripts and style sheets. About 50 of them have end-of-life data: release dates from endoflife.date where the project publishes a support policy (jQuery UI, Bootstrap, Angular, Vue, Ember, Drupal, Joomla, TYPO3, MediaWiki and others), and projects whose own maintainers have declared them discontinued (Moment.js, AngularJS, CryptoJS, oidc-client-js and others). Dates are checked against today's date on every audit. The remaining libraries are reported with their version but not judged — an end-of-life claim needs a source to cite.",
             "Upgrading client-side libraries is sometimes a small change (a single CDN URL update) and sometimes a months-long migration. AngularJS to Angular is the canonical hard case: different framework, complete rewrite. jQuery 1.x to 3.x is mostly mechanical but breaks in subtle ways with custom plugins. Regardless, an EOL library is a known-fragile dependency and the cost of replacement only goes up over time.",
             "If immediate upgrade is impossible, the next-best step is to add Subresource Integrity (SRI) attributes to the library's <script> tag and pin the version — at least preventing a CDN compromise from substituting a malicious version. But SRI doesn't fix vulnerabilities in the library itself; it just keeps the library you have from being silently swapped out.",
         ],
@@ -891,7 +902,8 @@ EXPLANATIONS = {
         "fix":  "Add integrity= attributes to all <script> and <link> tags loading from third-party origins; never include http:// resources in HTTPS pages.",
         "details": [
             "Page analysis is a single GET of the homepage with the response body parsed for a small set of signals. It runs only in a deep scan because it's slower (the body has to be fetched and parsed) and noisier (sites behind bot-mitigation challenges produce unreliable findings). The output is a parser inventory and a handful of derived findings. The one exception is the known-vulnerable library check, which runs on every scan: it needs only the script addresses in the first part of the page.",
-            "Library versions are read from the script addresses (jquery-3.4.1.min.js, /ajax/libs/lodash.js/4.17.15/) and the page itself, and checked against the vulnerability list maintained by the retire.js project, with each vulnerability's affected versions and CVE numbers. No script is downloaded, so a library bundled into the site's own files is not seen; a clean result means nothing visible, not nothing at all.",
+            "Library versions are read from the script addresses (jquery-3.4.1.min.js, /ajax/libs/lodash.js/4.17.15/) and the page itself, and checked against the vulnerability list maintained by the retire.js project, with each vulnerability's affected versions and CVE numbers. A normal audit downloads no script.",
+            "A deep audit also reads up to 10 of the scripts and style sheets the page loads from the site's own addresses, and looks inside them for library versions. It never does this with another company's files, and it stops after 2 seconds. Many sites serve their own copy of jQuery or Bootstrap under a name with no version, or packed into one large file, and this is the only way to see it. Build tools can remove the version, so a clean result means nothing visible, not nothing at all. A copy that comes with WordPress, Drupal, Joomla or Magento is checked for end of life only, because their makers fix flaws in it without changing its version. So is a style sheet, because the flaws are in the script.",
             "Beside each library vulnerability Vendor Audit shows how likely attackers are to exploit it somewhere in the next 30 days. The number comes from the Exploit Prediction Scoring System (EPSS), which FIRST, the group behind CVSS, updates daily (first.org/epss). It covers every site on the internet, not this one, so it doesn't change the rating.",
             "Vendor Audit also looks up every other domain the page loads scripts, frames, style sheets and images from, sends forms to, or trusts in its Content-Security-Policy. A domain that doesn't exist can be registered by anyone, who then gets that part of the page.",
             "Subresource Integrity (SRI, W3C standard) is a hash attribute on <script> and <link> tags that lets the browser verify the resource's bytes match an expected hash before executing it. Without SRI, a third-party CDN compromise injects code into every page that loads from it. The 2018 Ticketmaster breach came through a third-party chat script that attackers modified; Magecart attacks like it are the reason SRI exists. With SRI on every external resource, the same compromise causes scripts to fail to load instead of executing attacker code.",
@@ -1808,7 +1820,7 @@ def _render_versioned_libraries_section(data):
                     "no data": "Library not in EOL database"}.get(status, "")
             rows.append((name, str(lib.get("version", "?")), status, note))
         parts += [*_section_explanation_lines("eol_libraries"),
-                  _para(f"{len(libs)} client-side librar{'y' if len(libs) == 1 else 'ies'} detected in static HTML."), ""]
+                  _para(f"{len(libs)} client-side librar{'y' if len(libs) == 1 else 'ies'} detected."), ""]
         head = ("Library", "Version", "Status", "Notes")
         if _md():
             parts += [*_md_table(head, rows), ""]

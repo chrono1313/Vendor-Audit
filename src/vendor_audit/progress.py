@@ -135,7 +135,7 @@ LINES = [
      "{domain}'s web server"),
     ("security.txt and other well-known files", ("security_txt", "change_password", "gpc"),
      "{domain}'s web server"),
-    ("Page scripts and libraries", ("versioned_libs", "page_signals", "page_contents", "script_domains", "source_maps"), "the other sites it uses"),
+    ("Page scripts and libraries", ("versioned_libs", "page_signals", "page_contents", "script_domains", "site_files", "source_maps"), "the other sites it uses"),
     ("Mail servers: STARTTLS and DANE", ("starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx",
                                          "mx_weak_tls", "mail_web"),
      "the mail servers"),
@@ -145,7 +145,7 @@ SLOW_AFTER_S = 4
 # once the home page is in, and (3.5.81) the mail-server checks once MX is.
 _POST = {"mta_sts_policy", "redirect_target_mta_sts_policy", "versioned_libs", "page_signals", "page_contents",
          "script_domains", "starttls_mx", "dane", "redirect_target_dane", "redirect_target_starttls_mx",
-         "unregistered_domains", "source_maps", "mx_weak_tls", "mail_web"}         # 3.5.90
+         "unregistered_domains", "site_files", "source_maps", "mx_weak_tls", "mail_web"}         # 3.5.90
 # Lines shown only for a deep scan, by their first check. 3.5.87: not the
 # page scripts line, whose library versions run on every scan.
 _DEEP_ONLY = {"starttls_mx"}

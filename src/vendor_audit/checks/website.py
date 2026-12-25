@@ -925,8 +925,8 @@ class KnownVulnerableLibraries:
                           fix="Run a deep audit, which reads 20 times as much of the page."),
     }
     what = ("The version of each JavaScript library the page loads, read from the script addresses and the "
-            "page itself, checked against retire.js's list of known vulnerabilities. Scripts are not "
-            "downloaded, so a library bundled into the site's own files is not seen.")
+            "page itself, checked against retire.js's list of known vulnerabilities. A deep audit also looks "
+            "inside up to 10 of the scripts and style sheets the page loads from the site's own addresses.")
     why = ("Most of these are cross-site scripting flaws: with the right input, an attacker runs code in "
            "visitors' browsers on the site. They are public, with fixes, so they are among the first "
            "things attackers try.")

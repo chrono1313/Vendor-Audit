@@ -87,7 +87,8 @@ def test_relative_addresses_start_at_the_page_itself(redirect, page):
 
 def test_scripts_are_read_from_where_the_page_loads_them():
     html = '<script src="js/app.js"></script><script src="/x.js"></script>'
-    assert ac.first_party_scripts(html, f"https://www.{D}/en/home") == [f"https://www.{D}/en/js/app.js", f"https://www.{D}/x.js"]
+    assert [u for u, _kind in ac.site_file_addresses(html, f"https://www.{D}/en/home")] == [
+        f"https://www.{D}/en/js/app.js", f"https://www.{D}/x.js"]
 
 
 # ── Certificate length ───────────────────────────────────────────────────────

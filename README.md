@@ -288,7 +288,8 @@ retire.js's data, with FIRST's EPSS odds that each is exploited), versions on CI
 WordPress, Drupal, Joomla, TYPO3 and JavaScript libraries), and under `--deep` a regex-light page parse for
 Subresource Integrity, mixed content, forms that send to `http://`, password
 forms sent with GET, password fields that block pasting, scripts that point
-to their source maps (the page's own scripts are read; the maps aren't), page language, title and `<h1>`, zoom, image alt text, form
+to their source maps, library versions inside the site's own files (up to 10 of the scripts and style sheets the
+page loads from the site's own addresses are read, for 2 seconds at most; the maps aren't), page language, title and `<h1>`, zoom, image alt text, form
 labels, link, button and frame names, and the other domains the
 page uses (scripts, forms, frames, style sheets, images, its CSP), with a DNS
 check that each still exists and that no script comes from a CDN run by the operator behind the 2024 polyfill.io attack.

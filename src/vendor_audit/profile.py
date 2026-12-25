@@ -756,6 +756,18 @@ _SEEN_IN = {"x_powered_by": "X-Powered-By header", "server_header": "Server head
             "smtp_banner": "The mail server's greeting", "version_bind": "The nameserver's version answer"}
 
 
+def _iis_note(f):
+    """4.1.70: what IIS 10.0 says about its Windows Server release, "" for any other."""
+    iis = next((o for o in f.get("os_eol").get("os_findings") or [] if o.get("os") == "iis" and o.get("eol_status") == "varies"), None)
+    if not iis:
+        return ""
+    text = f' Microsoft IIS {iis["version"]} comes with Windows Server 2016, 2019, 2022 and 2025'
+    if "(TLS 1.3 negotiated)" in str(iis.get("underlying_os")):
+        return text + ". The TLS 1.3 on this server points to 2022 or 2025, but not to whether updates are installed."
+    ends = ac.OS_EOL["windows-server"]["releases"]["2016"]["eol"]
+    return text + f", so Vendor Audit can't tell which one this is. Support for 2016 {'ended' if ends < ac._eol_today() else 'ends'} {_date(ends)}."
+
+
 def _software(f):
     rows, named = [], set()
     updates = {(x.get("name"), x.get("version")): x for x in f.get("software_updates").get("items") or []}            # 4.1.62
@@ -798,8 +810,9 @@ def _software(f):
         key = x.get("library") or "?"
         add(x.get("name") or _t._LIB_DISPLAY_NAMES.get(key) or key, x.get("version"), x,
             f'EOL library: {x.get("library")} {x.get("version")}',
-            ["The home page's code", *([", ", Cell("known flaws", check="Known-vulnerable libraries")]
-                                       if (x.get("library"), x.get("version")) in flawed else [])])
+            [*(["Inside ", _code(_cut(x["file"], 160))] if x.get("file") else ["The home page's code"]),                    # 4.1.70
+             *([", ", Cell("known flaws", check="Known-vulnerable libraries")]
+               if (ac._retire_name(key, x.get("version")), x.get("version")) in flawed else [])])
     if not f.challenged:
         for said in f.web.get("stack") or []:
             # 4.1.54: with the version it gives. 4.1.49: "ASP.NET 4.0.30319" is the ASP.NET already listed.
@@ -814,7 +827,8 @@ def _software(f):
         return None
     ended = _unique(name for name, _label, _day in f.ended)
     rest = [x for x in _unique(f"{r[0]} {r[1] if r[1] != 'Not shown' else ''}".strip() for r in rows) if x not in ended]
-    return Section("software", "Software and versions", "Read from response headers, the error page and the home page's code.",
+    return Section("software", "Software and versions", "Read from response headers, the error page and the home page's code"
+                   + (", and from inside the site's own scripts and style sheets" if f.get("site_files").get("files") else "") + "." + _iis_note(f),
                    [Table(("Software", "Version", "Support", "Newest in its line", "Where we saw it"), rows[:MAX_ROWS]) if rows else None,
                     _long(("Folder", "What it is", "Version in its files' addresses"),
                           [(_code(folder), kind.capitalize(), _code(version) or "Not shown") for kind, folder, version in addons],

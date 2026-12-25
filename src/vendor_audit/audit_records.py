@@ -1033,13 +1033,16 @@ def _ev_vulnerable_libs(G):
             chance = exploit_chance(x.get("cve"))                                                   # 4.1.60
             rows.append(f'{x["severity"].capitalize()}: {ids}' + (f' — {x["summary"]}' if x.get("summary") else "")
                         + (f" (chance of being exploited somewhere in the next 30 days: {chance})" if chance else ""))
-        out += _list(f'{lib["library"]} {lib["version"]}', rows)
+        out += _kv((f'{lib["library"]} {lib["version"]} is inside', lib.get("file"))) + _list(f'{lib["library"]} {lib["version"]}', rows)
     if (G("redirect") or {}).get("body_truncated"):              # 4.1.13
         cap = G("redirect").get("body_cap_used")
         out += _kv(("Page", "longer than the audit read" + (f" (the first {cap // 1024:,} KB)" if cap else "")))
-    if not v.get("libraries"):
+    mine = G("site_files")                                       # 4.1.70
+    out += _list("The site's own files that were read", [f["file"] for f in mine.get("files") or []])
+    out += _list("Not read", [f'{f["file"]} ({f["why"]})' for f in mine.get("not_read") or []])
+    if not v.get("libraries") and not mine.get("files"):
         out.append(("note", "Versions are read from script addresses and the page itself. "
-                            "A library bundled into the site's own files is not seen."))
+                            "A Deep audit also looks inside the site's own scripts and style sheets."))
     out.append(("note", "Vulnerability data: retire.js (github.com/RetireJS/retire.js)."))
     if v.get("libraries"):
         out.append(("note", "Chances: the Exploit Prediction Scoring System (EPSS) from FIRST (first.org/epss). They cover every "
@@ -1934,7 +1937,7 @@ def _ev_eol(label, results):
     for lib in ((results.get("versioned_libs") or {}).get("libraries") or []):
         if label == f'EOL library: {lib.get("library")} {lib.get("version")}':
             return rows(lib, f'{lib.get("name") or lib.get("library")} {lib.get("version")}',
-                        (("Last release in this line", lib.get("eol_last_version")),))
+                        (("Last release in this line", lib.get("eol_last_version")), ("Found inside", lib.get("file"))))
     seen_in = {"owa_page": "the Outlook Web App sign-in page",
                "owa_header": "X-OWA-Version header",
                "jenkins_header": "X-Jenkins header",

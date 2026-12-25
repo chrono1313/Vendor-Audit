@@ -256,7 +256,7 @@ def test_spf_count_says_when_servers_are_let_in_by_name():
 @pytest.mark.parametrize("html", ["<script>x//# sourceMappingURL=app.js.map</script>",
                                   "<script>x\n//# sourceMappingURL=app.js.map\n</script>"])
 def test_source_map_address_stops_at_the_tag(html):
-    assert ac.check_source_maps(html, f"https://{BARE}/")["maps"][0]["map"] == "app.js.map"
+    assert ac.check_source_maps(html, {})["maps"][0]["map"] == "app.js.map"
 
 
 @pytest.mark.parametrize("record,name", [

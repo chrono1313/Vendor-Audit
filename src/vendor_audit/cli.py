@@ -1515,7 +1515,7 @@ PROJECT
 
     # ── Deep mode ─────────────────────────────────────────────────────────────
     parser.add_argument("--deep", action="store_true",
-                        help="Run a slower, more thorough scan. Adds four things on top of the "
+                        help="Run a slower, more thorough scan. Adds five things on top of the "
                              "default: (1) DANE TLSA records on every MX host (5s DNS lifetime, "
                              "frequently slow when the MX zone isn't DNSSEC-signed); (2) the "
                              "STARTTLS-MX probe (10s timeout per MX host, often blocked outbound "
@@ -1524,7 +1524,9 @@ PROJECT
                              "because bot-mitigation pages produce unreliable findings and the "
                              "body capture costs ~1MB per domain); (4) a 5MB page-body capture "
                              "cap (vs 256KB default), so the page parser sees the full HTML "
-                             "even on large server-rendered CMS pages. Adds 5-30s to the scan.")
+                             "even on large server-rendered CMS pages; (5) up to 10 of the site's own "
+                             "scripts and style sheets, read for library versions and source maps "
+                             "(2s at most). Adds 5-30s to the scan.")
 
     # ── Compare two saved scans ──────────────────────────────────────────────
     parser.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"),

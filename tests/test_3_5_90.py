@@ -359,14 +359,10 @@ def test_page():
     check(a["password_fields"] == 2 and len(a["paste_blocked"]) == 1, f"paste: {a['password_fields']}, "
                                                                         f"{a['paste_blocked']}")
     check(ac.paste_outcome(a) == "blocked", "blocked")
-    check(ac.first_party_scripts(html, "https://www.sample-vendor.example/")
-          == ["https://www.sample-vendor.example/app.min.js"], "own scripts only")
-    real = ac._script_source_map
-    ac._script_source_map = lambda u: ("app.min.js.map", None)
-    try:
-        sm = ac.check_source_maps(html, "https://www.sample-vendor.example/")
-    finally:
-        ac._script_source_map = real
+    check(ac.site_file_addresses(html, "https://www.sample-vendor.example/")
+          == [("https://www.sample-vendor.example/app.min.js", "script")], "own scripts only")
+    sm = ac.check_source_maps(html, {"files": [{"file": "https://www.sample-vendor.example/app.min.js", "kind": "script",
+                                                "map": "app.min.js.map"}]})
     check([m["map"] for m in sm["maps"]] == ["embedded (data: URL)", "app.min.js.map"], f"maps: {sm['maps']}")
     check(ac.source_map_outcome(sm) == "referenced", "referenced")
     check(ac.source_map_outcome({"checked": [], "maps": [], "errors": ["x"]}) is None, "nothing read")

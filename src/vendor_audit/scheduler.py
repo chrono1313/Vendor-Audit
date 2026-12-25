@@ -188,8 +188,9 @@ COLLECTORS = (
               needs=("spf", "dmarc", "mx", "ns_health", "caa", "tls_rpt", "_unresolvable"),
               when=_resolvable, follow_up=True, error=_not_fetched),
     # These need only the home page, which a domain with no website doesn't have.
-    Collector("versioned_libs", lambda au: _a.check_versioned_libraries(au.body_html, _generator_header(au)), needs=(REDIRECT,),
-              when=_has_body, follow_up=True,
+    Collector("versioned_libs", lambda au: _a.check_versioned_libraries(
+        au.body_html, _generator_header(au), files=(au.results.get("site_files") or {}).get("libraries")),
+              needs=(REDIRECT, "site_files"), when=_has_body, follow_up=True,
               error=lambda m: {"libraries": [], "any_eol": False, "error": m}),
     Collector("page_signals", lambda au: _a.check_page_security_signals(
         au.body_html, page_url=_page_url(au), audit_domain=au.audit_domain, page=au.page), needs=(REDIRECT,),
@@ -203,8 +204,10 @@ COLLECTORS = (
     Collector("script_domains", lambda au: _a.check_script_domains(
         au.body_html, au.audit_domain, page=au.page, page_url=_page_url(au),
         csp=(au.results.get("server_header") or {}).get("csp")), needs=(REDIRECT, "server_header"), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
-    Collector("source_maps", lambda au: _a.check_source_maps(au.body_html, _page_url(au), page=au.page),
+    Collector("site_files", lambda au: _a.check_site_files(au.body_html, _page_url(au), page=au.page),        # 4.1.70
               needs=(REDIRECT, *_SITE_CHECKS), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
+    Collector("source_maps", lambda au: _a.check_source_maps(au.body_html, au.results.get("site_files")),
+              needs=("site_files",), when=_has_body, deep_only=True, follow_up=True, error=_not_fetched),
     Collector("redirect_target_mta_sts_policy", lambda au: _a.check_mta_sts_policy(au.audit_domain),
               needs=("redirect_target_mx",), when=lambda au: bool(_mx_entries("redirect_target_mx")(au)),
               follow_up=True, error=_not_fetched),

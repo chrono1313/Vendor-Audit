@@ -268,7 +268,8 @@ def test_page_budget():
     # 4.1.47: 295 KB, for the links to each deadline's source.
     # 4.1.58: 305 KB, for the Full details summary, lines and search box.
     # 4.1.62: 310 KB, for the link to report a wrong result in each panel (about 1 KB on the wire).
-    check(kb < 310, f"page is {kb:.0f} KB; budget is 310 KB")
+    # 4.1.70: 315 KB, for the site's own files in the library panel.
+    check(kb < 315, f"page is {kb:.0f} KB; budget is 315 KB")
     # 3.5.35: 44.8 KB before the eight checks added then, 45.1 KB after.
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
     # 3.5.70: 54 KB, for the known-exploited check and its explanation.

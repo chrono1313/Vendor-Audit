@@ -1,13 +1,23 @@
 {
- "_comment": "Known vulnerabilities in client-side JavaScript libraries, from retire.js (https://github.com/RetireJS/retire.js, Apache License 2.0). Regenerate with tools/update_vuln_data.py; do not edit by hand. 'uri' and 'filename' are retire.js extractors: patterns matched against a script's address, with §§version§§ standing for the version. A vulnerability applies to versions from 'atOrAbove' (when present) up to, not including, 'below'.",
+ "_comment": "Known vulnerabilities in client-side JavaScript libraries, from retire.js (https://github.com/RetireJS/retire.js, Apache License 2.0). Regenerate with tools/update_vuln_data.py; do not edit by hand. 'uri' and 'filename' are retire.js extractors: patterns matched against a script's address, with §§version§§ standing for the version; 'content' holds [text, pattern] pairs for the inside of a file: the pattern is tried only around the text. A vulnerability applies to versions from 'atOrAbove' (when present) up to, not including, 'below'.",
  "_source": "https://raw.githubusercontent.com/RetireJS/retire.js/master/repository/jsrepository-v4.json",
- "_generated_on": "2026-12-23",
+ "_generated_on": "2026-12-25",
  "libraries": {
   "@angular/core": {
    "uri": [
     "@angular/core@(§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     "@license Angular v",
+     "/\\*\\*[\\s*]+@license Angular v(§§version§§)"
+    ],
+    [
+     "ng-version",
+     "\\[['\"]ng-version['\"],['\"](§§version§§)['\"]\\]"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -359,6 +369,12 @@
    "filename": [
     "alasql-(§§version§§)(\\.min)?\\.js"
    ],
+   "content": [
+    [
+     "AlaSQL v",
+     "/\\*!?[ \n]*AlaSQL v(§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "0.7.0",
@@ -375,6 +391,16 @@
    ],
    "filename": [
     "angular(?:js)?-(§§version§§)(.min)?\\.js"
+   ],
+   "content": [
+    [
+     "AngularJS",
+     "/\\*[\\*\\s]+(?:@license )?AngularJS(?: NES)? v(§§version§§)"
+    ],
+    [
+     "http://errors.angularjs.org/",
+     "http://errors\\.angularjs\\.org/(§§version§§)/"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -602,6 +628,24 @@
    ],
    "filename": [
     "axios-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     "xios v",
+     "/\\*!? *[Aa]xios v(§§version§§) "
+    ],
+    [
+     "// Axios v",
+     "// Axios v(§§version§§) C"
+    ],
+    [
+     "return\"[Axios v",
+     "return\"\\[Axios v(§§version§§)\\] Transitional"
+    ],
+    [
+     "\"axios\",\"version\":\"",
+     "\\\"axios\\\",\\\"version\\\":\\\"(§§version§§)\\\""
+    ]
    ],
    "vulnerabilities": [
     {
@@ -1573,6 +1617,20 @@
    "filename": [
     "backbone(?:js)?-(§§version§§)(.min)?\\.js"
    ],
+   "content": [
+    [
+     "Backbone",
+     "//[ ]+Backbone.js (§§version§§)"
+    ],
+    [
+     "Backbone={}}a",
+     "a=t.Backbone=\\{\\}\\}a.VERSION=\"(§§version§§)\""
+    ],
+    [
+     "Backbone.VERSION",
+     "Backbone\\.VERSION *= *[\"'](§§version§§)[\"']"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0.3.3",
@@ -1592,6 +1650,12 @@
     "/blueimp-file-upload/(§§version§§)/jquery.fileupload(-ui)?(\\.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "jQuery File Upload User Interface Plugin ",
+     "/\\*[\\s*]+jQuery File Upload User Interface Plugin (§§version§§)[\\s*]+https://github.com/blueimp"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "9.22.1",
@@ -1612,6 +1676,24 @@
    ],
    "filename": [
     "bootstrap-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     " Bootstrap v",
+     "/\\*!? Bootstrap v(§§version§§)"
+    ],
+    [
+     "* Bootstrap v",
+     "\\* Bootstrap v(§§version§§)"
+    ],
+    [
+     "/*! Bootstrap v",
+     "/\\*! Bootstrap v(§§version§§)"
+    ],
+    [
+     ".prototype.close",
+     "this\\.close\\)\\};.\\.VERSION=\"(§§version§§)\"(?:,.\\.TRANSITION_DURATION=150)?,.\\.prototype\\.close"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -1797,6 +1879,16 @@
     "/bootstrap-select/(§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     "Bootstrap-select",
+     "/\\*![\\s]+\\*[\\s]+Bootstrap-select[\\s]+v(§§version§§)"
+    ],
+    [
+     "])}});return void 0!==",
+     ".\\.data\\(\"selectpicker\",.=new .\\(this,.\\)\\)\\}\"string\"==typeof .&&\\(.=.\\[.\\]instanceof Function\\?.\\[.\\]\\.apply\\(.,.\\):.\\.options\\[.\\]\\)\\}\\}\\);return void 0!==.\\?.:.\\}.\\.VERSION=\"(§§version§§)\","
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.13.6",
@@ -1825,6 +1917,12 @@
     "/(§§version§§)/c3(\\.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "var c3_chart_fn,",
+     "[\\s]+var c3 ?= ?\\{ ?version: ?['\"](§§version§§)['\"] ?\\};[\\s]+var c3_chart_fn,"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "0.4.11",
@@ -1844,6 +1942,20 @@
     "/Chart.js/(§§version§§)/Chart.bundle(\\.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "\";const KNOWN_POSITIONS=[\"top\",\"bottom\",\"left\",\"right\",\"chartArea\"]",
+     "var version=\"(§§version§§)\";const KNOWN_POSITIONS=\\[\"top\",\"bottom\",\"left\",\"right\",\"chartArea\"\\]"
+    ],
+    [
+     "* Chart",
+     "/\\*![\\s]+\\* Chart.js v(§§version§§)"
+    ],
+    [
+     "* http://chartjs",
+     "/\\*![\\s]+\\* Chart.js[\\s]+\\* http://chartjs.org/[\\s]+\\* Version: (§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "2.9.4",
@@ -1863,6 +1975,16 @@
    ],
    "filename": [
     "ckeditor-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     "={timestamp:\"",
+     "ckeditor..js.{4,30}=\\{timestamp:\"[^\"]+\",version:\"(§§version§§)"
+    ],
+    [
+     "window.CKEDITOR=function(){var ",
+     "window\\.CKEDITOR=function\\(\\)\\{var [a-z]=\\{timestamp:\"[^\"]+\",version:\"(§§version§§)"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -1995,6 +2117,16 @@
    "filename": [
     "ckeditor5-(§§version§§)(\\.min)?\\.js"
    ],
+   "content": [
+    [
+     ".CKEDITOR_VERSION=",
+     "const .=\"(§§version§§)\"[,;].{0,140}?\\.CKEDITOR_VERSION=.;"
+    ],
+    [
+     "CKEDITOR_VERSION=\"",
+     "CKEDITOR_VERSION=\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "10.0.1",
@@ -2122,6 +2254,7 @@
    "filename": [
     "dojo-(§§version§§)(\\.min)?\\.js"
    ],
+   "content": [],
    "vulnerabilities": [
     {
      "below": "1.1.0",
@@ -2281,6 +2414,7 @@
     "/dojox@(§§version§§)/.+\\.js"
    ],
    "filename": [],
+   "content": [],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -2429,6 +2563,28 @@
   "DOMPurify": {
    "uri": [],
    "filename": [],
+   "content": [
+    [
+     "version = '",
+     "DOMPurify.version = '(§§version§§)';"
+    ],
+    [
+     "DOMPurify",
+     "DOMPurify.version=\"(§§version§§)\""
+    ],
+    [
+     "DOMPurify=",
+     "DOMPurify=.[^\\r\\n]{10,850}?\\.version=\"(§§version§§)\""
+    ],
+    [
+     "/*! @license DOMPurify ",
+     "/\\*! @license DOMPurify (§§version§§)"
+    ],
+    [
+     "=\"dompurify",
+     "var .=\"dompurify\"+.{10,550}?\\.version=\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "0.6.1",
@@ -2916,6 +3072,7 @@
   "DWR": {
    "uri": [],
    "filename": [],
+   "content": [],
    "vulnerabilities": [
     {
      "below": "1.1.4",
@@ -2956,6 +3113,7 @@
    "filename": [
     "easyXDM-(§§version§§)(.min)?\\.js"
    ],
+   "content": [],
    "vulnerabilities": [
     {
      "below": "2.4.18",
@@ -2996,6 +3154,20 @@
    "filename": [
     "echarts[-.](§§version§§)(.min)?.js"
    ],
+   "content": [
+    [
+     "var TEST_FRAME_REMAIN_TIME = 1;",
+     "'(§§version§§)';[\\s]+var dependencies = \\{[\\s]+zrender: '[0-9.]+'[\\s]+\\};[\\s]+var TEST_FRAME_REMAIN_TIME = 1;"
+    ],
+    [
+     "setPlatformAPI=",
+     "setPlatformAPI=[a-zA-Z_]+,.\\.throttle=[a-zA-Z_]+,.\\.time=[a-zA-Z_]+,.\\.use=[a-zA-Z_]+,.\\.util=[a-zA-Z_]+,.\\.vector=[a-zA-Z_]+,.\\.version=['\"](§§version§§)['\"],.\\.zrUtil"
+    ],
+    [
+     ".throttle=",
+     ".\\.throttle=[a-zA-Z_]+,.\\.time=[a-zA-Z_]+,.\\.util=[a-zA-Z_]+,.\\.vector=[a-zA-Z_]+,.\\.version=['\"](§§version§§)['\"],.\\.zrender"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -3017,6 +3189,48 @@
    ],
    "filename": [
     "ember-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     "Project:   Ember -",
+     "Project:   Ember -(?:.*\n){9,11}// Version: v(§§version§§)"
+    ],
+    [
+     "// Version: v",
+     "// Version: v(§§version§§)(.*\n){10,15}(Ember Debug|@module ember|@class ember)"
+    ],
+    [
+     "VERSION",
+     "Ember.VERSION[ ]?=[ ]?(?:'|\")(§§version§§)(?:'|\")"
+    ],
+    [
+     "meta.revision=\"Ember@",
+     "meta\\.revision=\"Ember@(§§version§§)\""
+    ],
+    [
+     "e(\"ember/version\",[\"exports\"],function(e){\"use strict\"",
+     "e\\(\"ember/version\",\\[\"exports\"\\],function\\(e\\)\\{\"use strict\";?[\\s]*e(?:\\.|\\[\")default(?:\"\\])?=\"(§§version§§)\""
+    ],
+    [
+     "(\"ember/version\",[\"exports\"],function(e){\"use strict\";",
+     "\\(\"ember/version\",\\[\"exports\"\\],function\\(e\\)\\{\"use strict\";.{1,70}\\.default=\"(§§version§§)\""
+    ],
+    [
+     "* @overview  Ember - JavaScript Application Framework",
+     "/\\*![\\s]+\\* @overview  Ember - JavaScript Application Framework[\\s\\S]{0,400}\\* @version   (§§version§§)"
+    ],
+    [
+     "@module ember",
+     "// Version: (§§version§§)[\\s]+\\(function\\(\\) *\\{[\\s]*/\\*\\*[\\s]+@module ember[\\s]"
+    ],
+    [
+     "Object.defineProperty({__proto__:null,CI:!1,DEBUG:!1},Symbol.toStringTag,{value:\"Module\"}),",
+     "Object\\.defineProperty\\(\\{__proto__:null,CI:!1,DEBUG:!1\\},Symbol\\.toStringTag,\\{value:\"Module\"\\}\\),\\w+=\"(§§version§§)\""
+    ],
+    [
+     "isLowLevelRegister:function(e){return e<=3}},Symbol.toStringTag,{value:\"Module\"}),",
+     "isLowLevelRegister:function\\(e\\)\\{return e<=3\\}\\},Symbol\\.toStringTag,\\{value:\"Module\"\\}\\),\\w+=\"(§§version§§)\""
+    ]
    ],
    "vulnerabilities": [
     {
@@ -3282,6 +3496,7 @@
    "filename": [
     "es-toolkit-(§§version§§)(?:\\.min)?\\.js"
    ],
+   "content": [],
    "vulnerabilities": [
     {
      "atOrAbove": "1.26.0",
@@ -3304,6 +3519,20 @@
     "/ext-all-(§§version§§)(\\.min)?\\.js",
     "/ext-all-debug-(§§version§§)(\\.min)?\\.js",
     "/ext-base-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     " Ext JS Library ",
+     "/*!\n * Ext JS Library (§§version§§)"
+    ],
+    [
+     "Ext = {",
+     "Ext = \\{[\\s]*/\\*[^/]+/[\\s]*version *: *['\"](§§version§§)['\"]"
+    ],
+    [
+     "var version",
+     "var version *= *['\"](§§version§§)['\"], *Version;[\\s]*Ext.Version *= *Version *= *Ext.extend"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -3348,6 +3577,7 @@
    "filename": [
     "flowplayer-(§§version§§)(\\.min)?\\.js"
    ],
+   "content": [],
    "vulnerabilities": [
     {
      "below": "5.4.3",
@@ -3364,6 +3594,16 @@
     "/froala-editor@(§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     "* froala_editor v",
+     "/\\*![\\s]+\\* froala_editor v(§§version§§)"
+    ],
+    [
+     "\",INSTANCES:[],OPTS_MAPPING:{}",
+     "VERSION:\"(§§version§§)\",INSTANCES:\\[\\],OPTS_MAPPING:\\{\\}"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "3.2.2",
@@ -3451,6 +3691,24 @@
    "filename": [
     "gsap-(§§version§§)(?:\\.min)?\\.js"
    ],
+   "content": [
+    [
+     "* GSAP ",
+     "\\* GSAP (§§version§§)"
+    ],
+    [
+     "Tween.version = Timeline.version = gsap.version = \"",
+     "Tween\\.version = Timeline\\.version = gsap\\.version = \"(§§version§§)\""
+    ],
+    [
+     ".version=\"",
+     "\\(\"snap\",[\\w$]{1,4}\\)\\)(?:\\|\\|[\\w$]{1,4})?[;,][\\w$]{1,4}\\.version=[\\w$]{1,4}\\.version=[\\w$]{1,4}\\.version=\"(§§version§§)\""
+    ],
+    [
+     "_notifyPluginsOfEnabled=",
+     "_notifyPluginsOfEnabled=[\\w$]{1,3}\\._lazy=!1,[\\w$]{1,3}\\.version=\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "3.6.0",
@@ -3470,6 +3728,36 @@
    ],
    "filename": [
     "handlebars(?:js)?-(§§version§§)(.min)?\\.js"
+   ],
+   "content": [
+    [
+     "VERSION = \"",
+     "Handlebars.VERSION = \"(§§version§§)\";"
+    ],
+    [
+     "Handlebars={VERSION:",
+     "Handlebars=\\{VERSION:(?:'|\")(§§version§§)(?:'|\")"
+    ],
+    [
+     "Handlebars={};",
+     "this.Handlebars=\\{\\};[\n\r \t]+\\(function\\([a-z]\\)\\{[a-z].VERSION=(?:'|\")(§§version§§)(?:'|\")"
+    ],
+    [
+     "HandlebarsEnvironment=",
+     "exports.HandlebarsEnvironment=[\\s\\S]{70,120}exports.VERSION=(?:'|\")(§§version§§)(?:'|\")"
+    ],
+    [
+     "handlebars ",
+     "/\\*+![\\s]+(?:@license)?[\\s]+handlebars v+(§§version§§)"
+    ],
+    [
+     "window.Handlebars=",
+     "window\\.Handlebars=.,.\\.VERSION=\"(§§version§§)\""
+    ],
+    [
+     ".HandlebarsEnvironment=",
+     ".\\.HandlebarsEnvironment=.;var .=.\\(.\\),.=.\\(.\\),.=\"(§§version§§)\";.\\.VERSION="
+    ]
    ],
    "vulnerabilities": [
     {
@@ -3774,6 +4062,16 @@
     "highcharts/(§§version§§)/highcharts(\\.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "product:\"Highcharts\",version:\"",
+     "product:\"Highcharts\",version:\"(§§version§§)\""
+    ],
+    [
+     "product=\"Highcharts\"",
+     "product=\"Highcharts\"[,;].\\.version=\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "6.1.0",
@@ -3984,6 +4282,16 @@
    "filename": [
     "highlight[-.](§§version§§)(.min)?.js"
    ],
+   "content": [
+    [
+     "ighlight",
+     "/\\*!\\s*[Hh]ighlight.js v(§§version§§)"
+    ],
+    [
+     "\"after:highlightBlock\"",
+     "\"after:highlightBlock\"[\\s\\S]{0,170}versionString=['\"](§§version§§)['\"]"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -4020,6 +4328,16 @@
   "jPlayer": {
    "uri": [],
    "filename": [],
+   "content": [
+    [
+     "jPlayer Plugin for jQuery ",
+     "/\\*!?[\n *]+jPlayer Plugin for jQuery (?:.*\n){1,10}[ *]+Version: (§§version§§)"
+    ],
+    [
+     " for jQuery",
+     "/\\*!? jPlayer (§§version§§) for jQuery"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "2.2.20",
@@ -4059,6 +4377,48 @@
    ],
    "filename": [
     "jquery-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     " jQuery v",
+     "/\\*!? jQuery v(§§version§§)"
+    ],
+    [
+     "* jQuery JavaScript Library v",
+     "\\* jQuery JavaScript Library v(§§version§§)"
+    ],
+    [
+     " - New Wave Javascript",
+     "\\* jQuery (§§version§§) - New Wave Javascript"
+    ],
+    [
+     "* jQuery JavaScript Library v",
+     "/\\*![\\s]+\\* jQuery JavaScript Library v(§§version§§)"
+    ],
+    [
+     "// $Id: jquery",
+     "// \\$Id: jquery.js,v (§§version§§)"
+    ],
+    [
+     "/*! jQuery v",
+     "/\\*! jQuery v(§§version§§)"
+    ],
+    [
+     "jquery:f,",
+     "[^a-z]f=\"(§§version§§)\",.*[^a-z]jquery:f,"
+    ],
+    [
+     "jquery:m,",
+     "[^a-z]m=\"(§§version§§)\",.*[^a-z]jquery:m,"
+    ],
+    [
+     "jQuery,Z=e.$,ee={},te=[],ne=\"",
+     "\\$\\.documentElement,Q=e.jQuery,Z=e\\.\\$,ee=\\{\\},te=\\[\\],ne=\"(§§version§§)\""
+    ],
+    [
+     ".prototype={jquery:",
+     "=\"(§§version§§)\",.{50,300}(.)\\.fn=(\\2)\\.prototype=\\{jquery:"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -4186,6 +4546,7 @@
   "jquery-deparam": {
    "uri": [],
    "filename": [],
+   "content": [],
    "vulnerabilities": [
     {
      "below": "0.5.4",
@@ -4202,6 +4563,20 @@
    "uri": [],
    "filename": [
     "jquery-migrate-(§§version§§)(.min)?\\.js"
+   ],
+   "content": [
+    [
+     " jQuery Migrate",
+     "/\\*!?(?:\n \\*)? jQuery Migrate(?: -)? v(§§version§§)"
+    ],
+    [
+     ".migrateVersion",
+     "\\.migrateVersion ?= ?\"(§§version§§)\"[\\s\\S]{10,150}(migrateDisablePatches|migrateWarnings|JQMIGRATE)"
+    ],
+    [
+     "jQuery.migrateVersion",
+     "jQuery\\.migrateVersion ?= ?\"(§§version§§)\""
+    ]
    ],
    "vulnerabilities": [
     {
@@ -4226,6 +4601,16 @@
    ],
    "filename": [
     "jquery.mobile-(§§version§§)(.min)?\\.js"
+   ],
+   "content": [
+    [
+     "jQuery Mobile",
+     "/\\*!?[\\s*]*jQuery Mobile(?: -)? v?(§§version§§)"
+    ],
+    [
+     "// Version of the jQuery Mobile Framework",
+     "// Version of the jQuery Mobile Framework[\\s]+version: *[\"'](§§version§§)[\"'],"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -4273,6 +4658,16 @@
     "/(§§version§§)/jquery-ui(\\.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     " jQuery UI - v",
+     "/\\*!? jQuery UI - v(§§version§§)"
+    ],
+    [
+     "jQuery UI ",
+     "/\\*!?[\n *]+jQuery UI (§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.13.0",
@@ -4319,6 +4714,20 @@
   "jquery-ui-dialog": {
    "uri": [],
    "filename": [],
+   "content": [
+    [
+     "jquery.ui.dialog.js",
+     "/\\*!? jQuery UI - v(§§version§§)(.*\n){1,3}.*jquery\\.ui\\.dialog\\.js"
+    ],
+    [
+     "jQuery UI Dialog ",
+     "/\\*!?[\n *]+jQuery UI Dialog (§§version§§)"
+    ],
+    [
+     " jQuery UI - v",
+     "/\\*!? jQuery UI - v(§§version§§)(.*\n){1,3}\\* Includes: .* dialog\\.js"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "1.7.0",
@@ -4346,6 +4755,16 @@
   "jquery-ui-tooltip": {
    "uri": [],
    "filename": [],
+   "content": [
+    [
+     "jquery.ui.tooltip.js",
+     "/\\*!? jQuery UI - v(§§version§§)(.*\n){1,3}.*jquery\\.ui\\.tooltip\\.js"
+    ],
+    [
+     "jQuery UI Tooltip ",
+     "/\\*!?[\n *]+jQuery UI Tooltip (§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "1.9.2",
@@ -4367,6 +4786,16 @@
    ],
    "filename": [
     "jquery.validat(?:ion|e)-(§§version§§)(.min)?\\.js"
+   ],
+   "content": [
+    [
+     "jQuery Validation Plugin ",
+     "/\\*!?(?:\n \\*)?[\\s]*jQuery Validation Plugin -? ?v(§§version§§)"
+    ],
+    [
+     "Original file: /npm/jquery-validation@",
+     "Original file: /npm/jquery-validation@(§§version§§)/dist/jquery.validate.js"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -4425,6 +4854,20 @@
    "filename": [
     "jquery.dataTables-(§§version§§)(\\.min)?\\.js"
    ],
+   "content": [
+    [
+     "DataTables ",
+     "http://www.datatables.net\n +DataTables (§§version§§)"
+    ],
+    [
+     "/*! DataTables ",
+     "/\\*! DataTables (§§version§§)"
+    ],
+    [
+     ".settings=[];",
+     ".\\.version=\"(§§version§§)\";[\\s]*.\\.settings=\\[\\];[\\s]*.\\.models=\\{[\\s]*\\};[\\s]*.\\.models.oSearch"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.10.10",
@@ -4482,6 +4925,16 @@
     "/prettyphoto@(§§version§§)/js/jquery\\.prettyPhoto\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "Class: prettyPhoto",
+     "/\\*[\r\n -]+Class: prettyPhoto(?:.*\n){1,3}[ ]*Version: (§§version§§)"
+    ],
+    [
+     ".prettyPhoto",
+     "\\.prettyPhoto[ ]?=[ ]?\\{version:[ ]?(?:'|\")(§§version§§)(?:'|\")\\}"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "3.1.5",
@@ -4505,6 +4958,16 @@
     "/jquery.terminal[@/](§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     "* This file is part of jQuery Terminal",
+     "version (§§version§§)[\\s]+\\*[\\s]+\\* This file is part of jQuery Terminal."
+    ],
+    [
+     "$.terminal={version:\"",
+     "\\$\\.terminal=\\{version:\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.21.0",
@@ -4531,6 +4994,12 @@
    ],
    "filename": [
     "jszip-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     "JSZip v",
+     "/\\*![\\s]+JSZip v(§§version§§) "
+    ]
    ],
    "vulnerabilities": [
     {
@@ -4573,6 +5042,16 @@
    "filename": [
     "knockout-(§§version§§)(.min)?\\.js"
    ],
+   "content": [
+    [
+     " Knockout JavaScript library v",
+     "(?:\\*|//) Knockout JavaScript library v(§§version§§)"
+    ],
+    [
+     "options={deferUpdates:!1,useOnlyNativeEvents:!1,foreachHidesDestroyed:!1}",
+     ".version=\"(§§version§§)\",_.b\\(.version.,_.version\\),_.options=\\{deferUpdates:!1,useOnlyNativeEvents:!1,foreachHidesDestroyed:!1\\}"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "3.5.0",
@@ -4591,6 +5070,28 @@
     "/(§§version§§)/lodash(\\.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "Build: `lodash modern -o",
+     "/\\*[\\s*!]+(?:@license)?[\\s*]+(?:Lo-Dash|lodash|Lodash) v?(§§version§§)[\\s\\S]{1,200}Build: `lodash modern -o"
+    ],
+    [
+     "com/license",
+     "/\\*[\\s*!]+(?:@license)?[\\s*]+(?:Lo-Dash|lodash|Lodash) v?(§§version§§) lodash.com/license"
+    ],
+    [
+     "__lodash_hash_undefined__",
+     "=\"([0-9]{1,2}\\.[0-9]{1,2}\\.[0-9]{1,2})\"[\\s\\S]{1,300}__lodash_hash_undefined__"
+    ],
+    [
+     "var VERSION",
+     "/\\*[\\s*]+@license[\\s*]+(?:Lo-Dash|lodhash|Lodash)[\\s\\S]{1,500}var VERSION *= *['\"](§§version§§)['\"]"
+    ],
+    [
+     "\";var BIND_FLAG=1,BIND_KEY_FLAG=2,CURRY_BOUND_FLAG=4,CURRY_FLAG=8",
+     "var VERSION=\"(§§version§§)\";var BIND_FLAG=1,BIND_KEY_FLAG=2,CURRY_BOUND_FLAG=4,CURRY_FLAG=8"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "4.17.5",
@@ -4706,6 +5207,12 @@
    ],
    "filename": [
     "markdown-it-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     "/*! markdown-it",
+     "/\\*! markdown-it(?:-ins)? (§§version§§)"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -4871,6 +5378,12 @@
    "filename": [
     "marked[-.](§§version§§)(.min)?.js"
    ],
+   "content": [
+    [
+     "marked v",
+     "/[!*\\s/]+[\\s]marked v(§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -5017,6 +5530,28 @@
     "/mathjax/(§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     ".MathJax.config.startup",
+     "\\.MathJax\\.config\\.startup;{10,100}.\\.VERSION=\"(§§version§§)\""
+    ],
+    [
+     ".MathJax={version:\"",
+     "\\.MathJax=\\{version:\"(§§version§§)\""
+    ],
+    [
+     ".VERSION=void 0,",
+     "MathJax.{0,100}.\\.VERSION=void 0,.\\.VERSION=\"(§§version§§)\""
+    ],
+    [
+     "MathJax.version=\"",
+     "MathJax\\.version=\"(§§version§§)\";"
+    ],
+    [
+     ".mathjaxVersion=\"",
+     "\\.mathjaxVersion=\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -5048,6 +5583,36 @@
    ],
    "filename": [
     "moment(?:-|\\.)(§§version§§)(?:-min)?\\.js"
+   ],
+   "content": [
+    [
+     " version : ",
+     "//!? moment.js(?:[\n\r]+)//!? version : (§§version§§)"
+    ],
+    [
+     "version : ",
+     "/\\* Moment.js +\\| +version : (§§version§§) \\|"
+    ],
+    [
+     ".version=\"",
+     "\\.version=\"(§§version§§)\".{20,60}\"isBefore\".{20,60}\"isAfter\".{200,500}\\.isMoment="
+    ],
+    [
+     ".version=\"",
+     "\\.version=\"(§§version§§)\".{20,300}duration.{2,100}\\.isMoment="
+    ],
+    [
+     ".isMoment(",
+     "\\.isMoment\\(.{50,400}_isUTC.{50,400}=\"(§§version§§)\""
+    ],
+    [
+     "Years:31536e6",
+     "=\"(§§version§§)\".{300,1000}Years:31536e6.{60,80}\\.isMoment"
+    ],
+    [
+     "js is freely distributable under the terms of the MIT license",
+     "// Moment.js is freely distributable under the terms of the MIT license.[\\s]+//[\\s]+// Version (§§version§§)"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -5117,6 +5682,12 @@
    "filename": [
     "mootools-(§§version§§)(?:\\.min)?\\.js"
    ],
+   "content": [
+    [
+     "this.MooTools",
+     "this\\.MooTools\\s*=\\s*\\{[\\s\\S]{0,30}version:\\s*['\"](§§version§§)['\"]"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -5148,6 +5719,24 @@
    "filename": [
     "mustache(?:js)?-(§§version§§)(.min)?\\.js"
    ],
+   "content": [
+    [
+     "mustache",
+     "name:\\s*['\"]mustache.js['\"],\\s*version:\\s*['\"](§§version§§)['\"]"
+    ],
+    [
+     "name=\"mustache",
+     "name=\"mustache.js\"[;,].\\.version=\"(§§version§§)\""
+    ],
+    [
+     "mustache",
+     "[^a-z]mustache.version[ ]?=[ ]?(?:'|\")(§§version§§)(?:'|\")"
+    ],
+    [
+     "\"mustache",
+     "exports.name[ ]?=[ ]?\"mustache.js\";[\n ]*exports.version[ ]?=[ ]?(?:'|\")(§§version§§)(?:'|\");"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "0.3.1",
@@ -5171,6 +5760,20 @@
   "nextjs": {
    "uri": [],
    "filename": [],
+   "content": [
+    [
+     "document.getElementById(\"__NEXT_DATA__\").textContent",
+     "version=\"(§§version§§)\".{1,1500}document\\.getElementById\\(\"__NEXT_DATA__\"\\)\\.textContent"
+    ],
+    [
+     "document.getElementById(\"__NEXT_DATA__\").textContent);window.__NEXT_DATA__=",
+     "document\\.getElementById\\(\"__NEXT_DATA__\"\\)\\.textContent\\);window\\.__NEXT_DATA__=.;.\\.version=\"(§§version§§)\""
+    ],
+    [
+     "componentDidCatch",
+     "=\"(§§version§§)\"[\\s\\S]{10,100}Component[\\s\\S]{1,10}componentDidCatch[\\s\\S]{10,30}componentDidMount"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "1.0.0",
@@ -7080,6 +7683,24 @@
     "/pdfjs-dist@(§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     " pdfjsVersion = ",
+     "(?:const|var) pdfjsVersion = ['\"](§§version§§)['\"];"
+    ],
+    [
+     "version",
+     "PDFJS.version ?= ?['\"](§§version§§)['\"]"
+    ],
+    [
+     "disableAutoFetch",
+     "apiVersion: ?['\"](§§version§§)['\"][\\s\\S]*,data(:[a-zA-Z.]{1,6})?,[\\s\\S]*password(:[a-zA-Z.]{1,10})?,[\\s\\S]*disableAutoFetch(:[a-zA-Z.]{1,22})?,[\\s\\S]*rangeChunkSize"
+    ],
+    [
+     "messageHandler.sendWithPromise(\"GetDocRequest\",{docId:",
+     "messageHandler\\.sendWithPromise\\(\"GetDocRequest\",\\{docId:[a-zA-Z],apiVersion:\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -7130,6 +7751,12 @@
   "pendo": {
    "uri": [],
    "filename": [],
+   "content": [
+    [
+     "// Pendo Agent Wrapper\n//",
+     "// Pendo Agent Wrapper\n//[\\s]+Environment:[\\s]+[^\n]+\n// Agent Version:[\\s]+(§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "2.15.18",
@@ -7145,6 +7772,12 @@
    ],
    "filename": [
     "plupload-(§§version§§)(.min)?\\.js"
+   ],
+   "content": [
+    [
+     "var g={VERSION:\"",
+     "var g=\\{VERSION:\"(§§version§§)\",.*;window.plupload=g\\}"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -7227,6 +7860,7 @@
    "filename": [
     "preact-(§§version§§)(?:\\.min|\\.module|\\.umd)?\\.m?js"
    ],
+   "content": [],
    "vulnerabilities": [
     {
      "atOrAbove": "10.0.0-alpha.0",
@@ -7277,6 +7911,12 @@
    ],
    "filename": [
     "protobuf-(§§version§§)(?:\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     "protobuf.js v",
+     "protobuf\\.js v(§§version§§)"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -7706,6 +8346,16 @@
    "filename": [
     "prototype-(§§version§§)(.min)?\\.js"
    ],
+   "content": [
+    [
+     "Prototype JavaScript framework, version ",
+     "Prototype JavaScript framework, version (§§version§§)"
+    ],
+    [
+     "Prototype",
+     "Prototype[ ]?=[ ]?\\{[ \r\n\t]*Version:[ ]?(?:'|\")(§§version§§)(?:'|\")"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.5.1.2",
@@ -7745,6 +8395,16 @@
    "filename": [
     "quill-(§§version§§)(?:\\.min)?\\.js"
    ],
+   "content": [
+    [
+     "Quill Editor v",
+     "Quill Editor v(§§version§§)"
+    ],
+    [
+     "\";static imports={delta:",
+     "static version=\"(§§version§§)\";static imports=\\{delta:[^,]{1,20},parchment:"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -7781,6 +8441,32 @@
   "react": {
    "uri": [],
    "filename": [],
+   "content": [
+    [
+     "* React (with addons)",
+     "/\\*\\*\n +\\* React \\(with addons\\) ?v(§§version§§)"
+    ],
+    [
+     "* React v",
+     "/\\*\\*\n +\\* React v(§§version§§)"
+    ],
+    [
+     "/** @license React v",
+     "/\\*\\* @license React v(§§version§§)[\\s]*\\* react(-jsx-runtime)?\\."
+    ],
+    [
+     ":[function(require,module,exports){\"use strict\";module.exports=\"",
+     "\"\\./ReactReconciler\":[0-9]+,\"\\./Transaction\":[0-9]+,\"fbjs/lib/invariant\":[0-9]+\\}\\],[0-9]+:\\[function\\(require,module,exports\\)\\{\"use strict\";module\\.exports=\"(§§version§§)\"\\}"
+    ],
+    [
+     "function(e,t){\"use strict\";e.exports=\"",
+     "ReactVersion\\.js[\\*! \\\\/\n\r]{0,100}function\\(e,t\\)\\{\"use strict\";e\\.exports=\"(§§version§§)\""
+    ],
+    [
+     "function(e,t){\"use strict\";e.exports=\"",
+     "expected a ReactNode.[\\s\\S]{0,1800}?function\\(e,t\\)\\{\"use strict\";e\\.exports=\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0.4.0",
@@ -7875,6 +8561,20 @@
     "/react-dom/(§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     "rendererPackageName:\"react-dom\"",
+     "version:\"(§§version§§)[a-z0-9\\-]*\"[\\s,]*rendererPackageName:\"react-dom\""
+    ],
+    [
+     "/** @license React v",
+     "/\\*\\* @license React v(§§version§§)[\\s]*\\* react-dom\\."
+    ],
+    [
+     "useHostTransitionStatus()",
+     "return[\\s]+ReactSharedInternals.[a-zA-Z].useHostTransitionStatus\\(\\)[;]?[\\s]*\\}[;,][\\s]*exports.version[\\s]*=[\\s]*\"(§§version§§)\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "16.0.0",
@@ -7938,6 +8638,16 @@
     "(§§version§§)/(js/)?select2(.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     " Select2 ",
+     "/\\*!(?:[\\s]+\\*)? Select2 (§§version§§)"
+    ],
+    [
+     " Igor Vaynberg",
+     "/\\*[\\s]+Copyright 20[0-9]{2} [I]gor V[a]ynberg[\\s]+Version: (§§version§§)[\\s\\S]{1,5000}(\\.attr\\(\"class\",\"select2-sizer\"|\\.data\\(document, *\"select2-lastpos\"|document\\)\\.data\\(\"select2-lastpos\"|SingleSelect2, *MultiSelect2|window.Select2 *!== *undefined)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -7957,6 +8667,12 @@
    "filename": [
     "sessvars-(§§version§§)(.min)?\\.js"
    ],
+   "content": [
+    [
+     "sessvars ver ",
+     "sessvars ver (§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.01",
@@ -7972,6 +8688,28 @@
    ],
    "filename": [
     "svelte[@\\-](§§version§§)(.min)?\\.m?js"
+   ],
+   "content": [
+    [
+     "generated by Svelte v${",
+     "generated by Svelte v\\$\\{['\"](§§version§§)['\"]\\}"
+    ],
+    [
+     "generated by Svelte v",
+     "generated by Svelte v(§§version§§) \\*/"
+    ],
+    [
+     "'SvelteDOMInsert'",
+     "version: '(§§version§§)' [\\s\\S]{80,200}'SvelteDOMInsert'"
+    ],
+    [
+     "VERSION = '",
+     "VERSION = '(§§version§§)'[\\s\\S]{21,200}parse\\$[0-9][\\s\\S]{10,80}preprocess"
+    ],
+    [
+     "normalizeOptions(options)",
+     "var version\\$[0-9] = \"(§§version§§)\";[\\s\\S]{10,30}normalizeOptions\\(options\\)[\\s\\S]{80,200}'SvelteComponent.html'"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -8139,6 +8877,12 @@
    "filename": [
     "swfobject_(§§version§§)(.min)?\\.js"
    ],
+   "content": [
+    [
+     "SWFObject v",
+     "SWFObject v(§§version§§) "
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "2.1",
@@ -8154,6 +8898,12 @@
    ],
    "filename": [
     "swiper[-.](§§version§§)(.min)?.js"
+   ],
+   "content": [
+    [
+     "* Swiper ",
+     "\\* Swiper (§§version§§)"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -8186,6 +8936,16 @@
     "/TableExport/(§§version§§)/js/tableexport.min.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "tableExport",
+     "/\\*[\\s]+tableExport.jquery.plugin[\\s]+Version (§§version§§)"
+    ],
+    [
+     "* TableExport",
+     "/\\*![\\s]+\\* TableExport.js v(§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.25.0",
@@ -8205,6 +8965,7 @@
     "/three.js@(§§version§§)/"
    ],
    "filename": [],
+   "content": [],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -8224,6 +8985,16 @@
     "/tinymce/(§§version§§)/tinymce(\\.min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "tinymce/geom/Rect",
+     "// (§§version§§) \\([0-9\\-]+\\)[\n\r]+.{0,1200}l=.tinymce/geom/Rect."
+    ],
+    [
+     "* TinyMCE version ",
+     "/\\*\\*[\\s]*\\* TinyMCE version (§§version§§)"
+    ]
+   ],
    "vulnerabilities": [
     {
      "below": "1.4.2",
@@ -8691,6 +9462,36 @@
     "/ua-parser-js@(§§version§§)/"
    ],
    "filename": [],
+   "content": [
+    [
+     "/* UAParser",
+     "/\\* UAParser.js v(§§version§§)"
+    ],
+    [
+     "* UAParser",
+     "/\\*[*!](?:@license)?[\\s]+\\* UAParser.js v(§§version§§)"
+    ],
+    [
+     "// UAParser",
+     "// UAParser.js v(§§version§§)"
+    ],
+    [
+     ",MAJOR:\"major\",VERSION:",
+     ".\\.VERSION=\"(§§version§§)\",.\\.BROWSER=\\{NAME:.,MAJOR:\"major\",VERSION:.\\},.\\.CPU=\\{ARCHITECTURE:"
+    ],
+    [
+     ".VERSION=\"",
+     ".\\.VERSION=\"(§§version§§)\",.\\.BROWSER=.\\(\\[[^\\]]{1,20}\\]\\),.\\.CPU="
+    ],
+    [
+     "\",EMPTY=\"\",UNKNOWN=\"?\",FUNC_TYPE=\"function\",UNDEF_TYPE=\"undefined\"",
+     "LIBVERSION=\"(§§version§§)\",EMPTY=\"\",UNKNOWN=\"\\?\",FUNC_TYPE=\"function\",UNDEF_TYPE=\"undefined\""
+    ],
+    [
+     "=\"undefined\",",
+     ".=\"(§§version§§)\",.=\"\",.=\"\\?\",.=\"function\",.=\"undefined\",.=\"object\",(.=\"string\",)?.=\"major\",.=\"model\",.=\"name\",.=\"type\",.=\"vendor\""
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -8809,6 +9610,16 @@
     "/underscore\\.js/(§§version§§)/underscore(-min)?\\.js"
    ],
    "filename": [],
+   "content": [
+    [
+     "Underscore",
+     "//[\\s]*Underscore.js (§§version§§)"
+    ],
+    [
+     "Underscore.js",
+     "// *Underscore\\.js[\\s\\S]{1,2500}_\\.VERSION *= *['\"](§§version§§)['\"]"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "1.3.2",
@@ -8841,6 +9652,20 @@
    "filename": [
     "video\\.js[-.](§§version§§)(\\.min)?\\.js"
    ],
+   "content": [
+    [
+     "* Video.js ",
+     "\\* Video\\.js (§§version§§)"
+    ],
+    [
+     "()}(this,function(){var ",
+     "\\.videojs=[a-zA-Z]\\(\\)\\}\\(this,function\\(\\)\\{var [a-zA-Z]=[\"'](§§version§§)[\"']"
+    ],
+    [
+     "The element or ID supplied is not valid",
+     "[\"']The element or ID supplied is not valid. \\(videojs\\)[\"']\\)[\\s\\S]{100,400}var (?:[a-zA-Z]{1,2},)?[a-zA-Z]{1,2}=[\"'](§§version§§)[\"']"
+    ]
+   ],
    "vulnerabilities": [
     {
      "atOrAbove": "0",
@@ -8863,6 +9688,52 @@
    ],
    "filename": [
     "vue-(§§version§§)(\\.min)?\\.js"
+   ],
+   "content": [
+    [
+     "/*!\n * Vue",
+     "/\\*!\\n \\* Vue.js v(§§version§§)"
+    ],
+    [
+     "* vue v",
+     "/\\*\\*?!?\\n ?\\* vue v(§§version§§)"
+    ],
+    [
+     "version = '",
+     "Vue.version = '(§§version§§)';"
+    ],
+    [
+     "Vue compiler",
+     "'(§§version§§)'[^\\n]{0,8000}Vue compiler"
+    ],
+    [
+     "* Original file: /npm/vue@",
+     "\\* Original file: /npm/vue@(§§version§§)/dist/vue.(global|common).js"
+    ],
+    [
+     "* SSR utils for \\@vue/server-renderer",
+     "const version[ ]*=[ ]*\"(§§version§§)\";[\\s]*/\\*\\*[\\s]*\\* SSR utils for \\\\@vue/server-renderer"
+    ],
+    [
+     ".__vue_app__=",
+     "\\.__vue_app__=.{0,8000}?const [a-z]+=\"(§§version§§)\","
+    ],
+    [
+     "=\"undefined\"!=typeof window&&window",
+     "let [A-Za-z]+=\"(§§version§§)\",..=\"undefined\"!=typeof window&&window.trustedTypes;if\\(..\\)try\\{.=..\\.createPolicy\\(\"vue\","
+    ],
+    [
+     "isCustomElement",
+     "isCustomElement.{1,5}?compilerOptions.{0,500}exposeProxy.{0,700}\"(§§version§§)\""
+    ],
+    [
+     ".createPolicy(\"vue\"",
+     "\"(§§version§§)\"[\\s\\S]{0,150}\\.createPolicy\\(\"vue\""
+    ],
+    [
+     ".createElement(\"template\")",
+     "devtoolsFormatters[\\s\\S]{50,180}\"(§§version§§)\"[\\s\\S]{50,180}\\.createElement\\(\"template\"\\)"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -8900,6 +9771,12 @@
    "uri": [],
    "filename": [
     "yui-(§§version§§)(.min)?\\.js"
+   ],
+   "content": [
+    [
+     "/yui/license",
+     "/yui/license.(?:html|txt)\nversion: (§§version§§)"
+    ]
    ],
    "vulnerabilities": [
     {
@@ -9029,6 +9906,20 @@
    ],
    "filename": [
     "zrender[-.](§§version§§)(.min)?.js"
+   ],
+   "content": [
+    [
+     "ssrDataGetter = getter;",
+     "ssrDataGetter = getter;[\\s]+\\}[\\s]+var version = '(§§version§§)';[\\s]+"
+    ],
+    [
+     "painterCtors[name] = Ctor;",
+     "painterCtors\\[name\\] = Ctor;[\\s]+\\}[\\s]+var version = '(§§version§§)';[\\s]+"
+    ],
+    [
+     ".version=",
+     ".\\.util=[a-zA-Z_]+,.\\.vector=[a-zA-Z_]+,.\\.version=['\"](§§version§§)['\"],Object"
+    ]
    ],
    "vulnerabilities": [
     {

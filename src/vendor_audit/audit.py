@@ -110,6 +110,7 @@ from .audit_checks import (  # noqa: F401
     check_software_updates,
     greets_as_exchange,
     check_unregistered_domains,
+    check_site_files,
     check_source_maps,
     check_tls,
     check_tls_legacy,
@@ -156,7 +157,7 @@ _JOB_NAMES = {
     "bimi": "BIMI", "dangling_cname": "dangling CNAME", "https_rr": "HTTPS DNS record", "wildcard_dns": "wildcard DNS",
     "mta_sts_policy": "MTA-STS policy", "dane": "DANE", "starttls_mx": "STARTTLS on MX",
     "page_signals": "page analysis", "page_contents": "page contents", "script_domains": "domains the page uses",
-    "unregistered_domains": "unregistered domains", "source_maps": "source maps",       # 3.5.90
+    "unregistered_domains": "unregistered domains", "site_files": "the site's own files", "source_maps": "source maps",       # 3.5.90
     "mx_weak_tls": "mail server legacy TLS", "mail_web": "mail server software version",
     "versioned_libs": "library versions", "ssllabs": "SSL Labs",
 }

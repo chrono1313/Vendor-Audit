@@ -458,9 +458,12 @@ def area_result(name, signs):
     return STRONG if not bad else WEAK if bad > good else MIXED
 
 
-def why_not_rated(name, signs, hides_versions=False):
+def why_not_rated(name, signs, hides_versions=False, iis_10=False):
     """Why an area isn't rated, for its place on the page (4.1.40).
-    hides_versions: the site's own home page was read and showed none (4.1.68)."""
+    hides_versions: the site's own home page was read and showed none (4.1.68).
+    iis_10: it shows IIS 10.0, which doesn't say whether it's supported (4.1.70)."""
+    if name == "Software upkeep" and not signs and iis_10:
+        return "The IIS version it shows doesn't say whether it's supported"
     if name == "Software upkeep" and not signs:
         return "The site shows no software version, which is good practice" if hides_versions else "No software version to check"
     return "One sign isn't enough to rate it" if [s for s in signs if s.good is not None] else "Nothing that shows it"
@@ -546,11 +549,12 @@ def build(f):
     signs["Email control"] = [s for s in signs["Email control"] if s.good is False or record(s.check) not in void]
     signs["Follow-through"] += _spf_leftovers(f)
     hides = _hides_versions(f)
+    iis_10 = any(o.get("eol_status") == "varies" for o in f.get("os_eol").get("os_findings") or [])
     areas = []
     for name, _words in AREAS:
         result = area_result(name, signs[name])
         areas.append(Area(name, result, tuple(sorted(signs[name], key=lambda s: ({False: 0, None: 1, True: 2}[s.good], not s.serious))),
-                          why_not_rated(name, signs[name], hides) if result == NOT_RATED else ""))
+                          why_not_rated(name, signs[name], hides, iis_10) if result == NOT_RATED else ""))
     result = overall([a.result for a in areas])
     cap = capped(result, areas)
     return Maturity(WEAK if cap else result, tuple(areas), cap)
