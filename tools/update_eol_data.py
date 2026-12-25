@@ -35,6 +35,7 @@ The "endoflife" block
         "granularity": "major",        # optional; collapse cycles to their major
         "cycle_map":   {"7.5": "2008-r2-sp1"}   # optional; our key -> their cycle
         "skip_cycles": ["2"]           # optional; upstream cycles not to write
+        "ends":        {"5": "2025-07-22"}      # optional; the maker's own end dates
     }
 
 "granularity": "major" is for libraries where we only ever judge the major
@@ -49,6 +50,9 @@ Only the mapped keys are written.
 "skip_cycles" drops upstream cycles that would match too much. Jenkins
 lists its weekly line as one cycle "2" with no end date; kept, it would
 match every 2.x version and mark them all supported.
+
+"ends" is for a product whose maker says something endoflife.date doesn't have
+yet. It wins over upstream, so the entry's "source" must be the maker's page.
 """
 from __future__ import annotations
 
@@ -139,6 +143,10 @@ def _build_releases(product: dict, cfg: dict) -> dict:
 
     for cycle in cfg.get("skip_cycles") or ():
         rows.pop(str(cycle), None)
+    for cycle, day in (cfg.get("ends") or {}).items():
+        if cycle not in rows:
+            raise ValueError(f"{cfg['product']}: cycle {cycle!r} not found upstream")
+        rows[cycle]["eol"] = day
 
     cycle_map = cfg.get("cycle_map")
     if cycle_map:

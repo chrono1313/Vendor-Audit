@@ -9164,7 +9164,10 @@ _CONTENT_PATTERNS = [(name, text, re.compile(p.replace("§§version§§", _RETIR
 # lodash.min.js up to 4.17.15 fits none of retire.js's patterns.
 _CONTENT_PATTERNS.append(("lodash", "bind bindKey curry curryRight partial partialRight", re.compile(
     r'\.VERSION="(\d+\.\d+\.\d+)",\w{1,3}\("bind bindKey curry')))
-_STYLE_PATTERNS = [("bootstrap", "getbootstrap.com", re.compile(r"Bootstrap\s+v(\d+\.\d+\.\d+)\s+\(https?://getbootstrap\.com"))]
+_ICONS = ("font-awesome", "Font Awesome", re.compile(                    # 4.1.71: the style sheet or the script
+    r"/\*!\s*(?:\*\s*)?Font Awesome (?:Free |Pro )?(\d+\.\d+\.\d+)(?: by @(?:davegandy|fontawesome)|\s+\*\s+the iconic font)"))
+_CONTENT_PATTERNS.append(_ICONS)
+_STYLE_PATTERNS = [("bootstrap", "getbootstrap.com", re.compile(r"Bootstrap\s+v(\d+\.\d+\.\d+)\s+\(https?://getbootstrap\.com")), _ICONS]
 # jQuery UI's flaws are in its date picker, positioning and checkbox parts, so
 # a file with only its small widget base, which many plugins include, has none.
 _JQUERY_UI_FLAWED_RE = re.compile(r"(?<!fn)\.datepicker\s*=\s*new\b|ui\.checkboxradio")
@@ -12724,7 +12727,7 @@ def site_file_addresses(html, page_url, page=None):
     def rank(item):
         url, kind = item
         path = urlparse(url).path
-        return (bool(_HAS_VERSION_RE.search(path)), kind == "style" and "bootstrap" not in path.lower(),
+        return (bool(_HAS_VERSION_RE.search(path)), kind == "style" and not re.search("bootstrap|awesome", path, re.I),
                 not _LIKELY_LIBRARY_RE.search(path.rsplit("/", 1)[-1]))
     out, styles = [], 0
     for url, kind in sorted(found.items(), key=rank):
@@ -14980,8 +14983,8 @@ def assess_results(results):
     findings = []
     for label, outcome in _merge_outcomes(_collect_outcomes(results)):
         if label.startswith("EOL "):
-            kind = label.split(":", 1)[0]
-            entry = ("info" if outcome == "undetermined" else eol_sev.get(kind, "high"), label)
+            kind, product = label.split(":", 1)[0], label.rsplit(" ", 1)[0]                          # 4.1.71: "EOL library: font-awesome"
+            entry = ("info" if outcome == "undetermined" else eol_sev.get(product) or eol_sev.get(kind, "high"), label)
         else:
             entry = _finding_entry(label, outcome)
         if not entry:

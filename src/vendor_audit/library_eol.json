@@ -168,7 +168,12 @@
   },
   "font-awesome": {
     "endoflife": {
-      "product": "font-awesome"
+      "product": "font-awesome",
+      "ends": {
+        "5": "2025-07-22",
+        "4": "2018-02-05",
+        "3": "2018-02-05"
+      }
     },
     "releases": {
       "7": {
@@ -180,15 +185,15 @@
         "latest": "6.7.2"
       },
       "5": {
-        "eol": null,
+        "eol": "2025-07-22",
         "latest": "5.15.4"
       },
       "4": {
-        "eol": true,
+        "eol": "2018-02-05",
         "latest": "4.7.0"
       },
       "3": {
-        "eol": true,
+        "eol": "2018-02-05",
         "latest": "3.2.1"
       },
       "2": {
@@ -200,8 +205,9 @@
         "latest": "1.0.0"
       }
     },
-    "source": "https://endoflife.date/font-awesome",
-    "name": "Font Awesome"
+    "source": "https://github.com/FortAwesome/Font-Awesome/blob/7.x/README.md",
+    "name": "Font Awesome",
+    "_note": "The README says \"Version 3, 4, and 5 are now end-of-life\". The line about 5 came with 7.0.0 (July 22, 2025), and the one about 3 and 4 with 5.0.6 (February 5, 2018). endoflife.date still lists 5 as supported."
   },
   "modernizr": {
     "name": "Modernizr",

@@ -102,7 +102,18 @@ _EXCHANGE_TEXT = (
     "Upgrade to Exchange Server Subscription Edition, or move to Exchange Online.")
 
 
+# 4.1.71: rated Low, unlike the other libraries: it's icons, not code with known flaws.
+_ICONS_TEXT = (
+    "Font Awesome is a set of icons, usually loaded as a style sheet and fonts. Its maker has ended this version and plans no more "
+    "releases of it.",
+    "Vendor Audit knows of no flaw in it that attackers could use, so it's rated Low. It still shows that the site loads "
+    "software its maker no longer maintains, so it counts under IT maturity.",
+    "Upgrade to Font Awesome 7, or to 6, which still gets critical fixes. Remove it if nothing uses it.")
+
+
 def _own_text(base):
+    if base.startswith("EOL library: font-awesome "):
+        return _ICONS_TEXT
     return _EXCHANGE_TEXT if base.startswith("EOL tech: exchange ") else _CHECK_TEXT.get(base)
 
 
@@ -155,6 +166,8 @@ def topic_for(label):
 
 def standard_for(label):
     base = _base_label(label)
+    if base.startswith("EOL library: font-awesome "):
+        return "Font Awesome README"
     if base.startswith("EOL "):
         return "endoflife.date"
     return _STANDARD.get(base, "")
