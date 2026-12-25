@@ -273,7 +273,7 @@ def test_it_sits_under_the_findings():
 def test_too_little_to_tell():
     d = fx.base()
     for key in ("tls", "tls_legacy", "server_header", "versioned_libs", "tech_eol", "security_txt", "error_page", "dkim", "dmarc", "spf",
-                "caa", "mx", "dnssec", "clock", "hsts", "ip_routing", "http_version", "dangling_cname"):
+                "caa", "mx", "dnssec", "clock", "hsts", "ip_routing", "http_version", "dangling_cname", "ns_health"):
         d.pop(key)
     assert _maturity(d).result == UNKNOWN
     assert "Not enough evidence to judge IT maturity" in _overview(_page(d))

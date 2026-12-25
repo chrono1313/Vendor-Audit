@@ -66,7 +66,7 @@ def test_the_scale_shows_the_result(results):
 def test_an_area_that_isnt_rated_says_why():
     m, (card, _html) = profile.build(_report(_little_to_go_on())).maturity, _card(_little_to_go_on())
     why = {a.name: a.why for a in m.areas if a.result == NOT_RATED}
-    assert why == {"Software upkeep": "No software version to check", "Automation": "Nothing that shows it",
+    assert why == {"Software upkeep": "The site shows no software version, which is good practice", "Automation": "Nothing that shows it",
                    "Key care": "One sign isn't enough to rate it"}
     assert m.rated == "3 of 6 areas rated." and "3 of 6 areas rated." in _words(card)
     assert all(not a.why for a in m.areas if a.result != NOT_RATED)

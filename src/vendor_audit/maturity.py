@@ -219,7 +219,7 @@ SIGNS = (
     ("Follow-through", "Mixed content (in-page)", {}, {"active": "Page files: some loaded without encryption"}),
     ("Follow-through", "www and apex unified", {}, {"split": "www and the bare name: not joined"}),
     ("Follow-through", "Private addresses in DNS", {}, {"private": "Private addresses: in public DNS"}),
-    ("Follow-through", "Nameserver delegation match", {}, {"mismatch": "Nameserver list: differs from the parent zone's"}),
+    ("Follow-through", "Nameserver delegation match", {"match": "Nameserver list: the same as the parent zone's"}, {"mismatch": "Nameserver list: differs from the parent zone's"}),
 
     # 4.1.43: every other check with an outcome rated Medium or higher, so no
     # such finding is left out (tests/test_4_1_43.py). The ones a vendor passes
@@ -336,6 +336,27 @@ SIGNS = (
                                                      "missing_csp": "Security policy: trusts a domain nobody owns",
                                                      "missing_image": "Outside image: from a domain nobody owns",
                                                      "untrusted_cdn": "Outside script: from an untrusted CDN"}),
+
+    # 4.1.68: results that show upkeep or neglect and weren't counted. The two
+    # about mail server names, and the nameserver list above, need no web page,
+    # so follow-through can be rated when a site turns the audit away.
+    ("Automation", "Mail server certificates", {}, {"renewal_overdue": "Mail server certificate: renewal overdue"}),
+    ("Automation", "DNSSEC CDS/CDNSKEY", {"published": "DNSSEC key changes: automated"}, {}),
+    ("Key care", "CAA account binding", {"bound": "CAA records: only its own account"}, {}),
+    ("Key care", "DNSSEC algorithm", {"modern": "DNSSEC keys: current type"}, {}),
+    ("Email control", "Mail server legacy TLS", {}, {"accepted": "Mail server encryption: old kinds still on"}),
+    ("Email control", "DANE TLSA on MX", {"all_mx": "DANE: on every mail server"}, {}),
+    ("Current standards", "Password paste allowed", {}, {"blocked": "Password pasting: blocked"}),
+    ("Current standards", "Nameserver networks", {"diverse": "Nameservers: on more than one network"}, {}),
+    ("Follow-through", "MX reverse DNS", {}, {"missing": "Mail server: its address has no name"}),
+    ("Follow-through", "MX reverse DNS matches", {"all_confirmed": "Mail server names: match their addresses",
+                                                  "mismatch": "Mail server names: don't all match their addresses"}, {}),
+    ("Follow-through", "DMARC external reports", {}, {"unauthorized": "DMARC reports: sent where they aren't accepted"}),
+    ("Follow-through", "TLS-RPT", {}, {"bad_address": "TLS reports: no working address", "multiple": "TLS reports: broken, more than one record"}),
+    ("Follow-through", "security.txt location", {}, {"legacy_path": "security.txt: only at the old address"}),
+    ("Follow-through", "security.txt Canonical", {}, {"mismatch": "security.txt: names a different address"}),
+    ("Follow-through", "security.txt Policy", {"present": "security.txt: links to a disclosure policy"}, {}),
+    ("Follow-through", "Change-password URL", {"present": "Change-password address: set up"}, {}),
 )
 
 # A record that email systems ignore does nothing, whatever it says: with one
@@ -393,6 +414,18 @@ def _software(f):
     return out
 
 
+def _hides_versions(f):
+    """Whether the home page came, from the site itself, and no software in it
+    or its headers shows a version, one Vendor Audit has no dates for included."""
+    from .audit_checks import home_page_refused
+    head = f.get("server_header")
+    if head.get("status_code") != 200 or head.get("bot_challenge") or home_page_refused({"server_header": head}):
+        return False
+    found = [*(f.get("tech_eol").get("techs") or []), *(f.get("os_eol").get("os_findings") or []),
+             *(f.get("versioned_libs").get("libraries") or [])]
+    return not any(x.get("version") for x in found) and f.outcomes.get("Server header") != "origin_with_version"
+
+
 def _spf_leftovers(f):
     """An SPF entry that finds nothing: a server or service that's gone."""
     if f.outcomes.get("SPF mechanisms") not in (None, "too_many_void") and f.get("spf").get("void_lookups"):
@@ -411,10 +444,11 @@ def area_result(name, signs):
     return STRONG if not bad else WEAK if bad > good else MIXED
 
 
-def why_not_rated(name, signs):
-    """Why an area isn't rated, for its place on the page (4.1.40)."""
+def why_not_rated(name, signs, hides_versions=False):
+    """Why an area isn't rated, for its place on the page (4.1.40).
+    hides_versions: the site's own home page was read and showed none (4.1.68)."""
     if name == "Software upkeep" and not signs:
-        return "No software version to check"
+        return "The site shows no software version, which is good practice" if hides_versions else "No software version to check"
     return "One sign isn't enough to rate it" if [s for s in signs if s.good is not None] else "Nothing that shows it"
 
 
@@ -497,11 +531,12 @@ def build(f):
     void = {record(s.check) for s in signs["Email control"] if s.good is False and s.serious and s.check.removeprefix(_TARGET) in BREAKS}
     signs["Email control"] = [s for s in signs["Email control"] if s.good is False or record(s.check) not in void]
     signs["Follow-through"] += _spf_leftovers(f)
+    hides = _hides_versions(f)
     areas = []
     for name, _words in AREAS:
         result = area_result(name, signs[name])
         areas.append(Area(name, result, tuple(sorted(signs[name], key=lambda s: ({False: 0, None: 1, True: 2}[s.good], not s.serious))),
-                          why_not_rated(name, signs[name]) if result == NOT_RATED else ""))
+                          why_not_rated(name, signs[name], hides) if result == NOT_RATED else ""))
     result = overall([a.result for a in areas])
     cap = capped(result, areas)
     return Maturity(WEAK if cap else result, tuple(areas), cap)

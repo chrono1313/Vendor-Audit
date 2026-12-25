@@ -78,7 +78,7 @@ def test_it_is_no_longer_a_good_sign():
         return [s.text for a in maturity.build(profile._Facts(Report(D, D, d, TS))).areas for s in a.signs if "DMARC reports" in s.text]
     assert signs() == ["DMARC reports: requested"]
     d["dmarc"].update(_external(False))
-    assert signs() == []
+    assert signs() == ["DMARC reports: sent where they aren't accepted"]       # 4.1.68: a bad one
 
 
 def test_full_details_says_they_are_not_sent():
