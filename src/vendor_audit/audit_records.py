@@ -1926,7 +1926,10 @@ def _ev_eol(label, results):
         if key == label:
             return rows(f, f'{f.get("name") or f.get("os")} {ver}'.strip(),
                         (("Implies", f.get("underlying_os")),
-                         ("Seen in", (f.get("source") or "").replace("_", " ")),
+                         ("Mail servers", f.get("detail") if f.get("source") == "smtp_banner" else None),       # 4.1.69
+                         ("Nameservers", f.get("detail") if f.get("source") == "version_bind" else None),
+                         ("Seen in", {"smtp_banner": "the mail server greeting", "version_bind": "the nameserver's version.bind answer"}.get(
+                             f.get("source"), (f.get("source") or "").replace("_", " "))),
                          ("Note", " ".join(f.get("notes") or []) or None)))    # 3.5.87
     for lib in ((results.get("versioned_libs") or {}).get("libraries") or []):
         if label == f'EOL library: {lib.get("library")} {lib.get("version")}':

@@ -81,6 +81,11 @@ def _page_url(au):
     return page if page.startswith("http") else f"https://{page}/"
 
 
+def _generator_header(au):
+    """The home page's X-Generator header, "" when it has none."""
+    return getattr(au.redirect.get("_response"), "headers", {}).get("X-Generator") or ""
+
+
 # The website checks that contact the site, which the old pool ran before
 # any follow-up. The source-map fetches wait for them, so the site still
 # gets the same requests at a time as before.
@@ -183,7 +188,7 @@ COLLECTORS = (
               needs=("spf", "dmarc", "mx", "ns_health", "caa", "tls_rpt", "_unresolvable"),
               when=_resolvable, follow_up=True, error=_not_fetched),
     # These need only the home page, which a domain with no website doesn't have.
-    Collector("versioned_libs", lambda au: _a.check_versioned_libraries(au.body_html), needs=(REDIRECT,),
+    Collector("versioned_libs", lambda au: _a.check_versioned_libraries(au.body_html, _generator_header(au)), needs=(REDIRECT,),
               when=_has_body, follow_up=True,
               error=lambda m: {"libraries": [], "any_eol": False, "error": m}),
     Collector("page_signals", lambda au: _a.check_page_security_signals(
@@ -214,8 +219,9 @@ COLLECTORS = (
         (au.results.get("server_header") or {}).get("server") or "", au.results.get("tls") or {},
         x_powered_by=(au.results.get("server_header") or {}).get("x_powered_by") or "",
         error_banner=(au.results.get("error_page") or {}).get("banner") or "",
-        own_tls=audit_checks.tls_is_the_web_servers(au.results)),                    # 4.1.50
-        needs=("server_header", "tls", "error_page"),
+        own_tls=audit_checks.tls_is_the_web_servers(au.results),                     # 4.1.50
+        starttls_mx=au.results.get("starttls_mx"), ns_health=au.results.get("ns_health")),        # 4.1.69
+        needs=("server_header", "tls", "error_page", "starttls_mx", "ns_health"),
         error=lambda m: {"os_findings": [], "any_eol": False, "tls_old_stack": False, "tls_signals": [], "error": m}),
     Collector("tech_eol", lambda au: _a.check_tech_eol(
         au.results.get("server_header") or {}, au.results.get("error_page") or {},

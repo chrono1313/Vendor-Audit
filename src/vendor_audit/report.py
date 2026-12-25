@@ -193,7 +193,8 @@ class Report:
             if underlying and stack_label != underlying:
                 paren_bits.append(f"via {stack_label}")
             paren = f" ({', '.join(paren_bits)})" if paren_bits else ""
-            out[key] = f"End-of-life OS: {headline}{paren}"
+            where = " on a mail server" if os_key.startswith("mail-") else " on a nameserver" if os_key.startswith("dns-") else ""
+            out[key] = f"End-of-life OS{where}: {headline}{paren}"
         return out
 
     def _build_eol_lib_lookup(self):

@@ -752,7 +752,8 @@ def _software_by_address(f):
 _SEEN_IN = {"x_powered_by": "X-Powered-By header", "server_header": "Server header",
             "server_header_iis": "Server header", "error_page": "Error page",
             "error_banner": "Error page", "x_aspnet_version": "X-AspNet-Version header",
-            "x_aspnetmvc_version": "X-AspNetMvc-Version header", "server": "Server header", "mail_web": "The mail server's web page"}
+            "x_aspnetmvc_version": "X-AspNetMvc-Version header", "server": "Server header", "mail_web": "The mail server's web page",
+            "smtp_banner": "The mail server's greeting", "version_bind": "The nameserver's version answer"}
 
 
 def _software(f):
@@ -802,11 +803,12 @@ def _software(f):
     if not f.challenged:
         for said in f.web.get("stack") or []:
             # 4.1.54: with the version it gives. 4.1.49: "ASP.NET 4.0.30319" is the ASP.NET already listed.
-            name, version = _name_and_version(str(said).removeprefix("Generator: "))
-            if name.lower() not in named:
+            name, version = _name_and_version(re.sub(r"^(?:Generator|Comment): ", "", str(said)))
+            if name.lower() not in named and not (name.lower() == "concrete5" and "concrete cms" in named):
                 named.add(name.lower())
                 rows.append((name, version or "Not shown", "Can't tell" if version else "Can't tell without a version", "",
-                             "The home page's generator tag" if str(said).startswith("Generator: ") else "The home page's code or headers"))
+                             "The home page's generator tag" if str(said).startswith("Generator: ") else
+                             "A comment in the home page's code" if str(said).startswith("Comment: ") else "The home page's code or headers"))
     addons = [] if f.challenged else (_page_data(f).get("seen") or {}).get("wordpress") or []
     if not rows and not addons:
         return None

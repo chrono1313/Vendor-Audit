@@ -457,6 +457,7 @@
      }
     ],
     "vulnerable": {
+     "clean": [],
      "libraries": [
       {
        "library": "jquery",
@@ -1045,6 +1046,7 @@
      }
     ],
     "vulnerable": {
+     "clean": [],
      "libraries": [
       {
        "library": "jquery",
@@ -1595,6 +1597,7 @@
      }
     ],
     "vulnerable": {
+     "clean": [],
      "libraries": [
       {
        "library": "jquery",
@@ -2564,6 +2567,7 @@
      }
     ],
     "vulnerable": {
+     "clean": [],
      "libraries": [
       {
        "library": "jquery",
@@ -3261,6 +3265,7 @@
      }
     ],
     "vulnerable": {
+     "clean": [],
      "libraries": [
       {
        "library": "jquery",
@@ -3908,6 +3913,7 @@
      }
     ],
     "vulnerable": {
+     "clean": [],
      "libraries": [
       {
        "library": "jquery",
@@ -4461,6 +4467,7 @@
      }
     ],
     "vulnerable": {
+     "clean": [],
      "libraries": [
       {
        "library": "jquery",

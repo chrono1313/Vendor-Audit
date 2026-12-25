@@ -979,5 +979,30 @@
     "source": "https://babeljs.io/docs/babel-polyfill",
     "retired": "2019-03-19",
     "retired_reason": "Babel docs: \"As of Babel 7.4.0, this package has been deprecated in favor of directly including core-js/stable.\""
+  },
+  "concrete-cms": {
+    "endoflife": {
+      "product": "concrete-cms"
+    },
+    "releases": {
+      "9": {
+        "eol": null,
+        "latest": "9.5.8"
+      },
+      "8": {
+        "eol": "2025-08-05",
+        "latest": "8.5.21"
+      },
+      "5.7": {
+        "eol": "2019-10-23",
+        "latest": "5.7.5.13"
+      },
+      "5.6": {
+        "eol": "2019-02-26",
+        "latest": "5.6.4.0"
+      }
+    },
+    "source": "https://endoflife.date/concrete-cms",
+    "name": "Concrete CMS"
   }
 }

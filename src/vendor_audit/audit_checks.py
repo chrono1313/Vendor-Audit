@@ -7571,6 +7571,10 @@ def check_server_header(domain, _cached_response=None):
             if label not in stack:
                 stack.append(label)
 
+        for name, pattern in _COMMENT_VERSIONS:                 # 4.1.69
+            if m := pattern.search(body):
+                stack.append(f"Comment: {name} {m[1]}")
+
         seen = set(stack)
         for pattern, label in _BODY_SIGNALS:
             if label not in seen and pattern.search(body):
@@ -8428,6 +8432,14 @@ def check_redirecting_cert(domain):
 #   - are Node-only (jsonwebtoken),
 #   - or are already covered transitively (jQuery UI Datepicker,
 #     SharePoint .axd handlers, Sencha Ext JS = Ext JS, MUI = Material UI 5+).
+# 4.1.69: WordPress plugins that write their own version in a comment. (?ver= on
+# a plugin's files is often WordPress's version, so it isn't read as one.)
+_COMMENT_VERSIONS = [
+    ("Yoast SEO", re.compile(r"<!-- This site is optimized with the Yoast SEO (?:Premium )?plugin v(\d{1,3}(?:\.\d{1,3}){1,3})\b", re.IGNORECASE)),
+    ("All in One SEO", re.compile(r"<!-- All in One SEO (?:Pro )?(\d{1,3}(?:\.\d{1,3}){1,4})\b", re.IGNORECASE)),
+    ("MonsterInsights", re.compile(r"<!-- [^>]{0,60}MonsterInsights (?:Pro )?plugin v(\d{1,3}(?:\.\d{1,3}){1,3})\b", re.IGNORECASE)),
+]
+
 # 4.1.17: what a CMS writes in <meta name="generator" content="...">, matched
 # from the start of the content. TYPO3 printed its version there through the
 # 7.x line ("TYPO3 6.2 CMS"); later releases print "TYPO3 CMS" with none.
@@ -8438,6 +8450,16 @@ _GENERATOR_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("typo3",     re.compile(r"TYPO3\s+(\d+\.\d+(?:\.\d+)?)\s+CMS", re.IGNORECASE)),
     ("mediawiki", re.compile(r"MediaWiki\s+(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)),
     ("discourse", re.compile(r"Discourse\s+(\d+\.\d+(?:\.\d+)?)", re.IGNORECASE)),
+    ("concrete-cms", re.compile(r"concrete(?:5|\s?CMS)\s*-?\s*(\d+\.\d+(?:\.\d+)*)", re.IGNORECASE)),       # 4.1.69
+]
+
+# 4.1.69: Drupal 8 and later put the exact release in the address of each of
+# their own scripts ("/core/misc/drupal.js?v=10.6.9"), where the generator tag
+# gives only "Drupal 10". Under core/assets/vendor, the number is the
+# library's own.
+_DRUPAL_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("drupal", re.compile(r"/core/(?:misc|modules|themes)/[\w./-]{1,200}\.js\?v=(\d{1,2}\.\d{1,2}\.\d{1,3})(?=[\"'&\s])", re.IGNORECASE)),
+    ("jquery", re.compile(r"/core/assets/vendor/jquery/jquery(?:\.min)?\.js\?v=(\d\.\d{1,2}\.\d{1,2})(?=[\"'&\s])", re.IGNORECASE)),
 ]
 
 # 4.1.49: the copies WordPress itself ships, whose version is in ?ver=. Only
@@ -8995,8 +9017,10 @@ def _annotate_library_eol(library: str, version: str, today=None) -> dict:
 _MAX_COPIES = 5                     # versions of one library listed from a page
 
 
-def check_versioned_libraries(html: str) -> dict:
-    """Detect versioned client-side libraries in static HTML.
+def check_versioned_libraries(html: str, generator_header: str = "") -> dict:
+    """Detect versioned client-side libraries in static HTML, and the site
+    software its generator tag names. generator_header: the X-Generator header,
+    which says the same on sites that leave the tag out (4.1.69).
 
     Returns:
       {
@@ -9032,7 +9056,10 @@ def check_versioned_libraries(html: str) -> dict:
     for library, pattern in _LIB_PATTERNS:
         for match in pattern.finditer(html):
             _hit(library, match.group(1))
-    for content in page_tags.meta(html, "generator"):
+    for library, pattern in _DRUPAL_PATTERNS:
+        for match in pattern.finditer(html):
+            _hit(library, match.group(1))
+    for content in [*page_tags.meta(html, "generator"), str(generator_header or "")[:300]]:
         for library, pattern in _GENERATOR_PATTERNS:
             if match := pattern.match(content.lstrip()):
                 _hit(library, match.group(1))
@@ -9177,7 +9204,8 @@ def check_vulnerable_libraries(html, detected=None):
 
     `detected` is [(library, version)] from check_versioned_libraries.
     Returns {"libraries": [{"library", "version", "worst", "vulnerabilities":
-    [{"severity", "id", "cve", "summary", "url"}]}], "worst": severity or None}."""
+    [{"severity", "id", "cve", "summary", "url"}]}], "worst": severity or None,
+    "clean": [{"library", "version"}] with no known vulnerability (4.1.69)}."""
     found = {}
     for lib, ver in detected or ():
         name = _retire_name(lib, ver)
@@ -9192,7 +9220,7 @@ def check_vulnerable_libraries(html, detected=None):
                 ver = _clean_version(m.group(1))
                 if re.match(r"\d", ver):
                     found[(name, ver)] = True
-    out = []
+    out, clean = [], []
     for name, ver in sorted(found):
         hits = []
         for v in LIBRARY_VULNS[name]["vulnerabilities"]:
@@ -9208,8 +9236,10 @@ def check_vulnerable_libraries(html, detected=None):
             hits.sort(key=lambda h: -_SEV_ORDER[h["severity"]])
             out.append({"library": name, "version": ver, "worst": hits[0]["severity"],
                         "vulnerabilities": hits})
+        else:
+            clean.append({"library": name, "version": ver})
     worst = max((x["worst"] for x in out), key=_SEV_ORDER.get, default=None)
-    return {"libraries": out, "worst": worst}
+    return {"libraries": out, "worst": worst, "clean": clean}
 
 
 # ── Server-side software EOL detection ────────────────────────────────────────
@@ -10153,6 +10183,9 @@ def _annotate_os_eol(os_key: str, version: str, source: str, today=None) -> dict
     """
     today = today or _eol_today()
     entry = OS_EOL.get(os_key)
+    row = _WINDOWS_ROWS.get(version) if os_key == "windows-server" else None
+    if row and isinstance(entry, dict):                 # 4.1.69: "2012 R2" isn't a dotted number
+        entry = {**entry, "releases": {"1": (entry.get("releases") or {}).get(row)}}
     name = ((entry or {}).get("name") if isinstance(entry, dict) else None) \
         or _OS_FALLBACK_NAMES.get(os_key) or os_key
     out = {"os": os_key, "name": name, "version": version, "source": source}
@@ -10160,7 +10193,7 @@ def _annotate_os_eol(os_key: str, version: str, source: str, today=None) -> dict
         out["eol_status"] = "unknown"
         return out
 
-    j = _eol_judge(entry, "" if version in ("", "?") else version, today)
+    j = _eol_judge(entry, "" if version in ("", "?") else "1" if row else version, today)
     out["eol_status"] = j["status"]
     if j["status"] == "eol":
         out["eol_message"] = f"{name} {version}".strip() + " — " + _eol_phrase(j, version)
@@ -10171,7 +10204,7 @@ def _annotate_os_eol(os_key: str, version: str, source: str, today=None) -> dict
         if isinstance(ext, str) and ext > today:
             notes.append(f"Paid extended support is sold until {ext}; "
                          "the audit cannot see whether this server has it")
-        elif isinstance(ext, str) and ext and (os_key, version) in _ESU_ENDED:
+        elif isinstance(ext, str) and ext and (os_key, row or version) in _ESU_ENDED:
             # 3.5.87: Windows Server 2012 and 2012 R2, whose paid Extended
             # Security Updates ended for good (no Azure or other extension).
             notes.append(f"Microsoft's paid Extended Security Updates ended on {ext}. They were the only way "
@@ -10184,6 +10217,72 @@ def _annotate_os_eol(os_key: str, version: str, source: str, today=None) -> dict
             out["notes"] = notes
         if entry.get("source"):
             out["eol_source"] = entry["source"]
+    return out
+
+
+# ── 4.1.69: what mail servers and nameservers say about their system ──────────
+# Two Microsoft services give the Windows build they came with: the SMTP
+# service of IIS in its greeting ("Microsoft ESMTP MAIL Service, Version:
+# 8.5.9600.16384"), and Windows DNS in its answer to version.bind ("Microsoft
+# DNS 6.1.7601 (1DB15D39)"). A Linux maker's BIND names the release it was
+# built for ("9.18.28-0ubuntu0.22.04.1-Ubuntu", "9.11.4-26.P2.el7").
+
+# Build -> release. 14393, 17763 and 20348 are the long-term releases' builds.
+_WINDOWS_BUILDS = {"2195": "2000", "3790": "2003", "6001": "2008", "6002": "2008", "6003": "2008", "7600": "2008 R2",
+                   "7601": "2008 R2", "9200": "2012", "9600": "2012 R2", "14393": "2016", "17763": "2019", "20348": "2022",
+                   "26100": "2025"}
+# Release -> its row in os_eol.json, with the newest service pack: the most generous reading.
+_WINDOWS_ROWS = {"2000": "2000", "2003": "2003-sp2", "2008": "2008-sp2", "2008 R2": "2008-r2-sp1", "2012": "2012", "2012 R2": "2012-r2",
+                 "2016": "2016", "2019": "2019", "2022": "2022", "2025": "2025"}
+_IIS_SMTP_RE = re.compile(r"Microsoft ESMTP MAIL Service, Version:\s*\d+\.\d+\.(\d+)", re.IGNORECASE)
+_WINDOWS_DNS_RE = re.compile(r"^\s*Microsoft DNS \d+\.\d+\.(\d+)", re.IGNORECASE)
+_BIND_EL_RE = re.compile(r"\.el(\d{1,2})(?:[._]|\b)")
+# Red Hat and the systems built from its packages: a package name doesn't say which.
+_EL_FAMILY = ("rhel", "centos", "centos-stream", "almalinux", "rocky-linux", "oracle-linux", "scientific-linux")
+
+
+def _el_release(release, source, today):
+    """The finding for "el7" in a package version: judged only when every
+    system it can be is supported, or none is."""
+    judged = [j for j in (_annotate_os_eol(k, release, source, today) for k in _EL_FAMILY
+                          if release in ((OS_EOL.get(k) or {}).get("releases") or {}))]
+    f = _annotate_os_eol("rhel", release, source, today)
+    states = {j["eol_status"] for j in judged}
+    note = "The package name doesn't say whether this is Red Hat's own release or one built from it, such as CentOS or Oracle Linux"
+    if states == {"eol"}:
+        last = max(judged, key=lambda j: j.get("eol_last_release") or "")
+        f = {**f, "eol_last_release": last.get("eol_last_release"),
+             "eol_message": f"{f['name']} {release} and the systems built from it — end of life since {last.get('eol_last_release')}"}
+        note += ". Free support for all of them has ended"
+    elif states != {"ok"}:
+        f["eol_status"] = "unknown"
+        note += ", and only some of them are still supported"
+    f["notes"] = [note, *(f.get("notes") or [])]
+    return f
+
+
+def _server_os_findings(starttls_mx, ns_health, today):
+    """One finding per system named, with the servers that named it. Its key
+    starts with "mail-" or "dns-", so it stays apart from the web server's."""
+    said: dict = {}
+    for host, r in sorted(((starttls_mx or {}).get("results") or {}).items()):
+        m = _IIS_SMTP_RE.search((r or {}).get("banner") or "")
+        if m and m[1] in _WINDOWS_BUILDS:
+            said.setdefault(("mail", "windows-server", _WINDOWS_BUILDS[m[1]]), []).append(host)
+    for host, raw in sorted(((ns_health or {}).get("versions") or {}).items()):
+        raw = str(raw or "")
+        m = _WINDOWS_DNS_RE.match(raw)
+        if m and m[1] in _WINDOWS_BUILDS:
+            said.setdefault(("dns", "windows-server", _WINDOWS_BUILDS[m[1]]), []).append(host)
+        elif _BIND_VERSION_RE.match(raw.strip()):
+            distro = _php_distro_release(raw) or (("el", m[1]) if (m := _BIND_EL_RE.search(raw)) else None)
+            if distro:
+                said.setdefault(("dns", *distro), []).append(host)
+    out = []
+    for (where, os_key, release), hosts in said.items():
+        source = {"mail": "smtp_banner", "dns": "version_bind"}[where]
+        f = _el_release(release, source, today) if os_key == "el" else _annotate_os_eol(os_key, release, source, today)
+        out.append({**f, "os": f"{where}-{f['os']}", "detail": ", ".join(hosts)})
     return out
 
 
@@ -10255,7 +10354,8 @@ def tls_is_the_web_servers(results):
 
 
 def check_os_eol(server_header: str, tls_result: dict | None = None,
-                 x_powered_by: str = "", error_banner: str = "", today=None, own_tls: bool = True) -> dict:
+                 x_powered_by: str = "", error_banner: str = "", today=None, own_tls: bool = True,
+                 starttls_mx: dict | None = None, ns_health: dict | None = None) -> dict:
     """Detect end-of-life operating systems from response headers.
 
     Args:
@@ -10269,6 +10369,8 @@ def check_os_eol(server_header: str, tls_result: dict | None = None,
                        Optional.
         own_tls:       tls_is_the_web_servers(): whether tls_result is this
                        server's, so that it can narrow the Windows release.
+        starttls_mx, ns_health: the mail servers' greetings (deep) and the
+                       nameservers' version.bind answers (4.1.69).
 
     See the block comment above for strategies and output shape.
     """
@@ -10308,6 +10410,8 @@ def check_os_eol(server_header: str, tls_result: dict | None = None,
             findings.append(f)
             seen_os_keys.add(os_key)
         break
+
+    findings += _server_os_findings(starttls_mx, ns_health, today)
 
     # ── TLS fingerprint corroboration ──
     # TLS 1.0 / 1.1 / SSLv3 is a strong "old stack" signal, but the operator
@@ -11363,7 +11467,9 @@ def mail_cert_key_outcome(starttls_mx):
 # 3.5.90: mail server software in the SMTP greeting. Exchange Server and
 # Exchange Online both greet with "Microsoft ESMTP MAIL Service"; Exchange
 # Online's hosts are under protection.outlook.com (and outlook.com).
-_EXCHANGE_GREETING = re.compile(r"Microsoft ESMTP MAIL Service", re.I)
+# 4.1.69: "…MAIL Service, Version: 8.5.9600…" is the SMTP service of IIS, not
+# Exchange: Exchange 2007 and later leave the version out.
+_EXCHANGE_GREETING = re.compile(r"Microsoft ESMTP MAIL Service(?!, Version:)", re.I)
 _EXCHANGE_ONLINE_HOSTS = (".outlook.com", ".outlook.cn", ".office365.us")
 # Products that put their version in the greeting by default or by common
 # configuration, with the version after the name.
@@ -14174,8 +14280,9 @@ def _collect_outcomes(results):
     # claim) do not contribute to the score in either direction. Only
     # confirmed EOL findings produce a 0/3 row.
     os_eol = results.get("os_eol") or {}
-    if not no_web_presence:
-        for finding in os_eol.get("os_findings") or []:
+    for finding in os_eol.get("os_findings") or []:
+        # 4.1.69: a mail server's or nameserver's system counts without a website too.
+        if not no_web_presence or str(finding.get("os")).startswith(("mail-", "dns-")):
             if finding.get("eol_status") == "eol":
                 os_name = finding.get("os", "?")
                 ver     = finding.get("version") or ""
@@ -14290,9 +14397,9 @@ def _category_for_label(label):
     """Report category for a check label."""
     if label.startswith(_REDIRECT_PREFIX):
         label = label[len(_REDIRECT_PREFIX):]
-    if label.startswith(("EOL tech: exim ", "EOL tech: exchange ")):
+    if label.startswith(("EOL tech: exim ", "EOL tech: exchange ", "EOL OS: mail-")):
         return "Email"
-    if label.startswith("EOL tech: bind "):
+    if label.startswith(("EOL tech: bind ", "EOL OS: dns-")):
         return "DNS"
     if label.startswith("EOL "):
         return "Website"

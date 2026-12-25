@@ -342,7 +342,7 @@ def test_vulnerable_libraries():
     check(v("", [("underscore", "1.12.0")])["libraries"][0]["library"] == "underscore.js", "names mapped to retire.js's")
     check(v("", [("ckeditor", "41.0.0")])["libraries"] == [] or
           v("", [("ckeditor", "41.0.0")])["libraries"][0]["library"] == "ckeditor5", "CKEditor 5 judged as ckeditor5")
-    check(v("<p>no scripts</p>") == {"libraries": [], "worst": None}, "nothing found")
+    check(v("<p>no scripts</p>") == {"libraries": [], "worst": None, "clean": []}, "nothing found")
     c = ac._version_cmp
     check(c("1.9.0b1", "1.9.0") < 0 and c("3.5", "3.5.0") == 0 and c("3.10.0", "3.9.9") > 0
           and c("2.0.0-rc.1", "2.0.0") < 0, "version order")

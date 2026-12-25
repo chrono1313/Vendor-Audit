@@ -381,6 +381,7 @@ def _values(f):
 
 def _software(f):
     """End-of-life and supported software with a version, and known flaws."""
+    from .audit_checks import _retire_name
     from .profile import _date
     out = []
 
@@ -398,9 +399,19 @@ def _software(f):
     for t in f.get("tech_eol").get("techs") or []:
         add("EOL tech", str(t.get("tech") or "?"), t)
     for o in f.get("os_eol").get("os_findings") or []:
-        add("EOL OS", str(o.get("os") or "?"), o)
+        key = str(o.get("os") or "?")
+        where = {"mail": "Mail server on ", "dns-": "Nameserver on "}.get(key[:4], "")                 # 4.1.69
+        add("EOL OS", key, {**o, "name": where + str(o.get("name") or key)} if where else o)
     for x in f.get("versioned_libs").get("libraries") or []:
         add("EOL library", str(x.get("library") or "?"), x)
+    # 4.1.69: a library with no end-of-life dates, whose version has no known flaw. Those with dates are above.
+    libs = f.get("versioned_libs")
+    dated = {str(x.get("library")) for x in libs.get("libraries") or [] if x.get("eol_status") in ("eol", "ok")}
+    clean = [f'{x["library"]} {x["version"]}' for x in (libs.get("vulnerable") or {}).get("clean") or []
+             if x["library"] not in dated | {_retire_name(d, x["version"]) for d in dated}]
+    if clean and f.outcomes.get("Known-vulnerable libraries") == "none" and f.severities.get("Known-vulnerable libraries") == "pass":
+        more = f" and {len(clean) - 2} more" if len(clean) > 2 else ""
+        out.append(Sign(f"No known flaws: {', '.join(clean[:2])}{more}", True, "Known-vulnerable libraries"))
     said = f.outcomes.get("Software updates")                                                          # 4.1.62
     if said:
         out.append(Sign("Updates: installed" if said == "current" else "Updates: one missing for over 30 days", said == "current", UPDATES))
@@ -423,7 +434,10 @@ def _hides_versions(f):
         return False
     found = [*(f.get("tech_eol").get("techs") or []), *(f.get("os_eol").get("os_findings") or []),
              *(f.get("versioned_libs").get("libraries") or [])]
-    return not any(x.get("version") for x in found) and f.outcomes.get("Server header") != "origin_with_version"
+    # 4.1.69: nor in the headers, a generator tag or a comment.
+    told = " ".join(str(x) for x in (head.get("server"), head.get("x_powered_by"), *(head.get("stack") or [])) if x)
+    return not any(x.get("version") for x in found) and not (f.get("versioned_libs").get("vulnerable") or {}).get("clean") \
+        and not re.search(r"\d\.\d", told) and f.outcomes.get("Server header") != "origin_with_version"
 
 
 def _spf_leftovers(f):

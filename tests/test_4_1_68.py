@@ -57,6 +57,8 @@ def test_a_site_that_shows_no_version_is_told_that_is_good():
     d = fx.base()
     for k, field in (("tech_eol", "techs"), ("os_eol", "os_findings"), ("versioned_libs", "libraries")):
         d[k] = {**(d.get(k) or {}), field: []}
+    d["versioned_libs"]["vulnerable"] = {"libraries": [], "worst": None, "clean": []}
+    d["server_header"] = {**d["server_header"], "x_powered_by": None}
     a = _software_area(d)
     assert a.result == maturity.NOT_RATED and a.why == "The site shows no software version, which is good practice"
     d["tech_eol"]["techs"] = [{"tech": "oddware", "name": "Oddware", "version": "1.2", "eol_status": "unknown"}]
