@@ -3,12 +3,14 @@
 #
 #   When:   every day at 10:11 UTC (02:11 Pacific standard time), and by
 #           hand: Actions → data-refresh → Run workflow.
-#   What:   tools/refresh_data.py runs the six refresh scripts:
+#   What:   tools/refresh_data.py runs the eight refresh scripts:
 #             end-of-life dates   endoflife.date      tech_eol, os_eol, library_eol.json
+#             newest versions     endoflife.date      latest_releases.json
 #             exploited vulns     CISA KEV + CVE      kev.json
 #             JavaScript vulns    retire.js           library_vulns.json
 #             exploit odds        FIRST EPSS          epss.json
 #             browser root store  Chromium source     chrome_roots.json
+#             HSTS preload list   Chromium source     hsts_preload.json (weekly)
 #             CAA identifiers     CCADB               caa_identifiers.json
 #           One that fails is skipped and named in the pull request; the
 #           others still go through. A file whose only change is its date
@@ -88,7 +90,7 @@ jobs:
           git switch -c "$branch"
           git add src/vendor_audit/*.json
           # Only the refreshed data files may be in this commit.
-          extra=$(git diff --cached --name-only | grep -v -E '^src/vendor_audit/(tech_eol|os_eol|library_eol|kev|library_vulns|epss|chrome_roots|caa_identifiers)\.json$' || true)
+          extra=$(git diff --cached --name-only | grep -v -E '^src/vendor_audit/(tech_eol|os_eol|library_eol|latest_releases|hsts_preload|kev|library_vulns|epss|chrome_roots|caa_identifiers)\.json$' || true)
           if [ -n "$extra" ]; then
             echo "::error::Unexpected files in the data commit: $extra"
             exit 1

@@ -173,7 +173,7 @@ def render_result(envelope: dict, report: Report | None = None) -> str:
     parts.append(_render_footer_html(data, domain, example))
     parts.append('</main>')
     parts.append('</div>')
-    parts.append(_render_drawers_html(records))
+    parts.append(_render_drawers_html(records, data.report_version))
     # One first-party script, loaded last. The CSP stays at script-src
     # 'self'. The ?v= query busts the browser cache when the script changes;
     # the route ignores it. 4.1.58: data-cfasync keeps Cloudflare's Rocket
@@ -855,7 +855,7 @@ def _evidence_html(items):
     return "\n".join(out)
 
 
-def _render_drawers_html(records):
+def _render_drawers_html(records, version):
     """One detail panel per check. Hidden until its id is the page target
     (no script) or the script opens it."""
     by_topic = {}
@@ -935,6 +935,8 @@ def _render_drawers_html(records):
         guide = learn.url_for_check(rec["label"]) or (learn.url_for_topic(topic) if topic else None)
         if guide:
             more.append(f'<a class="guide-link" href="{_h(guide)}">Guide to this check</a>')
+        wrong = audit_txt_report.wrong_result_url(version, (rec["label"].removeprefix("redirect target: "), rec["outcome"]))          # 4.1.62
+        more.append(f'<a href="{_h(wrong)}">Is this wrong? Tell us on GitHub</a>')
         if more:
             out.append('<p class="more">' + " · ".join(more) + '</p>')
         out.append('</article>')

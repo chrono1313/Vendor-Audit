@@ -1016,13 +1016,16 @@ class MailClientSettings:
        standard="Microsoft Lifecycle Policy", rank=39, deep_only=True)
 class MailServerSoftware:
     outcomes = {
+        "exchange_supported": Pass("Your mail server runs Exchange Server Subscription Edition, the release Microsoft "
+                                   "supports"),
         "exchange_onprem": Info("Your mail server runs Exchange Server on your own servers — Exchange "
                                 "2016 and 2019 stopped getting security updates on October 14, 2025; make "
                                 "sure it's Exchange Server Subscription Edition"),
     }
     what = ("The mail server software your MX hosts name in their SMTP greeting. Exchange Server and "
             "Exchange Online both greet with \"Microsoft ESMTP MAIL Service\"; one outside Microsoft's own "
-            "Exchange Online hosts is Exchange Server run on your own servers.")
+            "Exchange Online hosts is Exchange Server run on your own servers. The greeting doesn't give the version, so "
+            "Vendor Audit opens that server's web page once and reads it from the sign-in page, when it leads there.")
     why = ("Exchange Server 2016 and 2019 reached end of support on October 14, 2025, and their paid "
            "extended updates ended November 1, 2026, so new vulnerabilities in them stay open. Exchange "
            "servers are a frequent target. The greeting doesn't say which version runs, so this is Info.")

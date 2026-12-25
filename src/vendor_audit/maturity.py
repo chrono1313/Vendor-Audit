@@ -43,6 +43,7 @@ POINTS = {STRONG: 2, MIXED: 1, WEAK: 0}
 # The whole's: the least percent of the possible points for each.
 LEVELS = ((85, STRONG), (65, GOOD), (45, MIXED), (26, WEAK), (0, POOR))
 MIN_AREAS = 3
+UPDATES = "Software updates"                        # a check
 
 RULE = ("Every finding rated Medium or higher counts as a bad sign, and so does a Low one that shows something left undone. A dash "
         "marks something in place that still has a Low finding: it isn't counted, and neither is a check that couldn't be rated. An area is weak when a bad sign is rated High or Critical or bad signs outnumber good ones, strong when it shows no bad "
@@ -379,7 +380,10 @@ def _software(f):
         add("EOL OS", str(o.get("os") or "?"), o)
     for x in f.get("versioned_libs").get("libraries") or []:
         add("EOL library", str(x.get("library") or "?"), x)
-    # Serious or not makes no difference here: any bad sign makes this area weak.
+    said = f.outcomes.get("Software updates")                                                          # 4.1.62
+    if said:
+        out.append(Sign("Updates: installed" if said == "current" else "Updates: one missing for over 30 days", said == "current", UPDATES))
+    # Serious or not makes no difference here: any bad sign but a missed update makes this area weak.
     if f.outcomes.get("Known-vulnerable libraries") in ("low", "medium", "high") \
             and f.severities.get("Known-vulnerable libraries") != "info":
         out.append(Sign("Page libraries: known flaws", False, "Known-vulnerable libraries"))
@@ -400,7 +404,7 @@ def area_result(name, signs):
     signs = [s for s in signs if s.good is not None]
     good = sum(1 for s in signs if s.good)
     bad = len(signs) - good
-    if bad and name == "Software upkeep" or any(s.serious for s in signs):
+    if name == "Software upkeep" and any(not s.good and s.check != UPDATES for s in signs) or any(s.serious for s in signs):
         return WEAK
     if len(signs) < MIN_SIGNS:
         return NOT_RATED

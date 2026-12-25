@@ -51,6 +51,7 @@ import random
 import time
 import uuid
 import base64
+import hashlib
 import socket
 import logging
 import smtplib
@@ -5542,9 +5543,39 @@ def hsts_directives(header):
             "includes_subdomains": "includesubdomains" in found, "preload_directive": "preload" in found}
 
 
+# 4.1.62: Chromium's preload list, as fingerprints (tools/update_hsts_preload.py).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hsts_preload.json"), encoding="utf-8") as _f:
+    HSTS_PRELOAD = json.load(_f)
+
+
+def _on_preload_list(name, which):
+    """Is `name`'s fingerprint among HSTS_PRELOAD[which]'s, 8 characters each and sorted?"""
+    want = base64.b64encode(hashlib.sha256(name.encode("ascii", "replace")).digest()[:6]).decode("ascii")
+    text = HSTS_PRELOAD[which]
+    lo, hi = 0, len(text) // 8
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if text[mid * 8:mid * 8 + 8] < want:
+            lo = mid + 1
+        else:
+            hi = mid
+    return text[lo * 8:lo * 8 + 8] == want
+
+
+def preload_entry(domain):
+    """4.1.62: the preload list's entry that covers `domain`: itself, or a
+    parent or whole TLD listed with its subdomains. None when none does."""
+    labels = (domain or "").lower().rstrip(".").split(".")
+    if _on_preload_list(".".join(labels), "exact"):
+        return ".".join(labels)
+    return next((name for i in range(len(labels)) if _on_preload_list(name := ".".join(labels[i:]), "with_subdomains")), None)
+
+
 def check_hsts(domain, _cached_response=None):
     """Fetch HTTPS response and inspect Strict-Transport-Security header.
-    Also checks HSTS preload status via the hstspreload.org API.
+    Also looks the domain up in our copy of the HSTS preload list. 4.1.62:
+    hstspreload.org is asked only about a domain that isn't on the copy and
+    whose header asks to be: it may have been accepted, or added since.
 
     If _cached_response is supplied (an httpx.Response from check_redirect)
     the HTTPS header fetch is skipped — STS is read from the cached response.
@@ -5553,7 +5584,7 @@ def check_hsts(domain, _cached_response=None):
               "preload_directive": False,
               "preloaded": None, "preloaded_via": None,
               "preload_status": None,  # raw API status: 'preloaded', 'pending', 'unknown', etc.
-              "preload_error": None}
+              "preload_error": None, "preload_list_date": None}
 
     def _parse_hsts_header(resp):
         out = {}
@@ -5616,18 +5647,16 @@ def check_hsts(domain, _cached_response=None):
     if _cached_response is not None:
         try:
             result.update(_parse_hsts_header(_cached_response))
-        except Exception:
+        except Exception:               # noqa: BLE001 — no header to read
             pass
+    else:
+        result.update(_fetch_header())
+    via = preload_entry(domain)
+    if not via and result["preload_directive"]:
         result.update(_fetch_preload())
-        return result
-
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        hdr_fut     = ex.submit(_fetch_header)
-        preload_fut = ex.submit(_fetch_preload)
-
-    result.update(hdr_fut.result())
-    result.update(preload_fut.result())
-
+    if via or result["preload_status"] in (None, "unknown"):
+        result.update(preloaded=bool(via), preloaded_via=via, preload_status="preloaded" if via else "unknown",
+                      preload_list_date=HSTS_PRELOAD["_generated_on"])
     return result
 
 
@@ -9554,7 +9583,8 @@ def kev_outcome(results):
 
 
 def check_tech_eol(server_header_result: dict, error_page_result: dict | None = None,
-                   today=None, starttls_mx: dict | None = None, ns_health: dict | None = None) -> dict:
+                   today=None, starttls_mx: dict | None = None, ns_health: dict | None = None,
+                   mail_web: dict | None = None) -> dict:
     """Detect end-of-life server software from already-captured responses.
 
     Inputs are the dicts returned by check_server_header and (optionally)
@@ -9578,7 +9608,7 @@ def check_tech_eol(server_header_result: dict, error_page_result: dict | None = 
     """
     sh = server_header_result or {}
     ep = error_page_result or {}
-    mail = [t for t in _mail_server_techs(starttls_mx, today) + _nameserver_techs(ns_health, today)
+    mail = [t for t in _mail_server_techs(starttls_mx, today) + _exchange_techs(mail_web, today) + _nameserver_techs(ns_health, today)
             if t.get("eol_status") in ("eol", "ok", "undetermined")]
     if sh.get("error") and not ep.get("banner"):
         return {"techs": mail, "any_eol": any(t.get("eol_status") == "eol" for t in mail)}
@@ -9708,12 +9738,81 @@ def check_tech_eol(server_header_result: dict, error_page_result: dict | None = 
             t["source"] = source
             techs.append(t)
 
-    techs += mail
+    seen = {(t.get("tech"), t.get("version")) for t in techs}
+    techs += [t for t in mail if t.get("source") != "mail_web" or (t["tech"], t["version"]) not in seen]
 
     # Only surface software we could judge, or could name as undecidable.
     techs = [t for t in techs if t.get("eol_status") in ("eol", "ok", "undetermined")]
     any_eol = any(t.get("eol_status") == "eol" for t in techs)
     return {"techs": techs, "any_eol": any_eol}
+
+
+# ── Software updates (4.1.62) ─────────────────────────────────────────────────
+# Whether the versions a site shows have the updates of their own release
+# line (tools/update_latest_releases.py). Judged only for products whose own
+# makers ship every update. A Linux distribution's PHP, Apache or nginx keeps
+# its number when it's patched, so those are listed and never judged. A
+# release line that is no longer supported has its own finding.
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "latest_releases.json"), encoding="utf-8") as _f:
+    LATEST_RELEASES = json.load(_f)["products"]
+UPDATE_WITHIN_DAYS = 30
+
+
+def _numbers(version):
+    """(7, 1, 0) for "7.1": the parts, so that 7.1 and 7.1.0 are one version."""
+    parts = _vtuple(version)
+    return parts + (0,) * (3 - len(parts))
+
+
+def _missed_releases(key, version):
+    """(newest [version, day] of its release line, the ones after `version`),
+    or None when the line isn't known or the version isn't given in full."""
+    lines = (LATEST_RELEASES.get(key) or {}).get("releases") or {}
+    parts = _vtuple(version)
+    if len(parts) < 3 and not (key == "wordpress" and len(parts) == 2):
+        return None
+    line = next((".".join(map(str, parts[:n])) for n in range(len(parts), 0, -1) if ".".join(map(str, parts[:n])) in lines), None)
+    if not line or not lines[line]:
+        return None
+    return lines[line][0], [x for x in lines[line] if _numbers(x[0]) > _numbers(version)]
+
+
+def check_software_updates(tech_eol, versioned_libs, today=None):
+    """{"items": [{"key", "name", "version", "newest", "newest_on", "missed",
+    "since", "status"}]}. status: "current", "recent" (only updates from the
+    last UPDATE_WITHIN_DAYS are missing), "behind", or "shown" for a product
+    that isn't judged. since: the day of the first update it's missing that
+    we know of, so the real wait can only be longer."""
+    today = date_of(today or _eol_today())
+    named = [(t.get("tech"), t) for t in (tech_eol or {}).get("techs") or []]
+    named += [(x.get("library"), x) for x in (versioned_libs or {}).get("libraries") or []]
+    items = []
+    for key, x in named:
+        known = LATEST_RELEASES.get(key)
+        got = _missed_releases(key, x.get("version")) if known and x.get("eol_status") == "ok" else None
+        if not got:
+            continue
+        (newest, day), missed = got
+        since = min((d for _v, d in missed), default=None)
+        if not known["judged"]:
+            status = "shown"
+        elif not missed:
+            status = "current"
+        else:
+            status = "behind" if (today - date_of(since)).days > UPDATE_WITHIN_DAYS else "recent"
+        items.append({"key": key, "name": x.get("name") or key, "version": x.get("version"), "newest": newest, "newest_on": day,
+                      "missed": len(missed), "since": since, "status": status})
+    return {"items": items}
+
+
+def date_of(day):
+    return datetime.strptime(day, "%Y-%m-%d").date()
+
+
+def software_updates_outcome(updates):
+    said = {x.get("status") for x in (updates or {}).get("items") or []}
+    return "behind" if "behind" in said else "current" if said & {"current", "recent"} else None
 
 
 # ── OS EOL detection ──────────────────────────────────────────────────────────
@@ -11120,10 +11219,72 @@ def mail_greeting_info(starttls_mx):
     return {"exchange": exchange, "versions": versions}
 
 
-def mail_software_outcome(starttls_mx):
+def greets_as_exchange(starttls_mx):
+    return bool(mail_greeting_info(starttls_mx)["exchange"])
+
+
+_MAIL_WEB_BUDGET = 4.0
+_MAIL_WEB_HOSTS = 2
+_MAIL_WEB_STEPS = 4
+
+
+def check_mail_web(starttls_mx):
+    """4.1.62 (deep): the version of a mail server that greets as Exchange
+    Server, which its greeting leaves out. Opens the server's own web page
+    once, as a browser does, and follows it to its sign-in page as long as it
+    stays on the same server. Nothing is guessed and nobody signs in.
+    {"results": {host: {"exchange_version", "exchange_version_source", "url"}
+    or {"error"}}}."""
+    hosts = mail_greeting_info(starttls_mx)["exchange"][:_MAIL_WEB_HOSTS]
+
+    def _look(host):
+        url, deadline = f"https://{host}/", time.monotonic() + _MAIL_WEB_BUDGET
+        for _step in range(_MAIL_WEB_STEPS):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                r = _http_get(url, follow_redirects=False, timeout=left)
+            except Exception:           # noqa: BLE001 — many mail servers have no web page, and that's fine
+                return {"error": "no answer"}
+            found = _exchange_build(r.headers, r.text)
+            if found["exchange_version"]:
+                return {**found, "url": url}
+            onward = urllib.parse.urljoin(url, r.headers.get("location") or "") if r.is_redirect else None
+            to = urlparse(onward or "")
+            if to.scheme != "https" or (to.hostname or "").rstrip(".") != host.lower().rstrip("."):
+                break
+            url = onward
+        return {"error": "its web page doesn't show the version"}
+
+    got = _run_bounded({h: (_look, (h,)) for h in hosts}, _MAIL_WEB_BUDGET + 0.5, _MAIL_WEB_HOSTS)
+    return {"results": {h: got[h] if isinstance(got.get(h), dict) else {"error": "no answer"} for h in hosts}}
+
+
+def _exchange_techs(mail_web, today=None):
+    """4.1.62: end-of-life judgements for the Exchange versions check_mail_web read."""
+    techs = []
+    for host, r in ((mail_web or {}).get("results") or {}).items():
+        build = (r or {}).get("exchange_version") or ""
+        t = _product_release_judgement("exchange", _exchange_release(build), "mail_web", build.strip(), today)
+        if t and not any(x["version"] == t["version"] and x["detail"] == t["detail"] for x in techs):
+            techs.append({**t, "host": host})
+    return techs
+
+
+def mail_software_outcome(starttls_mx, mail_web=None):
     """3.5.90: "exchange_onprem" when an MX host greets as Exchange Server
-    on the domain's own servers; None otherwise (not rated)."""
-    return "exchange_onprem" if mail_greeting_info(starttls_mx)["exchange"] else None
+    on the domain's own servers; None otherwise (not rated). 4.1.62: with the
+    version, "exchange_supported"; an unsupported one is an end-of-life
+    finding instead, and isn't said twice."""
+    hosts = mail_greeting_info(starttls_mx)["exchange"]
+    if not hosts:
+        return None
+    read = ((mail_web or {}).get("results") or {})
+    releases = {_exchange_release((read.get(h) or {}).get("exchange_version") or "") for h in hosts}
+    if releases == {"subscription"}:
+        return "exchange_supported"
+    return "exchange_onprem" if None in releases else None
 
 
 def mail_version_outcome(starttls_mx):
@@ -11382,7 +11543,7 @@ def _score_infra(infra, has_mx_any, _p):
             _p("Mail server RPKI", outcome)
 
 
-def _score_starttls(starttls_mx, dane, sts_mode, _p):
+def _score_starttls(starttls_mx, dane, sts_mode, _p, mail_web=None):
     """STARTTLS-MX, Mail server certificates and (3.5.86) Mail server
     password login for one domain's mail servers; `_p` adds the label with
     the domain's prefix (3.5.86: also used for a redirect target)."""
@@ -11467,7 +11628,7 @@ def _score_starttls(starttls_mx, dane, sts_mode, _p):
             _p("Mail server password login", outcome)
         # 3.5.90: the certificates' keys, and the software the greetings name.
         for label, fn in (("Mail server certificate key", mail_cert_key_outcome),
-                          ("Mail server software", mail_software_outcome),
+                          ("Mail server software", lambda st: mail_software_outcome(st, mail_web)),     # 4.1.62
                           ("Mail server version shown", mail_version_outcome)):
             outcome = fn(starttls_mx)
             if outcome:
@@ -13533,7 +13694,7 @@ def _collect_outcomes(results):
         # STARTTLS is fine when port 25 was simply blocked. The check only
         # runs in --deep, so STARTTLS-MX won't appear in the breakdown
         # at all when --deep wasn't requested.
-        _score_starttls(results.get("starttls_mx", {}), results.get("dane"), mta_sts_mode(results), _p)
+        _score_starttls(results.get("starttls_mx", {}), results.get("dane"), mta_sts_mode(results), _p, results.get("mail_web"))
         outcome = mail_weak_tls_outcome(results.get("mx_weak_tls"))        # 3.5.90
         if outcome:
             _p("Mail server legacy TLS", outcome)
@@ -13848,13 +14009,16 @@ def _collect_outcomes(results):
     for t in tech_eol.get("techs") or []:
         # Mail server (3.5.4) and nameserver (3.5.9) software counts
         # without a website too.
-        if no_web_presence and t.get("source") not in ("smtp_banner", "version_bind"):
+        if no_web_presence and t.get("source") not in ("smtp_banner", "version_bind", "mail_web"):
             continue
         if t.get("eol_status") in ("eol", "undetermined"):
             tech_name = t.get("tech", "?")
             ver       = t.get("version") or ""
             label = f"EOL tech: {tech_name} {ver}".rstrip()
             pts.append((label, t["eol_status"]))
+    outcome = software_updates_outcome(results.get("software_updates"))     # 4.1.62
+    if outcome and not no_web_presence:
+        pts.append(("Software updates", outcome))
 
     return pts
 
@@ -13927,7 +14091,7 @@ def _category_for_label(label):
     """Report category for a check label."""
     if label.startswith(_REDIRECT_PREFIX):
         label = label[len(_REDIRECT_PREFIX):]
-    if label.startswith("EOL tech: exim "):
+    if label.startswith(("EOL tech: exim ", "EOL tech: exchange ")):
         return "Email"
     if label.startswith("EOL tech: bind "):
         return "DNS"

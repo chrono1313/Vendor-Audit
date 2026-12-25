@@ -16,7 +16,7 @@ its own copy (tests/golden/data.json.gz, 4.1.60).
 Used by .github/workflows/data-refresh.yml. When GITHUB_OUTPUT is set it
 writes "changed=true|false" and "failed=<sources>" there, and the summary
 for the pull request to refresh-summary.md. Standard library only, apart
-from what the refresh scripts need (update_eol_data.py needs PyYAML).
+from what the refresh scripts need (the two that read endoflife.date need PyYAML).
 """
 from __future__ import annotations
 
@@ -36,10 +36,12 @@ DATA_DIR = os.path.join("src", "vendor_audit")
 # two lists the same).
 SOURCES = (
     ("eol", "update_eol_data.py", ("tech_eol.json", "os_eol.json", "library_eol.json")),
+    ("releases", "update_latest_releases.py", ("latest_releases.json",)),
     ("kev", "update_kev_data.py", ("kev.json",)),
     ("retirejs", "update_vuln_data.py", ("library_vulns.json",)),
     ("epss", "update_epss_data.py", ("epss.json",)),            # after retirejs, whose CVEs it scores
     ("roots", "update_chrome_roots.py", ("chrome_roots.json",)),
+    ("preload", "update_hsts_preload.py", ("hsts_preload.json",)),              # changes once a week
     ("caa", "update_caa_data.py", ("caa_identifiers.json",)),
 )
 DATA_FILES = tuple(os.path.join(DATA_DIR, f) for _n, _s, files in SOURCES for f in files)

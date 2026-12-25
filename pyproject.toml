@@ -90,6 +90,8 @@ vendor_audit = [
     "caa_identifiers.json",
     "chrome_roots.json",
     "epss.json",
+    "hsts_preload.json",
+    "latest_releases.json",
     "debian_weak_rsa.bin",
     "broken_key_primes.bin",
 ]

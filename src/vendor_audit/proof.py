@@ -573,6 +573,13 @@ def _items(base, T, results, k, shown):
                                  headers=False, body=True)
         return items
     if base.startswith("EOL ") or base == "Known exploited vulnerabilities":
+        # 4.1.62: Exchange's version came from the mail server's own web page.
+        read = [t for t in (results.get("tech_eol") or {}).get("techs") or [] if t.get("source") == "mail_web"
+                and base == f'EOL tech: {t["tech"]} {t["version"]}']
+        if read:
+            url = (((results.get("mail_web") or {}).get("results") or {}).get(read[0].get("host")) or {}).get("url")
+            return [http_block(e, ("server", "x-owa-version", "x-powered-by")) for e in T.http(url)[:1]] + _kv(
+                ("Check it yourself", _sh("curl", "-s", "-i", "-k", url) if url else None))
         home = T.home()
         return [http_block(home, ("server", "x-powered-by", "x-generator", "via"))] if home else []
     return _web(base, T, results, shown)

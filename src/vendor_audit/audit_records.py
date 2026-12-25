@@ -90,7 +90,20 @@ _CERT_BLOCKED = ("Browsers show a full-page warning and most visitors cannot con
 def check_explanation(label):
     """3.5.23: (what, why, fix) written for this check, or None when it uses
     its topic's text."""
-    return _CHECK_TEXT.get(_base_label(label))
+    return _own_text(_base_label(label))
+
+
+# 4.1.62: Exchange has its own text. The end-of-life topic's is about web servers.
+_EXCHANGE_TEXT = (
+    "Your mail server runs a release of Exchange Server that Microsoft no longer supports.",
+    "New flaws in it stay open, and it holds your email on a server anyone on the Internet can reach. Attackers look for such "
+    "servers: Exchange flaws are on CISA's list of the ones they use. Microsoft's paid extended updates for Exchange 2016 and "
+    "2019 ended November 1, 2026.",
+    "Upgrade to Exchange Server Subscription Edition, or move to Exchange Online.")
+
+
+def _own_text(base):
+    return _EXCHANGE_TEXT if base.startswith("EOL tech: exchange ") else _CHECK_TEXT.get(base)
 
 
 def outcome_explanation(label, outcome):
@@ -114,7 +127,7 @@ def _explanation(label, outcome):
     by_outcome = _OUTCOME_TEXT.get((_base_label(label), outcome))
     if by_outcome:
         return by_outcome
-    own = _CHECK_TEXT.get(_base_label(label))
+    own = _own_text(_base_label(label))
     if own:
         return own
     expl = _t.EXPLANATIONS.get(topic_for(label)) or {}
@@ -696,8 +709,12 @@ def _ev_hsts(G):
 
 
 def _preload_status(h):
-    """3.5.80: the preload status, and when hstspreload.org gave it if cached."""
+    """3.5.80: the preload status, and when hstspreload.org gave it if
+    cached. 4.1.62: from our copy of the list, that and the copy's date."""
     status = h.get("preload_status")
+    if status and h.get("preload_list_date"):
+        from .software_age import long_date
+        return f"{'on it' if h.get('preloaded') else 'not on it'} (Chromium's list, {long_date(h['preload_list_date'])})"
     if status and h.get("preload_cached_at"):
         from .audit_checks import cached_text
         return f"{status} (hstspreload.org, {cached_text(h['preload_cached_at'], 'checked')})"
@@ -1439,12 +1456,30 @@ def _ev_mail_cert_key(G):
     return [("kv", rows)] if rows else []
 
 
+def _ev_software_updates(G):
+    """4.1.62: each version and its release line's newest, then the ones that aren't rated."""
+    from .software_age import long_date
+    rows, shown = [], []
+    for x in G("software_updates").get("items") or []:
+        newest = f'newest {x["newest"]} ({long_date(x["newest_on"])})'
+        if x["status"] == "shown":
+            shown.append(f'{x["name"]} {x["version"]}, {newest}')
+        elif x["status"] == "current":
+            rows.append((f'{x["name"]} {x["version"]}', "the newest of its release line"))
+        else:
+            rows.append((f'{x["name"]} {x["version"]}', f'{newest}; missing an update since {long_date(x["since"])}'))
+    return _kv(*rows) + _list("Not rated, because Linux distributions fix it without changing the number", shown)
+
+
 def _ev_mail_greeting(G):
     from .audit_checks import mail_greeting_info
     st = G("starttls_mx")
     info = mail_greeting_info(st)
     rows = [(h, (r or {}).get("banner")) for h, r in (st.get("results") or {}).items() if (r or {}).get("banner")]
-    return ([("kv", [(f"{h} greeting", b) for h, b in rows])] if rows else []) + _list(
+    # 4.1.62: what each Exchange server's own web page added.
+    read = [(f"{h}, version on its web page", f'{r["exchange_version"]} ({r.get("url")})' if r.get("exchange_version") else f'not read: {r.get("error")}')
+            for h, r in (G("mail_web").get("results") or {}).items()]
+    return ([("kv", [(f"{h} greeting", b) for h, b in rows] + read)] if rows else []) + _list(
         "Exchange Server on your own servers", info["exchange"]) + _list(
         "Versions named", [f"{h}: {p} {v}" for h, p, v in info["versions"]])
 
@@ -1755,7 +1790,7 @@ _EVIDENCE = {
     # 3.5.90
     "Unregistered domains in records": _ev_unregistered, "Certificate in browser root store": _ev_chrome_trust,
     "Wildcard certificate": _ev_wildcard_cert, "DHE key exchange": _legacy_rows("DHE key exchange"),
-    "Mail server post-quantum key exchange": _ev_mail_pq, "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
+    "Software updates": _ev_software_updates, "Mail server post-quantum key exchange": _ev_mail_pq, "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
     "Mail server software": _ev_mail_greeting, "Mail server version shown": _ev_mail_greeting,
     "CSP form-action": _ev_csp, "CSP Trusted Types": _ev_csp, "CSP delivery": _ev_csp_meta, "Password paste allowed": _ev_paste,
     "Source maps": _ev_source_maps, "DNSSEC zone listing": _ev_nsec, "CAA wildcard rule": _ev_caa_wild,
@@ -1882,6 +1917,7 @@ def _ev_eol(label, results):
                "jenkins_header": "X-Jenkins header",
                "atlassian_page": "the page's ajs-version-number tag",
                "smtp_banner": "the mail server greeting",
+               "mail_web": "the mail server's own web page",
                "version_bind": "the nameserver's version.bind answer",
                "via_header": "the Via header",
                "kibana_header": "the kbn-version header",
@@ -1892,7 +1928,7 @@ def _ev_eol(label, results):
             src = tech.get("source") or ""
             return _kev_eol_note(tech) + rows(tech, f'{tech.get("name") or tech.get("tech")} {tech.get("version")}',
                         (("Build", tech.get("detail") if tech.get("tech") == "exchange" else None),
-                         ("Mail servers", tech.get("detail") if src == "smtp_banner" else None),
+                         ("Mail servers", tech.get("detail") if src == "smtp_banner" else tech.get("host") if src == "mail_web" else None),
                          ("Nameservers", tech.get("detail") if src == "version_bind" else None),
                          ("Seen in", seen_in.get(src, src.replace("_", " ")))))
     return []

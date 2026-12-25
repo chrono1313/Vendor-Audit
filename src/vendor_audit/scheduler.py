@@ -111,6 +111,8 @@ COLLECTORS = (
               when=lambda au: bool(_mx_entries("mx")(au)), deep_only=True),
     Collector("starttls_mx", lambda au: _a.check_starttls_mx(_mx_entries("mx")(au)), needs=("mx",),
               when=lambda au: bool(_mx_entries("mx")(au)), deep_only=True),
+    Collector("mail_web", lambda au: _a.check_mail_web(au.results.get("starttls_mx")), needs=("starttls_mx",),                  # 4.1.62
+              when=lambda au: _a.greets_as_exchange(au.results.get("starttls_mx")), deep_only=True, follow_up=True),
     Collector("mx_weak_tls", lambda au: _a.check_mx_weak_tls(_mx_entries("mx")(au)), needs=("mx",),
               when=lambda au: bool(_mx_entries("mx")(au)), deep_only=True),
     # ── DNS and routing of what was typed (start with the home page fetch) ──
@@ -217,16 +219,19 @@ COLLECTORS = (
         error=lambda m: {"os_findings": [], "any_eol": False, "tls_old_stack": False, "tls_signals": [], "error": m}),
     Collector("tech_eol", lambda au: _a.check_tech_eol(
         au.results.get("server_header") or {}, au.results.get("error_page") or {},
-        starttls_mx=au.results.get("starttls_mx"), ns_health=au.results.get("ns_health")),
-        needs=("server_header", "error_page", "starttls_mx", "ns_health"),
+        starttls_mx=au.results.get("starttls_mx"), ns_health=au.results.get("ns_health"), mail_web=au.results.get("mail_web")),
+        needs=("server_header", "error_page", "starttls_mx", "ns_health", "mail_web"),
         error=lambda m: {"techs": [], "any_eol": False, "error": m}),
+    Collector("software_updates", lambda au: _a.check_software_updates(                                                     # 4.1.62
+        au.results.get("tech_eol"), au.results.get("versioned_libs")), needs=("tech_eol", "versioned_libs"),
+        error=lambda m: {"items": [], "error": m}),
 )
 
 # Steps that aren't checks: not timed in "Slowest checks", not counted in
 # the partial-audit banner, never cut off by a deadline (they take no time).
 _STEPS = {"csp_analysis", "clock", "_unresolvable", "_https_downgrade"}
 # The old pool timed these two after the follow-ups, outside both pools.
-_AFTER = {"os_eol", "tech_eol"}
+_AFTER = {"os_eol", "tech_eol", "software_updates"}
 # Jobs the waiting page lists as soon as MX answers with hosts, before MX is
 # marked done, so the email line doesn't tick and then reopen.
 _PLAN_ON = {"mx": ("mta_sts_policy", "dane", "starttls_mx", "mx_weak_tls"),

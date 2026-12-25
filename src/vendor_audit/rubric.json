@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.61",
+  "rubric_version": "4.1.63",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -300,6 +300,7 @@
       "Password paste allowed",
       "Page language declared",
       "Known-vulnerable libraries",
+      "Software updates",
       "Known exploited vulnerabilities",
       "Third-party scripts",
       "Domains the page uses",
@@ -2785,6 +2786,10 @@
       ]
     },
     "Mail server software": {
+      "exchange_supported": [
+        "pass",
+        "Your mail server runs Exchange Server Subscription Edition, the release Microsoft supports"
+      ],
       "exchange_onprem": [
         "info",
         "Your mail server runs Exchange Server on your own servers — Exchange 2016 and 2019 stopped getting security updates on October 14, 2025; make sure it's Exchange Server Subscription Edition"
@@ -3028,7 +3033,7 @@
         "A proxy or CDN stands in front of your Microsoft IIS web server"
       ],
       "not_seen": [
-        "low",
+        "medium",
         "Your website runs on Microsoft IIS, and Vendor Audit didn't find a proxy or web application firewall in front of it — without one, a new flaw in IIS or Windows can be used against your server before an update exists"
       ]
     },
@@ -3066,6 +3071,16 @@
       "not_offered": [
         "low",
         "A mail server doesn't offer post-quantum key exchange — email sent to you and recorded today can be decrypted once its key exchange is broken"
+      ]
+    },
+    "Software updates": {
+      "current": [
+        "pass",
+        "The software versions your site shows have every update released more than 30 days ago"
+      ],
+      "behind": [
+        "low",
+        "Software on your site is missing an update released more than 30 days ago — your site doesn't have the fixes in it"
       ]
     }
   }

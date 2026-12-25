@@ -105,7 +105,10 @@ from .audit_checks import (  # noqa: F401
     check_server_header,
     check_spf,
     check_starttls_mx,
+    check_mail_web,
     check_mx_weak_tls,
+    check_software_updates,
+    greets_as_exchange,
     check_unregistered_domains,
     check_source_maps,
     check_tls,
@@ -154,11 +157,11 @@ _JOB_NAMES = {
     "mta_sts_policy": "MTA-STS policy", "dane": "DANE", "starttls_mx": "STARTTLS on MX",
     "page_signals": "page analysis", "page_contents": "page contents", "script_domains": "domains the page uses",
     "unregistered_domains": "unregistered domains", "source_maps": "source maps",       # 3.5.90
-    "mx_weak_tls": "mail server legacy TLS",
+    "mx_weak_tls": "mail server legacy TLS", "mail_web": "mail server software version",
     "versioned_libs": "library versions", "ssllabs": "SSL Labs",
 }
 _UPSTREAM_JOBS = {"ip_routing", "infra_routing", "ssllabs"}
-_MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx", "mx_weak_tls"}
+_MAIL_PROBE_JOBS = {"starttls_mx", "redirect_target_starttls_mx", "mx_weak_tls", "mail_web"}
 
 
 def _partial_reason(keys, total, deadline, follow_up=False):

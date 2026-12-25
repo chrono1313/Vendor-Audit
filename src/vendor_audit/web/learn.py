@@ -310,6 +310,8 @@ _SEVERITY_LABEL = {"pass": "PASS", "critical": "Critical", "high": "High", "medi
 # Standards that aren't RFCs, by the name the report cites them under.
 _STANDARD_URLS = {
     "CVE-2008-0166": "https://nvd.nist.gov/vuln/detail/CVE-2008-0166",
+    "CIS Controls": "https://cas.docs.cisecurity.org/en/latest/source/Controls7/",
+    "NIST SP 800-40": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf",
     "CVE-2017-15361": "https://nvd.nist.gov/vuln/detail/CVE-2017-15361",
     "M3AAWG": "https://www.m3aawg.org/published-documents",
     "MDN": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Choosing_between_www_and_non-www_URLs",

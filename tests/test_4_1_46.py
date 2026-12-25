@@ -39,7 +39,7 @@ def test_when_it_applies(server, want):
     rows = {f["label"]: f for f in ac.assess_results(_with(**server))}
     assert (rows.get(LABEL) or {}).get("outcome") == want
     if want:
-        assert rows[LABEL]["severity"] == {"seen": "pass", "not_seen": "low"}[want]
+        assert rows[LABEL]["severity"] == {"seen": "pass", "not_seen": "medium"}[want]
 
 
 @pytest.mark.parametrize("cookie, seen", [

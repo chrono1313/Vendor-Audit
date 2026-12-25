@@ -752,11 +752,20 @@ def _software_by_address(f):
 _SEEN_IN = {"x_powered_by": "X-Powered-By header", "server_header": "Server header",
             "server_header_iis": "Server header", "error_page": "Error page",
             "error_banner": "Error page", "x_aspnet_version": "X-AspNet-Version header",
-            "x_aspnetmvc_version": "X-AspNetMvc-Version header", "server": "Server header"}
+            "x_aspnetmvc_version": "X-AspNetMvc-Version header", "server": "Server header", "mail_web": "The mail server's web page"}
 
 
 def _software(f):
     rows, named = [], set()
+    updates = {(x.get("name"), x.get("version")): x for x in f.get("software_updates").get("items") or []}            # 4.1.62
+
+    def newest(name, version, item):
+        """Its release line's newest version, or for an ended line, the last."""
+        x = updates.get((name, version))
+        if not x:
+            return item.get("eol_last_version") or ""
+        text = f'{x["newest"]} ({_date(x["newest_on"])})'
+        return f.rated(text, "Software updates") if x["status"] == "behind" else text
 
     def add(name, version, item, label, where):
         last = item.get("eol_last_release")
@@ -770,7 +779,7 @@ def _software(f):
         if item.get("eol_status") == "eol":
             f.ended.append((f"{name} {version or ''}".strip(), label, support.removeprefix("Ended").strip()))
         rows.append((name, version or "Not shown", f.rated(support, label) if support != "Can't tell" else support,
-                     item.get("eol_last_version") or "", where))
+                     newest(name, version, item), where))
 
     for t in f.get("tech_eol").get("techs") or []:
         source = str(t.get("source") or "")
@@ -804,7 +813,7 @@ def _software(f):
     ended = _unique(name for name, _label, _day in f.ended)
     rest = [x for x in _unique(f"{r[0]} {r[1] if r[1] != 'Not shown' else ''}".strip() for r in rows) if x not in ended]
     return Section("software", "Software and versions", "Read from response headers, the error page and the home page's code.",
-                   [Table(("Software", "Version", "Support", "Last in its line", "Where we saw it"), rows[:MAX_ROWS]) if rows else None,
+                   [Table(("Software", "Version", "Support", "Newest in its line", "Where we saw it"), rows[:MAX_ROWS]) if rows else None,
                     _long(("Folder", "What it is", "Version in its files' addresses"),
                           [(_code(folder), kind.capitalize(), _code(version) or "Not shown") for kind, folder, version in addons],
                           "WordPress themes and plugins the home page loads")],

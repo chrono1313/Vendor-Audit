@@ -75,7 +75,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 153 checks in one to two seconds. `--deep` adds 29 more
+A default run makes 154 checks in one to two seconds. `--deep` adds 29 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -184,7 +184,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 183 checks in six categories: 153 run on every scan, 29 more
+Vendor Audit has 184 checks in six categories: 154 run on every scan, 29 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -239,7 +239,8 @@ the report says when cached data was looked up; a re-audit looks the site's own
 addresses up live. It does the same for other facts about shared providers: DNS
 answers for names outside the audited domain (for as long as their TTL allows,
 up to 4 hours), each mail server's STARTTLS result, each nameserver's TCP, EDNS
-and recursion behaviour, and HSTS preload status. The audited domain's own
+and recursion behaviour, and HSTS preload status when hstspreload.org is asked (only
+for a domain that isn't on the bundled list and whose header asks to be). The audited domain's own
 records are always looked up live.
 
 **TLS** — Cert validity, SAN coverage, lifetime (91 days or less reads as
@@ -281,7 +282,7 @@ security.txt (contact, expiry, expiry under a year ahead, location, Canonical,
 disclosure policy), change-password URL, Global Privacy Control
 support file, default error page, CORS, server clock,
 end-of-life detection for the operating system, server software and
-client-side libraries, library versions with known vulnerabilities (from
+client-side libraries, updates missing for over 30 days in applications that show their version, library versions with known vulnerabilities (from
 retire.js's data, with FIRST's EPSS odds that each is exploited), versions on CISA's Known Exploited Vulnerabilities list
 (Exchange, SharePoint, Confluence, Jira, Jenkins, Grafana, Kibana, Roundcube,
 WordPress, Drupal, Joomla, TYPO3 and JavaScript libraries), and under `--deep` a regex-light page parse for
@@ -309,7 +310,8 @@ Otherwise the home page is loaded once for all the checks that read it, and once
 the CORS check, whose answer depends on the `Origin` header it sends. A site that serves separate
 pages at its bare and www names has the other one loaded too.
 With `--deep`, each of up to three MX hosts gets up to three more STARTTLS connections
-(TLS 1.0 / 1.1, then RC4 or 3DES, then post-quantum key exchange), one after the other, and up to five of the
+(TLS 1.0 / 1.1, then RC4 or 3DES, then post-quantum key exchange), one after the other; a mail server that greets as Exchange Server
+has its own web page opened once, to read the version from the sign-in page it leads to; and up to five of the
 page's own scripts are fetched, as a browser would.
 
 Every web request identifies itself as
@@ -563,7 +565,7 @@ It runs on its own every day (see [Automatic data updates](#automatic-data-updat
 
 ### Automatic data updates
 
-Six sources are bundled with the package, and nothing is fetched from them
+Eight sources are bundled with the package, and nothing is fetched from them
 while auditing:
 
 | Data | Source | File | Script |
@@ -571,11 +573,13 @@ while auditing:
 | End-of-life dates | endoflife.date | `tech_eol.json`, `os_eol.json`, `library_eol.json` | `tools/update_eol_data.py` |
 | Known exploited vulnerabilities | CISA KEV and CVE records | `kev.json` | `tools/update_kev_data.py` |
 | Vulnerable JavaScript libraries | retire.js | `library_vulns.json` | `tools/update_vuln_data.py` |
+| Newest version of each release line | endoflife.date | `latest_releases.json` | `tools/update_latest_releases.py` |
+| HSTS preload list | Chromium source | `hsts_preload.json` (renewed weekly) | `tools/update_hsts_preload.py` |
 | Chance that a library flaw is exploited | FIRST's EPSS | `epss.json` | `tools/update_epss_data.py` |
 | Browser root store | Chromium source (Chrome Root Store) | `chrome_roots.json` | `tools/update_chrome_roots.py` |
 | CAA identifiers | CCADB | `caa_identifiers.json` | `tools/update_caa_data.py` |
 
-`tools/refresh_data.py` runs all six and keeps only real changes: a file
+`tools/refresh_data.py` runs all eight and keeps only real changes: a file
 whose only change is its date is put back. The golden test
 (`tests/golden/`) reads its own copy of the data, so a refresh doesn't change
 what it expects. Every day at 10:11 UTC,
@@ -592,7 +596,7 @@ stay a manual step. Installation: `deploy/INSTALL.md`, "Automatic data
 updates".
 
 ```bash
-python3 tools/refresh_data.py              # all six, by hand
+python3 tools/refresh_data.py              # all eight, by hand
 python3 tools/refresh_data.py --only kev   # one source
 ```
 

@@ -833,6 +833,17 @@ FIXTURES = {
     ("Mail server software", "exchange_onprem"): _merge_mx(
         "mx1.mailhost.example", banner="220 mx1.mailhost.example Microsoft ESMTP MAIL Service ready at "
                                        "Wed, 9 Dec 2026 10:00:00 -0800"),
+    # 4.1.62
+    ("Mail server software", "exchange_supported"): lambda r: _set(("mail_web",), {"results": {"mx1.mailhost.example": {
+        "exchange_version": "15.2.2956.6", "exchange_version_source": "owa_header", "url": "https://mx1.mailhost.example/owa/"}}})(
+        _merge_mx("mx1.mailhost.example", banner="220 mx1.mailhost.example Microsoft ESMTP MAIL Service ready at "
+                                                 "Wed, 9 Dec 2026 10:00:00 -0800")(r)),
+    **{("Software updates", outcome): _set(("software_updates",), {"items": [
+        {"key": "wordpress", "name": "WordPress", "version": version, "newest": "7.1.5", "newest_on": "2026-11-18", "missed": missed,
+         "since": since, "status": outcome},
+        {"key": "php", "name": "PHP", "version": "8.4.11", "newest": "8.4.29", "newest_on": "2026-12-17", "missed": 14,
+         "since": "2025-08-28", "status": "shown"}]})
+       for outcome, version, missed, since in (("current", "7.1.5", 0, None), ("behind", "7.1.2", 3, "2026-10-06"))},
     ("Mail server version shown", "shown"): _merge_mx(
         "mx2.mailhost.example", banner="220 mx2.mailhost.example ESMTP Exim 4.98 Wed, 09 Dec 2026 18:00:00 +0000"),
     ("Password paste allowed", "blocked"): _set(("page_signals", "a11y", "paste_blocked"),

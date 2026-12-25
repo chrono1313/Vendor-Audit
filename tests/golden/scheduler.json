@@ -367,6 +367,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "source_maps": {
     "args": [
      "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
@@ -566,6 +569,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "source_maps",
    "spf",
    "starttls_mx",
@@ -951,6 +955,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "source_maps": {
     "args": [
      "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
@@ -1150,6 +1157,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "source_maps",
    "spf",
    "starttls_mx",
@@ -1503,6 +1511,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "source_maps": {
     "args": [
      "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
@@ -1693,6 +1704,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "source_maps",
    "spf",
    "tech_eol",
@@ -2023,6 +2035,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "spf": {
     "args": [
      "gone.acme.com"
@@ -2120,6 +2135,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "spf",
    "tech_eol",
    "tls",
@@ -2471,6 +2487,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "spf": {
     "args": [
      "acme.example.com"
@@ -2654,6 +2673,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "spf",
    "tech_eol",
    "tls",
@@ -3151,6 +3171,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "source_maps": {
     "args": [
      "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
@@ -3364,6 +3387,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "source_maps",
    "spf",
    "starttls_mx",
@@ -3794,6 +3818,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "source_maps": {
     "args": [
      "<html><head><title>Acme</title><script src=\"/js/jquery-1.12.4.min.js\"></script></head><body><form method=\"post\" action=\"/login\"><input type=\"password\" name=\"p\"></form></body></html>",
@@ -3999,6 +4026,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "source_maps",
    "spf",
    "starttls_mx",
@@ -4356,6 +4384,9 @@
     ],
     "fake": "check_site_names"
    },
+   "software_updates": {
+    "items": []
+   },
    "spf": {
     "args": [
      "acme.com"
@@ -4539,6 +4570,7 @@
    "security_txt",
    "server_header",
    "site_names",
+   "software_updates",
    "spf",
    "tech_eol",
    "tls",

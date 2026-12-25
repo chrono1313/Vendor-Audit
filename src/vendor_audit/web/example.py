@@ -65,6 +65,8 @@ NOT_RATED = {
     "CSP nonce reuse": "only rated when the Content-Security-Policy uses a nonce; this vendor has no policy",
     "MTA-STS certificate names": "only rated when MTA-STS is published",
     "DANE record match": "only rated when a mail server has TLSA records; this vendor's don't",
+    "Software updates": "only rated when the site shows the full version of an application its own makers update; this "
+                        "vendor's shows none",                                                           # 4.1.62
     "Mail server software": "only listed when a mail server greets as Exchange Server on the domain's own servers",
 }
 
@@ -245,7 +247,8 @@ def results(now: datetime | None = None) -> dict:
                          "sha256": "5E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F48265E1D9C0B7A3F4826",   # 4.1.59
                          "error": None},                                                 # 4.1.23
         "hsts": {"present": True, "header": "max-age=31536000", "max_age": 31536000, "includes_subdomains": False,
-                 "preload_directive": False, "preloaded": False},
+                 "preload_directive": False, "preloaded": False, "preload_status": "unknown",
+                 "preload_list_date": ac.HSTS_PRELOAD["_generated_on"]},
         # ── HTTP ──
         "http_redirect": {"status": "https_only", "start_host": d, "first_hop_url": f"https://{d}/",
                           "final_url": f"https://{d}/", "redirect_codes": [302],

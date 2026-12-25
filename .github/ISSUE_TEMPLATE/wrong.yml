@@ -1,0 +1,32 @@
+name: A wrong result
+description: Vendor Audit said something about a domain that isn't right.
+title: "Wrong result: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Leave the domain out unless it's yours, or you don't mind anyone seeing it here.
+  - type: input
+    id: c
+    attributes:
+      label: Check
+      description: The name of the check, and the result it gave.
+    validations:
+      required: true
+  - type: input
+    id: v
+    attributes:
+      label: Vendor Audit version
+      description: At the bottom of the report.
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What's wrong?
+      description: What did the report say, and what is true instead?
+    validations:
+      required: true
+  - type: textarea
+    id: proof
+    attributes:
+      label: How can we see it for ourselves?
+      description: A command and what it printed, a DNS record or a header. Change your domain to example.com if you like.

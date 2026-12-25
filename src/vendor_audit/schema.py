@@ -274,6 +274,7 @@ class Hsts:
     preload_cached_at: float | None = None
     preload_directive: bool | None = None
     preload_error: str | None = None
+    preload_list_date: str | None = None
     preload_status: str | None = None
     preloaded: bool | None = None
     preloaded_via: str | None = None
@@ -783,6 +784,20 @@ class UnregisteredDomains:
     fetched: bool | None = None
     missing: dict | None = None
     unknown: list | None = None
+
+
+@result('mail_web')
+@dataclass
+class MailWeb:
+    error: str | None = None
+    results: dict | None = None
+
+
+@result('software_updates')
+@dataclass
+class SoftwareUpdates:
+    error: str | None = None
+    items: list | None = None
 
 
 @result('versioned_libs')

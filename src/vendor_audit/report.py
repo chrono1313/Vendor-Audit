@@ -229,7 +229,7 @@ class Report:
             # eol_message already includes the tech name + version; use it
             # directly for the parenthetical detail but lead with a clear
             # "End-of-life runtime:" framing.
-            kind = {"smtp_banner": "mail server software",
+            kind = {"smtp_banner": "mail server software", "mail_web": "mail server software",
                     "version_bind": "DNS server software"}.get(t.get("source"), "server software")
             out[key] = f"End-of-life {kind}: {disp} {ver} ({msg})"
         return out

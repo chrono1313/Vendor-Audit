@@ -43,9 +43,10 @@ class ProxyInFrontOfIis:
     home page already sent. No request of its own."""
     outcomes = {
         "seen": Pass("A proxy or CDN stands in front of your Microsoft IIS web server"),
-        "not_seen": Low("Your website runs on Microsoft IIS, and Vendor Audit didn't find a proxy or web application "
-                        "firewall in front of it — without one, a new flaw in IIS or Windows can be used against your "
-                        "server before an update exists"),
+        # 4.1.63: Medium; Low before.
+        "not_seen": Medium("Your website runs on Microsoft IIS, and Vendor Audit didn't find a proxy or web application "
+                           "firewall in front of it — without one, a new flaw in IIS or Windows can be used against your "
+                           "server before an update exists"),
     }
     what = ("IIS is the web server built into Windows. A web application firewall (WAF) or proxy in front of it takes "
             "visitors' requests first, blocks known attacks and passes on the rest. Vendor Audit looks for signs of one "
@@ -931,6 +932,31 @@ class KnownVulnerableLibraries:
            "things attackers try.")
     fix = ("Upgrade the library to a version past the listed vulnerabilities, or remove it if nothing uses "
            "it.")
+
+
+@check("Software updates", category="Website", topic="eol_tech",
+       standard="CIS Controls v8.1 §7.4; NIST SP 800-40 Rev. 4", rank=40)
+class SoftwareUpdates:
+    """4.1.62"""
+    outcomes = {
+        "current": Pass("The software versions your site shows have every update released more than 30 days ago"),
+        "behind": Low("Software on your site is missing an update released more than 30 days ago — your site doesn't have "
+                      "the fixes in it"),
+    }
+    what = ("The version your site gives for WordPress, Joomla, TYPO3, Confluence, Jira, Jenkins, Grafana or Kibana, compared "
+            "with the newest update of the same release line. A release line that no longer gets updates is a separate "
+            "finding. PHP, Apache and nginx aren't rated: Linux distributions fix flaws in them without changing the number.")
+    why = ("Updates fix flaws, and once one is out, anyone can compare it with the version before to see what it fixed. CIS "
+           "Controls 7.4 asks for application updates every month or more often. A missed one can mean that updates "
+           "aren't on a schedule.")
+    fix = ("Install the newest update of the release line you're on, after a backup. Then turn on automatic updates where the "
+           "software has them, as WordPress does for minor releases, or check for updates every month.")
+    sources = (
+        ("CIS Controls: Control 7, Continuous Vulnerability Management", "https://cas.docs.cisecurity.org/en/latest/source/Controls7/"),
+        ("NIST SP 800-40 Rev. 4: Guide to Enterprise Patch Management Planning",
+         "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf"),
+        ("endoflife.date: the versions and their dates", "https://endoflife.date/"),
+    )
 
 
 @check("Known exploited vulnerabilities", category="Website", topic="kev",

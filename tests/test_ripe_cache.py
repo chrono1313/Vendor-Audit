@@ -294,13 +294,15 @@ def test_nameserver_behaviour_cache(tmp_path):
 def test_hstspreload_cache(tmp_path):
     _shared(tmp_path)
     try:
-        resp = mock.Mock()
-        resp.json.return_value = {"status": "preloaded", "preloadedDomain": "example.com"}
-        with mock.patch.object(ac, "_http_stream", side_effect=OSError("no page")), \
+        # 4.1.62: asked only for a domain our copy of the list lacks and whose header asks to be on it.
+        resp, page = mock.Mock(), mock.MagicMock()
+        resp.json.return_value = {"status": "pending"}
+        page.__enter__.return_value.headers.get_list.return_value = ["max-age=31536000; includeSubDomains; preload"]
+        with mock.patch.object(ac, "_http_stream", return_value=page), \
                 mock.patch.object(ac, "_http_get", return_value=resp) as get:
             first = ac.check_hsts("example.com")
             second = ac.check_hsts("example.com")
-            assert get.call_count == 1 and first["preloaded"] and second["preloaded"]
+            assert get.call_count == 1 and first["preload_status"] == second["preload_status"] == "pending"
             assert "preload_cached_at" not in first and isinstance(second["preload_cached_at"], float)
             ac.set_ripe_fresh(True)
             ac.check_hsts("example.com")

@@ -131,8 +131,8 @@ def test_sample_counts():
     # 3.5.70: its jQuery 1.9.1 is in range of CVE-2020-11023, on CISA's KEV list (High).
     # 3.5.93: a missing CSP is Medium.
     # 4.1.28: no TLS 1.3 is High.
-    # 4.1.46: its IIS has nothing in front of it (Low).
-    want = {"critical": 2, "high": 5, "medium": 13, "low": 10, "info": 2}
+    # 4.1.46: its IIS has nothing in front of it (Medium since 4.1.63).
+    want = {"critical": 2, "high": 5, "medium": 14, "low": 9, "info": 2}
     for s, n in want.items():
         check(counts[s] == n, f"sample domain: {counts[s]} {s}, want {n}")
     f = by_label(sample())
@@ -148,7 +148,7 @@ def test_sample_counts():
     # CSV sorting columns.
     from vendor_audit import audit_render
     key = audit_render.findings_sort_key
-    check(key(counts) == 2005013010, f"sort key for 2/5/13/10 should be 2005013010, got {key(counts)}")
+    check(key(counts) == 2005014009, f"sort key for 2/5/14/9 should be 2005014009, got {key(counts)}")
     check(key({"medium": 50}) < key({"high": 1}), "fifty mediums must still sort ahead of one high")
     check(key({"high": 900, "medium": 900, "low": 900}) < key({"critical": 1}), "nothing below outweighs a critical")
     check(key({}) == 0 and key({"low": 5000}) == 999, "clean is 0; counts cap at 999")
@@ -267,7 +267,8 @@ def test_page_budget():
     # 4.1.46: 290 KB, for the maturity tiles and the IIS check with its sources.
     # 4.1.47: 295 KB, for the links to each deadline's source.
     # 4.1.58: 305 KB, for the Full details summary, lines and search box.
-    check(kb < 305, f"page is {kb:.0f} KB; budget is 305 KB")
+    # 4.1.62: 310 KB, for the link to report a wrong result in each panel (about 1 KB on the wire).
+    check(kb < 310, f"page is {kb:.0f} KB; budget is 310 KB")
     # 3.5.35: 44.8 KB before the eight checks added then, 45.1 KB after.
     # 3.5.49: 52 KB; the wording review made explanations longer on purpose.
     # 3.5.70: 54 KB, for the known-exploited check and its explanation.

@@ -32,10 +32,12 @@ DATA_FILES="
 src/vendor_audit/tech_eol.json
 src/vendor_audit/os_eol.json
 src/vendor_audit/library_eol.json
+src/vendor_audit/latest_releases.json
 src/vendor_audit/kev.json
 src/vendor_audit/library_vulns.json
 src/vendor_audit/epss.json
 src/vendor_audit/chrome_roots.json
+src/vendor_audit/hsts_preload.json
 src/vendor_audit/caa_identifiers.json
 "
 
