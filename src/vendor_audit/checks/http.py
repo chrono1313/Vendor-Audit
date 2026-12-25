@@ -97,6 +97,7 @@ class HttpHttpsRedirect:
                                       "HTTPS — visitors who type it get a page anyone on the network can read or "
                                       "change"),                                            # 4.1.54
         "challenge": Info("Not checked — port 80 answered with a bot check, not your site"),
+        "refused": Info("Not checked — port 80 refused the audit's request, as your site did over HTTPS"),
     }
 
 
@@ -113,6 +114,8 @@ class HttpHttpsOnWwwAndApex:
                                "anyone on the network can read or change"),
         "challenge": Info("Not checked — port 80 on the other form of your domain answered with a bot "
                           "check, not your site"),
+        "refused": Info("Not checked — port 80 on the other form of your domain refused the audit's "
+                        "request, as your site did over HTTPS"),
     }
     what = ("Whether the other form of your domain, with or without www, also sends visitors who use plain "
             "http:// to HTTPS.")

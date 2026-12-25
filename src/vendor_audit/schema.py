@@ -405,6 +405,7 @@ class Mx:
     mx_targets_cname: list | None = None
     mx_targets_ip: list | None = None
     null_mx: bool | None = None
+    alias_of: str | None = None
 
 
 @result('mx_weak_tls')
@@ -427,6 +428,7 @@ class NsHealth:
     open_resolver_ns: list | None = None
     outside: bool | None = None
     parent: dict | None = None
+    primaries: dict | None = None
     probed: int | None = None
     serials: dict | None = None
     soa_sigs: dict | None = None
@@ -503,6 +505,7 @@ class PrivateAddrs:
 class Redirect:
     _https_timed_out: bool | None = None
     _why: str | None = None
+    _why_host: str | None = None
     body_cap_used: int | None = None
     body_looks_like_html: bool | None = None
     body_truncated: bool | None = None
@@ -511,7 +514,7 @@ class Redirect:
     final: str | None = None
     final_url: str | None = None
     first_hop_url: str | None = None
-    http2_refused: int | None = None
+    http2_refused: int | str | None = None
     original: str | None = None
     redirected: bool | None = None
     retried: bool | None = None

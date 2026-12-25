@@ -432,6 +432,15 @@ class NameserverSoaSerials:
         "same": Pass("Every nameserver serves the same SOA serial"),
         "differ": Low("Your nameservers serve different SOA serials — at least one may be giving visitors "
                       "an out-of-date copy of your records"),
+        "separate": Info("Your nameservers name different primary servers, so their SOA serials can't be "
+                         "compared",
+                         what="Each nameserver's SOA record names the primary server its copy comes from. "
+                              "Yours name more than one, as when a domain uses two DNS providers.",
+                         why="Each primary numbers its own copy, so different serials are normal here. They "
+                             "also can't show whether the copies hold the same records. When they don't, "
+                             "visitors get different answers depending on which nameserver they reach.",
+                         fix="Nothing to fix here. Make sure every change to your records reaches every "
+                             "provider."),
     }
     what = "The SOA serial is the zone's version number, and every nameserver should serve the same one."
     why = ("A server with a different serial is serving a different copy of your zone, so some visitors "

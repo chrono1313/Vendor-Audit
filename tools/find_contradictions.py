@@ -69,7 +69,7 @@ RULES = [
     ("SPF single record", ("multiple",), "SPF policy", ("missing", "missing_dkim_dmarc", "missing_covered"), "two SPF records, and none"),
     ("DMARC policy", ("missing",), _DMARC_PARTS, None, "no DMARC record to rate"),
     ("DMARC policy", ("none", "missing"), "BIMI", ("present",), "BIMI needs DMARC at quarantine or reject"),
-    ("DKIM (common selectors)", ("not_found", "provider_missing"), ("DKIM key strength", "DKIM testing mode", "DKIM hash algorithm"),
+    ("DKIM (common selectors)", ("not_found",), ("DKIM key strength", "DKIM testing mode", "DKIM hash algorithm"),
      None, "no DKIM key was found to rate"),
     ("MTA-STS", ("missing", "record_invalid"), ("MTA-STS policy MX match", "MTA-STS max_age", "MTA-STS certificate names"), None,
      "no MTA-STS policy to rate"),
@@ -90,7 +90,7 @@ RULES = [
 # the next whenever a network is slow.
 _NO_ANSWER = {"unchecked", "unprobed", "lookup_failed", "blocked", "challenge", "error", "too_few", "dmarc_unchecked", "outside"}
 _RAW_TEXT = re.compile(r"Traceback \(most recent|<function |<class '|datetime\.datetime\(|\{'[a-z_]+':|\bnan%|\bNone (?:days|seconds|bytes)\b|"
-                       r"\{[a-z_]+\}")
+                       r"(?<!%)\{[a-z_]+\}")          # not an SPF macro, %{i}
 
 
 def _many(label):

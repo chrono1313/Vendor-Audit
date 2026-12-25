@@ -637,7 +637,7 @@ EXPLANATIONS = {
             "Use 301 (Moved Permanently) rather than 302 — browsers cache 301s aggressively, which means subsequent visits skip the plaintext request entirely even before HSTS kicks in. A server that doesn't listen on port 80 at all also serves nothing over plain HTTP, and this audit counts that as a pass. Visitors who type the bare name then get an error instead of the site, though, so a 301 redirect is the better choice.",
             "Why a browser can behave differently from this audit: a browser that has your domain on its HSTS preload list, or has already seen your HSTS header, switches http:// to https:// before sending anything, so it never asks port 80. This audit asks as a first-time visitor without that list, as apps, scripts, link previews and older clients do. The risk remains for those visitors, and for anyone whose browser hasn't seen your HSTS header yet.",
             "When your domain redirects to another one, both are checked. The first address a visitor types is the one an attacker on the network sees first, so a domain that only forwards visitors needs HTTPS as much as the site it leads to.",
-            "Some sites answer port 80 with a bot check (Cloudflare's, or Google's reCAPTCHA) instead of the site. What a visitor gets after passing it can't be seen without passing it, so this audit doesn't rate the redirect then. The check page itself still travels unencrypted.",
+            "Some sites answer port 80 with a bot check (Cloudflare's, Imperva's, Sucuri's or Google's reCAPTCHA) instead of the site. What a visitor gets after passing it can't be seen without passing it, so this audit doesn't rate the redirect then. The check page itself still travels unencrypted.",
         ],
     },
     "http": {
@@ -2075,9 +2075,16 @@ def ipv6_only_note(results):
 def home_page_note(results, domain):
     """3.5.73: (heading, lines) when TLS worked but the home page couldn't be
     fetched, so the Website checks didn't run; else None."""
-    from .audit_checks import home_page_missing, auditor_cannot_reach
+    from .audit_checks import home_page_missing, auditor_cannot_reach, stream_reset
     if not home_page_missing(results) or auditor_cannot_reach(results):
         return None
+    rd = results.get("redirect") or {}
+    if stream_reset(rd.get("_why")):                                    # 4.1.65
+        return "Home page not fetched", [
+            f"{rd.get('_why_host') or domain} ended the audit's requests for the home page without",
+            "sending it, so the Website checks couldn't run. It may refuse",
+            "automated requests, so this says nothing about what visitors get.",
+        ]
     return "Home page not fetched", [
         f"{domain} didn't answer several of the audit's requests, so the",
         "Website checks couldn't run. Try the audit again later.",

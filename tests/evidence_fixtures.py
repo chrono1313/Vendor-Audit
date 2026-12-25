@@ -166,6 +166,8 @@ FIXTURES = {
     ("BIMI", "present"): _all(_merge("bimi", present=True, record="v=BIMI1; l=https://sample-vendor.example/logo.svg",
                                      has_logo=True, logo_url="https://sample-vendor.example/logo.svg"),
                               _merge("dmarc", policy="reject", sp=None)),
+    ("BIMI", "declined"): _all(_merge("bimi", present=True, has_logo=False, has_vmc=False, selfassert=True,
+                                      record="v=BIMI1; l=; a=;"), _merge("dmarc", policy="reject", sp=None)),
     ("BIMI", "malformed"): _all(_merge("bimi", present=True, has_logo=False, record="v=BIMI1; x=1"),
                                 _merge("dmarc", policy="reject", sp=None)),
     ("TLS-RPT", "present"): _merge("tls_rpt", present=True, record="v=TLSRPTv1; rua=mailto:tlsrpt@sample-vendor.example",
@@ -536,6 +538,10 @@ FIXTURES = {
        for o, it in (("iterations", 5), ("iterations_insecure", 150))},
     ("Nameserver EDNS", "broken"): _set(("ns_health", "edns", "ns2.dnshost.example"), "no_edns"),
     ("Nameserver EDNS", "version_wrong"): _set(("ns_health", "edns", "ns2.dnshost.example"), "version_ignored"),
+    ("Nameserver SOA serials", "separate"): _all(
+        _set(("ns_health", "serials", "ns3.dnshost.example"), 7),
+        _set(("ns_health", "primaries"), {"ns1.dnshost.example": "ns1.dnshost.example", "ns2.dnshost.example": "ns1.dnshost.example",
+                                          "ns3.dnshost.example": "ns3.dnshost.example"})),
     ("Nameserver SOA serials", "differ"): _set(("ns_health", "serials", "ns3.dnshost.example"), 2026112400),
     ("Nameserver delegation match", "mismatch"): _set(("ns_health", "parent", "ns"),
                                                       ["ns1.dnshost.example", "ns9.old-dns.example"]),
@@ -779,6 +785,17 @@ FIXTURES = {
                                          script_src_outcome="strict", base_uri_outcome="missing",
                                          object_src_outcome="missing"),
     # 3.5.94: a bot check on port 80 (2026-12-12).
+    ("HTTP→HTTPS redirect", "refused"): _all(
+        _merge("server_header", status_code=403),
+        _set(("http_redirect",), {"status": "http_error", "status_code": 403, "final_url": "http://sample-vendor.example",
+                                  "detail": "HTTP port 80 open but returned 403 with no HTTPS redirect "
+                                            "(final: http://sample-vendor.example)"})),
+    ("HTTP→HTTPS on www and apex", "refused"): _all(
+        _merge("server_header", status_code=403),
+        _set(("http_redirect_other",), {"status": "http_error", "status_code": 403, "start_host": "www.sample-vendor.example",
+                                        "final_url": "http://www.sample-vendor.example",
+                                        "detail": "HTTP port 80 open but returned 403 with no HTTPS redirect "
+                                                  "(final: http://www.sample-vendor.example)"})),
     ("HTTP→HTTPS redirect", "challenge"): _set(("http_redirect",), {
         "status": "challenge", "challenge": "Google reCAPTCHA", "status_code": 200,
         "final_url": "http://sample-vendor.example", "page_title": "Checking your browser - reCAPTCHA",

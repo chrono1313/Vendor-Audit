@@ -62,7 +62,7 @@ def test_challenge():
     r = _probe(200, {"server": "nginx"}, "<html><head><title>Acme</title></head><body>Hello</body></html>")
     check(r["status"] == "http_available", f"a real page: {r}")
     r = _probe(403, {"server": "ESF"}, RECAPTCHA)
-    check(r["status"] == "http_error", "an error status stays an error")
+    check(r["status"] == "challenge", "a bot check marked 403 is still a bot check (4.1.65)")
 
     d = example.results()
     d["http_redirect"] = _probe(200, {"server": "ESF"}, RECAPTCHA)

@@ -1142,8 +1142,8 @@ def test_checks_3_5_35():
 
     # SPF: only authorizing ranges this wide or wider.
     rec = ("v=spf1 ip4:10.0.0.0/8 ip4:192.0.2.0/24 -ip4:0.0.0.0/0 ~ip4:11.0.0.0/8 +ip4:12.0.0.0/7 "
-           "ip6:2001:db8::/32 ip6:2001:db8:1::/48 ip4:198.51.100.7 -all")
-    check(ac.spf_wide_ranges(rec) == ["ip4:10.0.0.0/8", "+ip4:12.0.0.0/7", "ip6:2001:db8::/32"],
+           "ip6:2001:d00::/28 ip6:2001:db8::/32 ip4:198.51.100.7 -all")
+    check(ac.spf_wide_ranges(rec) == ["ip4:10.0.0.0/8", "+ip4:12.0.0.0/7", "ip6:2001:d00::/28"],
           f"wide ranges: {ac.spf_wide_ranges(rec)}")
     d = sample()
     d["spf"] = {**d["spf"], "record": rec}

@@ -653,7 +653,7 @@ def _website(f):
     parts.append(_facts(
         ("Home page", _code(w.get("final_url") or red.get("final_url"))),
         ("Answered in", f"{ms:,.0f} ms, with DNS, encryption and any redirects" if ms else None),
-        ("Answer", f'HTTP {w["status_code"]}' + (f", over HTTP/1.1. Over HTTP/2, the site refused the audit (HTTP {red['http2_refused']})"
+        ("Answer", f'HTTP {w["status_code"]}' + (f", over HTTP/1.1. Over HTTP/2, the site refused the audit ({f'HTTP {red["http2_refused"]}' if isinstance(red['http2_refused'], int) else red['http2_refused']})"
                                                   if red.get("http2_refused") else "") if w.get("status_code") else None),
         ("Content type", _code(w.get("content_type"))),
         ("Page size", page),
@@ -1405,7 +1405,7 @@ def _email(f):
     if dm.get("present"):
         parts.append(Raw(_cut(dm.get("record") or "", 2000), "What happens to fake email (DMARC)"))
         does = {"none": "Fake email is delivered", "quarantine": "Fake email goes to spam", "reject": "Fake email is refused"}
-        p = dm.get("policy")
+        p, (tag0, applied) = dm.get("policy"), ac.dmarc_applied(dm)          # 4.1.65
 
         def follows(tag):
             v = dm.get(tag)
@@ -1419,7 +1419,9 @@ def _email(f):
         parts.append(Table(("Setting", "Value", "What it means"), [
             *([("Record found at", _code(dm["inherited_from"]), "A parent domain's record covers this name too")]      # 4.1.59
               if dm.get("inherited_from") else []),
-            ("Policy", f.rated(f"p={p}", "DMARC policy", code=True), does.get(p, "")),
+            *([("Policy for this name", f.rated(f"sp={applied}", "DMARC policy", code=True), does.get(applied, "")),
+               ("Policy", _code(f"p={p}"), "For the parent domain itself")] if tag0 == "sp" else
+              [("Policy", f.rated(f"p={p}", "DMARC policy", code=True), does.get(p, ""))]),
             *([("Applies to", f'{dm["pct"]}% of fake email', "The rest gets the next weaker treatment")]
               if isinstance(dm.get("pct"), int) and dm["pct"] < 100 else []),
             *([("Test mode", _code("t=y"), "The policy is only being tried out")] if dm.get("testing") else []),
@@ -1464,12 +1466,12 @@ def _email_in_short(f):
     hosts = [str(e.get("host") or "").rstrip(".").lower() for e in mx.get("entries") or []]
     receives = bool(hosts) and not mx.get("null_mx")
     names = _unique(services.by_suffix(h, services.MX) or ("Its own mail servers" if f.own(h) else _org(h)) for h in hosts if h)
-    p = dm.get("policy")
+    tag, p = ac.dmarc_applied(dm)                                            # 4.1.65
     does = {"none": "Fake email is delivered (DMARC)", "quarantine": "Fake email goes to spam (DMARC)", "reject": "Fake email is refused (DMARC)"}
     if p != "none" and dm.get("testing"):
-        does = {p: f"DMARC is p={p}, in test mode"}
+        does = {p: f"DMARC is {tag}={p}, in test mode"}
     elif p != "none" and isinstance(dm.get("pct"), int) and dm["pct"] < 100:
-        does = {p: f"DMARC is p={p} for {dm['pct']}% of fake email"}
+        does = {p: f"DMARC is {tag}={p} for {dm['pct']}% of fake email"}
     return _say(_some(names, 2) if receives else "Doesn't receive email" if mx and not mx.get("error") else "",
                 "No SPF record" if spf and not spf.get("error") and not spf.get("record") else "",
                 does.get(p, "") if dm.get("present") else "No DMARC record" if dm and not dm.get("error") else "",
@@ -1513,6 +1515,7 @@ def _dns(f):
          if {x.rstrip(".").lower() for x in parent["ns"]} == {x.rstrip(".").lower() for x in names} else
          f.finding("Nameserver delegation match") or _codes(parent["ns"][:8])),
         ("In step with each other", None if len(serials) == 0 or len(h.get("serials") or {}) < 2 else
+         "Can't be compared: they name different primary servers" if ac.ns_serial_outcome(h) == "separate" else
          f.rated("No, they serve different versions", "Nameserver SOA serials") if len(serials) > 1 else
          "Yes, both serve the same version" if len(h["serials"]) == 2 else
          f"Yes, all {len(h['serials'])} serve the same version"),

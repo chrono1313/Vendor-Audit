@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.64",
+  "rubric_version": "4.1.65",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity'.",
   "severities": [
@@ -684,6 +684,10 @@
         "low",
         "BIMI record is malformed — no logo can display"
       ],
+      "declined": [
+        "info",
+        "Your BIMI record opts out — no brand logo displays beside email you send"
+      ],
       "missing": [
         "info",
         "No BIMI record (optional) — no brand logo displays beside email you send"
@@ -1233,6 +1237,10 @@
       "challenge": [
         "info",
         "Not checked — port 80 answered with a bot check, not your site"
+      ],
+      "refused": [
+        "info",
+        "Not checked — port 80 refused the audit's request, as your site did over HTTPS"
       ]
     },
     "HTTP→HTTPS on www and apex": {
@@ -1251,6 +1259,10 @@
       "challenge": [
         "info",
         "Not checked — port 80 on the other form of your domain answered with a bot check, not your site"
+      ],
+      "refused": [
+        "info",
+        "Not checked — port 80 on the other form of your domain refused the audit's request, as your site did over HTTPS"
       ]
     },
     "Redirect first-hop hygiene": {
@@ -1933,6 +1945,10 @@
       "differ": [
         "low",
         "Your nameservers serve different SOA serials — at least one may be giving visitors an out-of-date copy of your records"
+      ],
+      "separate": [
+        "info",
+        "Your nameservers name different primary servers, so their SOA serials can't be compared"
       ]
     },
     "Nameservers over TCP": {

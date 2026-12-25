@@ -455,10 +455,18 @@ def take_site_requests(hosts):
         return {h: _watched.pop(h, []) for h in {(x or "").lower().rstrip(".") for x in hosts} if h}
 
 
+def stream_reset(why):
+    """4.1.65: whether a request failed because the server ended it with an
+    HTTP/2 RST_STREAM (RFC 9113 §6.4). The connection works and the server
+    answered: it turned this request away, as some bot filters do."""
+    return "StreamReset" in str(why or "")
+
+
 def _dropped_why(exc):
     """Plain words for a dropped request, or None when the error is an answer
-    (a TLS alert), nothing there (refused, no address), or our own limit."""
-    if isinstance(exc, httpx.PoolTimeout):
+    (a TLS alert, an HTTP/2 stream reset), nothing there (refused, no address),
+    or our own limit."""
+    if isinstance(exc, httpx.PoolTimeout) or stream_reset(exc):
         return None
     if isinstance(exc, (httpx.TimeoutException, socket.timeout, TimeoutError)):
         return "no answer"
@@ -488,6 +496,8 @@ def _note_request(host, label, why):
 # four names tried. So check_redirect asks for a page refused that way once
 # more over HTTP/1.1, and when that gets it, the audit's other requests to
 # those hosts use HTTP/1.1 too. The audit always gives its own name.
+# 4.1.65: others end each HTTP/2 request without an answer (RST_STREAM), so
+# that gets the one try over HTTP/1.1 as well.
 _HTTP1_FOR_S = 600                  # how long a host is remembered
 _http1_hosts: dict = {}             # host -> time.monotonic() it is remembered until
 
@@ -1743,13 +1753,15 @@ def check_dmarc(domain):
     walked = [domain]
     outside = None
     if result is None:
-        top = locality_top(domain)
+        # 4.1.65: nor can anyone set the record of the public suffix their
+        # domain is under, such as .gov's.
+        top = locality_top(domain) or _org_domain(domain)
         for parent in dmarc_walk_targets(domain):
             walked.append(parent)
             found = _lookup(parent)
             if _is_above(parent, top):
-                # 4.1.29: email systems use this record, but the owner of a
-                # locality name can't set it, so it isn't rated as theirs.
+                # 4.1.29: email systems use this record, but the domain's
+                # owner can't set it, so it isn't rated as theirs.
                 if found is not None and found.get("present"):
                     outside = {"name": parent, "record": found.get("record"),
                                "covers": dmarc_covers_all_mail({**found, "inherited_from": parent})}
@@ -1866,11 +1878,13 @@ def check_mx(domain):
     "confirmed" when it resolves back to the same address (forward-
     confirmed reverse DNS, which large mail providers check).
     """
-    records = resolve(domain, "MX")
+    names: list[str] = []
+    records = resolve(domain, "MX", canonical=names)
     err = resolve_error(records)
     if err:
         return {"error": err, "entries": [], "null_mx": False,
                 "mx_targets_ip": [], "mx_targets_cname": []}
+    alias = next((n for n in names if n != domain.lower().rstrip(".")), None)       # 4.1.65
 
     for record in records:
         parts = record.split()
@@ -1980,6 +1994,7 @@ def check_mx(domain):
         "mx_targets_ip":    sorted(set(mx_targets_ip)),
         "mx_targets_cname": sorted(set(mx_targets_cname)),
         "mx_hosts":         hosts,
+        **({"alias_of": alias} if alias else {}),
     }
 
 
@@ -2664,7 +2679,9 @@ def dkim_selector_outcome(dkim, mx):
     provider, selectors = dkim_provider(mx)
     found = set(dkim.get("found") or [])
     failed = set(dkim.get("failed") or [])               # 4.1.13
-    if provider and not found & set(selectors):
+    # 4.1.65: a name that is a CNAME shows the MX records of the name it points
+    # to. The provider signs that name's mail, so keys are missing only there.
+    if provider and not found & set(selectors) and not (mx or {}).get("alias_of"):
         return "unchecked" if failed & set(selectors) else "provider_missing"
     return "found" if found else "unchecked" if failed else "not_found"
 
@@ -2918,6 +2935,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     versions:    dict[str, str]            = {}
     ns_sets:     dict[str, list[str]]      = {}
     serials:     dict[str, int]            = {}
+    primaries:   dict[str, str]            = {}   # 4.1.65: the primary each server's SOA names
     parent:      dict                      = {}
     tcp_ok:      dict[str, bool]           = {}   # 3.5.59: RFC 7766 §5
     edns:        dict[str, str]            = {}   # 3.5.59: RFC 6891
@@ -2985,6 +3003,11 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             t_q1 = time.monotonic()
             r1 = _ask(ns_host, ns_ip, dns.query.udp, q1, timeout)
             rtt = time.monotonic() - t_q1
+            if r1.flags & dns.flags.TC and not r1.flags & dns.flags.AA:
+                # 4.1.65: cut short: the answer is the one over TCP (RFC 1035
+                # §4.2.1). Some DDoS filters answer every UDP question this way,
+                # without AA, for a nameserver that is fine.
+                r1 = _ask(ns_host, ns_ip, dns.query.tcp, q1, min(timeout, max(1.5, 8 * rtt)), "over TCP")
             aa_set = bool(r1.flags & dns.flags.AA)
             if not aa_set:
                 with results_lock:
@@ -2997,7 +3020,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 if names:
                     with results_lock:
                         ns_sets[ns_host] = names
-        except (dns.exception.DNSException, OSError):
+        except (dns.exception.DNSException, OSError, EOFError):
             with results_lock:
                 unprobed.append((ns_host, "lame_probe_failed"))
             return
@@ -3022,35 +3045,42 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 qs = dns.message.make_query(domain, "SOA", want_dnssec=True)
                 qs.flags &= ~dns.flags.RD
                 rs = _ask(ns_host, ns_ip, dns.query.udp, qs, quick, "DNSSEC asked for")
+                if rs.flags & dns.flags.TC:
+                    rs = _ask(ns_host, ns_ip, dns.query.tcp, qs, min(timeout, max(1.5, 8 * rtt)), "DNSSEC asked for, over TCP")
                 if rs.flags & dns.flags.AA:
                     for rrset in rs.answer:
                         if rrset.rdtype == dns.rdatatype.SOA:
                             with results_lock:
                                 serials[ns_host] = int(rrset[0].serial)
+                                primaries[ns_host] = rrset[0].mname.to_text().rstrip(".").lower()
                         elif rrset.rdtype == dns.rdatatype.RRSIG:
                             for sig in rrset:
                                 if sig.type_covered == dns.rdatatype.SOA:
                                     with results_lock:
                                         soa_sigs[ns_host] = [int(sig.inception), int(sig.expiration)]
                                     break
-            except (dns.exception.DNSException, OSError, ValueError, IndexError):
+            except (dns.exception.DNSException, OSError, EOFError, ValueError, IndexError):
                 pass
 
         # 3.5.59: RFC 7766 §5, "Authoritative server implementations MUST
         # support TCP". One SOA query over TCP, as a resolver sends when an
         # answer is too large for UDP.
         def _tcp():
-            try:
-                qt = dns.message.make_query(domain, "SOA")
-                qt.flags &= ~dns.flags.RD
-                rt = _ask(ns_host, ns_ip, dns.query.tcp, qt, min(timeout, max(1.5, 8 * rtt)), "over TCP")
-                ok = rt.rcode() == dns.rcode.NOERROR
-            except (dns.exception.DNSException, OSError, EOFError):
-                # 3.5.95: dnspython raises EOFError when the server closes
-                # the connection without answering (digiform.be's
-                # nameservers, 2026-12-12). Uncaught, it ended the probe and
-                # the server was left out of the TCP check.
-                ok = False
+            ok = False
+            for _try in range(2):                # 4.1.65: a second time before it counts
+                try:
+                    qt = dns.message.make_query(domain, "SOA")
+                    qt.flags &= ~dns.flags.RD
+                    rt = _ask(ns_host, ns_ip, dns.query.tcp, qt, min(timeout, max(1.5, 8 * rtt)), "over TCP")
+                    ok = rt.rcode() == dns.rcode.NOERROR
+                except (dns.exception.DNSException, OSError, EOFError):
+                    # 3.5.95: dnspython raises EOFError when the server closes
+                    # the connection without answering (one provider's
+                    # nameservers, 2026-12-12). Uncaught, it ended the probe and
+                    # the server was left out of the TCP check.
+                    ok = False
+                if ok:
+                    break
             with results_lock:
                 tcp_ok[ns_host] = ok
 
@@ -3065,29 +3095,50 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 q.use_edns(version, payload=1232)
                 q.flags &= ~dns.flags.RD
                 return _ask(ns_host, ns_ip, dns.query.udp, q, wait, f"EDNS version {version}")
-            r0 = None
-            for wait in (quick, min(timeout, 2 * quick)):
+            # 4.1.65: a bad answer counts when it comes twice, and silence when
+            # a question without EDNS is answered right after. One lost packet
+            # or one busy moment said "broken" for servers that are fine, and
+            # the cache repeated it for hours.
+            bad, good = [], False
+            for wait in (quick, min(timeout, 2 * quick), min(timeout, max(1.5, 2 * quick))):
                 try:
                     r0 = ask(0, wait)
-                    break
                 except dns.exception.Timeout:
                     continue
                 except (dns.exception.DNSException, OSError):
                     break
-            if r0 is None:
-                outcome = "no_answer"
-            elif r0.edns < 0:
-                outcome = "no_edns"
-            elif r0.rcode() != dns.rcode.NOERROR:
-                outcome = "error"
+                if r0.edns >= 0 and r0.rcode() == dns.rcode.NOERROR:
+                    good = True
+                    break
+                if r0.flags & dns.flags.TC or r0.rcode() == dns.rcode.REFUSED:
+                    return                       # a filter or a rate limit, not how it handles EDNS
+                bad.append("no_edns" if r0.edns < 0 else "error")
+                if len(bad) == 2:
+                    break
+            if good:
+                outcome = "version_no_answer"
+                for wait in (quick, min(timeout, 2 * quick)):
+                    try:
+                        r1 = ask(1, wait)
+                        outcome = "ok" if r1.rcode() == dns.rcode.BADVERS else "version_ignored"
+                        break
+                    except dns.exception.Timeout:
+                        continue
+                    except (dns.exception.DNSException, OSError):
+                        outcome = "version_ignored"
+                        break
+            elif len(bad) == 2:
+                outcome = bad[-1]
+            elif bad:
+                return
             else:
                 try:
-                    r1 = ask(1, quick)
-                    outcome = "ok" if r1.rcode() == dns.rcode.BADVERS else "version_ignored"
-                except dns.exception.Timeout:
-                    outcome = "version_no_answer"
+                    plain = dns.message.make_query(domain, "SOA")
+                    plain.flags &= ~dns.flags.RD
+                    _ask(ns_host, ns_ip, dns.query.udp, plain, min(timeout, max(1.0, 2 * quick)), "no EDNS")
                 except (dns.exception.DNSException, OSError):
-                    outcome = "version_ignored"
+                    return                       # it isn't answering anything now
+                outcome = "no_answer"
             with results_lock:
                 edns[ns_host] = outcome
 
@@ -3146,7 +3197,8 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
         # not the zone, so a provider's nameserver is checked once per
         # SHARED_CACHE_MAX for every domain it serves. Whether it answers
         # for this zone, and its SOA, are always checked live.
-        key = f"nsbehav|{ns_host}"
+        # 4.1.65: only good results are kept, so a passing fault isn't.
+        key = f"nsbehav2|{ns_host}"
         hit = shared_get(key) if (aa_set and not _ripe_fresh and outside_audit(ns_host)) else None
         if hit is not None:
             value, fetched_at = hit
@@ -3168,7 +3220,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                 f.result()
         if hit is None and aa_set and outside_audit(ns_host):
             with results_lock:
-                complete = (ns_host in tcp_ok and edns.get(ns_host) not in (None, "no_answer")
+                complete = (tcp_ok.get(ns_host) and edns.get(ns_host) not in (None, *_EDNS_BROKEN)
                             and ns_host in recursion_checked)
                 value = {"tcp": tcp_ok.get(ns_host), "edns": edns.get(ns_host),
                          "open": ns_host in open_recur, "version": versions.get(ns_host)}
@@ -3227,6 +3279,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             "versions":         dict(sorted(versions.items())),
             "ns_sets":          dict(sorted(ns_sets.items())),
             "serials":          dict(sorted(serials.items())),
+            "primaries":        dict(sorted(primaries.items())),
             "tcp":              dict(sorted(tcp_ok.items())),
             "edns":             dict(sorted(edns.items())),
             "soa_sigs":         dict(sorted(soa_sigs.items())),
@@ -5698,7 +5751,15 @@ def check_redirect(domain, body_cap=None):
     couldn't be reached (3.5.63): a reset or timed-out first request would
     otherwise leave every check without the home page."""
     r = _check_redirect_once(domain, body_cap)
-    if r.get("error") == "unreachable" and (r.get("_https_timed_out") or _transient(r.get("_why"))):
+    if r.get("error") and stream_reset(r.get("_why")):
+        hosts = {h for x in (domain, r.get("_why_host")) if x for h in (x.lower(), other_form(x))}
+        _use_http1(hosts)
+        again = _check_redirect_once(domain, body_cap)
+        if again.get("_response") is None:
+            _forget_http1(hosts)
+            return r
+        r = {**again, "http2_refused": "stream reset"}
+    elif r.get("error") == "unreachable" and (r.get("_https_timed_out") or _transient(r.get("_why"))):
         time.sleep(RETRY_PAUSE_S)
         # 3.5.73: the second try waits as long to connect as the TLS check does.
         r = {**_check_redirect_once(domain, body_cap, connect_timeout=_http_timeout), "retried": True}
@@ -5717,7 +5778,7 @@ def check_redirect(domain, body_cap=None):
             _forget_http1(hosts)
             return r
         r, resp = again, got
-    if needs_http1(resp.url.host):
+    if needs_http1(resp.url.host) and not r.get("http2_refused"):
         r["http2_refused"] = 403
     return r
 
@@ -5759,7 +5820,7 @@ def _check_redirect_once(domain, body_cap=None, connect_timeout=None):
     if body_cap is None:
         body_cap = _BODY_SNIFF_BYTES
 
-    why = None
+    why = why_host = None
     for scheme in ("https", "http"):
         try:
             t0 = time.monotonic()
@@ -5845,9 +5906,20 @@ def _check_redirect_once(domain, body_cap=None, connect_timeout=None):
                         "error": "unreachable", "_https_timed_out": True}
             break
         except Exception as e:
-            why = why or str(e) or type(e).__name__     # 3.5.63: for the retry decision
+            if not why:                                 # 3.5.63: for the retry decision
+                why = str(e) or type(e).__name__
+                why_host = _host_asked(e)               # 4.1.65
             continue
-    return {"redirected": False, "original": domain, "final": domain, "error": "unreachable", "_why": why}
+    return {"redirected": False, "original": domain, "final": domain, "error": "unreachable", "_why": why,
+            "_why_host": why_host}
+
+
+def _host_asked(exc):
+    """The host an httpx error is about: after a redirect, not the first one."""
+    try:
+        return exc.request.url.host
+    except (AttributeError, RuntimeError):
+        return None
 
 
 def first_hop_ok(hr, audit_domain=None):
@@ -5931,7 +6003,8 @@ def check_http_redirect(domain):
                 code = resp.status_code
                 location = resp.headers.get("location")
                 challenge = title = None
-                if not (300 <= code < 400 and location) and code < 400:
+                if not (300 <= code < 400 and location):
+                    # 4.1.65: an error page too: Cloudflare's check is a 403.
                     # 3.5.94: a page, not a redirect: is it the site, or a
                     # bot check standing in front of it?
                     body, _ = _read_capped(resp, CHALLENGE_SNIFF_BYTES, budget_s=3.0)
@@ -5953,15 +6026,15 @@ def check_http_redirect(domain):
                 url = nxt
                 continue
             result["final_url"], result["status_code"] = url, code
-            if code >= 400:
-                result["status"] = "http_error"
-                result["detail"] = (f"HTTP port 80 open but returned {code} "
-                                    f"with no HTTPS redirect (final: {url})")
-            elif challenge:
+            if challenge:
                 # 3.5.94: what a visitor gets after passing it can't be
                 # seen without passing it, so this isn't rated.
                 result.update(status="challenge", challenge=challenge, page_title=title,
                               detail=f"Port 80 answered with a bot check ({challenge}), not the site")
+            elif code >= 400:
+                result["status"] = "http_error"
+                result["detail"] = (f"HTTP port 80 open but returned {code} "
+                                    f"with no HTTPS redirect (final: {url})")
             else:
                 result.update(status="http_available", page_title=title)
                 result["detail"] = f"Page is accessible over plain HTTP (final: {url})"
@@ -7200,9 +7273,23 @@ _CF_BLOCK_MARKERS = (
 _CF_CHALLENGE_MARKERS = ("/cdn-cgi/challenge-platform/", "<title>Just a moment...</title>")
 
 
+def _named_bot_check(resp, body):
+    """4.1.65: "Imperva" or "Sucuri" when the answer is that provider's page
+    that tests for a browser with JavaScript, else None. Imperva marks it HTTP
+    200; Sucuri marks it 307, with no address to go to."""
+    m = _TITLE_RE.search((body or "")[:CHALLENGE_SNIFF_BYTES])
+    title = " ".join(m[1].split()).lower() if m else ""
+    if title == "pardon our interruption" or "Request unsuccessful. Incapsula incident ID" in (body or "")[:4096]:
+        return "Imperva"
+    h = resp.headers
+    if title == "you are being redirected..." and (h.get("x-sucuri-id") or "sucuri" in (h.get("Server") or "").lower()):
+        return "Sucuri"
+    return None
+
+
 def _bot_defence_kind(resp, body):
     """'challenge', 'block' or None: whether the response is a bot check
-    (Cloudflare's or Google reCAPTCHA's) or Cloudflare's block page instead
+    (Cloudflare's, Google reCAPTCHA's, Imperva's or Sucuri's) or Cloudflare's block page instead
     of the site.
 
     A Cloudflare challenge is marked by the "cf-mitigated: challenge"
@@ -7214,7 +7301,7 @@ def _bot_defence_kind(resp, body):
     h = resp.headers
     if (h.get("cf-mitigated") or "").strip().lower() == "challenge":
         return "challenge"
-    if _is_recaptcha_challenge(body):
+    if _is_recaptcha_challenge(body) or _named_bot_check(resp, body):
         return "challenge"
     if "cloudflare" not in (h.get("Server") or "").lower():
         return None
@@ -7277,9 +7364,11 @@ def _is_recaptcha_challenge(text):
 
 def challenge_provider(resp, text):
     """3.5.94: the name of the provider whose bot check answered instead
-    of the site ("Cloudflare", "Google reCAPTCHA"), or None."""
+    of the site ("Cloudflare", "Google reCAPTCHA", "Imperva", "Sucuri"), or None."""
     if _is_recaptcha_challenge(text):
         return "Google reCAPTCHA"
+    if _named_bot_check(resp, text):
+        return _named_bot_check(resp, text)
     if _bot_defence_kind(resp, text) == "challenge":
         return "Cloudflare"
     return None
@@ -9500,7 +9589,19 @@ def _in_range(v, r):
     return True
 
 
-def _kev_affected(key, version, affected, edition=None):
+def _patched_line(key, version, fixed):
+    """4.1.65: whether `version` is from an older release line than the
+    `fixed` one and came out on the same day or later. Its maker had the fix
+    by then: WordPress gives every line back to 4.7 its own release with it,
+    while the CVE record names only the newest line's."""
+    if key != "wordpress" or _vtuple(version)[:2] == _vtuple(fixed)[:2]:
+        return False
+    days = {_numbers(v): day for line in ((LATEST_RELEASES.get(key) or {}).get("releases") or {}).values() for v, day in line}
+    out, fix = days.get(_numbers(version)), days.get(_numbers(fixed))
+    return bool(out and fix and out >= fix)
+
+
+def _kev_affected(key, version, affected, edition=None, cve=None):
     """Is `version` of product `key` inside a CVE record's affected ranges?
 
     Rules that keep patched versions out:
@@ -9517,6 +9618,8 @@ def _kev_affected(key, version, affected, edition=None):
     v = _kev_ver(version)
     if not v:
         return False
+    if key == "wordpress" and v[:2] < (4, 7) and cve == "CVE-2026-87902":
+        return False                            # WordPress: 4.7.0 and later (the CVE record has no lower end)
     if key == "sharepoint" and len(v) == 4 and v[2] == 0:
         v = (v[0], v[1], v[3])                  # header 16.0.0.5508 → 16.0.5508
     for blk in affected:
@@ -9538,7 +9641,7 @@ def _kev_affected(key, version, affected, edition=None):
                     continue                    # same build as the fix: the revision decides
             elif trains and r in open_low and b and v[:2] != b[:2]:
                 continue
-            if _in_range(v, r):
+            if _in_range(v, r) and not (r.get("below") and b and _patched_line(key, version, r["below"])):
                 return True
         if blk.get("default") == "affected" and safe and not hit_ranges:
             results = [_in_range(v, r) for r in safe]
@@ -9573,7 +9676,7 @@ def kev_matches(results):
         label = f'{t.get("name") or key} {t.get("version")}' + (f" (build {t['detail']})" if key in ("exchange", "sharepoint") and t.get("detail") else "")
         checked.append(label)
         for e in products[key]:
-            if _kev_affected(key, version, e.get("affected") or [], edition):
+            if _kev_affected(key, version, e.get("affected") or [], edition, cve=e.get("cve")):
                 hits.append({"kind": "server", "product": label, "cve": e["cve"], "name": e.get("name"),
                              "added": e.get("added"), "ransomware": e.get("ransomware")})
     vl = results.get("versioned_libs") or {}
@@ -9583,7 +9686,7 @@ def kev_matches(results):
         if key in products:
             checked.append(label)
             for e in products[key]:
-                if _kev_affected(key, lib.get("version"), e.get("affected") or []):
+                if _kev_affected(key, lib.get("version"), e.get("affected") or [], cve=e.get("cve")):
                     hits.append({"kind": "server", "product": label, "cve": e["cve"], "name": e.get("name"),
                                  "added": e.get("added"), "ransomware": e.get("ransomware")})
         elif lib.get("version"):
@@ -11450,13 +11553,13 @@ def bimi_dmarc_blocker(dmarc):
         return "you have no DMARC record"
     if dmarc_discarded(d):
         return "you publish more than one DMARC record, so none is used"
-    pol = (d.get("policy") or "none").lower()
+    tag, pol = dmarc_applied(d)
     if pol not in ("quarantine", "reject"):
-        return f"DMARC is p={pol}"
+        return f"DMARC is {tag}={pol or 'none'}"
     if (d.get("sp") or "").lower() == "none":
         return "DMARC has sp=none"
     if pol == "quarantine" and d.get("pct") not in (None, 100):
-        return f"DMARC is p=quarantine with pct={d.get('pct')}"
+        return f"DMARC is {tag}=quarantine with pct={d.get('pct')}"
     return None
 
 
@@ -11524,9 +11627,9 @@ def _score_ns_health(ns_health, dnssec, _p, unreg=None):
         outcome = _delegation_outcome(ns_health)
         if outcome:
             _p("Nameserver delegation match", outcome)
-        serials = set((ns_health.get("serials") or {}).values())
-        if len(ns_health.get("serials") or {}) >= 2:
-            _p("Nameserver SOA serials", "same" if len(serials) == 1 else "differ")
+        outcome = ns_serial_outcome(ns_health)
+        if outcome:
+            _p("Nameserver SOA serials", outcome)
         # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3).
         if ns_health.get("probed", 0) > 0 and "ns_cname" in ns_health:
             _p("NS targets not CNAMEs", "cname_target" if ns_health["ns_cname"] else "clean")
@@ -11775,6 +11878,23 @@ def ns_tcp_outcome(ns_health):
 _EDNS_BROKEN = {"no_answer", "no_edns", "error"}
 
 
+def ns_serial_outcome(ns_health):
+    """"same", "differ" or None when fewer than two servers answered. 4.1.65:
+    "separate" when they differ only between servers whose SOA records name
+    different primary servers. A serial counts the versions of one primary's
+    copy (RFC 1034 §4.3.5), so those of two DNS providers can't be compared."""
+    h = ns_health or {}
+    serials, primaries = h.get("serials") or {}, h.get("primaries") or {}
+    if len(serials) < 2:
+        return None
+    if len(set(serials.values())) == 1:
+        return "same"
+    groups: dict = {}
+    for host, serial in serials.items():
+        groups.setdefault(primaries.get(host), set()).add(serial)
+    return "differ" if None in groups or any(len(g) > 1 for g in groups.values()) else "separate"
+
+
 def ns_edns_outcome(ns_health):
     """("compliant"|"version_wrong"|"broken", {server: problem}) for
     RFC 6891, worst first, or None when no server was tested."""
@@ -11941,11 +12061,20 @@ def dmarc_np_outcome(dmarc):
     return "weaker" if _DMARC_STRENGTH[np] < _DMARC_STRENGTH[base] else "set"
 
 
-def dmarc_enforcing(dmarc):
-    """3.5.55: True when the DMARC record in effect is p=quarantine or
-    p=reject, so DMARC itself refuses or quarantines email that fails."""
+def dmarc_applied(dmarc):
+    """4.1.65: (tag, policy) that applies to the audited name's own mail. A
+    record found at a parent applies with its sp=, and with p= only when it
+    has none (RFC 9989 §4.10.1)."""
     d = dmarc or {}
-    return dmarc_in_effect(d) and (d.get("policy") or "").lower() in ("quarantine", "reject")
+    if d.get("inherited_from") and d.get("sp"):
+        return "sp", d["sp"].lower()
+    return "p", (d.get("policy") or "").lower()
+
+
+def dmarc_enforcing(dmarc):
+    """3.5.55: True when the DMARC policy in effect is quarantine or
+    reject, so DMARC itself refuses or quarantines email that fails."""
+    return dmarc_in_effect(dmarc or {}) and dmarc_applied(dmarc)[1] in ("quarantine", "reject")
 
 
 def dmarc_covers_all_mail(dmarc):
@@ -11955,8 +12084,7 @@ def dmarc_covers_all_mail(dmarc):
     d = dmarc or {}
     if not dmarc_in_effect(d) or d.get("error") or d.get("testing") or d.get("pct") not in (None, 100):
         return False
-    policy = (d.get("sp") if d.get("inherited_from") else None) or d.get("policy") or ""
-    return policy.lower() in ("quarantine", "reject")
+    return dmarc_applied(d)[1] in ("quarantine", "reject")
 
 
 def _signing_dkim_keys(dkim):
@@ -12028,9 +12156,11 @@ def dkim_hash_outcome(dkim):
 
 # An authorizing ip4:/ip6: term this wide or wider (prefix length at most
 # this) lets a very large number of addresses send as the domain: a /8 is
-# 16.7 million IPv4 addresses, a /32 a whole ISP's IPv6 allocation.
+# 16.7 million IPv4 addresses. 4.1.65: an IPv6 /32 doesn't count any more. It
+# is the usual block one organization gets, two US agencies list their own,
+# and RIPE gives out blocks up to /29 on request, so only wider ones do.
 SPF_WIDE_V4 = 8
-SPF_WIDE_V6 = 32
+SPF_WIDE_V6 = 28
 
 
 def spf_wide_ranges(record):
@@ -12711,8 +12841,7 @@ def _spf_covered_by_dmarc(spf, dmarc, mx):
     name = (spf.get("domain") or "").lower()
     source = dmarc.get("inherited_from")
     if source:
-        tag = "sp" if dmarc.get("sp") else "p"
-        policy = dmarc.get("sp") or dmarc.get("policy")
+        tag, policy = dmarc_applied(dmarc)
     else:
         org = _org_domain(name) if name else None
         if not org or org == name:
@@ -12836,7 +12965,7 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
         _p("DMARC policy", "unchecked")                          # 4.1.13
     else:
         present = dmarc.get("present")
-        pol = dmarc.get("policy", "") if present else ""
+        pol = dmarc_applied(dmarc)[1] if present else ""          # 4.1.65
 
         # Single combined DMARC policy check (max 18). Replaces the old
         # split of "DMARC present" (4) + "DMARC policy" (18), which
@@ -12874,7 +13003,7 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
             # 3.5.87: t=y asks for the policy one step weaker (RFC 9989 §4.7).
             _p("DMARC testing mode", "testing" if dmarc.get("testing") else "off")
             sp = dmarc.get("sp")
-            if sp is not None:
+            if sp is not None and not dmarc.get("inherited_from"):     # else it's the policy just rated
                 _p("DMARC sp", "none" if sp == "none" else "enforced")
 
         # 3.5.60: where failure reports go (RFC 9991).
@@ -13308,20 +13437,21 @@ def _collect_outcomes(results):
 
     # ── HTTP→HTTPS redirect ──────────────────────────────────────────────────
     hr = results.get("http_redirect", {})
-    hr_s = hr.get("status")
+    hr_s = _port80_outcome(results, hr)
     if no_web_presence:
         pass
     elif hr_s not in ("http_available", "https_downgrade") \
             and (results.get("http_redirect_typed") or {}).get("status") == "http_available":
         _p("HTTP→HTTPS redirect", "redirecting_available")          # 4.1.54
-    elif hr_s in ("https_only", "http_error", "http_available", "https_downgrade", "challenge"):
+    elif hr_s in ("https_only", "http_error", "http_available", "https_downgrade", "challenge", "refused"):
         _p("HTTP→HTTPS redirect", hr_s)
     # 3.5.87: the other form of the name (with or without www). Not rated
     # when the audited name already serves plain HTTP: one cause, one finding.
     hro = results.get("http_redirect_other") or {}
-    if hro.get("status") in ("https_only", "http_error", "http_available", "challenge") and not no_web_presence \
+    hro_s = _port80_outcome(results, hro)
+    if hro_s in ("https_only", "http_error", "http_available", "challenge", "refused") and not no_web_presence \
             and hr_s not in ("http_available", "https_downgrade"):
-        _p("HTTP→HTTPS on www and apex", hro["status"])
+        _p("HTTP→HTTPS on www and apex", hro_s)
     # "unreachable" → not scored
 
     # ── HSTS ──────────────────────────────────────────────────────────────────
@@ -13660,9 +13790,9 @@ def _collect_outcomes(results):
         #   malformed   0/1  — record present but no logo (l=) URL
         #   missing     0/1  — no BIMI record
         # Only scored when MX exists (a mail domain); non-mail domains don't
-        # get a BIMI row. A self-asserting record (l= empty by design) is
-        # treated as present-but-no-logo → malformed bucket, since it can't
-        # actually display a logo.
+        # get a BIMI row. 4.1.65: a record with an empty l= and no
+        # certificate is the draft's way to opt out (§4.3.1, "Declination to
+        # Publish"), not a mistake.
         bimi = results.get("bimi", {})
         if bimi.get("error"):
             _p("BIMI", "unchecked")                              # 4.1.13
@@ -13671,6 +13801,8 @@ def _collect_outcomes(results):
             dmarc_enforcing = bimi_dmarc_blocker(dmarc) is None
             if not bimi.get("present"):
                 _p("BIMI", "missing")
+            elif bimi.get("selfassert") and not bimi.get("has_vmc"):
+                _p("BIMI", "declined")                           # 4.1.65
             elif not bimi.get("has_logo"):
                 _p("BIMI", "malformed")
             elif (dmarc or {}).get("error"):
@@ -14499,6 +14631,15 @@ def reliability_text(results, outcome):
     return None
 
 
+def _port80_outcome(results, answer):
+    """4.1.65: a port 80 check's status, "refused" when port 80 turned the
+    audit away and the site did the same over HTTPS: visitors may well get
+    pages there, so it says nothing about the site."""
+    status = (answer or {}).get("status")
+    turned_away = home_page_refused(results) or (results.get("server_header") or {}).get("bot_challenge")
+    return "refused" if status == "http_error" and answer.get("status_code") in _REFUSED and turned_away else status
+
+
 def serves_plain_http(results):
     """3.5.72: True when http:// answers with pages (no redirect to https)."""
     return (results.get("http_redirect") or {}).get("status") in ("http_available", "https_downgrade")
@@ -14560,6 +14701,9 @@ def assess_results(results):
             text = "No HTTPS — the TLS connection to your site failed, so visitors can't reach it securely, or at all"
         if label == "Connection reliability":
             text = reliability_text(results, outcome) or text
+        if label == "DMARC policy" and (results.get("dmarc") or {}).get("inherited_from"):
+            tag = dmarc_applied(results["dmarc"])[0]                        # 4.1.65
+            text = re.sub(r"\(p=(\w+)\)", rf"({tag}=\1 at {results['dmarc']['inherited_from']})", text)
         findings.append({
             "label":    label,
             "outcome":  outcome,

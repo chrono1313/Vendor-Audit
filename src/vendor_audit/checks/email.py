@@ -192,8 +192,8 @@ class SpfAddressRanges:
     what = ("SPF's ip4: and ip6: terms list the addresses allowed to send mail for the domain. The IPv4 "
             "ranges in the records yours includes count too.")
     why = ("Email from any address in an ip4: or ip6: range (RFC 7208 §5.6) passes your SPF check. A range "
-           "of /8 or wider for IPv4 (16.7 million addresses) or /32 or wider for IPv6 (a provider's whole "
-           "allocation), usually a typo or copied from somewhere, covers millions of servers that aren't "
+           "of /8 or wider for IPv4 (16.7 million addresses) or /28 or wider for IPv6 (more than one "
+           "organization normally gets), usually a typo or copied from somewhere, covers millions of servers that aren't "
            "yours, so they can send email that passes as yours: SPF looks in place, but barely protects "
            "your domain. The DMARC standard calls this out: it asks domain owners to review their SPF "
            "records for overly broad ranges before publishing DMARC, and periodically after (RFC 9989 "
@@ -274,8 +274,8 @@ class DmarcPolicy:
         "outside": Info("Your DMARC policy comes from a name above your domain that you don't control — "
                         "publish your own record so it can't change without you",
                         what="Your domain has no DMARC record, so email systems use the one they find at a "
-                             "name above it (RFC 9989 §4.10). In the US locality domains "
-                             "(<locality>.<state>.us), someone else manages that name.",
+                             "name above it (RFC 9989 §4.10). Someone else manages that name, for example "
+                             "CISA for .gov, or whoever runs <locality>.<state>.us.",
                         why="That policy protects your domain today, but its manager can weaken or remove "
                             "it without telling you, and then email that pretends to be from you is likely "
                             "to be delivered. Any reports on who sends as you go where they choose.",
@@ -1161,6 +1161,11 @@ class Bimi:
         "dmarc_weak": Low("BIMI logo published, but DMARC isn't strict enough for it to display — it "
                           "needs p=quarantine or p=reject, and no sp=none"),
         "malformed": Low("BIMI record is malformed — no logo can display"),
+        "declined": Info("Your BIMI record opts out — no brand logo displays beside email you send",
+                         what="Your BIMI record has an empty l= and no certificate. The BIMI draft (§4.3.1) "
+                              "defines that as declining to take part.",
+                         why="Nothing is wrong. The record tells email systems not to look for a logo.",
+                         fix="Nothing to do, unless you want a logo: then put its address in l=."),
         "missing": Info("No BIMI record (optional) — no brand logo displays beside email you send"),
         "dmarc_unchecked": Info("BIMI logo published, but Vendor Audit can't tell whether it displays — the "
                                 "DNS lookup for your DMARC record failed",

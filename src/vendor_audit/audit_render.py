@@ -40,7 +40,8 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from .audit_checks import (
-    RUBRIC, classify_server, cors_outcome, hsts_ignored, http3_offered, lookup_failed_message, lookups_unanswered, web_lookup_failed,
+    RUBRIC, classify_server, cors_outcome, dmarc_applied, hsts_ignored, http3_offered, lookup_failed_message, lookups_unanswered,
+    web_lookup_failed,
 )
 
 # ── ANSI colors (disabled when stdout is not a TTY) ───────────────────────────
@@ -428,7 +429,7 @@ def results_to_csv_row(report):
     if dmarc.get("error"):
         dmarc_status = "error"
     elif dmarc.get("present"):
-        dmarc_status = dmarc.get("policy") or "present"
+        dmarc_status = dmarc_applied(dmarc)[1] or "present"            # 4.1.65
     else:
         dmarc_status = "missing"
 

@@ -208,7 +208,7 @@ def _ev_spf(G):
                if spf.get("status") == "missing" and not spf.get("record") and "entries" in mx
                and not mx["entries"] and not mx.get("null_mx") and not mx.get("error") else None)
     # 3.4.10: a subdomain covered by an enforcing DMARC policy.
-    from .audit_checks import _spf_covered_by_dmarc
+    from .audit_checks import _spf_covered_by_dmarc, dmarc_applied
     covered = _spf_covered_by_dmarc(spf, G("dmarc"), mx)
     from .audit_checks import spf_policy_outcome
     backed = spf_policy_outcome(spf, G("dmarc"), G("dkim")) == "missing_dkim_dmarc" and not covered     # 4.1.14
@@ -225,7 +225,7 @@ def _ev_spf(G):
                 ("Mail", no_mail),
                 ("Spoofing covered by", covered_by),
                 ("Still protecting your domain", f"DKIM key at {', '.join(G('dkim').get('found') or [])}, and DMARC "
-                 f"at {(G('dmarc').get('inherited_from') and G('dmarc').get('sp')) or G('dmarc').get('policy')}"
+                 f"at {dmarc_applied(G('dmarc'))[1]}"
                  if backed else None))
             + _code("SPF record published", spf.get("record"))
             # 3.5.8: each term with the lookups it costs, nested ones indented.
@@ -417,7 +417,7 @@ def _ev_bimi(G):
 
 
 def _outside_row(result):
-    """4.1.29: the name above a US locality domain that has the records."""
+    """4.1.29: the name above the domain, outside its owner's control, that has the records."""
     name = (result.get("outside") or {}).get("name")
     return [("In use from a name above yours", name)] if name else []
 
@@ -740,7 +740,7 @@ def _ev_http_version(G):
     v, sh, t, no = G("http_version"), G("server_header"), G("tls"), G("redirect").get("http2_refused")
     return _kv(("Negotiated", v.get("version")),
                ("The audit's own request over HTTP/2",                                      # 4.1.51
-                f"refused (HTTP {no}), and answered over HTTP/1.1" if no else None), ("ALPN protocol", t.get("alpn_protocol")),
+                f"refused ({f'HTTP {no}' if isinstance(no, int) else no}), and answered over HTTP/1.1" if no else None), ("ALPN protocol", t.get("alpn_protocol")),
                ("HTTP/3 advertised", _yn(sh.get("http3_advertised")) if sh else None),
                ("Alt-Svc header", sh.get("alt_svc")),
                ("HTTPS DNS record lists", ", ".join(G("https_rr").get("alpn") or [])), ("Error", v.get("error")))
@@ -1749,8 +1749,10 @@ def _ev_cds(G):
 
 
 def _ev_serials(G):
-    serials = G("ns_health").get("serials") or {}
-    return _list("SOA serial by nameserver", [f"{h}: {s}" for h, s in serials.items()])
+    serials, primaries = G("ns_health").get("serials") or {}, G("ns_health").get("primaries") or {}
+    several = len({primaries.get(h) for h in serials}) > 1                      # 4.1.65
+    return _list("SOA serial by nameserver", [f"{h}: {s}" + (f" (primary server: {primaries[h]})" if several and primaries.get(h) else "")
+                                              for h, s in serials.items()])
 
 
 def _ev_lang(G):
