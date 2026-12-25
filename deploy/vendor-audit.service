@@ -100,16 +100,19 @@ LogNamespace=vendor-audit
 # ─────────────────────────────────────────────────────────────────────────
 
 # Make / and /usr read-only. The service has zero need to write outside
-# its own private temp dir, except for one number: how many audits it has
-# run (StateDirectory below). ReadWritePaths is empty: no logs to disk
-# (journald handles that, in the service's own 30-day namespace), no
-# cache, no DB.
+# its own private temp dir, except for two files in StateDirectory below:
+# how many audits it has run, and RIPEstat's answers. ReadWritePaths is
+# empty: no logs to disk (journald handles that, in the service's own
+# 30-day namespace).
 ProtectSystem=strict
 
 # /var/lib/vendor-audit, owned by the service user and the one place it can
 # write that outlives a restart. It holds audit-count.json, the number on
-# the front page: no domains, no addresses.
-# Without this line the site works the same and shows no count.
+# the front page, and vendor-audit-ripe-cache.sqlite (4.1.64), what RIPEstat
+# said about network blocks and numbers, for up to a day. No domain names and
+# no visitors' addresses.
+# Without this line the site works the same, shows no count, and asks
+# RIPEstat everything again after a restart.
 StateDirectory=vendor-audit
 StateDirectoryMode=0700
 

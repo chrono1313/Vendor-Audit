@@ -819,7 +819,7 @@ def resolve(name, rtype, lifetime=None, canonical=None):
     # and nameserver hosts) come from the shared cache while their TTL lasts.
     log = transcript.current()
     cache_key = None
-    if _ripe_db_path and outside_audit(name):
+    if _shared_db_path and outside_audit(name):
         cache_key = f"dns|{str(name).lower().rstrip('.')}|{rtype}"
         hit = shared_get(cache_key)
         if hit is not None:
@@ -3383,17 +3383,42 @@ def ripe_cache_clear():
 # number of readers at once, and one writer at a time, each write a single
 # small row. Every error, and a lock held longer than _RIPE_DB_WAIT, makes
 # that one lookup skip the file and ask RIPEstat as before. The data can
-# always be fetched again, so writes aren't synced to disk.
+# always be fetched again, so writes aren't waited for.
+# 4.1.64: RIPEstat's answers have a file of their own, which the service keeps
+# where it outlives a restart: network blocks, network numbers and what
+# RIPEstat says about them, no domain names. The other shared lookups name
+# domains, and stay in a file that a restart empties.
 _RIPE_DB_WAIT = 0.2
 _ripe_db_path = None
+_shared_db_path = None
 _ripe_db_local = threading.local()
 _ripe_fresh = False
 
 
-def set_ripe_cache_file(path):
-    """Share RIPEstat answers with other processes through `path`."""
-    global _ripe_db_path
-    _ripe_db_path = path
+def set_ripe_cache_file(path, shared=None):
+    """Share RIPEstat answers with other processes through `path`, and the
+    other shared lookups through `shared` (the same file when not given)."""
+    global _ripe_db_path, _shared_db_path
+    _ripe_db_path, _shared_db_path = path, shared or path
+
+
+def tidy_ripe_cache(path):
+    """4.1.64: once, as the service starts: delete what's too old to use, and
+    a file that can't be read, so that it starts over. Never raises."""
+    import sqlite3
+    try:
+        con = _cache_db(path)
+        con.execute("DELETE FROM ripe WHERE fetched_at <= ?", (time.time() - RIPE_STALE_MAX,))
+    except sqlite3.OperationalError as e:       # locked, or the folder can't be written to
+        log.warning("RIPEstat cache not tidied: %s", e)
+    except Exception as e:                      # noqa: BLE001
+        log.warning("RIPEstat cache unreadable, starting over: %s", e)
+        _ripe_db_local.__dict__.clear()
+        for name in (path, f"{path}-wal", f"{path}-shm"):
+            try:
+                os.remove(name)
+            except OSError:
+                pass
 
 
 def set_ripe_fresh(fresh):
@@ -3458,10 +3483,10 @@ def cache_use():
 
 def shared_get(key):
     """(value, fetched_at) for an unexpired entry, or None."""
-    if not _ripe_db_path:
+    if not _shared_db_path:
         return None
     try:
-        con = _ripe_db()
+        con = _cache_db(_shared_db_path)
         row = con.execute("SELECT value, fetched_at FROM shared WHERE key = ? AND expires > ?",
                           (key, time.time())).fetchone()
         return (json.loads(row[0]), row[1]) if row else None
@@ -3471,10 +3496,10 @@ def shared_get(key):
 
 
 def shared_put(key, value, ttl):
-    if not _ripe_db_path or ttl <= 0:
+    if not _shared_db_path or ttl <= 0:
         return
     try:
-        con = _ripe_db()
+        con = _cache_db(_shared_db_path)
         now = time.time()
         con.execute("INSERT OR REPLACE INTO shared (key, value, fetched_at, expires) VALUES (?, ?, ?, ?)",
                     (key, json.dumps(value, separators=(",", ":")), now, now + min(ttl, SHARED_CACHE_MAX)))
@@ -3513,29 +3538,32 @@ def cached_text(fetched_at, what="looked up"):
     return f"from cache ({what} {when})"
 
 
-def _ripe_db():
-    if not _ripe_db_path:
+def _cache_db(path):
+    """This thread's connection to the cache file at `path`, with its tables."""
+    if not path:
         return None
-    con = getattr(_ripe_db_local, "con", None)
-    if con is not None and getattr(_ripe_db_local, "path", None) == _ripe_db_path:
-        return con
+    kept = _ripe_db_local.__dict__.setdefault("cons", {})
+    if path in kept:
+        return kept[path]
     import sqlite3
-    con = sqlite3.connect(_ripe_db_path, timeout=_RIPE_DB_WAIT, isolation_level=None, check_same_thread=False)
+    con = sqlite3.connect(path, timeout=_RIPE_DB_WAIT, isolation_level=None, check_same_thread=False)
     con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=OFF")
+    # 4.1.64: NORMAL; OFF before. A power cut may lose the last answers, and
+    # can't damage a file that is there after the restart.
+    con.execute("PRAGMA synchronous=NORMAL")
     con.execute("CREATE TABLE IF NOT EXISTS ripe (key TEXT PRIMARY KEY, value TEXT NOT NULL, "
                 "fetched_at REAL NOT NULL)")
     # 3.5.80: other shared-provider lookups, each with its own expiry.
     con.execute("CREATE TABLE IF NOT EXISTS shared (key TEXT PRIMARY KEY, value TEXT NOT NULL, "
                 "fetched_at REAL NOT NULL, expires REAL NOT NULL)")
-    _ripe_db_local.con, _ripe_db_local.path = con, _ripe_db_path
+    kept[path] = con
     return con
 
 
 def _ripe_db_get(key, max_age=None):
     """(value, fetched_at) from the shared file, or None."""
     try:
-        con = _ripe_db()
+        con = _cache_db(_ripe_db_path)
         if con is None:
             return None
         row = con.execute("SELECT value, fetched_at FROM ripe WHERE key = ? AND fetched_at > ?",
@@ -3548,7 +3576,7 @@ def _ripe_db_get(key, max_age=None):
 
 def _ripe_db_put(key, value, fetched_at):
     try:
-        con = _ripe_db()
+        con = _cache_db(_ripe_db_path)
         if con is None:
             return
         con.execute("INSERT OR REPLACE INTO ripe (key, value, fetched_at) VALUES (?, ?, ?)",

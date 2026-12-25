@@ -263,8 +263,7 @@ again if they change.
 ## The audit count
 
 The front page says how many audits have been run. The number is in
-`/var/lib/vendor-audit/audit-count.json`, which holds nothing else: no
-domains, no addresses. An audit counts when it gives
+`/var/lib/vendor-audit/audit-count.json`, which holds nothing else. An audit counts when it gives
 a result; one answered from a recent result doesn't count again.
 
 To start from the audits still in the 30-day log rather than from zero, run
@@ -275,6 +274,12 @@ sudo python3 /opt/vendor-audit/deploy/vendor-audit-count-start
 ```
 
 To have no count, take `StateDirectory=` out of the unit file.
+
+The same folder holds `vendor-audit-ripe-cache.sqlite`: what RIPEstat said
+about network blocks and network numbers, so that a restart doesn't ask it
+all again. Answers are used for 4 hours, or up to 24 when RIPEstat is slow or
+down. It has no domain names and no visitors' addresses. Deleting it is safe
+while the service is stopped.
 
 ## The audit log
 

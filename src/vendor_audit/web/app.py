@@ -149,8 +149,21 @@ PROGRESS_DIR = os.environ.get("VENDOR_AUDIT_PROGRESS_DIR") or os.path.join(
     tempfile.gettempdir(), "vendor-audit-progress")
 
 # 3.5.78: RIPEstat answers shared by every worker (audit_checks.set_ripe_cache_file).
-RIPE_CACHE_FILE = os.environ.get("VENDOR_AUDIT_RIPE_CACHE_FILE") or os.path.join(
-    tempfile.gettempdir(), "vendor-audit-ripe-cache.sqlite")
+# 4.1.64: in the service's own folder (StateDirectory=), so a restart doesn't
+# empty it. The temp folder when there's none, or it can't be written to.
+def _ripe_cache_file():
+    named = os.environ.get("VENDOR_AUDIT_RIPE_CACHE_FILE")
+    if named:
+        return named
+    folder = (os.environ.get("STATE_DIRECTORY") or "").split(":")[0]
+    if not (folder and os.path.isdir(folder) and os.access(folder, os.W_OK | os.X_OK)):
+        folder = tempfile.gettempdir()
+    return os.path.join(folder, "vendor-audit-ripe-cache.sqlite")
+
+
+RIPE_CACHE_FILE = _ripe_cache_file()
+# The other shared lookups (3.5.80) name domains, so they stay in the temp folder.
+SHARED_CACHE_FILE = os.path.join(tempfile.gettempdir(), "vendor-audit-shared-cache.sqlite")
 
 # When True, the app trusts the X-Forwarded-For / CF-Connecting-IP headers.
 # This must be True in production (cloudflared sends connections from
@@ -395,6 +408,7 @@ async def lifespan(app: FastAPI):
         os.makedirs(PROGRESS_DIR, mode=0o700, exist_ok=True)
     except OSError as exc:
         log.warning("no progress directory %s: %s", PROGRESS_DIR, exc)
+    audit_checks.tidy_ripe_cache(RIPE_CACHE_FILE)          # 4.1.64: before any worker opens it
     # max_tasks_per_child recycles each worker process after this many
     # audits, capping any per-process state buildup. The audit's
     # deadline path can leak threads (sockets stuck on blackholing
@@ -443,7 +457,7 @@ def _worker_init(ripe_slots) -> None:
     """Run once in each worker process as it starts."""
     netguard.install()
     audit_checks.set_ripe_slots(ripe_slots)
-    audit_checks.set_ripe_cache_file(RIPE_CACHE_FILE)      # 3.5.78
+    audit_checks.set_ripe_cache_file(RIPE_CACHE_FILE, SHARED_CACHE_FILE)      # 3.5.78
 
 
 def _worker_audit(domain: str, *, deep: bool = False, progress_id: str | None = None,
