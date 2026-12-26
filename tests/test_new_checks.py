@@ -1192,10 +1192,9 @@ def test_results_page_layout():
     check(chips == ["issues", "pass", "all"], f"3.5.8: buttons are Findings, Passed, All: {chips}")
     check('id="filter-cat"' not in page and 'id="filter-q"' not in page, "no dropdown or search box")
     check('href="#checks-issues">Findings' in page, "side nav links to Findings")
-    # 3.5.21: Findings / Passed / All are the only filters. No category
-    # filter, severity filter or filter tag; links that set one go to Findings.
-    check('id="filter-tag"' not in page and "data-cats" not in page and "data-cat=" not in page,
-          "no filter tag or category data")
+    # 3.5.21: links elsewhere never set a category or severity; they go to
+    # Findings. 4.1.75: the list has buttons for both (tests/test_4_1_75.py).
+    check('id="filter-tag"' not in page and "data-cats" not in page, "no filter tag")
     check(">Categories</div>" not in page, "no Categories group in the side nav")
     links = set(re.findall(r'href="#checks-([\w-]+)"', page))
     check(links <= {"issues", "pass", "all"}, f"every #checks- link is a view: {sorted(links)}")
@@ -1205,7 +1204,7 @@ def test_results_page_layout():
     check(anchors == ["issues", "pass", "all"], f"anchors: {anchors}")
     js = render_html._RESULT_JS
     check("filter-cat" not in js and "filter-q" not in js and "state.cat" not in js and "state.only" not in js
-          and "filter-tag" not in js, "script has only the three views")
+          and "filter-tag" not in js, "no trace of the dropdown, search box or tag")
 
 
 def test_spf_on_subdomain_covered_by_dmarc():

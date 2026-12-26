@@ -278,7 +278,8 @@ def test_page_budget():
     # 4.1.35: 61 KB, for the Vendor profile.
     # 4.1.46: 63 KB, for the IIS check and its sources.
     # 4.1.58: 66 KB, for the Full details summary, lines and search box.
-    check(wire < 66, f"page is {wire:.0f} KB compressed; budget is 66 KB on the wire")
+    # 4.1.75: 67 KB, for the severity and category buttons.
+    check(wire < 67, f"page is {wire:.0f} KB compressed; budget is 67 KB on the wire")
     check("2 critical and 5 high findings" in page, "headline should state the two worst severities")
     check("<!--AGO-->" in page, "scan-age placeholder must survive for the cache layer")
     check('class="ring"' in page and "assessed checks passed" in page, "pass-rate ring should be on the page")

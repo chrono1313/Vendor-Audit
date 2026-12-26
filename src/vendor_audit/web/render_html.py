@@ -662,11 +662,12 @@ def _render_checks_table_html(data, records):
     for key in ("issues", "pass", "all"):
         out.append(f'  <span class="anchor" id="checks-{key}"></span>')
     out.append('  <div class="block-head"><h2>All checks</h2>'
+               f'<span class="checks-tools"><button type="button" class="filter-clear" id="filter-clear" hidden>Clear filters</button>'
                f'<span class="checks-count" id="checks-count" aria-live="polite">'
-               f'{_plural(len(records), "check")}</span></div>')
+               f'{_plural(len(records), "check")}</span></span></div>')
 
-    # 3.4.8 redesign: three buttons. 3.5.21: they are the only filters; the
-    # category tiles link to Findings.
+    # 3.4.8 redesign: three buttons. 4.1.75: with severity and category under
+    # them. Only these buttons set them: links elsewhere open the whole list.
     out.append('  <div class="filters" id="filters">')
     out.append('    <div class="filter-chips" role="group" aria-label="Show checks">')
     # 3.5.8: Findings, Passed, All.
@@ -676,6 +677,19 @@ def _render_checks_table_html(data, records):
         out.append(f'      <button type="button" class="filter-chip" data-sev="{key}" '
                    f'aria-pressed="false">{word} <span>{n}</span></button>')
     out.append('    </div>')
+    have = {(rec["severity"], rec["category"]) for rec in records}
+    groups = (("sev", "Severity", [(s, _SEV_WORD[s]) for s in (*ISSUE_SEVERITIES, "info") if any(s == x for x, _c in have)]),
+              ("cat", "Category", [(c, c) for c in dict.fromkeys([r["category"] for r in data.category_rows]
+                                                                 + [rec["category"] for rec in records]) if any(c == x for _s, x in have)]))
+    for group, title, choices in groups:
+        if len(choices) < 2:
+            continue
+        out.append(f'    <div class="filter-row" role="group" aria-labelledby="pick-{group}"><span class="filter-name" id="pick-{group}">{title}</span>')
+        for value, word in choices:
+            dot = f'<i class="dot seg-{value}" aria-hidden="true"></i>' if group == "sev" else ""
+            out.append(f'      <button type="button" class="filter-chip" data-group="{group}" data-value="{_h(value)}" '
+                       f'aria-pressed="false">{dot}{_h(word)} <span></span></button>')
+        out.append('    </div>')
     out.append('  </div>')
 
     out.append('  <div class="table-wrap"><table class="checks-table">')
@@ -1096,13 +1110,40 @@ _RESULT_JS = """\
   var hasIssues = rows.some(function (tr) { return ISSUE[tr.getAttribute('data-sev')]; });
   // sev: the button pressed (issues / all / pass); issues (Findings) shows
   // the informational rows too, after the counted ones.
-  var state = { sev: hasIssues ? 'issues' : 'all' };
+  // picks (4.1.75): the severities and categories pressed. None pressed in a
+  // group means any; two pressed in one group means either.
+  var state = { sev: hasIssues ? 'issues' : 'all' }, picks = { sev: [], cat: [] };
+  var pickers = [].slice.call(doc.querySelectorAll('.filter-chip[data-group]')), clearBtn = doc.getElementById('filter-clear');
 
   // -- Filters ---------------------------------------------------------
-  function matches(tr) {
+  rows.forEach(function (tr) { tr.cat = tr.querySelector('.col-cat').textContent; });
+
+  function fits(list, value) { return !list.length || list.indexOf(value) !== -1; }
+
+  function matches(tr, sevs, cats) {
     var sev = tr.getAttribute('data-sev');
+    if (!fits(cats || picks.cat, tr.cat) || !fits(sevs || picks.sev, sev)) { return false; }
     if (state.sev === 'issues') { return !!(ISSUE[sev] || sev === 'info'); }
     return state.sev === 'all' || sev === state.sev;
+  }
+
+  function clearPicks() { picks = { sev: [], cat: [] }; }
+
+  // Each button's number is what pressing it alone in its group would show.
+  // Informational rows aren't counted under Findings.
+  function count(b) {
+    var group = b.getAttribute('data-group'), value = b.getAttribute('data-value'), n = 0, any = false;
+    rows.forEach(function (tr) {
+      var sev = tr.getAttribute('data-sev');
+      if (group === 'sev' ? sev === value && fits(picks.cat, tr.cat) : matches(tr, null, [value])) {
+        any = true;
+        if (group === 'sev' || sev !== 'info' || state.sev !== 'issues' || picks.sev.length) { n++; }
+      }
+    });
+    var on = picks[group].indexOf(value) !== -1;
+    b.querySelector('span').textContent = n;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.disabled = !any && !on;
   }
 
   function apply() {
@@ -1127,11 +1168,28 @@ _RESULT_JS = """\
         ? rows.length + ' checks' : 'Showing ' + shown + ' of ' + rows.length;
     }
     if (noMatch) { noMatch.hidden = shown !== 0; }
+    pickers.forEach(count);
+    if (clearBtn) { clearBtn.hidden = !(picks.sev.length || picks.cat.length); }
   }
 
   chips.forEach(function (b) {
-    b.addEventListener('click', function () { state.sev = b.getAttribute('data-sev'); apply(); });
+    b.addEventListener('click', function () {
+      state.sev = b.getAttribute('data-sev');
+      if (state.sev === 'pass') { picks.sev = []; }           // a passed check has no severity
+      apply();
+    });
   });
+  pickers.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var group = b.getAttribute('data-group'), value = b.getAttribute('data-value'), at = picks[group].indexOf(value);
+      if (at === -1) { picks[group].push(value); } else { picks[group].splice(at, 1); }
+      if (group === 'sev' && state.sev === 'pass') { state.sev = 'issues'; }
+      apply();
+    });
+  });
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () { clearPicks(); apply(); if (chips[0]) { chips[0].focus(); } });
+  }
 
   // -- Check detail drawer ---------------------------------------------
   var current = null, lastFocus = null, openedHere = false, savedY = 0, routed = null;
@@ -1328,7 +1386,10 @@ _RESULT_JS = """\
     closeDrawer();
     if (wasOpen) { return; }
     showView(hash);
+    // 4.1.75: a link to the list opens all of it, whatever was filtered.
+    if (hash === 'checks' && (picks.sev.length || picks.cat.length)) { clearPicks(); apply(); }
     if (hash.indexOf('checks-') === 0) {
+      clearPicks();
       // #checks-issues, #checks-pass, #checks-all pick that view. An older
       // link to a category or severity (#checks-email, #checks-high) opens
       // Findings.
@@ -1667,6 +1728,17 @@ html.js .filters { display: flex; flex-wrap: wrap; align-items: center; justify-
   border: 1px solid var(--border-soft); border-radius: 999px;
   background: transparent; color: var(--fg); cursor: pointer; white-space: nowrap;
 }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; flex-basis: 100%; }
+.filter-name { width: 5.6rem; font: 0.68rem var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.filter-chip .dot { margin-right: 0.4rem; }
+@media (max-width: 560px) {                 /* the buttons say it themselves, and the room is needed */
+  .filter-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .filter-row .filter-chip { padding: 0.3rem 0.55rem; font-size: 0.82rem; }
+}
+.filter-chip:disabled { opacity: 0.45; cursor: default; }
+.checks-tools { display: flex; align-items: baseline; gap: 0.9rem; }
+.filter-clear { font: inherit; font-size: 0.86rem; padding: 0; border: none; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; }
+.filter-clear:hover { color: var(--fg); }
 .filter-chip span { margin-left: 0.25rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .filter-chip:hover { background: var(--surface-hover); }
 .filter-chip[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--on-fg, rgb(28, 28, 27)); font-weight: 600; }
