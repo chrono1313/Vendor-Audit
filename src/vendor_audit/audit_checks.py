@@ -10586,7 +10586,7 @@ class _DeepHTMLParser(HTMLParser):
         self.forms          = []     # {"id", "method", "action", "password", "post_button"}
         # 3.5.68: up to _EXAMPLES of each problem, so the evidence can say which.
         self.examples       = {"images_no_alt": [], "inputs_unlabeled": [], "links_unnamed": [],
-                               "buttons_unnamed": [], "iframes_untitled": []}
+                               "buttons_unnamed": [], "iframes_untitled": [], "contact_fields_bare": []}
         self._input_desc    = {}     # id -> description, for fields labelled by <label for=>
         self._button_desc   = ""
         self._form_idx      = None   # index into forms while inside <form>
@@ -10595,9 +10595,23 @@ class _DeepHTMLParser(HTMLParser):
         # block pasting (onpaste="return false" and the like).
         self.password_fields = 0
         self.paste_blocked  = []
+        # 4.1.74
+        self.refresh_after  = None   # seconds, from <meta http-equiv="refresh">
+        self.aria_used      = False
+        self.aria_unknown   = []     # roles and aria- attributes that don't exist
+        self._labelled_by   = []     # (ids, description, field id) of what only aria-labelledby names
+        self._ids           = set()
+        self._template_depth = 0
+        self.contact_fields = 0
+        self.contact_fields_bare = 0
+        self.main_shown     = False  # <main> or role="main"
+        self.skip_link      = None
+        self._skip_links    = []
+        self.accessibility_link = None
 
     def handle_starttag(self, tag, attrs):
         a = dict((k.lower(), (v or "").strip()) for k, v in attrs)
+        self._read_accessibility(tag, a)
         if tag == "html":
             self.html_lang = a.get("lang")
         elif tag == "script":
@@ -10691,6 +10705,13 @@ class _DeepHTMLParser(HTMLParser):
                     self.paste_blocked.append(_describe("input", a))
             if tag == "input" and kind in ("submit", "image") and a.get("formmethod", "").lower() == "post":
                 self._form_post_button(a)
+            # 4.1.74: a picture button, and <input type="button">, which has no
+            # name of its own as submit and reset do, are buttons too.
+            if tag == "input" and kind in ("image", "button") and not self._noscript_depth:
+                self.buttons_total += 1
+                if not (a.get("alt" if kind == "image" else "value") or a.get("aria-label") or a.get("aria-labelledby") or a.get("title")):
+                    self.empty_buttons += 1
+                    self._example("buttons_unnamed", a.get("src") or _describe("input", a))
             if tag == "input" and kind in ("hidden", "submit", "button", "reset", "image"):
                 return  # not a form field that needs a label
             self.inputs_total += 1
@@ -10731,6 +10752,56 @@ class _DeepHTMLParser(HTMLParser):
         elif tag == "title" and not self._svg_depth and self.title_text is None:
             self._in_title, self._title_parts = True, []
 
+    def _read_accessibility(self, tag, a):
+        """4.1.74: what the newer accessibility checks need from one tag."""
+        if a.get("id") and len(self._ids) < 100_000:
+            self._ids.add(a["id"])
+        if tag == "template":
+            self._template_depth += 1
+        if self._template_depth or self._noscript_depth:
+            return                                          # not part of the page a visitor gets
+        if tag == "meta" and a.get("http-equiv", "").lower() == "refresh" and self.refresh_after is None:
+            m = re.match(r"\s*(\d{1,9})", a.get("content", ""))
+            self.refresh_after = int(m.group(1)) if m else None
+        role = a.get("role", "").lower().split()
+        if tag == "main" or "main" in role:
+            self.main_shown = True
+        for name in a:
+            if name == "role" or name.startswith("aria-"):
+                self.aria_used = True
+                if name != "role" and name not in _ARIA_ATTRIBUTES and _ARIA_NAME_RE.fullmatch(name):
+                    self._bad_aria(f"{name} on {_describe(tag, a)}")
+        # Several roles can be listed, for older browsers; one real one is enough.
+        if role and _ARIA_NAME_RE.fullmatch(role[0]) and not any(r in _ARIA_ROLES or r.startswith("doc-") for r in role):
+            self._bad_aria(f'role="{a["role"][:60]}" on {_describe(tag, a)}')
+        # Only what WCAG says must have a name: on a plain container, or one a
+        # script fills when it opens, a label that points nowhere isn't a failure.
+        by = a.get("aria-labelledby", "").split()
+        if by and (tag in ("iframe", "input", "select", "textarea") or role and role[0] in _ROLES_THAT_NEED_A_NAME) and not (
+                a.get("aria-label") or a.get("title") or _iframe_hidden(a) or a.get("type", "").lower() == "hidden"
+                or tag in ("input", "select", "textarea") and self._label_depth):
+            if len(self._labelled_by) < 5000:
+                self._labelled_by.append((by, f'aria-labelledby="{a["aria-labelledby"][:80]}" on {_describe(tag, a)}', a.get("id")))
+        if tag == "input":
+            kind, name = a.get("type", "text").lower(), re.sub(r"[^a-z]", "", (a.get("name") or a.get("id") or "").lower())
+            if (kind in ("email", "tel") or kind in ("", "text") and name in _CONTACT_NAMES) and not (
+                    a.get("tabindex") == "-1" or _iframe_hidden(a) or "disabled" in a or "readonly" in a
+                    or _HONEYPOT_RE.search(" ".join((a.get("name", ""), a.get("id", ""), a.get("class", ""))))):
+                self.contact_fields += 1
+                if not set(a.get("autocomplete", "").lower().split()) & _AUTOFILL_PURPOSES:
+                    self.contact_fields_bare += 1
+                    self._example("contact_fields_bare", _describe("input", a))
+
+    def _bad_aria(self, text):
+        self.aria_unknown.append(text) if len(self.aria_unknown) < 5000 else None
+
+    def aria_broken(self, whole):
+        """4.1.74: roles and aria- attributes that don't exist, and labels that
+        point to an id the page doesn't have. whole: the page was read to its
+        end, so an id that isn't there really isn't."""
+        lost = [text for ids, text, own in self._labelled_by if not set(ids) & self._ids and own not in self._labels] if whole else []
+        return list(dict.fromkeys(self.aria_unknown + lost))
+
     def _form_for(self, a):
         """3.5.67: the form a field belongs to: its form= attribute names
         one by id, otherwise the form it sits in. None for neither."""
@@ -10748,6 +10819,8 @@ class _DeepHTMLParser(HTMLParser):
             self._form_idx = None
         elif tag == "noscript":
             self._noscript_depth = max(0, self._noscript_depth - 1)
+        elif tag == "template":
+            self._template_depth = max(0, self._template_depth - 1)
         if tag == "svg":
             self._svg_depth = max(0, self._svg_depth - 1)
         elif tag == "title" and self._in_title:
@@ -10772,6 +10845,7 @@ class _DeepHTMLParser(HTMLParser):
                 self._example("links_unnamed", self._anchor_href)
             elif self.privacy_link is None and _PRIVACY_WORDS.search(txt):
                 self.privacy_link = self._anchor_href or "(link)"
+            self._read_link(txt)
             self._in_anchor = False
 
     def handle_data(self, data):
@@ -10790,7 +10864,18 @@ class _DeepHTMLParser(HTMLParser):
             self._script_text.append(data)
         # we deliberately ignore script bodies; we don't analyze inline JS
 
+    def _read_link(self, text):
+        """4.1.74: a link that skips to the content, and one to a page about accessibility."""
+        href = self._anchor_href
+        if href.startswith("#"):
+            if len(href) > 1 and _SKIP_WORDS.search(text) and len(self._skip_links) < 10:
+                self._skip_links.append(href[1:])
+        elif (self.accessibility_link is None and href and not re.match(r"(?i)(javascript|mailto|tel):", href)
+              and (_ACCESSIBILITY_WORDS.search(text[:80]) or _ACCESSIBILITY_WORDS.search(href.split("?")[0].split("#")[0][-120:]))):
+            self.accessibility_link = href[:300]
+
     def finalize(self):
+        self.skip_link = next((i for i in self._skip_links if i in self._ids), None)
         # After parsing, count inputs whose id has no matching <label for=...>
         for input_id in self._inputs_with_id:
             if input_id not in self._labels:
@@ -10800,6 +10885,53 @@ class _DeepHTMLParser(HTMLParser):
     def _example(self, kind, text):
         if len(self.examples[kind]) < _EXAMPLES:
             self.examples[kind].append(str(text)[:200])
+
+
+# 4.1.74: the roles and attributes that exist: WAI-ARIA 1.2 and 1.3, and the
+# Graphics module. Every role starting with "doc-" (the DPUB module) is taken.
+_ARIA_ROLES = frozenset("""
+    alert alertdialog application article banner blockquote button caption cell checkbox code columnheader combobox comment
+    complementary contentinfo definition deletion dialog directory document emphasis feed figure form generic grid gridcell group
+    heading image img insertion link list listbox listitem log main mark marquee math menu menubar menuitem menuitemcheckbox
+    menuitemradio meter navigation none note option paragraph presentation progressbar radio radiogroup region row rowgroup
+    rowheader scrollbar search searchbox sectionfooter sectionheader separator slider spinbutton status strong subscript
+    suggestion superscript switch tab table tablist tabpanel term text textbox time timer toolbar tooltip tree treegrid treeitem
+    graphics-document graphics-object graphics-symbol""".split())
+_ARIA_ATTRIBUTES = frozenset("aria-" + x for x in """
+    actions activedescendant atomic autocomplete braillelabel brailleroledescription busy checked colcount colindex colindextext
+    colspan controls current describedby description details disabled dropeffect errormessage expanded flowto grabbed haspopup
+    hidden invalid keyshortcuts label labelledby level live modal multiline multiselectable orientation owns placeholder
+    posinset pressed readonly relevant required roledescription rowcount rowindex rowindextext rowspan selected setsize sort
+    valuemax valuemin valuenow valuetext virtualcontent""".split())
+_ARIA_NAME_RE = re.compile(r"[a-z][a-z-]*")           # not a template's leftover, such as {{ role }}
+_ROLES_THAT_NEED_A_NAME = {"combobox", "img", "listbox", "meter", "progressbar", "searchbox", "slider", "spinbutton", "textbox"}
+_CONTACT_NAMES = {"email", "emailaddress", "youremail", "firstname", "fname", "givenname", "lastname", "lname", "surname",
+                  "familyname", "fullname", "yourname", "phone", "phonenumber", "telephone", "mobilephone"}
+# HTML §4.10.18.7.1: what autocomplete can say a field is for.
+_AUTOFILL_PURPOSES = frozenset("""
+    name honorific-prefix given-name additional-name family-name honorific-suffix nickname username organization-title
+    organization street-address address-line1 address-line2 address-line3 address-level4 address-level3 address-level2
+    address-level1 country country-name postal-code language bday url tel tel-country-code tel-national tel-area-code tel-local
+    tel-local-prefix tel-local-suffix tel-extension email impp""".split())
+_HONEYPOT_RE = re.compile(r"(?i)honey|(?<![a-z])hp(?![a-z])")
+_SKIP_WORDS = re.compile(r"(?i)\b(skip|jump)\b")
+_ACCESSIBILITY_WORDS = re.compile(r"(?i)(?<![a-z])(accessibility|vpat)(?![a-z])")
+REFRESH_MAX_S = 20 * 3600                              # WCAG 2.2.1 lets a time limit over 20 hours be
+# The two-letter language codes in the IANA registry that BCP 47 uses.
+_LANGUAGES = frozenset("""
+    aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu
+    fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik in io is it iu iw ja ji jv jw ka kg ki kj
+    kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mo mr ms mt my na nb nd ne ng nl nn no nr nv ny
+    oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg sh si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl
+    tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu""".split())
+
+
+def language_valid(code):
+    """4.1.74: whether <html lang> is a language tag (BCP 47): a registered
+    two-letter code or a three-letter one, then parts joined by hyphens."""
+    first, *rest = (code or "").strip().lower().split("-")
+    return ((first in _LANGUAGES or bool(re.fullmatch(r"[a-z]{3}", first)))
+            and all(re.fullmatch(r"[a-z0-9]{1,8}", x) for x in rest))
 
 
 # 3.5.68: how many of each problem the evidence names.
@@ -11017,6 +11149,7 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
         mixed_outcome = "none"
 
     # ── A11y signals (regex/parser-light, NOT a real WAVE substitute) ────────
+    aria_broken = parser.aria_broken(whole=bool(re.search(r"(?i)</(body|html)\s*>", html[-20_000:])))
     a11y = {
         "html_lang_set":       parser.html_lang is not None and parser.html_lang.strip() != "",
         "html_lang":           parser.html_lang,
@@ -11037,7 +11170,17 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
         # 3.5.90
         "password_fields":     parser.password_fields,
         "paste_blocked":       parser.paste_blocked,
-        "examples":            parser.examples,     # 3.5.68
+        "examples":            {**parser.examples, "aria_broken": aria_broken[:_EXAMPLES]},     # 3.5.68
+        # 4.1.74
+        "html_lang_valid":     language_valid(parser.html_lang),
+        "refresh_after":       parser.refresh_after,
+        "aria_used":           parser.aria_used,
+        "aria_broken":         len(aria_broken),
+        "contact_fields":      parser.contact_fields,
+        "contact_fields_bare": parser.contact_fields_bare,
+        "main_shown":          parser.main_shown,
+        "skip_link":           bool(parser.skip_link),
+        "accessibility_link":  parser.accessibility_link,
         # 3.5.60
         "privacy_link":        parser.privacy_link,
         # 3.5.35
@@ -14334,7 +14477,8 @@ def _collect_outcomes(results):
         _p("Mixed content (in-page)", page["mixed_outcome"])
         a11y = page.get("a11y") or {}
         if "html_lang_set" in a11y:
-            _p("Page language declared", "set" if a11y["html_lang_set"] else "missing")
+            _p("Page language declared", "missing" if not a11y["html_lang_set"] else
+               "invalid" if a11y.get("html_lang_valid") is False else "set")
         # 3.5.25: images, form fields and other sites' scripts.
         if a11y.get("images_total"):
             _p("Image alt text", "missing" if a11y.get("images_missing_alt") else "all")
@@ -14361,7 +14505,16 @@ def _collect_outcomes(results):
                 _p("Button names", "missing" if a11y.get("empty_buttons") else "all")
             if a11y.get("iframes_shown"):
                 _p("Frame titles", "missing" if a11y.get("iframes_untitled") else "all")
-            _p("Page heading", "set" if a11y.get("h1_count") else "missing")
+            _p("Page heading", "set" if a11y.get("h1_count") else
+               "other_way" if a11y.get("main_shown") or a11y.get("skip_link") else "missing")
+        # 4.1.74: a page that reloads by itself (WCAG 2.2 SC 2.2.1), ARIA that
+        # doesn't work (4.1.2), and what contact fields are for (1.3.5).
+        if "refresh_after" in a11y:
+            _p("Automatic refresh", "timed" if 0 < (a11y["refresh_after"] or 0) <= REFRESH_MAX_S else "none")
+            if a11y.get("aria_used"):
+                _p("Screen reader labels", "broken" if a11y.get("aria_broken") else "valid")
+            if a11y.get("contact_fields"):
+                _p("Form autofill", "missing" if a11y.get("contact_fields_bare") else "all")
         outcome = password_form_outcome(a11y)
         if outcome:
             _p("Password form method", outcome)
@@ -15062,10 +15215,10 @@ def _on_the_home_page(label, category, outcome, severity):
 # ends up with isn't in the HTML the server sends. These can't be read at all:
 _FILLED_BY_SCRIPT = {"Page title", "Page language declared", "Page heading", "Image alt text", "Form labels", "Link names",
                      "Button names", "Frame titles", "Forms submit over HTTPS", "Password form method",
-                     "Password paste allowed", "Privacy policy link"}
+                     "Password paste allowed", "Privacy policy link", "Screen reader labels", "Form autofill"}
 # and these are only right when they find something: the script can add more.
 _ADDED_BY_SCRIPT = {"Subresource Integrity", "Mixed content (in-page)", "Third-party scripts", "Domains the page uses",
-                    "Known-vulnerable libraries"}
+                    "Known-vulnerable libraries", "Automatic refresh"}
 
 
 def _name_the_form(results, label, outcome, text):

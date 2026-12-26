@@ -75,7 +75,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 154 checks in one to two seconds. `--deep` adds 29 more
+A default run makes 154 checks in one to two seconds. `--deep` adds 32 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -184,7 +184,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 184 checks in six categories: 154 run on every scan, 29 more
+Vendor Audit has 187 checks in six categories: 154 run on every scan, 32 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a
@@ -290,7 +290,8 @@ Subresource Integrity, mixed content, forms that send to `http://`, password
 forms sent with GET, password fields that block pasting, scripts that point
 to their source maps, library versions inside the site's own files (up to 10 of the scripts and style sheets the
 page loads from the site's own addresses are read, for 2 seconds at most; the maps aren't), page language, title and `<h1>`, zoom, image alt text, form
-labels, link, button and frame names, and the other domains the
+labels and autofill, link, button and frame names, screen reader labels and roles,
+automatic refresh, and the other domains the
 page uses (scripts, forms, frames, style sheets, images, its CSP), with a DNS
 check that each still exists and that no script comes from a CDN run by the operator behind the 2024 polyfill.io attack.
 
@@ -464,7 +465,7 @@ positive rate on bot-mitigated sites:
   labels)
 
 Default-mode runs typically complete in 1–3 seconds per domain. `--deep` adds
-29 more checks. They run alongside the others, so they add little time unless
+32 more checks. They run alongside the others, so they add little time unless
 a mail server is slow to answer.
 
 ### Looking for wrong results

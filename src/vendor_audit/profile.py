@@ -1008,7 +1008,8 @@ def _page(f):
          if p.get("js_shell") else None),                                                    # 4.1.51
         ("Read", f"The first {cap // 1024:,} KB of the page" if red.get("body_truncated") and cap else None),
         ("Title", f.rated(a["title"], "Page title") if a.get("title") else f.rated("None", "Page title")),
-        ("Language", _code(a.get("html_lang")) or f.rated("Not declared", "Page language declared")),
+        ("Language", f.rated(str(a["html_lang"])[:40], "Page language declared") if a.get("html_lang") and a.get("html_lang_valid") is False
+         else _code(a.get("html_lang")) or f.rated("Not declared", "Page language declared")),
         ("Main headings (h1)", str(a["h1_count"]) if a.get("h1_count") is not None else None),
         ("Links", part(a.get("links_total"), a.get("empty_links"), "without a name", "Link names")),
         ("Buttons", part(a.get("buttons_total"), a.get("empty_buttons"), "without a name", "Button names")),
@@ -1019,6 +1020,7 @@ def _page(f):
         ("Frames", part(a.get("iframes_shown"), a.get("iframes_untitled"), "without a title", "Frame titles")),
         ("Zoom on phones", f.rated("Blocked", "Page zoom allowed") if a.get("viewport_blocks_zoom") else "Allowed"),
         ("Privacy policy", _code(a.get("privacy_link")) or f.rated("No link found", "Privacy policy link")),
+        ("Accessibility page", _code(a.get("accessibility_link"))),                          # 4.1.74: no standard asks most sites for one
         ("Scripts", f'{p.get("scripts_total") or 0:,}'),
         ("Style sheets", f'{p.get("stylesheets_total") or 0:,}'),
         ("Files loaded without encryption", f.rated(str(p["mixed_active_count"]), "Mixed content (in-page)")

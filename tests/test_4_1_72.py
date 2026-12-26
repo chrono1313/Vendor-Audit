@@ -47,7 +47,7 @@ def test_every_page_has_each_id_once_and_reads_right(client):
         for anchor in re.findall(r'href="#([^"]+)"', page):
             assert anchor in ids, (slug, anchor)
     assert "The check Vendor Audit runs" in client.get("/learn/bimi").text
-    assert "The 19 checks Vendor Audit runs" in client.get("/learn/page-content").text
+    assert "The 22 checks Vendor Audit runs" in client.get("/learn/page-content").text
 
 
 @pytest.mark.parametrize("slug", ["end-of-life", "nameservers"])

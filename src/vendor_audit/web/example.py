@@ -329,10 +329,15 @@ def results(now: datetime | None = None) -> dict:
                                   "iframes_shown": 1, "iframes_untitled": 1, "h1_count": 1,
                                   "password_forms": [{"method": "post", "action": "/login", "post_button": False}],
                                   "password_fields": 1, "paste_blocked": [],           # 3.5.90
+                                  # 4.1.74
+                                  "html_lang_valid": True, "refresh_after": None, "aria_used": True, "aria_broken": 0,
+                                  "contact_fields": 2, "contact_fields_bare": 1, "main_shown": True, "skip_link": True,
+                                  "accessibility_link": None,
                                   # 3.5.68
                                   "examples": {"images_no_alt": ["/img/team-photo.jpg", "/img/office.jpg"],
                                                "inputs_unlabeled": [], "links_unnamed": ["https://twitter.com/samplevendor"],
-                                               "buttons_unnamed": [],
+                                               "buttons_unnamed": [], "aria_broken": [],
+                                               "contact_fields_bare": ['<input type="email" name="email">'],
                                                "iframes_untitled": ["https://www.youtube.com/embed/abc123"]}}},
         "script_domains": {"checked": ["googletagmanager.com", "jsdelivr.net"], "untrusted": [],
                            "missing": [], "unknown": [],

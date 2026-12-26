@@ -909,7 +909,8 @@ EXPLANATIONS = {
             "Vendor Audit also looks up every other domain the page loads scripts, frames, style sheets and images from, sends forms to, or trusts in its Content-Security-Policy. A domain that doesn't exist can be registered by anyone, who then gets that part of the page.",
             "Subresource Integrity (SRI, W3C standard) is a hash attribute on <script> and <link> tags that lets the browser verify the resource's bytes match an expected hash before executing it. Without SRI, a third-party CDN compromise injects code into every page that loads from it. The 2018 Ticketmaster breach came through a third-party chat script that attackers modified; Magecart attacks like it are the reason SRI exists. With SRI on every external resource, the same compromise causes scripts to fail to load instead of executing attacker code.",
             "Mixed content is HTTP resources loaded by an HTTPS page. Browsers block it by default for scripts and stylesheets (active mixed content) but allow it for images and audio with a console warning (passive mixed content). Either way, a network attacker can substitute the unencrypted resource — for a script, that's full control of the page; for an image it's smaller but still a tracking and tampering vector.",
-            "The accessibility signals are not a substitute for a proper a11y audit: empty buttons, missing alt= attributes, missing form labels, missing <html lang=>. They're the kind of thing a quick visual scan catches that automated WAVE/Axe/pa11y tooling would catch in much more depth. A clean signal here means nothing structural is obviously broken; it doesn't mean the site is fully accessible.",
+            "The accessibility checks find common barriers that show in the page's HTML, measured against WCAG, the W3C's Web Content Accessibility Guidelines. They aren't a full accessibility audit. Color contrast, for example, needs a real browser to judge, and tools such as WAVE and axe go much further.",
+            "In the United States, state and local governments must make their websites and apps meet WCAG 2.1 level AA, including what others provide for them under contract (28 CFR §35.200). The deadline is April 26, 2027 for those with a population of 50,000 or more, and April 26, 2028 for smaller ones and special districts.",
         ],
     },
     "dangling_dns": {
@@ -1490,7 +1491,8 @@ _PROBE_CHECKS = ("STARTTLS-MX", "Mail server certificates", "MTA-STS certificate
                  "Mail server software", "Mail server version shown")
 _ADDRESS_CHECKS = ("Nameservers on IPv6", "Nameserver networks", "Nameserver RPKI", "Mail servers on IPv6", "Mail server RPKI")
 _ACCESSIBILITY_CHECKS = ("Page language declared", "Image alt text", "Form labels", "Link names", "Button names",
-                         "Frame titles", "Page zoom allowed", "Page title", "Page heading")
+                         "Frame titles", "Page zoom allowed", "Page title", "Page heading", "Automatic refresh",
+                         "Screen reader labels", "Form autofill")
 
 
 def _block(title, topic, lines):

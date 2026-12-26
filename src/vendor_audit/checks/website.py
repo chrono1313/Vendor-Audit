@@ -898,12 +898,15 @@ class PageLanguageDeclared:
         "set": Pass("Your page declares its language (<html lang>)"),
         "missing": Low("Your page doesn't declare its language (<html lang>) — screen readers may read it "
                        "with the wrong voice and pronunciation"),
+        "invalid": Low("The language your page declares isn't a real language code — screen readers ignore it, "
+                       "so they may use the wrong voice and pronunciation"),
     }
     what = "The lang attribute on <html> names the page's language."
     why = ("Screen readers use it to pick a voice and pronunciation, so without it visitors who rely on "
            "one may hear your page read in the wrong language. Browsers use it to offer translation. WCAG "
            "2.1 requires it (success criterion 3.1.1).")
-    fix = "Add lang to the <html> element, for example <html lang=\"en\">."
+    fix = ("Add lang to the <html> element with a standard code (BCP 47), for example <html lang=\"en\"> or "
+           "<html lang=\"en-US\">. A word such as \"english\", or an underscore as in en_US, doesn't work.")
 
 
 @check("Known-vulnerable libraries", category="Website", topic="page_analysis",
@@ -1179,14 +1182,67 @@ class PageTitle:
 class PageHeading:
     outcomes = {
         "set": Pass("Your page has a top-level heading (<h1>)"),
+        "other_way": Pass("Your page has no top-level heading (<h1>), but visitors using screen readers can still "
+                          "jump to the main content"),
         "missing": Info("Your page has no top-level heading (<h1>) — visitors using screen readers can't "
                         "jump to the main content by heading"),
     }
-    what = "A top-level heading (<h1>) names the page's main content."
+    what = ("A top-level heading (<h1>) names the page's main content. A main area (<main>) or a link that skips "
+            "to the content also lets visitors jump there.")
     why = ("Visitors who use screen readers often move through a page by its headings; without an <h1>, "
            "there's no heading to jump to the main content. WCAG 2.2 doesn't require one, but it lists "
            "headings as a way to meet success criteria 1.3.1 and 2.4.1.")
     fix = "Mark the page's main title as <h1>."
+
+
+@check("Automatic refresh", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 2.2.1", rank=110, deep_only=True)
+class AutomaticRefresh:
+    outcomes = {
+        "none": Pass("Your page doesn't reload or move on by itself"),
+        "timed": Low("Your page reloads or moves to another page by itself after a delay — visitors who need more "
+                     "time, or use a screen reader, lose their place (WCAG 2.2 SC 2.2.1)"),
+    }
+    what = ("A <meta http-equiv=\"refresh\"> tag tells the browser to reload the page, or open another one, after "
+            "a number of seconds.")
+    why = ("It interrupts anyone still reading, and a screen reader starts again from the top. WCAG 2.2 requires "
+           "that visitors can turn a time limit off or extend it (success criterion 2.2.1). A move with no delay, or "
+           "after more than 20 hours, is allowed.")
+    fix = ("Remove the tag. To send visitors to another address, use an HTTP redirect. To show new content, let "
+           "visitors choose when to load it.")
+
+
+@check("Screen reader labels", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 4.1.2; WAI-ARIA 1.2", rank=110, deep_only=True)
+class ScreenReaderLabels:
+    outcomes = {
+        "valid": Pass("The labels and roles your page gives screen readers are valid"),
+        "broken": Low("Some labels or roles your page gives screen readers don't work — they're misspelled, or point "
+                      "to something that isn't on the page (WCAG 2.2 SC 4.1.2)"),
+    }
+    what = ("WAI-ARIA attributes tell screen readers what a part of the page is (role) and what it's called "
+            "(aria-label, aria-labelledby). Vendor Audit looks for roles and attributes that don't exist, and "
+            "for fields, frames and images whose label points to an id the page doesn't have.")
+    why = ("Browsers ignore these without an error, so the page looks right while visitors who use a screen reader "
+           "miss the name or the role it was meant to give. WCAG 2.2 requires both (success criterion 4.1.2).")
+    fix = ("Correct the spelling (it's aria-labelledby, not aria-labeledby), use a role from the WAI-ARIA list, and "
+           "make each aria-labelledby match an id on the page.")
+
+
+@check("Form autofill", category="Website", topic="page_analysis",
+       standard="WCAG 2.2 SC 1.3.5", rank=112, deep_only=True)
+class FormAutofill:
+    outcomes = {
+        "all": Pass("Your page's contact fields say what they're for, so browsers can fill them in"),
+        "missing": Info("Some contact fields on your page don't say what they're for — browsers may not fill them in "
+                        "for visitors who find typing hard (WCAG 2.2 SC 1.3.5)"),
+    }
+    what = ("The autocomplete attribute says what a field is for, such as email or given-name. Vendor Audit looks at "
+            "the page's name, email and phone fields.")
+    why = ("Browsers and assistive tools use it to fill the field in or to show a familiar icon, which helps "
+           "visitors with motor, memory or language difficulties. Browsers often guess right without it. WCAG 2.2 "
+           "requires it at level AA (success criterion 1.3.5).")
+    fix = "Add autocomplete to each field, for example autocomplete=\"email\", \"tel\", \"given-name\" or \"family-name\"."
 
 
 @check("Privacy policy link", category="Website", topic="page_analysis",

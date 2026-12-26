@@ -41,6 +41,7 @@ _HEADERS = {
 _PAGE = {"Subresource Integrity", "Mixed content (in-page)", "Page language declared", "Known-vulnerable libraries",
          "Third-party scripts", "Image alt text", "Form labels", "Link names", "Button names", "Frame titles",
          "Forms submit over HTTPS", "Password form method", "Page zoom allowed", "Page title", "Page heading",
+         "Automatic refresh", "Screen reader labels", "Form autofill",
          "Privacy policy link", "Password paste allowed", "Source maps", "Domains the page uses"}
 
 # Checks of the certificate the site presents.

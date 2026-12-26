@@ -1140,7 +1140,7 @@ def _a11y_count(label, bad_key, total_key, example_key, example_caption):
     def build(G):
         a = G("page_signals").get("a11y") or {}
         bad, total = a.get(bad_key) or 0, a.get(total_key)
-        return (_kv((label, f"{bad} of {total}" if total is not None else None))
+        return (_kv((label, f"{bad} of {total}" if total is not None else None if total_key else str(bad)))
                 + (_list(example_caption, (a.get("examples") or {}).get(example_key)) if bad else []))
     return build
 
@@ -1904,7 +1904,16 @@ _EVIDENCE = {
                                 "buttons_unnamed", "Buttons without a name (up to 5)"),
     "Frame titles": _a11y_count("Frames without a title", "iframes_untitled", "iframes_shown",
                                 "iframes_untitled", "Frames without a title (up to 5)"),
-    "Page heading": lambda G: _kv(("<h1> headings", (G("page_signals").get("a11y") or {}).get("h1_count"))),
+    "Page heading": lambda G: (lambda a: _kv(("<h1> headings", a.get("h1_count")),
+                                             ("Main area (<main>)", {True: "yes", False: "no"}.get(a.get("main_shown"))),
+                                             ("Skip link", {True: "yes", False: "no"}.get(a.get("skip_link")))))(
+        G("page_signals").get("a11y") or {}),
+    "Automatic refresh": lambda G: (lambda s: _kv(("Refresh after", f"{s} second{'' if s == 1 else 's'}" if s is not None else "no refresh tag")))(
+        (G("page_signals").get("a11y") or {}).get("refresh_after")),
+    "Screen reader labels": _a11y_count("Labels and roles that don't work", "aria_broken", None,
+                                        "aria_broken", "What doesn't work (up to 5)"),
+    "Form autofill": _a11y_count("Contact fields that don't say what they're for", "contact_fields_bare", "contact_fields",
+                                 "contact_fields_bare", "Fields without a purpose (up to 5)"),
     "CSP object-src": _ev_csp, "CSP base-uri": _ev_csp,
     "security.txt location": _ev_security_txt, "security.txt Canonical": _ev_security_txt,
     "HPKP absent": _ev_deprecated_headers, "Expect-CT absent": _ev_deprecated_headers,
