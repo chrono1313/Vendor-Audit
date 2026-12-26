@@ -285,7 +285,7 @@ while the service is stopped.
 
 Each audit a visitor asks for is logged with their IP address and the
 domain: a new audit, a cached result, or a download that ran an audit.
-The front page says these are kept for 30 days, and the service's journal
+The privacy page says these are kept for 30 days, and the service's journal
 namespace enforces it: `/etc/systemd/journald@vendor-audit.conf` deletes
 entries older than 30 days (files rotate daily, so within a day of that),
 caps the namespace at 1 GB, and keeps it out of `/var/log/syslog`.

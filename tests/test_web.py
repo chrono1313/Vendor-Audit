@@ -289,8 +289,8 @@ def test_front_page_counts():
     check("doesn't look for vulnerabilities" not in flat, "no claim that it ignores vulnerabilities")
     check("about 60 checks" not in text, "the old count is gone")
     heads = re.findall(r"<h2>([^<]+)</h2>", _request("GET", "/").text)
-    want = ["What it is", "What it's for", "Share it with the vendor", "What it checks", "How it checks"]
-    check(heads == want, f"3.5.54: the front page has five sections in order: {heads}")
+    want = ["What it is", "What you get", "What it's for", "Share it with the vendor", "What it checks", "How it checks"]
+    check(heads == want, f"4.1.73: the front page has six sections in order: {heads}")
 
 
 def test_head():

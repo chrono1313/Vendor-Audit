@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vendor Audit — passive domain best-practice check</title>
 <meta name="description" content="A passive check of a domain's best-practice alignment: email, DNS, TLS and web delivery, measured against published standards.">
+<link rel="canonical" href="{{ site }}/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vendor Audit">
+<meta property="og:title" content="Vendor Audit: a passive best-practice check of any domain">
+<meta property="og:description" content="Grades a domain's email, DNS, TLS and website against published standards, and rates IT maturity, in seconds.">
+<meta property="og:url" content="{{ site }}/">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   /* ── Palette — kept in sync with render_html.py's _DOC_HEAD. If you
@@ -208,7 +214,8 @@
     padding-top: 1rem;
     border-top: 1px solid var(--border-soft);
   }
-  .privacy strong { color: var(--fg); font-weight: 600; }
+  .privacy a { color: var(--muted); }
+  .privacy a:hover { color: var(--fg); }
 
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -255,7 +262,7 @@
   <div class="options">
     <label>
       <input type="checkbox" name="deep" value="1" checked>
-      <span><span class="opt-label">Deep checks</span> <span class="opt-note">— mail encryption and page content.</span></span>
+      <span><span class="opt-label">Deep checks</span> <span class="opt-note">— mail encryption, page content and library versions.</span></span>
     </label>
   </div>
 </form>
@@ -263,19 +270,20 @@
 {% endif %}
 <section class="what">
   <h2>What it is</h2>
-  <p>A fast, passive check of a domain's best-practice alignment, from email and DNS to routing, TLS and the website itself, with every rating backed by the standard that defines it.<br>
-  <a href="/learn/example-report">See an example report</a> or <a href="/learn/checks-and-ratings">every check and rating</a>.</p>
+  <p>A fast, passive check of a domain's best-practice alignment, from email and DNS to routing, TLS and the website itself, with every rating backed by the standard that defines it.</p>
+  <h2>What you get</h2>
+  <p><strong>A grade</strong> for how serious the problems are, and an <a href="/learn/it-maturity"><strong>IT maturity</strong></a> rating for how well things are looked after. <a href="/learn/example-report">See an example report</a> or <a href="/learn/checks-and-ratings">every check and rating</a>.</p>
   <h2>What it's for</h2>
-  <p>Vendor Audit is a due-diligence tool. Run it on a vendor's domain before you buy, or on your own, for a quick, evidence-based read on how closely its configuration follows current best practice. A clean report doesn't mean a vendor is secure, but the findings are a useful data point alongside everything else you're weighing, and often a sign of how mature their IT practices are.</p>
+  <p>Vendor Audit is a due-diligence tool. Run it on a vendor's domain before you buy, or on your own, for a quick, evidence-based read on how closely its configuration follows current best practice. A clean report doesn't mean a vendor is secure, but the findings are a useful data point alongside everything else you're weighing.</p>
   <h2>Share it with the vendor</h2>
   <p><strong>Send the text report to the vendor.</strong> Every finding in it cites the RFC or standard it's measured against, so it reads as feedback.</p>
   <h2>What it checks</h2>
-  <p><a href="/learn/spf">SPF</a>, <a href="/learn/dmarc">DMARC</a>, <a href="/learn/dkim">DKIM</a>, <a href="/learn/mx">MX</a>, <a href="/learn/mta-sts">MTA-STS</a>, <a href="/learn/tls-rpt">TLS-RPT</a>, <a href="/learn/dnssec">DNSSEC</a>, <a href="/learn/caa">CAA</a>, <a href="/learn/rpki">RPKI</a>, <a href="/learn/ipv6">IPv6</a>, <a href="/learn/tls">TLS and certificates</a>, <a href="/learn/hsts">HSTS</a>, <a href="/learn/http-versions">HTTP/2 and HTTP/3</a>, <a href="/learn/security-headers">security headers</a>, <a href="/learn/cookies">cookies</a> and <a href="/learn/well-known">well-known addresses</a> (security.txt and others), plus <a href="/learn/end-of-life">end-of-life software</a> and {{ figures.library_vulns }} known JavaScript library vulnerabilities. <a href="/learn/">How each check works</a>.</p>
+  <p><a href="/learn/spf">SPF</a>, <a href="/learn/dmarc">DMARC</a>, <a href="/learn/dkim">DKIM</a>, <a href="/learn/mx">MX</a>, <a href="/learn/mta-sts">MTA-STS</a>, <a href="/learn/tls-rpt">TLS-RPT</a>, <a href="/learn/dnssec">DNSSEC</a>, <a href="/learn/caa">CAA</a>, <a href="/learn/rpki">RPKI</a>, <a href="/learn/ipv6">IPv6</a>, <a href="/learn/tls">TLS and certificates</a>, <a href="/learn/hsts">HSTS</a>, <a href="/learn/http-versions">HTTP/2 and HTTP/3</a>, <a href="/learn/security-headers">security headers</a>, <a href="/learn/cookies">cookies</a> and <a href="/learn/well-known">well-known addresses</a> (security.txt and others), plus <a href="/learn/end-of-life">end-of-life software</a>, <a href="/learn/known-exploited-vulnerabilities">flaws attackers already use</a> and {{ figures.library_vulns }} known JavaScript library vulnerabilities. <a href="/learn/">How each check works</a>.</p>
   <h2>How it checks</h2>
   <p>Passively: it reads what the domain publishes and makes a few ordinary web requests. No port scans, no brute force. The source is on <a href="https://github.com/chrono1313/Vendor-Audit">GitHub</a>, with a CLI for bulk audits.</p>
 </section>
 
-<p class="privacy"><strong>Privacy.</strong> Visitor IP and submitted domain are logged for 30 days for abuse prevention. Traffic passes through Cloudflare, whose privacy policy also applies.</p>
+<p class="privacy"><a href="/privacy">Privacy Policy</a></p>
 
 <footer>
   Vendor Audit v{{ version }}

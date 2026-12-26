@@ -56,8 +56,8 @@ def test_retention_config():
     check(conf.get("ForwardToSyslog") == "no", "no copy in /var/log/syslog")
     tool = _tool()
     check(tool.NAMESPACE == unit.get("LogNamespace"), "the tool reads the unit's namespace")
-    form = open(os.path.join(_HERE, "..", "src", "vendor_audit", "web", "templates", "form.html")).read()
-    check("logged for 30 days" in form, "the front page states the retention the config enforces")
+    form = open(os.path.join(_HERE, "..", "src", "vendor_audit", "web", "templates", "privacy.html")).read()
+    check("deleted after 30 days" in form, "the privacy page states the retention the config enforces")
 
 
 def test_tool_parses_app_lines():

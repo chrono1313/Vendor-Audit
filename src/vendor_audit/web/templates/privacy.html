@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy | Vendor Audit</title>
+<meta name="description" content="What Vendor Audit logs when you audit a domain, how long it's kept, and who else sees something.">
+<link rel="canonical" href="{{ url }}">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  /* Palette: the same as form.html and render_html.py's _DOC_HEAD. */
+  :root {
+    --bg: rgb(34, 34, 33);
+    --surface: rgb(44, 44, 42);
+    --surface-2: rgb(52, 52, 49);
+    --fg: #ededeb;
+    --muted: #bdbdba;
+    --muted-soft: #98968f;
+    --border: #57574f;
+    --border-soft: #3e3e3a;
+    --accent: #7eb6ff;
+    --accent-hover: #a3cbff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--fg);
+    background: var(--bg);
+    margin: 0;
+    padding: 1.5rem 1rem 3rem;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 860px; margin: 0 auto; }
+  a { color: var(--accent); }
+  a:hover { color: var(--accent-hover); }
+  .top {
+    display: flex; align-items: center; gap: 0.55rem;
+    color: var(--fg); text-decoration: none; font-weight: 600;
+  }
+  .top svg { width: 28px; height: 28px; }
+  .crumbs { color: var(--muted-soft); font-size: 0.88rem; margin: 1.4rem 0 0.3rem; }
+  .crumbs a { color: var(--muted); }
+  h1 { font-size: 1.85rem; line-height: 1.25; margin: 0 0 0.7rem; }
+  .lede { color: var(--muted); font-size: 1.08rem; margin: 0 0 1.4rem; }
+  h2 {
+    font-size: 1.3rem; margin: 2.4rem 0 0.8rem;
+    padding-top: 1.2rem; border-top: 1px solid var(--border-soft);
+  }
+  p { margin: 0 0 0.9rem; }
+  .date { color: var(--muted); font-size: 0.92rem; }
+  footer {
+    color: var(--muted-soft); font-size: 0.85rem; margin-top: 3rem;
+    padding-top: 1rem; border-top: 1px solid var(--border-soft);
+  }
+  footer a { color: var(--muted); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+</style>
+{{ theme_head }}
+</head>
+<body><!--email_off-->
+{{ theme_toggle }}
+<main>
+<a class="top" href="/">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" aria-hidden="true">
+    <circle cx="40" cy="40" r="28" fill="none" stroke="currentColor" stroke-width="5"/>
+    <line x1="60" y1="60" x2="82" y2="82" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="32" cy="38" r="4" fill="#7eb6ff"/><circle cx="46" cy="34" r="4" fill="#7eb6ff"/><circle cx="50" cy="48" r="4" fill="#7eb6ff"/>
+  </svg>
+  Vendor Audit
+</a>
+
+{# 4.1.73. Every statement here is a fact about the code or the server: change
+   this page with AUDIT_LOG_REQUEST, HTML_CACHE_TTL_S, the services an audit
+   asks (audit_checks._note_request) or deploy/journald@vendor-audit.conf. #}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> › Privacy</nav>
+<h1>Privacy</h1>
+<p class="lede">Vendor Audit has no accounts and no ads, and it sets no cookies. This page says what it does keep, and who else sees something when you use it.</p>
+
+<h2>What is logged</h2>
+<p>For each audit: your IP address, the domain, and the date and time. It's used to prevent abuse, fix problems and see how the site is used, and is deleted after 30 days. If you type an email address, only the domain after the @ is kept.</p>
+
+<h2>Results</h2>
+<p>A result is kept for up to {{ hours }} hours, so it opens faster the next time. Anyone who audits the same domain in that time can get the same result. It never says who asked for it.</p>
+
+<h2>Who else sees something</h2>
+<p><b>Cloudflare</b> carries all traffic to this site, so it sees your IP address and the pages you open. Its Web Analytics counts visits to each page. Cloudflare says this uses no cookies and doesn't fingerprint visitors. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a> also applies.</p>
+<p><b>The domain you audit</b> gets requests from Vendor Audit's server. They don't include your IP address.</p>
+<p><b>Public lookup services</b> are asked about the domain or its network addresses: DNS servers, including Google's, RIPEstat and hstspreload.org. They aren't told who asked.</p>
+
+<h2>In your browser</h2>
+<p>If you choose light or dark, that choice is saved in your browser. It's never sent anywhere.</p>
+
+<h2>Questions</h2>
+<p>Open an issue on <a href="https://github.com/chrono1313/Vendor-Audit/issues">GitHub</a>. Issues are public.</p>
+<p class="date">In effect since December 26, 2026.</p>
+
+<footer>
+  Vendor Audit v{{ version }} · a passive check of a domain's best-practice alignment ·
+  <a href="https://github.com/chrono1313/Vendor-Audit">source on GitHub</a>
+</footer>
+</main>
+<!--/email_off--></body>
+</html>

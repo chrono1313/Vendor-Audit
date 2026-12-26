@@ -552,6 +552,7 @@ def page(slug):
 
 CHECKS_PATH = "/learn/checks-and-ratings"
 MATURITY_PATH = "/learn/it-maturity"
+PRIVACY_PATH = "/privacy"                # 4.1.73
 
 # What each area is about. The signs under it come from maturity.SIGNS.
 _AREA_NOTES = {
@@ -677,7 +678,8 @@ def sitemap_xml():
     """sitemap.xml: the front page, every explainer page and the example
     report (web/example.py). /audit pages
     stay out: they run audits and robots.txt closes them."""
-    urls = ([f"{SITE}/", f"{SITE}/learn/", f"{SITE}/learn/example-report", f"{SITE}{CHECKS_PATH}", f"{SITE}{MATURITY_PATH}"]
+    urls = ([f"{SITE}/", f"{SITE}/learn/", f"{SITE}/learn/example-report", f"{SITE}{CHECKS_PATH}", f"{SITE}{MATURITY_PATH}",
+             f"{SITE}{PRIVACY_PATH}"]
             + [f"{SITE}/learn/{slug}" for slug in PAGES])
     rows = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'

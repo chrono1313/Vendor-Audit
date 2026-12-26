@@ -14,6 +14,7 @@ The web layer wraps the audit library in a small HTTP service:
   GET  /learn/it-maturity      — how the IT maturity result is worked out
                                  (web/example.py), plus .md and .html
   GET  /learn/<page>           — explainer page for one topic
+  GET  /privacy                — what is logged, and who else sees something
   GET  /sitemap.xml            — the front page and the explainer pages
 
 The application is meant to bind to 127.0.0.1 only and sit behind cloudflared
@@ -864,7 +865,7 @@ async def form_page(request: Request):
         request=request,
         name="form.html",
         context={"version": audit.__version__, "counts": audit_checks.check_counts(),
-                 "figures": front_page_figures(), "audits_run": counter.line()},
+                 "site": learn.SITE, "figures": front_page_figures(), "audits_run": counter.line()},
     )
 
 
@@ -905,6 +906,15 @@ async def it_maturity(request: Request):
     return templates.TemplateResponse(
         request=request, name="learn_maturity.html",
         context={"m": learn.it_maturity(), "version": audit.__version__},
+    )
+
+
+@app.get(learn.PRIVACY_PATH, response_class=HTMLResponse)
+@limiter.limit(LIMIT_FORM)
+async def privacy(request: Request):
+    return templates.TemplateResponse(
+        request=request, name="privacy.html",
+        context={"url": learn.SITE + learn.PRIVACY_PATH, "hours": HTML_CACHE_TTL_S // 3600, "version": audit.__version__},
     )
 
 

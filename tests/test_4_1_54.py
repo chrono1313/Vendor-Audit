@@ -70,7 +70,7 @@ def test_the_results_page_tells_cloudflare_to_leave_addresses_alone():
 
 
 def test_so_does_every_other_page():
-    for t in ("form", "loading", "error", "learn_index", "learn_topic", "learn_checks", "learn_maturity"):
+    for t in ("form", "loading", "error", "learn_index", "learn_topic", "learn_checks", "learn_maturity", "privacy"):
         src = app.templates.env.loader.get_source(app.templates.env, f"{t}.html")[0]
         assert "<body><!--email_off-->" in src and "<!--/email_off--></body>" in src, t
 
