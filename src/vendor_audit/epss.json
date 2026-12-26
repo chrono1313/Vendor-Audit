@@ -2,7 +2,7 @@
  "_comment": "How likely each library vulnerability is to be exploited in the next 30 days, in percent, from FIRST's Exploit Prediction Scoring System (EPSS, https://www.first.org/epss/). A score is within 2 points of the day's. Regenerate with tools/update_epss_data.py; do not edit by hand.",
  "_source": "https://github.com/empiricalsec/epss_scores",
  "_model": "v2026.06.15",
- "_generated_on": "2026-12-24",
+ "_generated_on": "2026-12-26",
  "scores": {
   "CVE-2007-2285": 12,
   "CVE-2008-6681": 1,
@@ -423,7 +423,7 @@
   "CVE-2026-67319": 0,
   "CVE-2026-67320": 0,
   "CVE-2026-67321": 0,
-  "CVE-2026-75604": 30,
+  "CVE-2026-75604": 35,
   "CVE-2026-75838": 0,
   "CVE-2026-88057": 0,
   "CVE-2026-94482": 1,
