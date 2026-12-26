@@ -9,7 +9,7 @@ Each finding is rated Critical, High, Medium or Low and cites the RFC, W3C
 specification, OWASP guidance or CA/Browser Forum requirement it is measured
 against.
 
-<a href="docs/report-page.png"><img src="docs/report-page.png" width="720" alt="The vendoraudit.org report page for example.com: a headline with the finding counts; one card with the grade, a ring showing 77% of checks passed, the findings in each category, and the IT maturity result with the signs behind its six areas; then the table of all checks."></a>
+<a href="docs/report-page.png"><img src="docs/report-page.png" width="720" alt="A vendoraudit.org report page with the domain hidden: a headline with the finding counts; one card with the grade F, a ring showing 68% of checks passed, the findings in each category, and a Weak IT maturity result with the signs behind its six areas; then the list of all checks with its severity and category filters."></a>
 
 *The report page on [vendoraudit.org](https://vendoraudit.org). Select the
 image to see it full size.*
