@@ -53,7 +53,7 @@ NOT_RATED = {
     "NSEC3 parameters": "only rated when the domain is DNSSEC signed",
     "MTA-STS policy MX match": "only rated when MTA-STS is published",
     "Null MX on no-mail domain": "only rated for a domain that receives no mail",
-    "SSL Labs grade": "only rated when the SSL Labs option is chosen",
+    "SSL Labs grade": "only rated by the command line version, with --ssl",
     "Encrypted Client Hello": "only rated when an HTTPS DNS record is published; this vendor has none",
     # 3.5.90
     "CSP form-action": "only rated when a Content-Security-Policy is published; this vendor has none",

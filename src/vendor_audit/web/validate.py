@@ -237,7 +237,7 @@ def validate_domain_input(raw: str, *, dns_check: bool = True) -> ValidatedDomai
         if failed:
             raise ValidationError(lookup_failed_message(normalized), code="lookup_failed")
         raise ValidationError(
-            f"{normalized} did not resolve to any address.",
+            "Vendor Audit couldn't find a website or mail server at that domain. Check the spelling.",
             code="cannot_resolve",
         )
     for addr in addresses:

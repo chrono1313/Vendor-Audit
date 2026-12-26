@@ -182,7 +182,7 @@ def test_iis_10_is_neither_a_good_sign_nor_a_bad_one(version, sign):
 
 
 def test_why_software_upkeep_is_not_rated_with_only_iis_10():
-    assert maturity.why_not_rated("Software upkeep", [], iis_10=True) == "The IIS version it shows doesn't say whether it's supported"
+    assert maturity.why_not_rated("Software upkeep", [], iis_10=True) == "Can't tell if IIS 10.0 is supported"
     assert maturity.why_not_rated("Key care", [], iis_10=True) == "Nothing that shows it"
 
 

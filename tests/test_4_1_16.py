@@ -47,7 +47,7 @@ def test_before_the_audit(address, www, mx, code):
     with a, b, pytest.raises(validate.ValidationError) as e:
         validate.validate_domain_input(D)
     assert e.value.code == code
-    assert str(e.value).startswith(SAYS if code == "lookup_failed" else f"{D} did not resolve to any address.")
+    assert str(e.value).startswith(SAYS if code == "lookup_failed" else "Vendor Audit couldn't find a website or mail server")
 
 
 @pytest.mark.parametrize("v4, v6, extra, kind", [
@@ -76,7 +76,7 @@ def test_the_website():
     try:
         with TestClient(web.app, base_url="http://localhost") as c:
             for code, status, title in ((socket.EAI_AGAIN, 503, "Audit could not be completed"),
-                                        (socket.EAI_NONAME, 400, "That input couldn't be audited")):
+                                        (socket.EAI_NONAME, 400, "That domain couldn't be audited")):
                 waiting = c.get("/audit", params={"domain": D}).text
                 result = re.search(r'url=(/audit/result[^"]+)"', waiting).group(1).replace("&amp;", "&")
                 a, b = _dns(code)

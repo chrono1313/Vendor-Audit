@@ -166,7 +166,7 @@
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> › <a href="/learn/">Learn</a> › Checks and ratings</nav>
 <h1>Every check and rating</h1>
 {% set words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] %}
-<p class="lede">Vendor Audit runs {{ c.checks }} checks in {{ words[c.categories | length] }} categories, with {{ c.results }} rated results between them, {{ c.findings }} of which are findings. Every scan runs {{ c.scan_checks }} checks with {{ c.scan_results }} rated results ({{ c.scan_findings }} findings); the rest run with Deep checks or the SSL Labs option.</p>
+<p class="lede">Vendor Audit runs {{ c.checks }} checks in {{ words[c.categories | length] }} categories, with {{ c.results }} rated results between them, {{ c.findings }} of which are findings. Every scan runs {{ c.scan_checks }} checks with {{ c.scan_results }} rated results ({{ c.scan_findings }} findings); the rest run with Deep checks, except the SSL Labs grade, which only the command line version fetches.</p>
 <p>Each check has a fixed set of results, and each result has one rating. Below is every result, with the exact wording the report uses and the standard behind each check. The page is built from the audit's own rules, so it always matches the running version (v{{ c.version }}).</p>
 
 <h2 id="grade">How the grade is worked out</h2>

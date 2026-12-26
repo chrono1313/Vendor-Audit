@@ -39,6 +39,10 @@ GROUPS = ["Email", "DNS", "TLS", "HTTP", "Website", "Routing", "End of life", "V
 # of the well-known addresses page). /learn/<old> redirects there.
 MOVED = {"security-txt": "well-known"}
 
+# A sentence every end-of-life finding has. Its guide says it once, in its opening.
+_NOT_TESTED = ("Vulnerabilities found in newer versions often work against this one too, but vendors don't test end-of-life "
+               "versions for them, so it usually isn't even listed as affected.")
+
 PAGES = {
     # ── Email ──
     "spf": {
@@ -231,8 +235,6 @@ PAGES = {
     },
     "well-known": {
         "group": "Website", "name": "Well-known addresses", "topics": ["well_known"],
-        "how": "How well-known addresses work", "in_sentence": "well-known address",
-        "lower": "well-known addresses",
         "title": "Well-known addresses: security.txt, change-password and gpc.json",
         "h1": "Well-known addresses (/.well-known/, RFC 8615)",
         "description": ("The files sites publish under /.well-known/: security.txt for vulnerability "
@@ -276,6 +278,12 @@ PAGES = {
     "end-of-life": {
         "group": "End of life", "name": "End-of-life software",
         "topics": ["eol_tech", "eol_os", "eol_mail", "eol_dns", "eol_libraries"],
+        # 4.1.72: its own opening, in place of the first finding's text.
+        "intro": ("Software reaches end of life when its maker stops releasing security fixes for it. A flaw found after that "
+                  "date stays open. Flaws in newer versions often affect older ones too, but makers don't test the versions "
+                  "they've ended, so those usually aren't even listed as affected. Vendor Audit compares every version a site "
+                  "shows with the date its support ended."),
+        "checks_title": "A related check: Software updates",
         "title": "End-of-life software: servers, operating systems, and libraries",
         "h1": "End-of-life software",
         "description": ("How Vendor Audit spots unsupported operating systems, web servers, applications, mail "
@@ -294,7 +302,6 @@ PAGES = {
     # 4.1.60
     "broken-keys": {
         "group": "Vulnerabilities", "name": "Broken keys", "topics": ["broken_keys"],
-        "how": "How Vendor Audit finds broken keys", "in_sentence": "broken key", "lower": "keys for known faults",
         "title": "Known-broken RSA keys in DKIM, DNSSEC and certificates",
         "h1": "Known-broken keys",
         "description": ("How Vendor Audit finds RSA keys whose private half anyone can work out: the 2008 Debian "
@@ -446,8 +453,20 @@ def _topic_index():
 
 def url_for_check(label):
     """The address of a check's section on its explainer page, or None."""
-    slug = _topic_index().get(audit_records.topic_for(label))
-    return f"{SITE}/learn/{slug}#{audit_records.slug(label)}" if slug else None
+    topic = audit_records.topic_for(label)
+    slug = _topic_index().get(topic)
+    if not slug:
+        return None
+    # 4.1.72: an end-of-life finding names a product, which has no section of
+    # its own, so it goes to its kind's. The domain a site redirects to has
+    # the same checks as the site.
+    base = audit_records._base_label(label)
+    return f"{SITE}/learn/{slug}#{_part_anchor(topic) if base.startswith('EOL ') else audit_records.slug(base)}"
+
+
+def _part_anchor(topic):
+    """The address, on its page, of one of a page's topics."""
+    return "about-" + audit_records.slug(topic)
 
 
 def url_for_topic(topic):
@@ -494,10 +513,17 @@ def page(slug):
         return None
     first = audit_txt_report.EXPLANATIONS[topics[0]]
     details, fixes = [], []
+    intro = meta.get("intro")
+    parts = {}
     for t in topics:
         e = audit_txt_report.EXPLANATIONS[t]
         if len(topics) > 1:                       # one heading per part
-            details.append((audit_records.TOPIC_TITLES.get(t, t), codeify(f"{e['what']} {e['why']}")))
+            title, text = audit_records.TOPIC_TITLES.get(t, t), f"{e['what']} {e['why']}"
+            parts[title] = _part_anchor(t)
+            if intro:
+                text = text.replace(_NOT_TESTED, "").strip()
+            # 4.1.72: the page opens with the first part's text, unless it has an opening of its own.
+            details.append((title, codeify(text) if intro or t != topics[0] else ""))
             fixes.append((audit_records.TOPIC_TITLES.get(t, t), [codeify(x) for x in e["fix"].split("\n")]))
         else:
             fixes.append((None, [codeify(x) for x in e["fix"].split("\n")]))
@@ -513,13 +539,9 @@ def page(slug):
         "url": f"{SITE}/learn/{slug}",
         "meta": meta,
         "multi": len(topics) > 1,
-        # 4.0.3: how the page's subject reads inside a sentence, when "How
-        # <name> works" and "The 5 <name> checks" don't read right.
-        "how": meta.get("how") or f"How {meta['name']} works",
-        "in_sentence": meta.get("in_sentence") or meta["name"],
-        "lower": meta.get("lower") or meta["name"],
-        "what": codeify(first["what"]),
-        "why": codeify(first["why"]),
+        "what": codeify(intro or first["what"]),
+        "why": "" if intro else codeify(first["why"]),
+        "parts": parts,
         "fixes": fixes,
         "details": details,
         "checks": [_check(lb) for lb in checks_by_page()[slug]],
@@ -605,7 +627,7 @@ def checks_and_ratings():
                 "url": url[len(SITE):] if url and url.startswith(SITE) else url,
                 "standard": standard_html(audit_records._STANDARD.get(label)),
                 "when": ("Deep checks" if label in audit_checks.DEEP_ONLY_CHECKS
-                         else "SSL Labs option" if label in audit_checks.SSL_ONLY_CHECKS else None),
+                         else "command line version only" if label in audit_checks.SSL_ONLY_CHECKS else None),
                 "results": [{"severity": sev, "label": _SEVERITY_LABEL[sev], "text": text}
                             for sev, text in rubric["findings"][label].values()],
             })
@@ -645,7 +667,7 @@ def index():
     """The /learn/ page: every page, by group."""
     groups = []
     for g in GROUPS:
-        items = [(slug, m["name"], m["description"], len(checks_by_page()[slug]))
+        items = [(slug, m["name"], m["description"], 0 if m.get("checks_title") else len(checks_by_page()[slug]))
                  for slug, m in PAGES.items() if m["group"] == g]
         groups.append((g, items))
     return {"url": f"{SITE}/learn/", "groups": groups}

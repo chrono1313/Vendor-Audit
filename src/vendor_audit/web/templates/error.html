@@ -59,11 +59,21 @@
     text-align: left;
     color: var(--fg);
   }
-  .code {
-    color: var(--muted);
-    font: 0.85em ui-monospace, monospace;
-    margin-bottom: 1rem;
+  .again { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; margin: 1.2rem 0; text-align: left; }
+  .again input[type=text] {
+    font: inherit; padding: 0.6rem 0.8rem; min-width: 0;
+    border: 1px solid var(--border); border-radius: 5px;
+    background: var(--surface); color: var(--fg);
   }
+  .again input::placeholder { color: var(--muted); }
+  .again button {
+    font: inherit; font-weight: 600; padding: 0.6rem 1.2rem;
+    background: var(--accent); color: var(--on-accent, rgb(20, 22, 28));
+    border: none; border-radius: 5px; cursor: pointer;
+  }
+  .again button:hover { background: var(--accent-hover); }
+  .again label { grid-column: 1 / -1; color: var(--muted); font-size: 0.92rem; display: flex; gap: 0.45rem; align-items: center; }
+  .again label input { margin: 0; accent-color: var(--accent); }
   a { color: var(--accent); }
   a:hover { color: var(--accent-hover); }
   footer {
@@ -94,9 +104,16 @@
 </div>
 </a>
 <h1>{{ title }}</h1>
-<div class="message">{{ message }}</div>
-<div class="code">code: {{ code }}</div>
-<p><a href="/">← Try a different domain</a></p>
+<div class="message" data-code="{{ code }}">{{ message }}</div>
+{% if form %}
+<form class="again" method="get" action="/audit">
+  <input type="text" name="domain" value="{{ domain }}" placeholder="example.com" aria-label="Domain to audit" required
+         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button type="submit">Audit</button>
+  <label><input type="checkbox" name="deep" value="1"{% if deep %} checked{% endif %}> Deep checks</label>
+</form>
+{% endif %}
+<p><a href="/">← Home</a></p>
 <footer>Vendor Audit v{{ version }}</footer>
 </main>
 <!--/email_off--></body>

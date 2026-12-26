@@ -63,7 +63,7 @@ def test_it_says_what_it_cant_tell():
 def test_on_the_maturity_card_only_when_none_is_seen():
     def signs(d):
         return {s.text: s.good for a in profile.build(Report(D, D, d, TS)).maturity.areas for s in a.signs}
-    assert signs(_with(server="Microsoft-IIS/10.0"))["Proxy in front of IIS: none seen"] is False
+    assert signs(_with(server="Microsoft-IIS/10.0"))["IIS on the internet: no proxy seen"] is False
     assert not [t for t in signs(_with(server="Microsoft-IIS/10.0", cdn="Cloudflare")) if "Proxy" in t]
 
 

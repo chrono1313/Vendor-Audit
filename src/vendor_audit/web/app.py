@@ -529,10 +529,14 @@ def _render_error_page(
     title: str,
     message: str,
     code: str,
+    form: bool = False,
+    domain: str = "",
+    deep: int | bool = 1,
 ) -> HTMLResponse:
     """Render error.html with the given context.
 
     Helper so the four handlers below stay short and consistent.
+    form: with the audit box (4.1.72), holding `domain` so a typo can be fixed.
     """
     return templates.TemplateResponse(
         request=request,
@@ -542,9 +546,23 @@ def _render_error_page(
             "message": message,
             "code": code,
             "version": audit.__version__,
+            "form": form,
+            "domain": (domain or "").strip()[:253],
+            "deep": deep,
         },
         status_code=status_code,
     )
+
+
+def _not_audited(request, http_status, message, code, domain, deep):
+    """4.1.72: the page for a domain that wasn't audited, one title for each case."""
+    if http_status != status.HTTP_400_BAD_REQUEST:
+        title = "Audit could not be completed"
+    else:
+        title = f"That {'domain' if code in ('cannot_resolve', 'non_public') else 'input'} couldn't be audited"
+    # Never a person's address (4.1.14): only what follows the @.
+    return _render_error_page(request, status_code=http_status, title=title, message=message, code=code,
+                              form=True, domain=(domain or "").rsplit("@", 1)[-1], deep=deep)
 
 
 async def _http_exception_handler(request: Request, exc: StarletteHTTPException):
@@ -560,11 +578,11 @@ async def _http_exception_handler(request: Request, exc: StarletteHTTPException)
             status_code=404,
             title="Page not found",
             message=(
-                "That URL doesn't match any page on this site. The link may "
-                "be stale, or the address may have a typo. Head back to the "
-                "home page to start a new audit."
+                "This address doesn't match any page on this site. The link may "
+                "be old, or the address may have a typo."
             ),
             code="not_found",
+            form=True,
         )
     if exc.status_code == 405:
         response = _render_error_page(
@@ -1020,17 +1038,7 @@ async def audit_get(
     try:
         name = validate_domain_input(domain, dns_check=False).domain
     except ValidationError as exc:
-        return templates.TemplateResponse(
-            request=request,
-            name="error.html",
-            context={
-                "title": "That input couldn't be audited",
-                "message": str(exc),
-                "code": exc.code,
-                "version": audit.__version__,
-            },
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
+        return _not_audited(request, status.HTTP_400_BAD_REQUEST, str(exc), exc.code, domain, deep)
 
     # 4.1.14: an email address was typed. Go to this page's own address for the
     # domain, so the address bar, the browser's history and a link copied from
@@ -1170,17 +1178,7 @@ async def _run_audit_and_render(request: Request, domain: str, *,
     try:
         shape_only = validate_domain_input(domain, dns_check=False)
     except ValidationError as exc:
-        return templates.TemplateResponse(
-            request=request,
-            name="error.html",
-            context={
-                "title": "That input couldn't be audited",
-                "message": str(exc),
-                "code": exc.code,
-                "version": audit.__version__,
-            },
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
+        return _not_audited(request, status.HTTP_400_BAD_REQUEST, str(exc), exc.code, domain, deep)
 
     # Cache keys: regular at <domain>, deep at <domain>::deep.
     cache_key = shape_only.domain + ("::deep" if deep else "")
@@ -1224,17 +1222,8 @@ async def _run_audit_and_render(request: Request, domain: str, *,
         validated = await asyncio.to_thread(validate_domain_input, domain)
     except ValidationError as exc:
         no_answer = exc.code == "lookup_failed"         # 4.1.16
-        return templates.TemplateResponse(
-            request=request,
-            name="error.html",
-            context={
-                "title": "Audit could not be completed" if no_answer else "That input couldn't be audited",
-                "message": str(exc),
-                "code": exc.code,
-                "version": audit.__version__,
-            },
-            status_code=_status_for_error_kind("lookup_failed" if no_answer else "validation"),
-        )
+        return _not_audited(request, _status_for_error_kind("lookup_failed" if no_answer else "validation"),
+                            str(exc), exc.code, shape_only.domain, deep)
 
     log.info(
         AUDIT_LOG_REQUEST,
@@ -1289,16 +1278,13 @@ async def _run_audit_and_render(request: Request, domain: str, *,
 
         return HTMLResponse(content=_inject_age(body, audit_ts))
     else:
-        return templates.TemplateResponse(
-            request=request,
-            name="error.html",
-            context={
-                "title": "Audit could not be completed",
-                "message": envelope["error"]["message"],
-                "code": envelope["error"]["kind"],
-                "version": audit.__version__,
-            },
+        return _render_error_page(
+            request,
             status_code=_status_for_error_kind(envelope["error"]["kind"]),
+            title="Audit could not be completed",
+            message=envelope["error"]["message"],
+            code=envelope["error"]["kind"],
+            form=True, domain=validated.domain, deep=deep,
         )
 
 
@@ -1414,15 +1400,7 @@ async def download_html(request: Request, domain: str, deep: int = 0):
     entry, error = await _cached_or_audit(request, domain, bool(deep))
     if error is not None:
         http_status, message, code = error
-        title = ("That input couldn't be audited" if http_status == status.HTTP_400_BAD_REQUEST
-                 else "Audit could not be completed")
-        return templates.TemplateResponse(
-            request=request,
-            name="error.html",
-            context={"title": title, "message": message, "code": code,
-                     "version": audit.__version__},
-            status_code=http_status,
-        )
+        return _not_audited(request, http_status, message, code, domain, deep)
     page, _, md_headers, _ = entry
     body = render_html.to_standalone(page, SERVICE_URL, _FAVICON_SVG)
     disposition = md_headers["Content-Disposition"]

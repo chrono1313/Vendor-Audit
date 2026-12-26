@@ -1057,7 +1057,7 @@ class SourceMaps:
     }
     what = ("A source map links a minified script back to its original source. A script that ends with //# "
             "sourceMappingURL=, or comes with a SourceMap header, tells anyone where its map is. With a "
-            "deep scan, Vendor Audit reads up to five of the page's own scripts, as a browser does; it "
+            "deep scan, Vendor Audit reads up to 10 of the site's own scripts, as a browser does; it "
             "doesn't fetch the maps.")
     why = ("The map usually holds the original source with its comments, which can show internal "
            "addresses, endpoints that aren't linked anywhere, and how your code checks input. It's often "

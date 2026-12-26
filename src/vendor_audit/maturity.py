@@ -309,7 +309,7 @@ SIGNS = (
     ("Current standards", "Cookie HttpOnly", {o: "Cookies: hidden from scripts" for o in ("all_httponly", "all_but_csrf")},
      {"some_not": "Cookies: some open to scripts"}),
     ("Current standards", "CORS configuration", {}, {o: "CORS: trusts any website" for o in ("weak_null_origin", "weak_reflective")}),
-    ("Current standards", "Proxy in front of IIS", {}, {"not_seen": "Proxy in front of IIS: none seen"}),
+    ("Current standards", "Proxy in front of IIS", {}, {"not_seen": "IIS on the internet: no proxy seen"}),
     ("Current standards", "NSEC3 parameters", {}, {o: "DNSSEC NSEC3: too many iterations" for o in
                                                    ("iterations_insecure", "iterations_servfail")}),
     ("Current standards", "Nameservers over TCP", {}, {"some_fail": "Nameservers over TCP: some don't answer",
@@ -463,7 +463,7 @@ def why_not_rated(name, signs, hides_versions=False, iis_10=False):
     hides_versions: the site's own home page was read and showed none (4.1.68).
     iis_10: it shows IIS 10.0, which doesn't say whether it's supported (4.1.70)."""
     if name == "Software upkeep" and not signs and iis_10:
-        return "The IIS version it shows doesn't say whether it's supported"
+        return "Can't tell if IIS 10.0 is supported"
     if name == "Software upkeep" and not signs:
         return "The site shows no software version, which is good practice" if hides_versions else "No software version to check"
     return "One sign isn't enough to rate it" if [s for s in signs if s.good is not None] else "Nothing that shows it"
