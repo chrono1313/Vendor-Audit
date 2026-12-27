@@ -255,13 +255,16 @@ class DmarcPolicy:
                                         "rua=mailto: address."),
         "not_first": Critical("Your DMARC record doesn't start with v=DMARC1 — email systems ignore the "
                               "whole record, so you have no DMARC",
-                              what="Your DMARC record doesn't start with v=DMARC1.",
+                              what="Email systems only read a DMARC record that begins with v=DMARC1 and then "
+                                   "a semicolon. Yours doesn't. What's wrong is shown under What Vendor "
+                                   "Audit found.",
                               why="RFC 9989 §4.7: the v tag \"MUST be the first tag in the list\", and "
                                   "otherwise \"the entire record MUST be ignored\". Email systems treat "
                                   "your domain as having no DMARC record, so email that pretends to be "
                                   "from you is likely to be delivered, and you get no reports.",
-                              fix="Move v=DMARC1 to the start of the record, for example v=DMARC1; "
-                                  "p=reject; rua=mailto:dmarc@yourdomain.com."),
+                              fix="Make v=DMARC1; the very first thing in the record. Delete any stray text "
+                                  "before it. If other tags come before it, such as p=, move them after it. "
+                                  "For example: v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com."),
         "wrong_version": Critical("Your DMARC record's version isn't written DMARC1 in capitals — email "
                                   "systems ignore the whole record, so you have no DMARC",
                                   what="Your DMARC record starts with v= and DMARC1 in another mix of "
@@ -470,22 +473,24 @@ class DmarcTags:
 class DmarcExternalReports:
     outcomes = {
         "authorized": Pass("Your DMARC reports to other domains are authorized by them, so they are sent"),
-        "unauthorized": Low("DMARC reports go to a domain that hasn't agreed to receive them — email "
-                            "systems don't send those reports, so you may not see who sends email in your "
-                            "name"),
+        "unauthorized": Low("One or more of your DMARC report addresses get no reports — the domain "
+                            "they're at hasn't published the record that allows it"),
+        "unauthorized_all": Low("Your DMARC reports aren't sent — the domain they go to hasn't published the "
+                                "record that allows it, so you can't see who sends email in your name"),
         "unchecked": LookupFailed("Whether your DMARC reports are authorized",
                                   "the record that lets another domain receive your reports"),
     }
     what = ("Your rua= address can be at another organization, such as a DMARC reporting service. That "
             "organization must then publish a TXT record saying it accepts reports for your domain: "
-            "yourdomain.com._report._dmarc.<their domain>, starting v=DMARC1 (RFC 9990 §4).")
+            "yourdomain.com._report._dmarc.<their domain>, starting v=DMARC1 (RFC 9990 §4). This applies "
+            "even if you own both domains.")
     why = ("Without that record, email systems ignore the address and send it no reports. If it's your "
            "only rua= address, you get no DMARC reports at all, so you can't see someone sending email in "
            "your name, or your own services whose email is failing. The rule exists so that nobody can "
            "point DMARC reports at someone else's mailbox and flood it.")
     fix = ("Ask the reporting service to publish yourdomain.com._report._dmarc.<their domain> TXT "
-           "\"v=DMARC1\", or send reports to an address in your own domain. The report lists each address "
-           "that isn't authorized.")
+           "\"v=DMARC1\", or send reports to an address in your own domain. If you own the receiving "
+           "domain, add the record there yourself. The report lists each address that isn't authorized.")
 
 
 @check("DMARC failure reports", category="Email", topic="dmarc", standard="RFC 9991", rank=92)

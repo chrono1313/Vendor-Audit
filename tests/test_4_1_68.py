@@ -23,7 +23,8 @@ NEW = [("Automation", "Mail server certificates", "renewal_overdue", False), ("A
        ("Current standards", "Password paste allowed", "blocked", False), ("Current standards", "Nameserver networks", "diverse", True),
        ("Follow-through", "Nameserver delegation match", "match", True), ("Follow-through", "MX reverse DNS", "missing", False),
        ("Follow-through", "MX reverse DNS matches", "all_confirmed", True), ("Follow-through", "MX reverse DNS matches", "mismatch", None),
-       ("Follow-through", "DMARC external reports", "unauthorized", False), ("Follow-through", "TLS-RPT", "bad_address", False),
+       ("Follow-through", "DMARC external reports", "unauthorized", False), ("Follow-through", "DMARC external reports", "unauthorized_all", False),
+       ("Follow-through", "TLS-RPT", "bad_address", False),
        ("Follow-through", "TLS-RPT", "multiple", False), ("Follow-through", "security.txt location", "legacy_path", False),
        ("Follow-through", "security.txt Canonical", "mismatch", False), ("Follow-through", "security.txt Policy", "present", True),
        ("Follow-through", "Change-password URL", "present", True)]

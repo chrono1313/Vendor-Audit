@@ -1492,7 +1492,8 @@ def _email_in_short(f):
         does = {p: f"DMARC is {tag}={p} for {dm['pct']}% of fake email"}
     return _say(_some(names, 2) if receives else "Doesn't receive email" if mx and not mx.get("error") else "",
                 "No SPF record" if spf and not spf.get("error") and not spf.get("record") else "",
-                does.get(p, "") if dm.get("present") else "No DMARC record" if dm and not dm.get("error") else "",
+                does.get(p, "") if dm.get("present") else
+                "DMARC record ignored" if dm.get("not_first") or dm.get("wrong_version") else "No DMARC record" if dm and not dm.get("error") else "",
                 "" if not receives or not sts or sts.get("error") or sts.get("present") is None else
                 "No MTA-STS" if not sts["present"] else "Encryption between servers required (MTA-STS)" if f.get("mta_sts_policy").get("mode") == "enforce" else "")
 

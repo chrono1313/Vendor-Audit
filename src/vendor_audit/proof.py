@@ -265,8 +265,12 @@ def _email(base, T, r, k):
     if base.startswith("DMARC"):
         dm = k("dmarc")
         if base == "DMARC external reports":
-            return ([e for e in T.dns_all if e["type"] == "TXT" and "._report._dmarc." in e["name"]
-                     and e["name"].startswith(f'{dm.get("inherited_from") or d}._report.')] or T.dns("TXT", f"_dmarc.{d}"))
+            # 4.1.76: the records that are missing come first, so "Check it yourself" shows one of those.
+            agreed = {e.get("domain"): e.get("authorized") for e in dm.get("rua_external") or []}
+            asked = [e for e in T.dns_all if e["type"] == "TXT" and "._report._dmarc." in e["name"]
+                     and e["name"].startswith(f'{dm.get("inherited_from") or d}._report.')]
+            asked.sort(key=lambda e: {False: 0, None: 1}.get(agreed.get(e["name"].partition("._report._dmarc.")[2]), 2))
+            return asked or T.dns("TXT", f"_dmarc.{d}")
         return [e for n in dm.get("walked") or [d] for e in T.dns("TXT", f"_dmarc.{n}")]
     if base.startswith("DKIM"):
         dk = k("dkim")

@@ -246,12 +246,17 @@ def _ev_spf(G):
 
 
 def _ev_dmarc(G):
-    from .audit_checks import NO_MAIL_DMARC, sends_and_receives_no_mail
+    from .audit_checks import NO_MAIL_DMARC, dmarc_start_problem, sends_and_receives_no_mail
     d = G("dmarc")
     # 3.5.34: what a domain that sends and receives no mail should publish.
     note = ([("note", f"This domain sends and receives no mail (SPF is v=spf1 -all, no DKIM key, no mail servers): "
                       f"publish {NO_MAIL_DMARC}")]
             if d.get("policy") != "reject" and sends_and_receives_no_mail(G("spf"), G("dkim"), G("mx")) else [])
+    if d.get("not_first"):
+        # 4.1.76: quoted, so that stray text such as "Value:" is seen to be in the record.
+        return note + _kv(("DMARC record", "Published, but email systems ignore it"),
+                          ("What's wrong", dmarc_start_problem(d["not_first"])),
+                          ("Record found", f'"{d["not_first"]}"'))
     if not d.get("present"):
         return note + _kv(("DMARC record", None if d.get("error") else d.get("wrong_version") or "none published"),
                           ("Lookup error", d.get("error")),

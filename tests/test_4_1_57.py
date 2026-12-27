@@ -59,7 +59,9 @@ def test_no_pass_for_reports_that_never_arrive(authorized, more, passes):
     d["dmarc"].update(_external(authorized, *more))
     got = _rated(d)
     assert got.get("DMARC rua reporting") == (("pass", "present") if passes else None)
-    assert got["DMARC external reports"][1] == {True: "authorized", False: "unauthorized", None: "unchecked"}[authorized]
+    # 4.1.76: with no address left that gets them, no reports are sent at all.
+    none_sent = "unauthorized" if passes else "unauthorized_all"
+    assert got["DMARC external reports"][1] == {True: "authorized", False: none_sent, None: "unchecked"}[authorized]
 
 
 def test_the_other_reporting_results_are_as_before():

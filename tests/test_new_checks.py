@@ -132,7 +132,7 @@ def test_dmarc_records_and_external_reports():
     f = findings(d)
     check(f.get("DMARC external reports") == "low", "unauthorized reports → low")
     txt = detail(d)
-    check(line(txt, "LOW", "DMARC reports go to a domain that hasn't agreed to receive them"), "unauthorized line should read LOW")
+    check(line(txt, "LOW", "Your DMARC reports aren't sent"), "unauthorized line should read LOW")
 
 
 

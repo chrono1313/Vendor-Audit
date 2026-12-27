@@ -1832,6 +1832,40 @@ def dmarc_reports_arrive(dmarc):
     return False
 
 
+def dmarc_external_outcome(dmarc):
+    """4.1.76: the result for report addresses at other organizations, or None
+    when there are none. "unauthorized_all": every usable rua= address is at a
+    domain known not to have agreed, so no aggregate report is sent at all."""
+    agreed = {e.get("domain"): e.get("authorized") for e in dmarc.get("rua_external") or []}
+    if not agreed:
+        return None
+    if False not in agreed.values():
+        return "unchecked" if None in agreed.values() else "authorized"          # 4.1.13
+    # An address with no entry is the domain's own, or past the lookup limit.
+    dests = [agreed.get(str(uri).split("!", 1)[0].rpartition("@")[2].strip().lower().rstrip("."), True)
+             for uri in dmarc.get("rua") or [] if _dmarc_uri_ok(uri)]
+    return "unauthorized_all" if dests and all(a is False for a in dests) else "unauthorized"
+
+
+def dmarc_start_problem(record):
+    """4.1.76: what is wrong at the start of a DMARC record that has v=DMARC1
+    in it but doesn't begin with it, in words."""
+    m = re.search(r"v\s*=\s*DMARC1", record, re.I)
+    if not m:
+        return "v=DMARC1 isn't written exactly that way"
+    before = record[:m.start()].strip()
+    if not before:
+        version = re.match(r"\w+", record[m.start():].partition("=")[2].strip())[0]
+        return ("There's no semicolon after v=DMARC1" if version.upper() == "DMARC1"
+                else f"The version is {version[:40]}, not DMARC1")
+    if not any(c.isprintable() for c in before):
+        return f"An invisible character (U+{ord(before[0]):04X}) comes before v=DMARC1"
+    if not before.strip("\"'“”‘’"):
+        return "A quotation mark comes before v=DMARC1, inside the record itself"
+    shown = "".join(c if c.isprintable() else f"(U+{ord(c):04X})" for c in before)
+    return f'"{shown[:100] + "…" if len(shown) > 100 else shown}" comes before v=DMARC1'
+
+
 def _dmarc_external_reports(policy_domain, rua):
     """[{address, domain, authorized}] for rua addresses outside the policy
     domain's organisation. authorized is None when the lookup failed."""
@@ -13474,10 +13508,9 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
             # another organization must be authorized there (RFC 9990 §4).
             if dmarc.get("record_count") is not None:
                 _p("DMARC single record", "multiple" if dmarc["record_count"] > 1 else "single")
-            ext = [e.get("authorized") for e in (dmarc.get("rua_external") or [])]
+            ext = dmarc_external_outcome(dmarc)
             if ext:
-                _p("DMARC external reports", "unauthorized" if False in ext
-                   else "unchecked" if None in ext else "authorized")            # 4.1.13
+                _p("DMARC external reports", ext)
 
     if mx.get("error"):
         _p("MX hosts resolve", "unchecked")                      # 4.1.13

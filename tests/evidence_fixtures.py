@@ -422,6 +422,9 @@ FIXTURES = {
     ("DMARC alignment", "mixed"): _merge("dmarc", adkim="s", aspf="r"),
     ("DMARC single record", "multiple"): _merge("dmarc", record_count=2),
     ("DMARC external reports", "unauthorized"): _merge(
+        "dmarc", rua=["mailto:dmarc@sample-vendor.example", "mailto:r@reports.example"],
+        rua_external=[{"address": "mailto:r@reports.example", "domain": "reports.example", "authorized": False}]),
+    ("DMARC external reports", "unauthorized_all"): _merge(
         "dmarc", rua=["mailto:r@reports.example"],
         rua_external=[{"address": "mailto:r@reports.example", "domain": "reports.example", "authorized": False}]),
     ("DKIM (common selectors)", "not_found"): _merge("dkim", found=[], keys={}, worst_strength=None),
