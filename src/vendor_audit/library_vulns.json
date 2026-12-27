@@ -1,7 +1,7 @@
 {
  "_comment": "Known vulnerabilities in client-side JavaScript libraries, from retire.js (https://github.com/RetireJS/retire.js, Apache License 2.0). Regenerate with tools/update_vuln_data.py; do not edit by hand. 'uri' and 'filename' are retire.js extractors: patterns matched against a script's address, with §§version§§ standing for the version; 'content' holds [text, pattern] pairs for the inside of a file: the pattern is tried only around the text. A vulnerability applies to versions from 'atOrAbove' (when present) up to, not including, 'below'.",
  "_source": "https://raw.githubusercontent.com/RetireJS/retire.js/master/repository/jsrepository-v4.json",
- "_generated_on": "2026-12-25",
+ "_generated_on": "2026-12-27",
  "libraries": {
   "@angular/core": {
    "uri": [
@@ -943,6 +943,17 @@
      "url": "https://github.com/axios/axios/security/advisories/GHSA-42h9-826w-cgv3"
     },
     {
+     "atOrAbove": "0.28.0",
+     "below": "0.33.0",
+     "severity": "medium",
+     "cve": [
+      "CVE-2026-67312"
+     ],
+     "id": "GHSA-pmv8-rq9r-6j72",
+     "summary": "Axios: Deep formToJSON Key Recursion Can Cause Denial of Service",
+     "url": "https://github.com/axios/axios/security/advisories/GHSA-pmv8-rq9r-6j72"
+    },
+    {
      "atOrAbove": "0.31.0",
      "below": "0.33.0",
      "severity": "medium",
@@ -987,17 +998,6 @@
      "url": "https://github.com/axios/axios/security/advisories/GHSA-mmx7-hfxf-jppx"
     },
     {
-     "atOrAbove": "0.28.0",
-     "below": "0.33.0",
-     "severity": "medium",
-     "cve": [
-      "CVE-2026-67312"
-     ],
-     "id": "GHSA-pmv8-rq9r-6j72",
-     "summary": "Axios: Deep formToJSON Key Recursion Can Cause Denial of Service",
-     "url": "https://github.com/axios/axios/security/advisories/GHSA-pmv8-rq9r-6j72"
-    },
-    {
      "atOrAbove": "0.27.2",
      "below": "0.34.0",
      "severity": "medium",
@@ -1018,6 +1018,17 @@
      "id": "GHSA-x97p-jq2g-jp4f",
      "summary": "Axios: Prototype Pollution Gadget in axios toFormData Options",
      "url": "https://github.com/axios/axios/security/advisories/GHSA-x97p-jq2g-jp4f"
+    },
+    {
+     "atOrAbove": "0",
+     "below": "0.36.0",
+     "severity": "medium",
+     "cve": [
+      "CVE-2026-144616"
+     ],
+     "id": "GHSA-26pv-57r2-4g6r",
+     "summary": "Axios: allowAbsoluteUrls bypass can redirect requests from a slash-only baseURL",
+     "url": "https://github.com/axios/axios/pull/11476"
     },
     {
      "atOrAbove": "1.0.0",
@@ -1607,6 +1618,17 @@
      "id": "GHSA-6746-99mh-37fc",
      "summary": "axios: Prototype-polluted unsubscribe causes an uncaught exception in fetch signal cleanup",
      "url": "https://github.com/axios/axios/security/advisories/GHSA-6746-99mh-37fc"
+    },
+    {
+     "atOrAbove": "1.0.0",
+     "below": "1.22.0",
+     "severity": "medium",
+     "cve": [
+      "CVE-2026-144616"
+     ],
+     "id": "GHSA-26pv-57r2-4g6r",
+     "summary": "Axios: allowAbsoluteUrls bypass can redirect requests from a slash-only baseURL",
+     "url": "https://github.com/axios/axios/pull/11476"
     }
    ]
   },
