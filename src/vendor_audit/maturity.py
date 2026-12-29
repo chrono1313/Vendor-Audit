@@ -155,7 +155,7 @@ SIGNS = (
 
     ("Email control", "DMARC policy", {"reject": "DMARC policy: reject", "quarantine": "DMARC policy: quarantine"},
      {"none": "DMARC policy: none", "missing": "DMARC: none", "invalid": "DMARC: broken", "invalid_ignored": "DMARC: broken",
-      "not_first": "DMARC: broken", "wrong_version": "DMARC: broken"}),
+      "not_first": "DMARC: broken", "no_semicolon": "DMARC: broken", "wrong_version": "DMARC: broken"}),
     ("Email control", "DMARC sp", {}, {"none": "DMARC on subdomains: not enforced"}),
     ("Email control", "DMARC rua reporting", {"present": "DMARC reports: requested"},
      {"missing": "DMARC reports: none", "unusable": "DMARC reports: sent to an address that doesn't work"}),

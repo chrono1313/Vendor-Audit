@@ -91,6 +91,8 @@ log = logging.getLogger("vendor_audit.web")
 # them back. Both formats are parsed by that tool, so change them together.
 AUDIT_LOG_REQUEST = "audit request: original=%r normalized=%r addresses=%s ip=%s%s%s"
 AUDIT_LOG_CACHE_HIT = "audit cache hit (%s): domain=%r ip=%s%s"
+# 4.1.77: a report someone downloaded, "md" or "html". privacy.html says so.
+AUDIT_LOG_DOWNLOAD = "audit download (%s): domain=%r ip=%s%s"
 
 # Configure our logger to actually emit. Uvicorn configures its own
 # loggers (the "INFO: ..." lines you see at startup) but doesn't set up
@@ -1363,6 +1365,12 @@ async def _cached_or_audit(request: Request, domain: str, deep: bool):
     return (body, md, md_headers, audit_ts), None
 
 
+def _log_download(request, kind, domain, deep):
+    """4.1.77: one line per report sent. The domain has passed validation."""
+    log.info(AUDIT_LOG_DOWNLOAD, kind, validate_domain_input(domain, dns_check=False).domain, _client_ip(request),
+             " deep=1" if deep else "")
+
+
 @app.get("/audit/{domain}.md", response_class=PlainTextResponse)
 @limiter.limit(LIMIT_AUDIT)
 async def download_md(request: Request, domain: str, deep: int = 0):
@@ -1388,6 +1396,7 @@ async def download_md(request: Request, domain: str, deep: int = 0):
         return PlainTextResponse(content=heading + text, status_code=http_status,
                                  media_type=_MD_TYPE)
     _, md, md_headers, _ = entry
+    _log_download(request, "md", domain, deep)
     return PlainTextResponse(content=md, headers=md_headers, media_type=_MD_TYPE)
 
 
@@ -1412,6 +1421,7 @@ async def download_html(request: Request, domain: str, deep: int = 0):
         http_status, message, code = error
         return _not_audited(request, http_status, message, code, domain, deep)
     page, _, md_headers, _ = entry
+    _log_download(request, "html", domain, deep)
     body = render_html.to_standalone(page, SERVICE_URL, _FAVICON_SVG)
     disposition = md_headers["Content-Disposition"]
     if disposition.endswith('.md"'):

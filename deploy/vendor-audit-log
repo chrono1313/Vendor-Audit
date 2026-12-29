@@ -31,8 +31,8 @@ from datetime import datetime, timezone
 NAMESPACE = "vendor-audit"
 UNIT = "vendor-audit"
 
-# The two formats in vendor_audit/web/app.py (AUDIT_LOG_REQUEST and
-# AUDIT_LOG_CACHE_HIT), after the logger's "INFO vendor_audit.web: " prefix.
+# The three formats in vendor_audit/web/app.py (AUDIT_LOG_REQUEST,
+# AUDIT_LOG_CACHE_HIT and AUDIT_LOG_DOWNLOAD), after the logger's "INFO vendor_audit.web: " prefix.
 # A domain or input is printed with %r, so it is in single quotes, or in
 # double quotes if it contains a single quote.
 _QUOTED = r"""(?:'[^']*'|"[^"]*")"""
@@ -41,6 +41,8 @@ _REQUEST = re.compile(
     rf"addresses=(?P<addresses>\S*) ip=(?P<ip>\S+)(?P<flags>.*)$")
 _CACHE_HIT = re.compile(
     rf"audit cache hit \((?P<kind>[^)]*)\): domain=(?P<domain>{_QUOTED}) ip=(?P<ip>\S+)(?P<flags>.*)$")
+_DOWNLOAD = re.compile(
+    rf"audit download \((?P<kind>[^)]*)\): domain=(?P<domain>{_QUOTED}) ip=(?P<ip>\S+)(?P<flags>.*)$")
 
 
 def _unquote(s):
@@ -53,7 +55,8 @@ def parse_message(message):
     m = _REQUEST.search(message)
     if m:
         flags = m.group("flags")
-        what = "download" if "via=download" in flags else "audit"
+        # 4.1.77: a download has a line of its own; this is the audit it had to run first.
+        what = "audit for a download" if "via=download" in flags else "audit"
         extra = [w for w, f in (("deep", "deep=1"), ("fresh", "fresh=1")) if f in flags]
         if extra:
             what += f" ({', '.join(extra)})"
@@ -61,6 +64,10 @@ def parse_message(message):
     m = _CACHE_HIT.search(message)
     if m:
         what = "cached" + (" (deep)" if "deep=1" in m.group("flags") else "")
+        return {"ip": m.group("ip"), "domain": _unquote(m.group("domain")), "what": what}
+    m = _DOWNLOAD.search(message)
+    if m:
+        what = f"downloaded .{m.group('kind')}" + (" (deep)" if "deep=1" in m.group("flags") else "")
         return {"ip": m.group("ip"), "domain": _unquote(m.group("domain")), "what": what}
     return None
 
@@ -155,7 +162,7 @@ def main(argv=None):
     ips, domains, shown = Counter(), Counter(), 0
     folder = Folder()
     if not args.top:
-        print(f"{'Time':19}  {'Visitor':39}  {'What':16}  Domain", flush=True)
+        print(f"{'Time':19}  {'Visitor':39}  {'What':27}  Domain", flush=True)
     try:
         for line in proc.stdout:
             row = parse_entry(line, tz)
@@ -172,7 +179,7 @@ def main(argv=None):
                 ips[row["ip"]] += 1
                 domains[row["domain"]] += 1
                 continue
-            print(f"{row['time']:%Y-%m-%d %H:%M:%S}  {row['ip']:39}  {row['what']:16}  {row['domain']}",
+            print(f"{row['time']:%Y-%m-%d %H:%M:%S}  {row['ip']:39}  {row['what']:27}  {row['domain']}",
                   flush=True)
     except KeyboardInterrupt:
         pass

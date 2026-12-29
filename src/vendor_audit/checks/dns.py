@@ -419,10 +419,59 @@ class SoaTimers:
     what = ("The SOA record's timers tell secondary nameservers how often to refresh the zone, when to "
             "give up on the primary, and how long resolvers keep a 'does not exist' answer.")
     why = ("An expire under a week means secondary nameservers stop answering for your domain if the "
-           "primary is down that long, and a long negative TTL (the minimum field) keeps a name you just "
-           "added \"not found\" for a day or more for resolvers that looked it up before.")
-    fix = ("Keep retry shorter than refresh, expire at two weeks or more, and the minimum (negative TTL) "
-           "at one to three hours.")
+           "primary is down that long. A \"does not exist\" answer is saved for the minimum field or the SOA "
+           "record's own TTL, whichever is lower (RFC 2308 §5). If that's over a day, a name you just added "
+           "stays \"not found\" that long for resolvers that looked it up before.")
+    fix = ("Keep retry shorter than refresh, expire at two weeks or more, and the minimum at one to three "
+           "hours.")
+
+
+_TTL_WHAT = ("A TTL (time to live) is how many seconds other systems may save a DNS answer before they ask "
+             "again. Vendor Audit reads it from your own nameservers, for the records that lead to your "
+             "website and mail servers.")
+
+
+@check("DNS record TTLs", category="DNS", topic="nameservers", standard="NIST SP 800-81r3 §3.7.1", rank=88)
+class DnsRecordTtls:
+    outcomes = {
+        "workable": Pass("DNS record TTLs are in a workable range"),
+        "zero": Low("A DNS record has a TTL of 0 — nobody may save the answer, so your site or email depends "
+                    "on your nameservers answering every time",
+                    what=_TTL_WHAT,
+                    why="NIST SP 800-81r3 §3.7.1 says never to use a TTL of 0: some DNS software has handled "
+                        "it badly. Every visit or email also needs a new lookup, which takes time, and "
+                        "there's no saved answer to fall back on if your nameservers are down or under "
+                        "attack.",
+                    fix="Set a TTL of 30 minutes to a day (1800 to 86400 seconds). If you need changes to take "
+                        "effect quickly, as load balancing does, 60 seconds is still much better than 0."),
+        "short_signed": Info("A DNS record has a TTL of 30 seconds or less — this can cause problems for "
+                             "resolvers that check DNSSEC signatures",
+                             what=_TTL_WHAT,
+                             why="NIST SP 800-81r3 §3.7.1 advises against TTLs this short in a zone signed "
+                                 "with DNSSEC: an answer can run out before its signature is checked. It's "
+                                 "informational because some load balancers need them.",
+                             fix="Unless you need changes to take effect within seconds, set a TTL of 30 "
+                                 "minutes to a day (1800 to 86400 seconds)."),
+        "long": Info("A DNS record has a TTL over a day — if you have to move your site or email in a hurry, "
+                     "some people keep reaching the old address until it runs out",
+                     what=_TTL_WHAT,
+                     why="NIST SP 800-81r3 §3.7.1 recommends a day at most. It's informational because RFC "
+                         "1912 §2.2 accepts one to two weeks for records that rarely change, such as those "
+                         "for mail servers.",
+                     fix="Set a TTL of a day (86400 seconds) or less. Before a planned move, lower it and wait "
+                         "for the old one to run out."),
+        "unchecked": LookupFailed("Your DNS records' TTLs",
+                                  "your nameservers' answers for your website and mail records"),
+    }
+    what = _TTL_WHAT
+    why = ("NIST SP 800-81r3 §3.7.1 recommends 30 minutes to a day for most records. Too short, and every "
+           "visit depends on your nameservers answering. Too long, and a change takes days to reach everyone.")
+    fix = "Set a TTL of 30 minutes to a day (1800 to 86400 seconds)."
+    sources = (
+        ("NIST SP 800-81r3: Secure Domain Name System (DNS) Deployment Guide",
+         "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-81r3.pdf"),
+        ("RFC 9199: Considerations for Large Authoritative DNS Server Operators", "https://www.rfc-editor.org/rfc/rfc9199"),
+    )
 
 
 @check("Nameserver SOA serials", category="DNS", topic="nameservers",

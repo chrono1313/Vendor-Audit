@@ -994,7 +994,8 @@ def _note_message(log, query, resp, server=None, error=None, note=None):
             for rrset in section:
                 if word and rrset.rdtype != dns.rdatatype.NS:
                     continue
-                lines += [f"{word}{rrset.name.to_text().rstrip('.')} {dns.rdatatype.to_text(rrset.rdtype)} {rd.to_text()}"
+                ttl = f"{rrset.ttl} " if note and TTL_NOTE in note else ""
+                lines += [f"{word}{rrset.name.to_text().rstrip('.')} {ttl}{dns.rdatatype.to_text(rrset.rdtype)} {rd.to_text()}"
                           for rd in rrset]
         transcript.note_dns(log, q.name.to_text(), rtype + (f", {note}" if note else ""), lines, server=server)
     except Exception:                   # noqa: BLE001 — a note is a bonus, never the check's problem
@@ -1847,6 +1848,9 @@ def dmarc_external_outcome(dmarc):
     return "unauthorized_all" if dests and all(a is False for a in dests) else "unauthorized"
 
 
+NO_SEMICOLON = "There's no semicolon after v=DMARC1"
+
+
 def dmarc_start_problem(record):
     """4.1.76: what is wrong at the start of a DMARC record that has v=DMARC1
     in it but doesn't begin with it, in words."""
@@ -1856,7 +1860,7 @@ def dmarc_start_problem(record):
     before = record[:m.start()].strip()
     if not before:
         version = re.match(r"\w+", record[m.start():].partition("=")[2].strip())[0]
-        return ("There's no semicolon after v=DMARC1" if version.upper() == "DMARC1"
+        return (NO_SEMICOLON if version.upper() == "DMARC1"
                 else f"The version is {version[:40]}, not DMARC1")
     if not any(c.isprintable() for c in before):
         return f"An invisible character (U+{ord(before[0]):04X}) comes before v=DMARC1"
@@ -2900,6 +2904,10 @@ def check_ns_soa(domain):
 MAX_SERVERS_ASKED = 20
 
 
+# 4.1.77: said of the questions whose answers are read for their TTLs.
+TTL_NOTE = "for its TTL"
+
+
 def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     """For each authoritative NS of `domain`, check two things:
 
@@ -2942,6 +2950,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                       records), or {"error"} when it couldn't be read
     """
     # 3.5.74: probe the zone the name is in; its servers answer for the zone.
+    asked = domain.rstrip(".").lower()
     domain, outside = zone_to_check(domain)
     if outside:                         # 4.1.29: someone else's servers, not rated or probed
         return {"error": None, "outside": True, "lame_ns": [], "open_resolver_ns": [],
@@ -2995,6 +3004,14 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     ns_cname:    dict[str, str]            = {}   # 3.5.62: NS names that are CNAMEs (RFC 2181 §10.3)
     behaviour_cached: dict[str, float]     = {}   # 3.5.80: when a server's cached behaviour was checked
     recursion_checked: set                 = set()
+    # 4.1.77: how long the website's and mail servers' records may be saved.
+    # Read from two nameservers, not a resolver, whose copy shows only the time left.
+    ttls:        dict[tuple, int]          = {}
+    soa_ttls:    dict[str, int]            = {}
+    ttl_servers: list[str]                 = []   # the ones chosen to be asked
+    ttl_answers: list[bool]                = []
+    ttl_names = [(asked, t) for t in ("A", "AAAA", "MX")] + (
+        [(f"www.{asked}", t) for t in ("A", "AAAA")] if asked == domain.rstrip(".").lower() else [])
     unprobed:    list[tuple[str, str]]     = []
     results_lock = threading.Lock()
 
@@ -3104,6 +3121,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
                         if rrset.rdtype == dns.rdatatype.SOA:
                             with results_lock:
                                 serials[ns_host] = int(rrset[0].serial)
+                                soa_ttls[ns_host] = int(rrset.ttl)
                                 primaries[ns_host] = rrset[0].mname.to_text().rstrip(".").lower()
                         elif rrset.rdtype == dns.rdatatype.RRSIG:
                             for sig in rrset:
@@ -3249,6 +3267,31 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             except (dns.exception.DNSException, OSError, ValueError):
                 pass
 
+        # 4.1.77: every record's TTL, for the names in the domain's own zone. A
+        # CNAME can lead out of it, and what's there is someone else's to set.
+        def _ttls():
+            zone_name = dns.name.from_text(domain)
+
+            def one(item):
+                try:
+                    q = dns.message.make_query(*item)
+                    q.flags &= ~dns.flags.RD
+                    r = _ask(ns_host, ns_ip, dns.query.udp, q, quick, TTL_NOTE)
+                    if r.flags & dns.flags.TC:
+                        r = _ask(ns_host, ns_ip, dns.query.tcp, q, min(timeout, max(1.5, 8 * rtt)), f"over TCP, {TTL_NOTE}")
+                except (dns.exception.DNSException, OSError, EOFError):
+                    return
+                if not r.flags & dns.flags.AA:
+                    return
+                with results_lock:
+                    ttl_answers.append(True)
+                    for rrset in r.answer:
+                        if rrset.name.is_subdomain(zone_name) and rrset.rdtype != dns.rdatatype.RRSIG:
+                            k = (rrset.name.to_text().rstrip(".").lower(), dns.rdatatype.to_text(rrset.rdtype))
+                            ttls[k] = max(ttls.get(k, 0), int(rrset.ttl))
+            with ThreadPoolExecutor(max_workers=len(ttl_names)) as tx:
+                list(tx.map(one, ttl_names))
+
         # 3.5.80: TCP, EDNS, recursion and version.bind belong to the server,
         # not the zone, so a provider's nameserver is checked once per
         # SHARED_CACHE_MAX for every domain it serves. Whether it answers
@@ -3271,6 +3314,10 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
         else:
             steps = ([_recursion] + ([_soa, _tcp, _edns] if aa_set else [])
                      + ([_version] if _is_public_ip(ns_ip) else []))
+        with results_lock:
+            if aa_set and len(ttl_servers) < 2:
+                ttl_servers.append(ns_host)
+                steps = [*steps, _ttls]
         with ThreadPoolExecutor(max_workers=len(steps)) as qx:
             for f in [qx.submit(step) for step in steps]:
                 f.result()
@@ -3339,6 +3386,10 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             "tcp":              dict(sorted(tcp_ok.items())),
             "edns":             dict(sorted(edns.items())),
             "soa_sigs":         dict(sorted(soa_sigs.items())),
+            "soa_ttls":         dict(sorted(soa_ttls.items())),                      # 4.1.77
+            "ttls":             ([{"name": n, "type": t, "ttl": s} for (n, t), s in sorted(ttls.items())]
+                                 if ttl_answers else None),
+            "ttls_asked":       bool(ttl_servers),
             "ns_cname":         dict(sorted(ns_cname.items())),
             "behaviour_cached": dict(sorted(behaviour_cached.items())),     # 3.5.80
             "parent":           dict(parent) or {"error": "no_answer"},
@@ -12002,6 +12053,25 @@ def ns_delegation_outcome(ns_health, unreg=None):
     return "some_lame" if lame else "all_authoritative"
 
 
+def dns_ttl_outcome(ns_health, dnssec):
+    """4.1.77: "zero", "short_signed" (30 seconds or less in a signed zone),
+    "long" (over a day), "workable", "unchecked", or None when there is
+    nothing to rate (NIST SP 800-81r3 §3.7.1). 5 minutes isn't flagged, though
+    NIST recommends 30: it's what Cloudflare sets for every site behind it."""
+    if not ns_health.get("ttls_asked"):
+        return None
+    if ns_health.get("ttls") is None:
+        return "unchecked"
+    seconds = [x["ttl"] for x in ns_health["ttls"]]
+    if not seconds:
+        return None
+    if 0 in seconds:
+        return "zero"
+    if min(seconds) <= 30 and ((dnssec or {}).get("domain") or {}).get("dnskey"):
+        return "short_signed"
+    return "long" if max(seconds) > 86400 else "workable"
+
+
 def _score_ns_health(ns_health, dnssec, _p, unreg=None):
     """The nameserver health checks for one domain's nameservers (3.5.86:
     also a redirect target's; `_p` adds the label with its prefix)."""
@@ -12037,6 +12107,9 @@ def _score_ns_health(ns_health, dnssec, _p, unreg=None):
         got = dnssec_sig_outcome(ns_health, dnssec)
         if got:
             _p("DNSSEC signature expiry", got[0])
+        got = dns_ttl_outcome(ns_health, dnssec)
+        if got:
+            _p("DNS record TTLs", got)
 
 
 def _score_infra(infra, has_mx_any, _p):
@@ -13207,7 +13280,22 @@ def dnssec_alg_outcome(dom):
     return "not_recommended" if 10 in algs else "deprecated"
 
 
-def _soa_issues(soa):
+def soa_ns_health(results):
+    """4.1.77: the nameserver results for the zone ns_soa is about: a redirect
+    target's when there is one. {} when they are other nameservers'."""
+    h = results.get("redirect_target_ns_health") or results.get("ns_health") or {}
+    return h if set(h.get("ns_list") or []) & set((results.get("ns_soa") or {}).get("nameservers") or []) else {}
+
+
+def negative_ttl(soa, ns_health):
+    """4.1.77: how long a "does not exist" answer may be saved: the lower of
+    the SOA's minimum field and the SOA record's own TTL (RFC 2308 §5). None
+    when no nameserver gave the TTL."""
+    own = [t for t in ((ns_health or {}).get("soa_ttls") or {}).values() if isinstance(t, int)]
+    return min(soa.get("minimum", 0), max(own)) if own else None
+
+
+def _soa_issues(soa, ns_health=None):
     """Ways the SOA timers stray from RFC 1912 §2.2 / RFC 2308 guidance."""
     issues = []
     if soa.get("retry", 0) >= soa.get("refresh", 1):
@@ -13216,8 +13304,8 @@ def _soa_issues(soa):
         issues.append("expire is under 7 days")
     if soa.get("expire", 0) < soa.get("refresh", 0) + soa.get("retry", 0):
         issues.append("expire is shorter than refresh + retry")
-    if soa.get("minimum", 0) > 86400:
-        issues.append("minimum (negative-answer TTL) is over 1 day")
+    if (negative_ttl(soa, ns_health) or 0) > 86400:
+        issues.append("a \"does not exist\" answer can be saved for over 1 day")
     return issues
 
 
@@ -13443,7 +13531,7 @@ def _score_email(spf, dmarc, mx, pts, prefix="", dkim=None, unreg=None):
         #   reject     → 18/18 (full enforcement)
         if not present and dmarc.get("not_first"):
             # 3.5.62: a record not starting with v=DMARC1 is ignored.
-            _p("DMARC policy", "not_first")
+            _p("DMARC policy", "no_semicolon" if dmarc_start_problem(dmarc["not_first"]) == NO_SEMICOLON else "not_first")
         elif not present and dmarc.get("wrong_version"):
             _p("DMARC policy", "wrong_version")                  # 4.1.19
         elif not present and (dmarc.get("outside") or {}).get("covers"):
@@ -14179,7 +14267,7 @@ def _collect_outcomes(results):
     # ── 3.4: SOA timers, dangling CNAMEs, nameserver and mail addresses ─────
     soa = ns_soa.get("soa")
     if soa and not ns_soa.get("outside"):
-        _p("SOA timers", "outside_guidance" if _soa_issues(soa) else "within_guidance")
+        _p("SOA timers", "outside_guidance" if _soa_issues(soa, soa_ns_health(results)) else "within_guidance")
 
     dangling = results.get("dangling_cname") or {}
     ends = [n.get("end") for n in (dangling.get("names") or {}).values()]

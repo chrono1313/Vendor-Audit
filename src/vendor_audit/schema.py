@@ -434,7 +434,10 @@ class NsHealth:
     probed: int | None = None
     serials: dict | None = None
     soa_sigs: dict | None = None
+    soa_ttls: dict | None = None
     tcp: dict | None = None
+    ttls: list | None = None
+    ttls_asked: bool | None = None
     unprobed: list | None = None
     versions: dict | None = None
 

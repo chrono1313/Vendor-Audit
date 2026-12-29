@@ -326,6 +326,8 @@ def _dns(base, T, r, k):
         return T.dns("NS", nszone)
     if base == "SOA timers":
         return T.dns("SOA", nszone)
+    if base == "DNS record TTLs":
+        return T.asked("for its TTL")
     if base == "Nameservers on IPv6":
         return [e for h in k("ns_health").get("ns_list") or [] for e in T.dns("AAAA", h)]
     if base == "NS targets not CNAMEs":

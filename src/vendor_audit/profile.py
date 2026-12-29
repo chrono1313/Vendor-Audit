@@ -1520,6 +1520,8 @@ def _dns(f):
     parent, serials = h.get("parent") or {}, set((h.get("serials") or {}).values())
     timers = [(word, s.get(key)) for word, key in (("refresh", "refresh"), ("retry", "retry"), ("expire", "expire"),
                                                    ("remember missing names", "minimum"))]
+    if s and (saved := ac.negative_ttl(s, h)) is not None:
+        timers[-1] = (timers[-1][0], saved)                                  # 4.1.77: RFC 2308 §5
     un, https = f.get("unregistered_domains"), f.get("https_rr")
     signed = None
     if sec and not dom.get("error"):
@@ -1548,6 +1550,7 @@ def _dns(f):
         ("Microsoft 365 account", [_code(account), ", the name its DKIM records lead to"] if (account := _ms_account(f)) else None),
         ("Primary and contact (SOA)", [_code(s["primary"]), ", ", _code(s.get("admin"))] if s.get("primary") and s.get("admin") else None),
         ("Timers (SOA)", ", ".join(f"{word} {_span(v)}" for word, v in timers if isinstance(v, int)).capitalize() or None),
+        ("Answers may be saved for (TTL)", _ttls(h.get("ttls"))),
         ("Names that don't exist", None if w.get("wildcard") is None else
          "Resolve anyway, through a wildcard record" if w["wildcard"] else "Don't resolve"),
         ("Private addresses", _codes((f.get("private_addrs").get("private") or [])[:8]) or
@@ -1574,6 +1577,18 @@ def _dns(f):
         _some(who, 2), f"DNSSEC is {signed[0].lower()}" if signed else "",
         "" if not caa or caa.get("error") else "CAA records limit who may issue certificates" if caa.get("issue") or caa.get("issue_wild") else "" if caa.get("present") else "No CAA records",
         _count(len(records), "text record") if records else ""))
+
+
+def _ttls(records):
+    """4.1.77: the website's and mail servers' TTLs, by length: "5 minutes:
+    example.com A, www.example.com A"."""
+    by = {}
+    for x in records or []:
+        by.setdefault(x["ttl"], []).append(f'{x["name"]} {x["type"]}')
+    out = []
+    for ttl in sorted(by):
+        out += ["; " if out else "", f"{_span(ttl)}: ", _code(", ".join(by[ttl][:8]))]
+    return out or None
 
 
 def _caa_in_words(caa):

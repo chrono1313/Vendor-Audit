@@ -1295,10 +1295,29 @@ def _ev_dnssec_alg(G):
 
 def _ev_soa(G):
     soa = G("ns_soa").get("soa") or {}
-    from .audit_checks import _soa_issues
+    from .audit_checks import _soa_issues, negative_ttl, soa_ns_health
+    h = soa_ns_health({k: G(k) for k in ("ns_soa", "ns_health", "redirect_target_ns_health")})
+    own = list(dict.fromkeys((h.get("soa_ttls") or {}).values()))
     return (_kv(("Refresh", soa.get("refresh")), ("Retry", soa.get("retry")), ("Expire", soa.get("expire")),
-                ("Minimum (negative TTL)", soa.get("minimum")))
-            + _list("Outside guidance", _soa_issues(soa) if soa else []))
+                ("Minimum", soa.get("minimum")), ("The SOA record's own TTL", ", ".join(str(t) for t in own)),
+                ("\"Does not exist\" is saved for", None if (n := negative_ttl(soa, h)) is None else ttl_words(n)))
+            + _list("Outside guidance", _soa_issues(soa, h) if soa else []))
+
+
+def ttl_words(seconds):
+    """4.1.77: 300 -> "300 seconds (5 minutes)"."""
+    for size, word in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size and seconds % size == 0:
+            n = seconds // size
+            return f"{seconds} seconds ({n:,} {word}{'' if n == 1 else 's'})"
+    return f"{seconds} second{'' if seconds == 1 else 's'}"
+
+
+def _ev_ttls(G):
+    if G("ns_health").get("ttls_asked") and G("ns_health").get("ttls") is None:
+        return _kv(("TTLs", "The nameservers asked didn't answer"))
+    return _list("How long your nameservers let others save each answer",
+                 [f'{x["name"]} {x["type"]}: {ttl_words(x["ttl"])}' for x in G("ns_health").get("ttls") or []])
 
 
 def _ev_infra(kind):
@@ -1862,7 +1881,7 @@ _EVIDENCE = {
     "MX reverse DNS matches": _ev_mx_hosts,
     "Null MX on no-mail domain": _ev_null_mx,
     "MTA-STS policy MX match": _ev_mta_sts_mx, "MTA-STS max_age": _ev_mta_sts_mx,
-    "Dangling CNAME": _ev_dangling, "DNSSEC algorithm": _ev_dnssec_alg, "SOA timers": _ev_soa,
+    "Dangling CNAME": _ev_dangling, "DNSSEC algorithm": _ev_dnssec_alg, "SOA timers": _ev_soa, "DNS record TTLs": _ev_ttls,
     "DNSSEC DS digest": _ev_ds, "Nameserver delegation match": _ev_delegation,
     "Nameserver SOA serials": _ev_serials,
     "Nameservers over TCP": _ev_ns_tcp, "Nameserver EDNS": _ev_ns_edns,

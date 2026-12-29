@@ -79,8 +79,8 @@ DEADLINES = {
                             ("missing", "missing_dkim_dmarc"), _GMAIL),),
     "DMARC policy": (
         Deadline("US federal agencies had to set p=reject by October 16, 2018 (CISA BOD 18-01).",
-                 ("missing", "none", "quarantine", "invalid", "invalid_ignored", "not_first", "wrong_version"), _BOD_18_01),
-        Deadline(_BULK, ("missing", "invalid_ignored", "not_first", "wrong_version"), f"{_GMAIL} {_OUTLOOK}")),
+                 ("missing", "none", "quarantine", "invalid", "invalid_ignored", "not_first", "no_semicolon", "wrong_version"), _BOD_18_01),
+        Deadline(_BULK, ("missing", "invalid_ignored", "not_first", "no_semicolon", "wrong_version"), f"{_GMAIL} {_OUTLOOK}")),
     "DMARC rua reporting": (Deadline("US federal agencies had to have a report address in place by January 15, 2018 "
                                      "(CISA BOD 18-01).", ("missing", "unusable"), _BOD_18_01),),
     "DKIM (common selectors)": (Deadline(_BULK, ("provider_missing",), f"{_GMAIL} {_OUTLOOK}"),),

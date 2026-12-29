@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.76",
+  "rubric_version": "4.1.77",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity', by the product where it has its own.",
   "severities": [
@@ -187,6 +187,7 @@
       "NS targets not CNAMEs",
       "NS not open resolver",
       "SOA timers",
+      "DNS record TTLs",
       "Nameserver SOA serials",
       "Nameservers over TCP",
       "Nameserver EDNS",
@@ -435,6 +436,10 @@
       "not_first": [
         "critical",
         "Your DMARC record doesn't start with v=DMARC1 — email systems ignore the whole record, so you have no DMARC"
+      ],
+      "no_semicolon": [
+        "critical",
+        "Your DMARC record has no semicolon after v=DMARC1 — email systems ignore the whole record, so you have no DMARC"
       ],
       "wrong_version": [
         "critical",
@@ -3159,6 +3164,28 @@
       "missing": [
         "info",
         "Some contact fields on your page don't say what they're for — browsers may not fill them in for visitors who find typing hard (WCAG 2.2 SC 1.3.5)"
+      ]
+    },
+    "DNS record TTLs": {
+      "workable": [
+        "pass",
+        "DNS record TTLs are in a workable range"
+      ],
+      "zero": [
+        "low",
+        "A DNS record has a TTL of 0 — nobody may save the answer, so your site or email depends on your nameservers answering every time"
+      ],
+      "short_signed": [
+        "info",
+        "A DNS record has a TTL of 30 seconds or less — this can cause problems for resolvers that check DNSSEC signatures"
+      ],
+      "long": [
+        "info",
+        "A DNS record has a TTL over a day — if you have to move your site or email in a hurry, some people keep reaching the old address until it runs out"
+      ],
+      "unchecked": [
+        "info",
+        "Your DNS records' TTLs couldn't be checked — the DNS lookup failed or timed out"
       ]
     }
   }

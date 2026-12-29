@@ -73,7 +73,11 @@ def test_tool_parses_app_lines():
     check(row == {"ip": "203.0.113.7", "domain": "example.com", "what": "audit (deep)"}, f"request: {row}")
     req = appmod.AUDIT_LOG_REQUEST % ("x.example", "x.example", "", "2001:db8::7", " via=download", "")
     row = tool.parse_message(prefix + req)
-    check(row == {"ip": "2001:db8::7", "domain": "x.example", "what": "download"}, f"download: {row}")
+    check(row == {"ip": "2001:db8::7", "domain": "x.example", "what": "audit for a download"}, f"an audit a download ran: {row}")
+    # 4.1.77: the download itself, in either format.
+    for kind, deep, what in (("md", "", "downloaded .md"), ("html", " deep=1", "downloaded .html (deep)")):
+        row = tool.parse_message(prefix + appmod.AUDIT_LOG_DOWNLOAD % (kind, "x.example", "203.0.113.7", deep))
+        check(row == {"ip": "203.0.113.7", "domain": "x.example", "what": what}, f"download: {row}")
     req = appmod.AUDIT_LOG_REQUEST % ("o'brien.example", "obrien.example", "192.0.2.1", "198.51.100.2",
                                       " fresh=1", "")
     row = tool.parse_message(prefix + req)

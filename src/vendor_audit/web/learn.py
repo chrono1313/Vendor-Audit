@@ -123,7 +123,8 @@ PAGES = {
         "title": "Nameservers: redundancy, lame delegation, open resolvers and SOA",
         "h1": "Nameservers",
         "description": ("Why a domain needs more than one authoritative nameserver, lame delegations, open "
-                        "resolvers, matching NS records at the registry, SOA serials and timers, and network spread."),
+                        "resolvers, matching NS records at the registry, SOA serials and timers, record TTLs, and network "
+                        "spread."),
         "related": ["dnssec", "rpki", "ipv6"],
     },
     "caa": {
@@ -318,6 +319,7 @@ _SEVERITY_LABEL = {"pass": "PASS", "critical": "Critical", "high": "High", "medi
 _STANDARD_URLS = {
     "CVE-2008-0166": "https://nvd.nist.gov/vuln/detail/CVE-2008-0166",
     "CIS Controls": "https://cas.docs.cisecurity.org/en/latest/source/Controls7/",
+    "NIST SP 800-81": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-81r3.pdf",
     "NIST SP 800-40": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf",
     "CVE-2017-15361": "https://nvd.nist.gov/vuln/detail/CVE-2017-15361",
     "M3AAWG": "https://www.m3aawg.org/published-documents",

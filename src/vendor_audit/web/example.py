@@ -212,6 +212,9 @@ def results(now: datetime | None = None) -> dict:
         "ns_health": {"probed": 3, "lame_ns": [], "open_resolver_ns": [], "unprobed": [], "ns_list": _NS,
                       "versions": {}, "ns_sets": {h: _NS for h in _NS}, "serials": {h: serial for h in _NS},
                       "tcp": {h: True for h in _NS}, "edns": {h: "ok" for h in _NS}, "soa_sigs": {}, "ns_cname": {},
+                      "soa_ttls": {h: 3600 for h in _NS}, "ttls_asked": True,
+                      "ttls": [{"name": n, "type": t, "ttl": 3600} for n, t in
+                               ((d, "A"), (d, "AAAA"), (d, "MX"), (f"www.{d}", "A"), (f"www.{d}", "AAAA"))],
                       "parent": {"zone": "example", "server": "a.nic.example", "ns": _NS}, "error": None},
         "dangling_cname": {"names": {d: {"chain": [], "end": "ok"}, f"www.{d}": {"chain": [], "end": "ok"}},
                            "dangling": []},
@@ -400,6 +403,10 @@ def _transcript(r, now):
                 q(d, "SOA, over TCP", ok + "no EDNS", f"{d} SOA {soa_text}", server=server),
                 q(d, "SOA, EDNS version 0", ok + "EDNS version 0", f"{d} SOA {soa_text}", server=server),
                 q(d, "SOA, EDNS version 1", "status: BADVERS; flags: qr; EDNS version 0", server=server),
+                *([q(x["name"], f'{x["type"]}, {ac.TTL_NOTE}', ok + "no EDNS",
+                     *(f'{x["name"]} {x["ttl"]} {x["type"]} {a}' for a in
+                       ([f"10 {m}." for m in _MX] if x["type"] == "MX" else [v4 if x["type"] == "A" else v6])), server=server)
+                   for x in r["ns_health"]["ttls"]] if i == 0 else []),
                 q("cloudflare.com", "A, recursion asked for", "status: REFUSED; flags: qr rd; no EDNS", server=server)]
 
     def get(url, status, *headers, body=None, **more):

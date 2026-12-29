@@ -265,6 +265,16 @@ class DmarcPolicy:
                               fix="Make v=DMARC1; the very first thing in the record. Delete any stray text "
                                   "before it. If other tags come before it, such as p=, move them after it. "
                                   "For example: v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com."),
+        "no_semicolon": Critical("Your DMARC record has no semicolon after v=DMARC1 — email systems ignore the "
+                                 "whole record, so you have no DMARC",
+                                 what="Semicolons separate the parts of a DMARC record. Yours has none after "
+                                      "v=DMARC1, so email systems read what follows as part of the version.",
+                                 why="RFC 9989 §4.7: a record whose version is anything but DMARC1 \"MUST be "
+                                     "ignored\". Email systems treat your domain as having no DMARC record, so "
+                                     "email that pretends to be from you is likely to be delivered, and you get "
+                                     "no reports.",
+                                 fix="Put a semicolon right after v=DMARC1, and one between every two tags. For "
+                                     "example: v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com."),
         "wrong_version": Critical("Your DMARC record's version isn't written DMARC1 in capitals — email "
                                   "systems ignore the whole record, so you have no DMARC",
                                   what="Your DMARC record starts with v= and DMARC1 in another mix of "

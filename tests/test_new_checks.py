@@ -399,7 +399,7 @@ def test_dnssec_algorithm_and_soa():
 
     soa = {"primary": "ns1", "admin": "h", "serial": 1, "refresh": 3600, "retry": 7200,
            "expire": 259200, "minimum": 172800}
-    issues = ac._soa_issues(soa)
+    issues = ac._soa_issues(soa, {"soa_ttls": {"ns1.example.com": 172800}})
     check(len(issues) == 3, f"retry ≥ refresh, short expire, long minimum: {issues}")
     d["ns_soa"] = {"nameservers": ["ns1.example.com", "ns2.example.com"], "ns_count": 2, "soa": soa}
     check(findings(d).get("SOA timers") == "info", "SOA outside guidance → info")

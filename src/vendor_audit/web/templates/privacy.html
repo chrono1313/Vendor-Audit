@@ -70,14 +70,14 @@
 </a>
 
 {# 4.1.73. Every statement here is a fact about the code or the server: change
-   this page with AUDIT_LOG_REQUEST, HTML_CACHE_TTL_S, the services an audit
+   this page with AUDIT_LOG_REQUEST, AUDIT_LOG_DOWNLOAD, HTML_CACHE_TTL_S, the services an audit
    asks (audit_checks._note_request) or deploy/journald@vendor-audit.conf. #}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> › Privacy</nav>
 <h1>Privacy</h1>
 <p class="lede">Vendor Audit has no accounts and no ads, and it sets no cookies. This page says what it does keep, and who else sees something when you use it.</p>
 
 <h2>What is logged</h2>
-<p>For each audit: your IP address, the domain, and the date and time. It's used to prevent abuse, fix problems and see how the site is used, and is deleted after 30 days. If you type an email address, only the domain after the @ is kept.</p>
+<p>For each audit: your IP address, the domain, and the date and time. It's used to prevent abuse, fix problems and see how the site is used, and is deleted after 30 days. If you type an email address, only the domain after the @ is kept. If you download a report, that and its format are logged too.</p>
 
 <h2>Results</h2>
 <p>A result is kept for up to {{ hours }} hours, so it opens faster the next time. Anyone who audits the same domain in that time can get the same result. It never says who asked for it.</p>
@@ -92,7 +92,7 @@
 
 <h2>Questions</h2>
 <p>Open an issue on <a href="https://github.com/chrono1313/Vendor-Audit/issues">GitHub</a>. Issues are public.</p>
-<p class="date">In effect since December 26, 2026.</p>
+<p class="date">In effect since December 29, 2026.</p>
 
 <footer>
   Vendor Audit v{{ version }} · a passive check of a domain's best-practice alignment ·

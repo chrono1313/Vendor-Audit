@@ -284,7 +284,8 @@ while the service is stopped.
 ## The audit log
 
 Each audit a visitor asks for is logged with their IP address and the
-domain: a new audit, a cached result, or a download that ran an audit.
+domain: a new audit, a cached result, or a downloaded report (.md or
+.html).
 The privacy page says these are kept for 30 days, and the service's journal
 namespace enforces it: `/etc/systemd/journald@vendor-audit.conf` deletes
 entries older than 30 days (files rotate daily, so within a day of that),

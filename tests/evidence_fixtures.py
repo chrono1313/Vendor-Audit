@@ -98,6 +98,11 @@ def _dane(signed, key):
                 *(_merge_mx(h, cert_digests=digests) for h in hosts))
 
 
+
+def _ttl(rtype, seconds):
+    return {"name": "sample-vendor.example", "type": rtype, "ttl": seconds}
+
+
 FIXTURES = {
     # ── Email ───────────────────────────────────────────────────────────────
     ("SPF policy", "no_all_mechanism"): _merge("spf", status="no_all_mechanism",
@@ -402,6 +407,8 @@ FIXTURES = {
     ("DMARC policy", "missing"): _merge("dmarc", present=False, policy=None, record=None),
     ("DMARC policy", "not_first"): _merge("dmarc", present=False, policy=None, not_first="p=reject; v=DMARC1",
                                           record="p=reject; v=DMARC1"),
+    ("DMARC policy", "no_semicolon"): _merge("dmarc", present=False, policy=None, not_first="v=DMARC1 p=reject",
+                                             record="v=DMARC1 p=reject"),
     ("DMARC policy", "wrong_version"): _merge("dmarc", present=False, policy=None, wrong_version="v=dmarc1; p=reject",
                                               record="v=dmarc1; p=reject"),
     ("DMARC policy", "invalid"): _merge("dmarc", policy_error="p=rejected", rua_valid=True,
@@ -559,6 +566,11 @@ FIXTURES = {
     ("Nameserver count", "single"): _all(_merge("ns_soa", nameservers=["ns1.dnshost.example"], ns_count=1),
                                          _merge("ns_health", ns_list=["ns1.dnshost.example"])),
     ("SOA timers", "outside_guidance"): _set(("ns_soa", "soa", "expire"), 86400),
+    ("DNS record TTLs", "zero"): _set(("ns_health", "ttls"), [_ttl("A", 0), _ttl("MX", 3600)]),
+    ("DNS record TTLs", "short_signed"): _all(_set(("ns_health", "ttls"), [_ttl("A", 20), _ttl("MX", 3600)]),
+                                              _set(("dnssec", "domain", "dnskey"), True)),
+    ("DNS record TTLs", "long"): _set(("ns_health", "ttls"), [_ttl("A", 300), _ttl("MX", 604800)]),
+    ("DNS record TTLs", "unchecked"): _set(("ns_health", "ttls"), None),
     ("Dangling CNAME", "dangling"): _merge("dangling_cname", names={
         "www.sample-vendor.example": {"chain": ["sample-vendor.azurewebsites.net"], "end": "nxdomain"}},
         dangling=["www.sample-vendor.example"]),
