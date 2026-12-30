@@ -1,7 +1,7 @@
 {
  "_comment": "Known vulnerabilities in client-side JavaScript libraries, from retire.js (https://github.com/RetireJS/retire.js, Apache License 2.0). Regenerate with tools/update_vuln_data.py; do not edit by hand. 'uri' and 'filename' are retire.js extractors: patterns matched against a script's address, with §§version§§ standing for the version; 'content' holds [text, pattern] pairs for the inside of a file: the pattern is tried only around the text. A vulnerability applies to versions from 'atOrAbove' (when present) up to, not including, 'below'.",
  "_source": "https://raw.githubusercontent.com/RetireJS/retire.js/master/repository/jsrepository-v4.json",
- "_generated_on": "2026-12-27",
+ "_generated_on": "2026-12-30",
  "libraries": {
   "@angular/core": {
    "uri": [
@@ -9582,6 +9582,17 @@
      "url": "https://github.com/advisories/GHSA-fhg7-m89q-25r3"
     },
     {
+     "atOrAbove": "0.1.0",
+     "below": "0.7.42",
+     "severity": "medium",
+     "cve": [
+      "CVE-2026-162117"
+     ],
+     "id": "GHSA-xmcr-vgrj-vxj8",
+     "summary": "UAParser.js: Polynomial ReDoS (Regular-Expression Denial-of-Service) in Naver and Archos detection",
+     "url": "https://github.com/faisalman/ua-parser-js/security/advisories/GHSA-xmcr-vgrj-vxj8"
+    },
+    {
      "atOrAbove": "0.8.0",
      "below": "0.8.1",
      "severity": "high",
@@ -9615,6 +9626,17 @@
      "url": "https://github.com/advisories/GHSA-fhg7-m89q-25r3"
     },
     {
+     "atOrAbove": "1.0.0",
+     "below": "1.0.42",
+     "severity": "medium",
+     "cve": [
+      "CVE-2026-162117"
+     ],
+     "id": "GHSA-xmcr-vgrj-vxj8",
+     "summary": "UAParser.js: Polynomial ReDoS (Regular-Expression Denial-of-Service) in Naver and Archos detection",
+     "url": "https://github.com/faisalman/ua-parser-js/security/advisories/GHSA-xmcr-vgrj-vxj8"
+    },
+    {
      "atOrAbove": "2.0.1",
      "below": "2.0.10",
      "severity": "medium",
@@ -9624,6 +9646,17 @@
      "id": "GHSA-9h5v-pfqq-x599",
      "summary": "UAParser.js: Unbounded `Sec-CH-UA-Model` parsing can trigger ReDoS in `withClientHints()`",
      "url": "https://github.com/faisalman/ua-parser-js/security/advisories/GHSA-9h5v-pfqq-x599"
+    },
+    {
+     "atOrAbove": "2.0.0",
+     "below": "2.0.11",
+     "severity": "medium",
+     "cve": [
+      "CVE-2026-162117"
+     ],
+     "id": "GHSA-xmcr-vgrj-vxj8",
+     "summary": "UAParser.js: Polynomial ReDoS (Regular-Expression Denial-of-Service) in Naver and Archos detection",
+     "url": "https://github.com/faisalman/ua-parser-js/security/advisories/GHSA-xmcr-vgrj-vxj8"
     }
    ]
   },
