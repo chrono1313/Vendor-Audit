@@ -225,14 +225,17 @@ def test_files_from_other_sites():
 
 
 def test_a_normal_audit_reads_the_page_for_the_profile_only():
-    """page_contents is what page_signals is, under a name no check rates."""
+    """page_contents is what page_signals is, under a name only the three
+    checks that every audit runs read (4.1.79)."""
+    everywhere = {"Home page file listing", "Retired browser plugins", "Internal addresses in the page"}
     by_key = {c.key: c for c in scheduler.COLLECTORS}
     assert by_key["page_signals"].deep_only and not by_key["page_contents"].deep_only
     d = fx.base()
     page = d.pop("page_signals")
     without = [(f["label"], f["outcome"]) for f in ac.assess_results(d)]
     d["page_contents"] = page
-    assert [(f["label"], f["outcome"]) for f in ac.assess_results(d)] == without
+    got = [(f["label"], f["outcome"]) for f in ac.assess_results(d)]
+    assert [x for x in got if x[0] not in everywhere] == without and everywhere <= {x[0] for x in got}
     assert _fact(profile.build(_report(d)), "page", "Title") == page["a11y"]["title"]
     for deep, body, runs in ((False, "<html>", True), (True, "<html>", False), (False, "", False)):
         au = mock.Mock(deep=deep, body_html=body)

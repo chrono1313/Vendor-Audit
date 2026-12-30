@@ -36,6 +36,7 @@ FILENAME = "vendor-audit-example-report"
 # Checks that only apply when something this vendor doesn't have is in
 # place. Every other check in rubric.json must be rated from results().
 NOT_RATED = {
+    "Nameserver addresses at the registry": "its nameservers are a DNS provider's, not named under the domain",
     "Proxy in front of IIS": "only rated when the Server header names Microsoft IIS; this vendor's names nginx",
     "Redirecting domain certificate": "only rated when the domain redirects to another one; this vendor's doesn't",
     "DMARC failure reports": "only rated when ruf= is set; this vendor asks for aggregate reports only",
@@ -292,6 +293,7 @@ def results(now: datetime | None = None) -> dict:
                                                    "acac_same_origin_probe": None, "acac_attacker_probe": None}},
         "clock": {"outcome": "in_sync", "skew_seconds": 0.4, "server_time": now.strftime("%Y-%m-%d %H:%M:%S UTC")},
         "page_signals": {"parsed": True, "sri_outcome": "external_without_sri", "mixed_outcome": "none",
+                         "plugins": [], "private_refs": [], "private_refs_total": 0, "file_listing": None,       # 4.1.79
                          # 4.1.35
                          "body_bytes": 61234, "scripts_total": 7, "stylesheets_total": 3, "iframe_count": 1,
                          "third_party_origins": ["cdn.jsdelivr.net", "www.googletagmanager.com", "www.youtube.com"],

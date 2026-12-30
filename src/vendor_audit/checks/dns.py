@@ -376,6 +376,22 @@ class NameserverDelegationMatch:
            "servers.")
 
 
+@check("Nameserver addresses at the registry", category="DNS", topic="nameservers",
+       standard="RFC 1034 §4.2.2", rank=48)
+class NameserverAddressesAtTheRegistry:
+    outcomes = {
+        "match": Pass("The registry has the right addresses for your nameservers"),
+        "out_of_date": Medium("The registry has a different address for your nameserver than your own DNS does — "
+                              "some lookups may go to a server you no longer use"),
+    }
+    what = ("When your nameservers are named under your own domain, such as ns1.yourdomain.com, the registry "
+            "keeps their addresses too (glue records). Those should match your own DNS.")
+    why = ("Resolvers start with the registry's copy. If it's out of date, lookups can fail, or reach "
+           "whoever has that address now.")
+    fix = ("At your registrar, update the nameserver's address, often under \"host records\", \"glue\" or "
+           "\"private nameservers\".")
+
+
 @check("NS targets not CNAMEs", category="DNS", topic="nameservers", standard="RFC 2181 §10.3", rank=47)
 class NsTargetsNotCnames:
     outcomes = {

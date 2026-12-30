@@ -843,7 +843,7 @@ class MixedContentInPage:
 
 
 @check("Forms submit over HTTPS", category="Website", topic="page_analysis",
-       standard="OWASP ASVS V9.1.1", rank=68, deep_only=True)
+       standard="OWASP ASVS 5.0 12.2.1", rank=68, deep_only=True)
 class FormsSubmitOverHttps:
     outcomes = {
         "https": Pass("Every form on your page submits over HTTPS"),
@@ -858,7 +858,7 @@ class FormsSubmitOverHttps:
 
 
 @check("Password form method", category="Website", topic="page_analysis",
-       standard="CWE-598; OWASP ASVS V8.3.1", rank=40, deep_only=True)
+       standard="CWE-598; OWASP ASVS 5.0 14.2.1", rank=40, deep_only=True)
 class PasswordFormMethod:
     outcomes = {
         "post": Pass("Your page's password forms submit with POST"),
@@ -910,7 +910,7 @@ class PageLanguageDeclared:
 
 
 @check("Known-vulnerable libraries", category="Website", topic="page_analysis",
-       standard="OWASP Top 10 A06:2021; retire.js", rank=21)  # rank: public exploits against visitors
+       standard="OWASP Top 10 A03:2025; retire.js", rank=21)  # rank: public exploits against visitors
 class KnownVulnerableLibraries:
     outcomes = {
         "none": Pass("No library version with a known vulnerability found in your page's scripts"),
@@ -1048,6 +1048,72 @@ class DomainsThePageUses:
            "bootcdn.net, bootcss.com, staticfile.net, staticfile.org) shared its account, so they can't be trusted either.")
     fix = ("Remove the script, or serve a copy from your own site (with Subresource Integrity if it stays "
            "external).")
+
+
+@check("Home page file listing", category="Website", topic="page_analysis",
+       standard="OWASP ASVS 5.0 13.4.3; CWE-548", rank=71)
+class HomePageFileListing:
+    outcomes = {
+        "page": Pass("Your home page isn't a file listing"),
+        "listing": Low("Your home page is a list of the files on your server — anyone can browse and download "
+                       "them"),
+    }
+    what = "With no home page to show, your web server lists the files in the folder instead."
+    why = ("The list can include backups, old versions or files that weren't meant to be public. If this is a "
+           "download site and the list is on purpose, you can ignore this.")
+    fix = ("Turn off directory listing (Apache: Options -Indexes; nginx: autoindex off; IIS: disable Directory "
+           "Browsing), and add a home page.")
+
+
+_PLUGIN_WHAT = "Your page contains content that needs a browser plugin that browsers no longer support."
+_PLUGIN_EMPTY = "Visitors see an empty space, and anyone who keeps an old browser to use it is at risk."
+
+
+@check("Retired browser plugins", category="Website", topic="page_analysis",
+       standard="OWASP ASVS 5.0 3.7.1", rank=60)
+class RetiredBrowserPlugins:
+    outcomes = {
+        "none": Pass("Your page doesn't use retired browser plugins"),
+        "flash": Medium("Your page uses Flash — current browsers can't run it, so that part of the page doesn't "
+                        "work", what=_PLUGIN_WHAT,
+                        why=f"Adobe ended Flash support on December 31, 2020. {_PLUGIN_EMPTY}",
+                        fix="Replace the content with standard HTML, or remove it."),
+        "silverlight": Medium("Your page uses Silverlight — current browsers can't run it, so that part of the page "
+                              "doesn't work", what=_PLUGIN_WHAT,
+                              why=f"Microsoft ended Silverlight support on October 12, 2021. {_PLUGIN_EMPTY}",
+                              fix="Replace the content with standard HTML, or remove it."),
+        "java": Medium("Your page uses a Java applet — current browsers can't run it, so that part of the page "
+                       "doesn't work", what=_PLUGIN_WHAT,
+                       why=f"Browsers have dropped the plugin that applets need. {_PLUGIN_EMPTY}",
+                       fix="Replace the content with standard HTML, or remove it."),
+        "several": Medium("Your page uses more than one of Flash, Silverlight and Java applets — current browsers "
+                          "can't run them, so those parts of the page don't work"),
+    }
+    what = _PLUGIN_WHAT
+    why = ("Adobe ended Flash support on December 31, 2020, and Microsoft ended Silverlight support on October "
+           f"12, 2021. {_PLUGIN_EMPTY}")
+    fix = "Replace the content with standard HTML, or remove it."
+    sources = (
+        ("Adobe Flash Player end of life", "https://www.adobe.com/products/flashplayer/end-of-life.html"),
+        ("Silverlight end of support", "https://support.microsoft.com/en-us/kb/4513807"),
+        ("Why Java, Silverlight and other plugins no longer work (Mozilla)", "https://support.mozilla.org/en-US/kb/npapi-plugins"),
+    )
+
+
+@check("Internal addresses in the page", category="Website", topic="page_analysis",
+       standard="OWASP WSTG-INFO-05", rank=89)
+class InternalAddressesInThePage:
+    outcomes = {
+        "none": Pass("Your page doesn't point to any private addresses"),
+        "found": Low("Your page points to an address that only works inside a private network — it fails for "
+                     "visitors"),
+    }
+    what = ("A link, image, script or form on your page uses localhost or a private address, such as 192.168.x.x "
+            "or 10.x.x.x.")
+    why = ("Those addresses don't lead to your server from the internet, so that part of the page doesn't work. A "
+           "private address can also show how your internal network is laid out. If the link is meant for the "
+           "visitor's own computer or router, you can ignore this.")
+    fix = "Change each one to its public address, or remove it. Vendor Audit lists them."
 
 
 @check("Source maps", category="Website", topic="page_analysis",

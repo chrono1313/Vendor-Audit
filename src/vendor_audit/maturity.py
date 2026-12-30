@@ -337,6 +337,11 @@ SIGNS = (
                                                      "missing_image": "Outside image: from a domain nobody owns",
                                                      "untrusted_cdn": "Outside script: from an untrusted CDN"}),
 
+    # 4.1.79
+    ("Current standards", "Retired browser plugins", {}, {o: "Browser plugin: retired" for o in ("flash", "silverlight", "java", "several")}),
+    ("Follow-through", "Nameserver addresses at the registry", {}, {"out_of_date": "Nameserver address: out of date at the registry"}),
+    ("Follow-through", "Home page file listing", {}, {"listing": "Home page: a list of files"}),
+    ("Follow-through", "Internal addresses in the page", {}, {"found": "Page: points to internal addresses"}),
     # 4.1.68: results that show upkeep or neglect and weren't counted. The two
     # about mail server names, and the nameserver list above, need no web page,
     # so follow-through can be rated when a site turns the audit away.

@@ -103,6 +103,13 @@ def _ttl(rtype, seconds):
     return {"name": "sample-vendor.example", "type": rtype, "ttl": seconds}
 
 
+
+def _glue(address, old):
+    n = "ns1.sample-vendor.example"
+    return _all(_set(("ns_health", "parent", "glue"), {n: {"A": [address]}}), _set(("ns_health", "glue_own"), {n: {"A": ["192.0.2.53"]}}),
+                _set(("ns_health", "glue_old"), old))
+
+
 FIXTURES = {
     # ── Email ───────────────────────────────────────────────────────────────
     ("SPF policy", "no_all_mechanism"): _merge("spf", status="no_all_mechanism",
@@ -566,6 +573,14 @@ FIXTURES = {
     ("Nameserver count", "single"): _all(_merge("ns_soa", nameservers=["ns1.dnshost.example"], ns_count=1),
                                          _merge("ns_health", ns_list=["ns1.dnshost.example"])),
     ("SOA timers", "outside_guidance"): _set(("ns_soa", "soa", "expire"), 86400),
+    ("Home page file listing", "listing"): _merge("page_signals", file_listing="Index of /"),
+    ("Retired browser plugins", "flash"): _merge("page_signals", plugins=[["flash", '<embed src="intro.swf">']]),
+    ("Retired browser plugins", "silverlight"): _merge("page_signals", plugins=[["silverlight", "<object>"]]),
+    ("Retired browser plugins", "java"): _merge("page_signals", plugins=[["java", "<applet>"]]),
+    ("Retired browser plugins", "several"): _merge("page_signals", plugins=[["java", "<applet>"], ["flash", '<embed src="intro.swf">']]),
+    ("Internal addresses in the page", "found"): _merge("page_signals", private_refs=["link: http://192.168.1.5/"], private_refs_total=1),
+    ("Nameserver addresses at the registry", "match"): _glue("192.0.2.53", {}),
+    ("Nameserver addresses at the registry", "out_of_date"): _glue("192.0.2.99", {"ns1.sample-vendor.example": ["192.0.2.99"]}),
     ("DNS record TTLs", "zero"): _set(("ns_health", "ttls"), [_ttl("A", 0), _ttl("MX", 3600)]),
     ("DNS record TTLs", "short_signed"): _all(_set(("ns_health", "ttls"), [_ttl("A", 20), _ttl("MX", 3600)]),
                                               _set(("dnssec", "domain", "dnskey"), True)),

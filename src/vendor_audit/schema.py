@@ -423,6 +423,8 @@ class NsHealth:
     behaviour_cached: dict | None = None
     edns: dict | None = None
     error: str | None = None
+    glue_old: dict | None = None
+    glue_own: dict | None = None
     lame_ns: list | None = None
     ns_cname: dict | None = None
     ns_list: list | None = None
@@ -476,6 +478,7 @@ class PageSignals:
     external_scripts: int | None = None
     external_styles: int | None = None
     external_urls: list | None = None
+    file_listing: str | None = None
     forms_http_action: list | None = None
     forms_https_page: bool | None = None
     forms_total: int | None = None
@@ -486,6 +489,9 @@ class PageSignals:
     mixed_active_count: int | None = None
     mixed_outcome: str | None = None
     parsed: bool | None = None
+    plugins: list | None = None
+    private_refs: list | None = None
+    private_refs_total: int | None = None
     scripts_total: int | None = None
     seen: dict | None = None
     sri_external_total: int | None = None

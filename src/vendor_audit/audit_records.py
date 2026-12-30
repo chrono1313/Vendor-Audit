@@ -1554,6 +1554,41 @@ def _ev_paste(G):
                                                                       a.get("paste_blocked"))
 
 
+def _page_read(G):
+    """The page as read in this audit: the deep reading, or the normal one."""
+    return G("page_signals") if G("page_signals").get("parsed") else G("page_contents")
+
+
+def _ev_file_listing(G):
+    p = _page_read(G)
+    return _kv(("Page title", p.get("file_listing") or (p.get("a11y") or {}).get("title") or "none"))
+
+
+def _ev_plugins(G):
+    if not _page_read(G).get("plugins"):
+        return _kv(("Flash, Silverlight or Java content", "none"))
+    names = {"flash": "Flash", "silverlight": "Silverlight", "java": "Java applet"}
+    return _list("Content that needs a plugin", [f"{names[kind]}: {desc}" for kind, desc in _page_read(G).get("plugins") or []])
+
+
+def _ev_private_refs(G):
+    p = _page_read(G)
+    n, shown = p.get("private_refs_total") or 0, p.get("private_refs") or []
+    return _kv(("Private addresses on the page", n)) + _list("Where", shown)
+
+
+def _ev_glue(G):
+    h = G("ns_health")
+    parent, own, old = h.get("parent") or {}, h.get("glue_own") or {}, h.get("glue_old") or {}
+
+    def text(by_type):
+        return ", ".join(a for t in ("A", "AAAA") for a in by_type.get(t) or [])
+    return (_kv(("Registry server asked", parent.get("server")))
+            + _list("At the registry", [f"{n}: {text(by)}" for n, by in sorted((parent.get("glue") or {}).items())])
+            + _list("In your own DNS", [f"{n}: {text(by)}" for n, by in sorted(own.items())])
+            + _list("Only at the registry", [f"{n}: {', '.join(a)}" for n, a in sorted(old.items())]))
+
+
 def _ev_source_maps(G):
     sm = G("source_maps")
     return (_list("Scripts that point to a source map", [f'{m["script"]} → {m["map"]}' for m in sm.get("maps") or []])
@@ -1853,6 +1888,8 @@ _EVIDENCE = {
     "Software updates": _ev_software_updates, "Mail server post-quantum key exchange": _ev_mail_pq, "Mail server legacy TLS": _ev_mx_weak, "Mail server certificate key": _ev_mail_cert_key,
     "Mail server software": _ev_mail_greeting, "Mail server version shown": _ev_mail_greeting,
     "CSP form-action": _ev_csp, "CSP Trusted Types": _ev_csp, "CSP delivery": _ev_csp_meta, "Password paste allowed": _ev_paste,
+    "Home page file listing": _ev_file_listing, "Retired browser plugins": _ev_plugins,
+    "Internal addresses in the page": _ev_private_refs, "Nameserver addresses at the registry": _ev_glue,
     "Source maps": _ev_source_maps, "DNSSEC zone listing": _ev_nsec, "CAA wildcard rule": _ev_caa_wild,
     "Redirect first-hop hygiene": _ev_first_hop,
     "www and apex resolve": _ev_www_apex, "www and apex unified": _ev_www_apex,

@@ -1557,7 +1557,8 @@ def test_delegation_serials_and_ds_digest():
     check(h["ns_sets"] == {"ns1.example.net": ["ns1.example.net", "ns2.example.net"],
                            "ns2.example.net": ["ns1.example.net", "ns2.example.net"]}, f"each server's NS set: {h['ns_sets']}")
     check(h["serials"] == {"ns1.example.net": 2026112601, "ns2.example.net": 2026112001}, f"serials: {h['serials']}")
-    check(h["parent"] == {"zone": "com", "server": "a.gtld.example", "ns": ["ns-old.example.org", "ns1.example.net"]},
+    check(h["parent"] == {"zone": "com", "server": "a.gtld.example", "ns": ["ns-old.example.org", "ns1.example.net"],
+                           "glue": {}},
           f"the parent's delegation: {h['parent']}")
     check(not h["lame_ns"] and h["probed"] == 2, "the existing probes still run")
 

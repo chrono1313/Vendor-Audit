@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.78",
+  "rubric_version": "4.1.79",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity', by the product where it has its own.",
   "severities": [
@@ -184,6 +184,7 @@
       "Nameserver count",
       "Authoritative delegation",
       "Nameserver delegation match",
+      "Nameserver addresses at the registry",
       "NS targets not CNAMEs",
       "NS not open resolver",
       "SOA timers",
@@ -305,6 +306,9 @@
       "Known exploited vulnerabilities",
       "Third-party scripts",
       "Domains the page uses",
+      "Home page file listing",
+      "Retired browser plugins",
+      "Internal addresses in the page",
       "Source maps",
       "Image alt text",
       "Form labels",
@@ -3186,6 +3190,58 @@
       "unchecked": [
         "info",
         "Your DNS records' TTLs couldn't be checked — the DNS lookup failed or timed out"
+      ]
+    },
+    "Nameserver addresses at the registry": {
+      "match": [
+        "pass",
+        "The registry has the right addresses for your nameservers"
+      ],
+      "out_of_date": [
+        "medium",
+        "The registry has a different address for your nameserver than your own DNS does — some lookups may go to a server you no longer use"
+      ]
+    },
+    "Home page file listing": {
+      "page": [
+        "pass",
+        "Your home page isn't a file listing"
+      ],
+      "listing": [
+        "low",
+        "Your home page is a list of the files on your server — anyone can browse and download them"
+      ]
+    },
+    "Retired browser plugins": {
+      "none": [
+        "pass",
+        "Your page doesn't use retired browser plugins"
+      ],
+      "flash": [
+        "medium",
+        "Your page uses Flash — current browsers can't run it, so that part of the page doesn't work"
+      ],
+      "silverlight": [
+        "medium",
+        "Your page uses Silverlight — current browsers can't run it, so that part of the page doesn't work"
+      ],
+      "java": [
+        "medium",
+        "Your page uses a Java applet — current browsers can't run it, so that part of the page doesn't work"
+      ],
+      "several": [
+        "medium",
+        "Your page uses more than one of Flash, Silverlight and Java applets — current browsers can't run them, so those parts of the page don't work"
+      ]
+    },
+    "Internal addresses in the page": {
+      "none": [
+        "pass",
+        "Your page doesn't point to any private addresses"
+      ],
+      "found": [
+        "low",
+        "Your page points to an address that only works inside a private network — it fails for visitors"
       ]
     }
   }

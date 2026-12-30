@@ -3008,6 +3008,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
     # Read from two nameservers, not a resolver, whose copy shows only the time left.
     ttls:        dict[tuple, int]          = {}
     soa_ttls:    dict[str, int]            = {}
+    ns_addrs:    dict[str, dict]           = {}   # 4.1.79: {name: {"A": [...], "AAAA": [...]}}, None: the lookup failed
     ttl_servers: list[str]                 = []   # the ones chosen to be asked
     ttl_answers: list[bool]                = []
     ttl_names = [(asked, t) for t in ("A", "AAAA", "MX")] + (
@@ -3036,6 +3037,8 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             # 3.5.62: RFC 2181 §10.3: an NS record's value "must not be an alias".
             fc = rx.submit(resolve, ns_host, "CNAME", lifetime=2.0)
         a, aaaa = fa.result(), f6.result()
+        with results_lock:
+            ns_addrs[ns_host] = {t: None if resolve_error(x) else sorted(map(_ip_text, x)) for t, x in (("A", a), ("AAAA", aaaa))}
         cname = fc.result()
         if cname and not resolve_error(cname):
             with results_lock:
@@ -3347,6 +3350,7 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
         t.join(timeout=timeout + 1.5)  # belt-and-braces
 
     probed = len(ns_list) - len(unprobed)
+    glue_own, glue_old = _check_glue(domain, (parent or {}).get("glue"), dict(ns_addrs), _ask)
 
     # Defensive: if EVERY probed NS appears both lame AND open-resolver,
     # we're almost certainly running on a network that intercepts
@@ -3393,8 +3397,56 @@ def check_ns_health(domain, *, ns_list=None, timeout=2.5):
             "ns_cname":         dict(sorted(ns_cname.items())),
             "behaviour_cached": dict(sorted(behaviour_cached.items())),     # 3.5.80
             "parent":           dict(parent) or {"error": "no_answer"},
+            "glue_own":         glue_own,                                            # 4.1.79
+            "glue_old":         glue_old,
             "error":            None,
         }
+
+
+GLUE_NOTE = "to compare with the registry's"
+
+
+def _ip_text(address):
+    """One spelling for an address, so 2001:DB8::1 and 2001:db8:0::1 are the same."""
+    try:
+        return str(ipaddress.ip_address(address))
+    except ValueError:
+        return address
+
+
+def _check_glue(domain, glue, looked_up, ask):
+    """4.1.79: the registry's addresses for nameservers under the domain
+    against the domain's own (RFC 1034 §4.2.2). ({name: {type: [own]}},
+    {name: [addresses only the registry has]}), or (None, None) when there is
+    nothing to compare or it couldn't be done. An address the registry lacks
+    is no finding: lookups still reach the right server. A difference is
+    confirmed at the domain's own nameservers, past any resolver's copy."""
+    if not glue or _org_domain(domain) != domain:       # a zone inside someone's domain: no registry
+        return None, None
+    servers = [(h, a) for h, by in looked_up.items() for a in (by.get("A") or by.get("AAAA") or [])[:1] if _is_public_ip(a)][:2]
+    own, old = {}, {}
+    for host, by_type in glue.items():
+        for rtype, listed in by_type.items():
+            listed = set(map(_ip_text, listed))
+            mine = (looked_up.get(host) or {}).get(rtype)
+            if mine is None or listed - set(mine):
+                mine = set()
+                for name, address in servers:
+                    try:
+                        q = dns.message.make_query(host, rtype)
+                        q.flags &= ~dns.flags.RD
+                        r = ask(name, address, dns.query.udp, q, 1.5, GLUE_NOTE)
+                    except (dns.exception.DNSException, OSError, EOFError):
+                        continue
+                    if r.flags & dns.flags.AA and not r.flags & dns.flags.TC:
+                        mine |= {_ip_text(rd.address) for rrset in r.answer if rrset.rdtype == dns.rdatatype.from_text(rtype)
+                                 for rd in rrset}
+            if not mine:
+                return None, None
+            own.setdefault(host, {})[rtype] = sorted(mine)
+            if listed - set(mine):
+                old.setdefault(host, []).extend(sorted(listed - set(mine)))
+    return own, old
 
 
 def _parent_delegation(domain, timeout=2.5):
@@ -3431,7 +3483,13 @@ def _parent_delegation(domain, timeout=2.5):
                             if rrset.rdtype == dns.rdatatype.NS and rrset.name == want
                             for rd in rrset})
             if names:
-                return {"zone": zone, "server": server, "ns": names}
+                # 4.1.79: the addresses it keeps for nameservers under the domain itself.
+                glue = {}
+                for rrset in r.additional if not r.flags & dns.flags.TC else ():
+                    host = rrset.name.to_text().rstrip(".").lower()
+                    if host in names and rrset.name.is_subdomain(want) and rrset.rdtype in (dns.rdatatype.A, dns.rdatatype.AAAA):
+                        glue.setdefault(host, {})[dns.rdatatype.to_text(rrset.rdtype)] = sorted(rd.address for rd in rrset)
+                return {"zone": zone, "server": server, "ns": names, "glue": glue}
             return {"zone": zone, "server": server, "error": "no_delegation"}
         return {"zone": zone, "error": "parent_unreachable"}
     return {"error": "no_parent"}
@@ -10608,6 +10666,82 @@ def check_os_eol(server_header: str, tls_result: dict | None = None,
 # detection regexes all match in the first few KB so the smaller default
 # cap is fine for it.
 
+# 4.1.79: how a page asks for each retired plugin: by type, by file name, or by
+# the class id that Internet Explorer used.
+_PLUGIN_TYPES = (("flash", re.compile(r"(?i)application/(x-shockwave-flash|futuresplash)")),
+                 ("silverlight", re.compile(r"(?i)application/x-silverlight")),
+                 ("java", re.compile(r"(?i)application/x-java-(applet|bean|vm)")))
+_PLUGIN_CLASSES = {"clsid:d27cdb6e-ae6d-11cf-96b8-444553540000": "flash", "clsid:dfeaf541-f3e1-4c24-acac-99c30715084a": "silverlight",
+                   "clsid:8ad9c840-044e-11d1-b3e9-00805f499d93": "java"}
+_GET_PLUGIN_RE = re.compile(r"(?i)flash|silverlight|java\b|plug-?in|macromedia")
+
+
+def _plugin_kind(tag, a):
+    """"flash", "silverlight" or "java" for a tag that needs that plugin, or None."""
+    if tag == "applet":
+        return "java"
+    if tag == "param":
+        return "flash" if a.get("name", "").lower() in ("movie", "src") and _is_swf(a.get("value", "")) else None
+    if tag not in ("object", "embed"):
+        return None
+    for kind, pattern in _PLUGIN_TYPES:
+        if pattern.match(a.get("type", "")) or pattern.search(a.get("data", "")[:100]):
+            return kind
+    return _PLUGIN_CLASSES.get(a.get("classid", "").lower()) or ("flash" if _is_swf(a.get("src") or a.get("data") or "") else None)
+
+
+def _is_swf(url):
+    return re.split(r"[?#]", url)[0].lower().endswith(".swf")
+
+
+# The attributes that hold an address, and what each is to a reader.
+_ADDRESS_ATTRS = {
+    "a": (("href", "link"),), "area": (("href", "link"),), "link": (("href", "file"),), "base": (("href", "base address"),),
+    "img": (("src", "image"),), "script": (("src", "script"),), "iframe": (("src", "frame"),), "frame": (("src", "frame"),),
+    "source": (("src", "media"),), "video": (("src", "media"), ("poster", "image")), "audio": (("src", "media"),),
+    "embed": (("src", "embedded file"),), "object": (("data", "embedded file"),), "form": (("action", "form"),),
+    "button": (("formaction", "form"),), "input": (("src", "image"), ("formaction", "form")),
+}
+# RFC 1918, RFC 4193, loopback (RFC 6890) and link-local addresses.
+_PRIVATE_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
+                                                        "169.254.0.0/16", "fc00::/7", "fe80::/10", "::1/128"))
+
+
+def private_address(url):
+    """4.1.79: whether a web address leads to localhost or a private address."""
+    m = re.match(r"(?i)(?:(?:https?|wss?|ftp):)?//", url)
+    if not m:
+        return False
+    try:
+        host = (urlparse(url if ":" in m[0] else "http:" + url).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):          # RFC 6761 §6.3
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(ip in net for net in _PRIVATE_NETS if net.version == ip.version)
+
+
+# 4.1.79: the lists web servers make: Apache, nginx, lighttpd ("Index of /"),
+# Python, Tomcat ("Directory Listing For [/]"), Jetty ("Directory: /"), and
+# IIS ("www.example.com - /"). The title and the heading say the same.
+_LISTING_RE = re.compile(r"(?i)(index of|directory listing for|directory:)\s*\[?/[^<]*|[\w.:-]+ - /[^<]*")
+
+
+def file_listing(html):
+    """The title of a web server's own list of files, or None for any other page."""
+    head = html[:20_000]
+    title, h1 = (re.search(rf"(?is)<{t}[^>]*>\s*([^<]{{1,300}}?)\s*(?:<|$)", head) for t in ("title", "h1"))
+    if not title or not _LISTING_RE.fullmatch(title[1].strip()):
+        return None
+    name = " ".join(title[1].split())
+    same = h1 and " ".join(h1[1].split()).lower() == name.lower()
+    return name[:200] if same or re.search(r'(?i)href="\?C=[NMSD]', html[:200_000]) else None
+
+
 class _DeepHTMLParser(HTMLParser):
     """Cheap HTML parser for deep checks. Records src/href URLs, integrity
     attributes, alt presence, label associations, etc.
@@ -10693,10 +10827,18 @@ class _DeepHTMLParser(HTMLParser):
         self.skip_link      = None
         self._skip_links    = []
         self.accessibility_link = None
+        # 4.1.79
+        self.plugins        = []     # (kind, description) of content that needs a retired browser plugin
+        self._objects       = []     # the open <object> and <applet> elements: [kind, description, what's in them]
+        self._player_depth  = 0      # inside <video> or <audio>, whose contents only old browsers use
+        self.private_refs   = []     # "link: http://192.168.1.5/", up to _EXAMPLES
+        self.private_refs_total = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict((k.lower(), (v or "").strip()) for k, v in attrs)
         self._read_accessibility(tag, a)
+        self._read_plugins(tag, a)
+        self._read_private(tag, a)
         if tag == "html":
             self.html_lang = a.get("lang")
         elif tag == "script":
@@ -10877,6 +11019,56 @@ class _DeepHTMLParser(HTMLParser):
                     self.contact_fields_bare += 1
                     self._example("contact_fields_bare", _describe("input", a))
 
+    def _read_plugins(self, tag, a):
+        """4.1.79: Flash, Silverlight and Java content (OWASP ASVS 5.0 3.7.1)."""
+        if tag in ("video", "audio"):
+            self._player_depth += 1
+        kind = _plugin_kind(tag, a)
+        if tag in ("object", "applet"):
+            if len(self._objects) < 500:
+                self._objects.append([kind, _describe(tag, a), []])
+        elif self._objects:
+            top = self._objects[-1]
+            if kind and not top[0]:
+                top[0] = kind
+            if tag not in ("param", "embed", "br", "div", "p", "span", "script", "noscript", "style"):
+                top[2].append(" ".join((tag, a.get("href", ""), a.get("src", ""), a.get("alt", ""))))
+        elif kind:
+            self._found_plugin(kind, _describe(tag, a))
+
+    def _close_object(self):
+        if not self._objects:
+            return
+        kind, desc, inside = self._objects.pop()
+        if self._objects:                               # one inside another: the outer one's alternative
+            outer = self._objects[-1]
+            outer[0] = outer[0] or kind
+            outer[2] += inside
+            return
+        # What's inside is shown instead by a browser without the plugin. If that's
+        # real content, and not "get the plugin", the page works without it.
+        inside = " ".join(inside)
+        if kind and (not inside.strip() or _GET_PLUGIN_RE.search(inside)):
+            self._found_plugin(kind, desc)
+
+    def _found_plugin(self, kind, desc):
+        if not (self._template_depth or self._noscript_depth or self._player_depth) and len(self.plugins) < 500:
+            self.plugins.append((kind, desc))
+
+    def _read_private(self, tag, a):
+        """4.1.79: addresses on the page that lead nowhere from the internet."""
+        names = _ADDRESS_ATTRS.get(tag)
+        if not names or self._template_depth or self._noscript_depth:
+            return
+        if tag == "link" and not set(a.get("rel", "").lower().split()) & {"stylesheet", "icon", "preload", "modulepreload", "manifest"}:
+            return
+        for name, what in names:
+            if a.get(name) and private_address(a[name]):
+                self.private_refs_total += 1
+                text = f"{what}: {a[name][:200]}"
+                if text not in self.private_refs and len(self.private_refs) < 10:
+                    self.private_refs.append(text)
+
     def _bad_aria(self, text):
         self.aria_unknown.append(text) if len(self.aria_unknown) < 5000 else None
 
@@ -10900,6 +11092,10 @@ class _DeepHTMLParser(HTMLParser):
             f["post_button"] = True
 
     def handle_endtag(self, tag):
+        if tag in ("object", "applet"):
+            self._close_object()
+        elif tag in ("video", "audio"):
+            self._player_depth = max(0, self._player_depth - 1)
         if tag == "form":
             self._form_idx = None
         elif tag == "noscript":
@@ -10934,6 +11130,8 @@ class _DeepHTMLParser(HTMLParser):
             self._in_anchor = False
 
     def handle_data(self, data):
+        if self._objects and not self._in_script and not self._in_style and data.strip():
+            self._objects[-1][2].append(data.strip()[:200])
         if self._in_title:
             self._title_parts.append(data)
         if self._in_button:
@@ -10960,6 +11158,8 @@ class _DeepHTMLParser(HTMLParser):
             self.accessibility_link = href[:300]
 
     def finalize(self):
+        while self._objects:
+            self._close_object()
         self.skip_link = next((i for i in self._skip_links if i in self._ids), None)
         # After parsing, count inputs whose id has no matching <label for=...>
         for input_id in self._inputs_with_id:
@@ -11306,6 +11506,11 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
         "mixed_outcome":        mixed_outcome,
         "iframe_count":         len(parser.iframes),
         "meta_csp":             parser.meta_csp_value,
+        # 4.1.79
+        "plugins":              [list(x) for x in dict.fromkeys(parser.plugins)][:10],
+        "private_refs":         parser.private_refs,
+        "private_refs_total":   parser.private_refs_total,
+        "file_listing":         file_listing(html),
         "a11y":                 a11y,
     }
 
@@ -12091,6 +12296,8 @@ def _score_ns_health(ns_health, dnssec, _p, unreg=None):
         outcome = _delegation_outcome(ns_health)
         if outcome:
             _p("Nameserver delegation match", outcome)
+        if ns_health.get("glue_own"):                                   # 4.1.79
+            _p("Nameserver addresses at the registry", "out_of_date" if ns_health.get("glue_old") else "match")
         outcome = ns_serial_outcome(ns_health)
         if outcome:
             _p("Nameserver SOA serials", outcome)
@@ -14639,6 +14846,17 @@ def _collect_outcomes(results):
         outcome = password_form_outcome(a11y)
         if outcome:
             _p("Password form method", outcome)
+    # 4.1.79: read from the page in every audit. Nothing found in the part of a
+    # long page that was read says nothing about the rest.
+    page = page if (page or {}).get("parsed") else results.get("page_contents") or {}
+    if page.get("parsed") and "file_listing" in page and not no_web_presence:
+        cut = (results.get("redirect") or {}).get("body_truncated")
+        _p("Home page file listing", "listing" if page["file_listing"] else "page")
+        kinds = sorted({kind for kind, _desc in page.get("plugins") or []})
+        if kinds or not cut:
+            _p("Retired browser plugins", "none" if not kinds else kinds[0] if len(kinds) == 1 else "several")
+        if page.get("private_refs_total") or not cut:
+            _p("Internal addresses in the page", "found" if page.get("private_refs_total") else "none")
     # 3.5.90 (deep): password fields that block pasting, and source maps.
     if not no_web_presence:
         outcome = paste_outcome(((results.get("page_signals") or {}).get("a11y")))
@@ -15339,7 +15557,8 @@ _FILLED_BY_SCRIPT = {"Page title", "Page language declared", "Page heading", "Im
                      "Password paste allowed", "Privacy policy link", "Screen reader labels", "Form autofill"}
 # and these are only right when they find something: the script can add more.
 _ADDED_BY_SCRIPT = {"Subresource Integrity", "Mixed content (in-page)", "Third-party scripts", "Domains the page uses",
-                    "Known-vulnerable libraries", "Automatic refresh"}
+                    "Known-vulnerable libraries", "Automatic refresh", "Retired browser plugins",
+                    "Internal addresses in the page"}
 
 
 def _name_the_form(results, label, outcome, text):

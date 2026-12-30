@@ -42,6 +42,7 @@ _PAGE = {"Subresource Integrity", "Mixed content (in-page)", "Page language decl
          "Third-party scripts", "Image alt text", "Form labels", "Link names", "Button names", "Frame titles",
          "Forms submit over HTTPS", "Password form method", "Page zoom allowed", "Page title", "Page heading",
          "Automatic refresh", "Screen reader labels", "Form autofill",
+         "Home page file listing", "Retired browser plugins", "Internal addresses in the page",
          "Privacy policy link", "Password paste allowed", "Source maps", "Domains the page uses"}
 
 # Checks of the certificate the site presents.
@@ -335,6 +336,10 @@ def _dns(base, T, r, k):
     if base == "Nameserver delegation match":
         parent = k("ns_health").get("parent") or {}
         return [e for e in T.asked("NS") if parent.get("server") and e["server"].startswith(parent["server"] + " ")]
+    if base == "Nameserver addresses at the registry":
+        parent = k("ns_health").get("parent") or {}
+        return ([e for e in T.asked("NS") if parent.get("server") and e["server"].startswith(parent["server"] + " ")]
+                + (T.asked("to compare with the registry's") or [e for h in parent.get("glue") or {} for e in T.dns("A", h)]))
     if base == "Authoritative delegation":
         hosts = tuple(f"{h} " for h in k("ns_health").get("ns_list") or [])
         return [e for e in T.asked("NS") if hosts and e["server"].startswith(hosts)]
@@ -488,7 +493,7 @@ def _web(base, T, r, shown):
             items += [http_block(e, headers=False) for e in T.http(prefix="https://hstspreload.org/")[:1]]
         return items
     if base in _PAGE and home:
-        p, rd = r.get("page_signals") or {}, r.get("redirect") or {}
+        p, rd = r.get("page_signals") or r.get("page_contents") or {}, r.get("redirect") or {}
         size = p.get("body_bytes")
         domains = [e for n in (r.get("script_domains") or {}).get("missing") or [] for e in T.dns("NS", n)]
         return (_dns_proof(domains, shown) if base == "Domains the page uses" and domains else []) + _kv(

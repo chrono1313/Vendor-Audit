@@ -75,7 +75,7 @@ A name that isn't a domain, doesn't exist, or gets no answer from DNS isn't
 rated: the exit code is 1, `--json` prints `{"schema": 1, "error": {...}}`, and
 with `--file` its CSV row says why. Repeated lines in a file are audited once.
 
-A default run makes 155 checks in one to two seconds. `--deep` adds 32 more
+A default run makes 159 checks in one to two seconds. `--deep` adds 32 more
 checks. They run alongside the others, so they add little time unless a mail
 server is slow to answer. In bulk mode (`--file`) domains are audited 10 at a time, so
 200 domains usually take under a minute. `--ssl` adds an SSL Labs grade;
@@ -184,7 +184,7 @@ values mean nothing.
 
 ## What it checks
 
-Vendor Audit has 188 checks in six categories: 155 run on every scan, 32 more
+Vendor Audit has 192 checks in six categories: 159 run on every scan, 32 more
 with `--deep`, and the SSL Labs grade with `--ssl`. On top of those, each
 operating system, server or library version detected gets its own end-of-life
 check. Checks that don't apply to a domain are skipped (mail checks for a

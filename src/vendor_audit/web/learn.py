@@ -123,7 +123,7 @@ PAGES = {
         "title": "Nameservers: redundancy, lame delegation, open resolvers and SOA",
         "h1": "Nameservers",
         "description": ("Why a domain needs more than one authoritative nameserver, lame delegations, open "
-                        "resolvers, matching NS records at the registry, SOA serials and timers, record TTLs, and network "
+                        "resolvers, matching NS and glue records at the registry, SOA serials and timers, record TTLs, and network "
                         "spread."),
         "related": ["dnssec", "rpki", "ipv6"],
     },
@@ -247,7 +247,8 @@ PAGES = {
         "title": "Subresource Integrity, mixed content, and page language",
         "h1": "Page content checks",
         "description": ("Why third-party scripts need Subresource Integrity, how mixed content undermines HTTPS, "
-                        "declaring the page language, and the page checks a deep scan runs."),
+                        "file listings and retired plugins, declaring the page language, and the page checks "
+                        "a deep scan runs."),
         "related": ["csp", "end-of-life"],
     },
     # ── Routing ──
@@ -329,6 +330,8 @@ _STANDARD_URLS = {
     "CA/B Forum BR": "https://cabforum.org/working-groups/server/baseline-requirements/",
     "BIMI Group draft": "https://bimigroup.org/",
     "CSP Level 3": "https://www.w3.org/TR/CSP3/",
+    "OWASP ASVS": "https://asvs.owasp.org/",
+    "OWASP Top 10": "https://owasp.org/Top10/2025/",
     "OWASP Secure Headers": "https://owasp.org/www-project-secure-headers/",
     "OWASP WSTG-CONF-10": "https://owasp.org/www-project-web-security-testing-guide/",
     "OWASP WSTG": "https://owasp.org/www-project-web-security-testing-guide/",
