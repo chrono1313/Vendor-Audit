@@ -308,9 +308,14 @@ sudo journalctl --namespace=vendor-audit -u vendor-audit -n 50 --no-pager | grep
 - A new key can't be matched with old rows. To replace it, stop the service,
   delete both files, make a new key and start the service.
 
-The public page, `/statistics`, draws on the same file. Its numbers appear, and
-the home page links to it, once 20 domains are in the file. From then on they
-change each Monday (UTC). Without a key there is no such page.
+An audit's row is written about 5 seconds after it ends, or up to a minute later
+while other audits run. The public page, `/statistics`, draws on the same file.
+Its numbers appear, and the home page links to it, once 20 domains are in the
+file, and they update about once an hour. `sudo vendor-audit-stats --sync`
+updates them now. Without a key there is no such page.
+
+The page asks CDNs not to keep a copy. If a Cloudflare rule overrides that,
+leave `/statistics` out of it, as for `/healthz`.
 
 Ask questions with:
 
@@ -326,6 +331,7 @@ sudo vendor-audit-stats MTA-STS --where "email_provider=Microsoft 365" --where d
 sudo vendor-audit-stats certificate_days --where "certificate_days<=47"
 sudo vendor-audit-stats dmarc_policy --by month      # how it changes
 sudo vendor-audit-stats dmarc_policy --months 6
+sudo vendor-audit-stats --sync                       # bring the web page up to date now
 ```
 
 ## The audit log

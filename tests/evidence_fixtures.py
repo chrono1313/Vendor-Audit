@@ -701,6 +701,9 @@ FIXTURES = {
                                                           cert_san_names=["www.sample-vendor.example"]),
     ("Encrypted Client Hello", "not_offered"): _merge("https_rr", present=True, ech=False,
                                                       records=['1 . alpn="h2,h3"'], alpn=["h2", "h3"]),
+    ("Connection reliability", "stopped"): _merge(
+        "connection_reliability", requests=10, dropped=7, status="stopped",
+        failed_by_label=[{"label": "https://sample-vendor.example/security.txt", "text": "no answer (7 times)"}]),
     ("Connection reliability", "most_dropped"): _merge(
         "connection_reliability", requests=12, dropped=7, status="most_dropped",
         failed_by_label=[{"label": "https://sample-vendor.example/", "text": "no answer (3 times), reset (twice)"},
@@ -884,6 +887,8 @@ FIXTURES = {
     ("HSTS", "missing"): _all(_set(("hsts",), {"present": False, "header": None}),
                               _set(("page_signals", "a11y", "password_forms"), []),
                               _set(("page_signals", "a11y", "password_fields"), 0)),
+    ("HSTS", "missing_preloaded"): _set(("hsts",), {"present": False, "header": None, "preloaded": True,
+                                                    "preload_status": "preloaded", "preload_list_date": "2026-12-24"}),
     ("HSTS", "missing_login"): _set(("hsts",), {"present": False, "header": None}),
     # 4.1.22
     ("HSTS", "no_max_age"): _all(_set(("hsts",), {"present": True, "header": "includeSubDomains", "max_age": None,

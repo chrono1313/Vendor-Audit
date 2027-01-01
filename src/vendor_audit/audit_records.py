@@ -361,7 +361,7 @@ def _ev_starttls(G):
         from .audit_checks import cached_text
         cached = cached_text(r["cached_at"], "probed") if r.get("cached_at") else None   # 3.5.80
         if r.get("error"):
-            rows.append((host, f'not reached ({r["error"]})' + (f" · {cached}" if cached else "")))
+            rows.append((host, f'not tested ({r["error"]})' + (f" · {cached}" if cached else "")))
         else:
             bits = [r.get("tls_version"), _t._expand_cert_issuer(r.get("cert_issuer")),
                     f'certificate expires {r["cert_expires"]}' if r.get("cert_expires") else None, cached]
@@ -1014,6 +1014,7 @@ def _ev_clock(G):
     c = G("clock")
     skew = c.get("skew_seconds")
     return _kv(("Server time", c.get("server_time")),
+               ("Time on the home page, a saved copy", c.get("home_page_time")),        # 4.1.82
                ("Difference from UTC", None if skew is None else f"{round(-skew):+d} seconds"))
 
 

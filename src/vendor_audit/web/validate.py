@@ -271,6 +271,18 @@ def _looks_like_ip(s: str) -> bool:
 _NO_ANSWER = (socket.EAI_AGAIN, socket.EAI_FAIL)
 
 
+def _plain(addr: str) -> str:
+    """4.1.82: the IPv4 address inside an IPv4-mapped IPv6 one (RFC 4291
+    §2.5.5.2, ::ffff:192.0.2.1), which is then judged as what it is. A site
+    that had put its public IPv4 addresses in AAAA records this way was turned
+    down as non-public. netguard still never connects to the mapped form."""
+    try:
+        mapped = getattr(ipaddress.ip_address(addr), "ipv4_mapped", None)
+    except ValueError:
+        return addr
+    return str(mapped) if mapped else addr
+
+
 def _resolve_all(domain: str, failed: list[str] | None = None) -> list[str]:
     """Return all A and AAAA addresses for the domain, as strings.
 
@@ -298,7 +310,7 @@ def _resolve_all(domain: str, failed: list[str] | None = None) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
     for _fam, _socktype, _proto, _canon, sockaddr in infos:
-        addr = sockaddr[0]
+        addr = _plain(sockaddr[0])
         # IPv6 sockaddr is (host, port, flowinfo, scopeid); host is what we want.
         if addr in seen:
             continue

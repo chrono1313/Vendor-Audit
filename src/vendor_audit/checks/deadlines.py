@@ -99,7 +99,7 @@ DEADLINES = {
     "IPv6": (Deadline(_IPV6, ("missing", "unrouted"), _IPV6_2010),),
     "Nameservers on IPv6": (Deadline(_IPV6, ("fewer_than_two",), _IPV6_2010),),
     "Mail servers on IPv6": (Deadline(_IPV6, ("none", "partial"), _IPV6_2010),),
-    "HSTS": _https("missing", "missing_login", "no_max_age", "no_max_age_login"),
+    "HSTS": _https("missing", "missing_login", "missing_preloaded", "no_max_age", "no_max_age_login"),
     "HTTP→HTTPS redirect": _https("http_available", "https_downgrade"),
     "HTTP→HTTPS on www and apex": _https("http_available"),
     "TLS connection": _https("no_tls", "handshake_refused") + (

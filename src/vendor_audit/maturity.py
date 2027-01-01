@@ -183,7 +183,7 @@ SIGNS = (
      {"tls1_1_accepted": "TLS 1.1: still on", "tls1_0_accepted": "TLS 1.0: still on"}),
     ("Current standards", "HTTP version", {"http3": "HTTP/3: yes", "http2": "HTTP/2: yes, HTTP/3: no"}, {"http1": "HTTP/2: no"}),
     ("Current standards", "HSTS", {"ok_preloaded": "HSTS: yes", "ok": "HSTS: yes"},
-     {o: "HSTS: no" for o in ("missing_login", "missing", "no_max_age_login", "no_max_age")}),
+     {o: "HSTS: no" for o in ("missing_login", "missing", "missing_preloaded", "no_max_age_login", "no_max_age")}),
     ("Current standards", "IPv6", {"routed": "IPv6: yes"}, {"missing": "IPv6: no", "unrouted": "IPv6: broken"}),
     ("Current standards", "DNSSEC", {"ok": "DNSSEC: yes"}, {"not_enabled": "DNSSEC: no", "chain_incomplete": "DNSSEC: broken"}),
     ("Current standards", "Post-quantum key exchange", {"offered": "Post-quantum key exchange: yes"},

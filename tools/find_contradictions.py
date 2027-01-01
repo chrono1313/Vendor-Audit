@@ -56,9 +56,9 @@ RULES = [
     ("TLS connection", ("cert_expired",), "Certificate renewal", ("on_schedule",), "an expired certificate wasn't renewed on schedule"),
     ("TLS connection", ("cert_untrusted", "cert_self_signed"), "Certificate in browser root store", ("trusted",),
      "a certificate browsers trust validates"),
-    ("HSTS", ("missing", "missing_login", "no_max_age", "no_max_age_login"), "HSTS max-age", ("long", "six_months"),
+    ("HSTS", ("missing", "missing_login", "missing_preloaded", "no_max_age", "no_max_age_login"), "HSTS max-age", ("long", "six_months"),
      "no HSTS, but a good HSTS duration"),
-    ("HSTS", ("missing", "missing_login"), "HSTS includeSubDomains", ("set",), "no HSTS header to include them"),
+    ("HSTS", ("missing", "missing_login", "missing_preloaded"), "HSTS includeSubDomains", ("set",), "no HSTS header to include them"),
     ("HSTS", ("ok_preloaded",), "HSTS preload", ("not_preloaded", "not_ready", "preload_directive"), "preloaded, and not"),
     ("DNSSEC", ("not_enabled",), _SIGNED_ONLY, None, "an unsigned domain has no keys or signatures to rate"),
     ("DNSSEC", ("ok",), "DNSSEC signature expiry", ("expired",), "expired signatures don't validate"),
@@ -145,7 +145,7 @@ RAW_RECORDS = (
 )
 # (check, outcomes that say it's missing, header, what a header that counts looks like)
 RAW_HEADERS = (
-    ("HSTS", ("missing", "missing_login"), "strict-transport-security", r"max-age\s*=\s*\"?[1-9]"),
+    ("HSTS", ("missing", "missing_login", "missing_preloaded"), "strict-transport-security", r"max-age\s*=\s*\"?[1-9]"),
     ("X-Content-Type-Options", ("missing",), "x-content-type-options", r"^nosniff$"),
     ("Clickjacking protection", ("missing",), "x-frame-options", r"^(?:deny|sameorigin)$"),
     ("CSP script-src safety", ("missing",), "content-security-policy", r"(?:^|;)\s*(?:script|default)-src\s"),

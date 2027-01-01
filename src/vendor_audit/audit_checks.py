@@ -436,6 +436,7 @@ def _get_client():
 _watch_lock = threading.Lock()
 _watched: dict = {}                 # host -> [(label, why or None), ...]
 _WATCH_MAX = 200                    # per host, so nothing grows without bound
+_clocks: dict = {}                  # 4.1.82: host -> check_clock_skew() of the answer nearest the time now
 
 
 def watch_site(hosts, reset=False):
@@ -447,12 +448,47 @@ def watch_site(hosts, reset=False):
             h = (h or "").lower().rstrip(".")
             if h and (reset or h not in _watched):
                 _watched[h] = []
+                _clocks.pop(h, None)
 
 
 def take_site_requests(hosts):
-    """Stop watching `hosts` and return {host: [(label, why or None), ...]}."""
+    """Stop watching `hosts` and return {host: [(label, why or None, when it
+    started or None), ...]}."""
     with _watch_lock:
         return {h: _watched.pop(h, []) for h in {(x or "").lower().rstrip(".") for x in hosts} if h}
+
+
+def _note_clock(host, headers):
+    """4.1.82: the time an answer carries, when it's the nearest yet to now."""
+    host = (host or "").lower().rstrip(".")
+    if host not in _watched or not headers.get("date"):
+        return
+    got = check_clock_skew(headers.get("date"), headers.get("age"))
+    if got["skew_seconds"] is None:
+        return
+    with _watch_lock:
+        best = _clocks.get(host)
+        if host in _watched and (best is None or abs(got["skew_seconds"]) < abs(best["skew_seconds"])):
+            _clocks[host] = got
+
+
+def take_site_clock(hosts):
+    """The nearest of the times the hosts' answers carried, or None."""
+    with _watch_lock:
+        got = [c for c in (_clocks.pop((h or "").lower().rstrip("."), None) for h in set(hosts)) if c]
+    return min(got, key=lambda c: abs(c["skew_seconds"]), default=None)
+
+
+def settle_clock(home, nearest):
+    """4.1.82: the clock result. `home` is from the home page, `nearest` from
+    all of the site's answers. A home page kept in a cache that sends no Age
+    (Drupal's, say) carries the time it was made, which read as a clock hours
+    slow while the site's other answers had the right time."""
+    if not nearest or (home or {}).get("skew_seconds") is None or home.get("outcome") == "in_sync":
+        return home
+    if abs(nearest["skew_seconds"]) >= abs(home["skew_seconds"]):
+        return home
+    return {**nearest, "home_page_time": home.get("server_time")}
 
 
 def stream_reset(why):
@@ -481,12 +517,12 @@ def _dropped_why(exc):
     return None
 
 
-def _note_request(host, label, why):
+def _note_request(host, label, why, started=None):
     host = (host or "").lower().rstrip(".")
     with _watch_lock:
         notes = _watched.get(host)
         if notes is not None and len(notes) < _WATCH_MAX:
-            notes.append((label, why))
+            notes.append((label, why, started))
 
 
 # ── Sites that refuse the audit over HTTP/2 (4.1.51) ─────────────────────────
@@ -542,6 +578,7 @@ class _CountingTransport(httpx.HTTPTransport):
 
     def handle_request(self, request):
         log = transcript.current()
+        started = time.monotonic()
         try:
             resp = self._send(request)
         except Exception as e:
@@ -549,10 +586,11 @@ class _CountingTransport(httpx.HTTPTransport):
             if request.url.scheme == "https":
                 why = _dropped_why(e)
                 if why:
-                    _note_request(request.url.host, f"https://{request.url.host}{request.url.path}", why)
+                    _note_request(request.url.host, f"https://{request.url.host}{request.url.path}", why, started)
             raise
         if request.url.scheme == "https":
-            _note_request(request.url.host, f"https://{request.url.host}{request.url.path}", None)
+            _note_request(request.url.host, f"https://{request.url.host}{request.url.path}", None, started)
+        _note_clock(request.url.host, resp.headers)
         transcript.note_http(log, request, resp)
         return resp
 
@@ -562,6 +600,7 @@ RELIABILITY_MIN_REQUESTS = 6
 RELIABILITY_MIN_DROPPED = 2
 RELIABILITY_SOME = 0.2
 RELIABILITY_MOST = 0.5
+RELIABILITY_STOPPED = 4             # fewest dropped to call it "stopped answering"
 
 
 def connection_reliability(notes):
@@ -570,11 +609,19 @@ def connection_reliability(notes):
     `notes` is take_site_requests' answer. Only hosts that answered at least
     once count: a host that never answered is down, not unreliable, and other
     checks report it (TLS connection, www and apex). status: "ok",
-    "some_dropped", "most_dropped", "too_few", or "unreachable" when no host
-    answered."""
-    counted = {h: n for h, n in notes.items() if any(why is None for _l, why in n)}
-    rows = [x for h in sorted(counted) for x in counted[h]]
+    "some_dropped", "most_dropped", "stopped", "too_few", or "unreachable" when
+    no host answered.
+
+    "stopped" (4.1.82): most were dropped, and every request answered had
+    started before every one dropped. A site that drops requests at random
+    answers some of the later ones; one that answers none of them has more
+    likely blocked the audit, or gone down. TLS connections aren't compared: a
+    block on requests often still takes connections."""
+    counted = {h: n for h, n in notes.items() if any(x[1] is None for x in n)}
+    noted = [x for h in sorted(counted) for x in counted[h]]
+    rows = [x[:2] for x in noted]
     total = len(rows)
+    started = {ok: [x[2] for x in noted if len(x) > 2 and x[2] is not None and (x[1] is None) is ok] for ok in (True, False)}
     dropped = [(label, why) for label, why in rows if why]
     groups: dict = {}
     for label, why in dropped:
@@ -593,7 +640,8 @@ def connection_reliability(notes):
     elif total < RELIABILITY_MIN_REQUESTS:
         out["status"] = "too_few"
     elif len(dropped) >= RELIABILITY_MIN_DROPPED and len(dropped) >= RELIABILITY_MOST * total:
-        out["status"] = "most_dropped"
+        stopped = started[True] and len(started[False]) >= RELIABILITY_STOPPED and max(started[True]) < min(started[False])
+        out["status"] = "stopped" if stopped else "most_dropped"
     elif len(dropped) >= RELIABILITY_MIN_DROPPED and len(dropped) >= RELIABILITY_SOME * total:
         out["status"] = "some_dropped"
     else:
@@ -3949,6 +3997,16 @@ def ripestat_json(endpoint, params, timeout, fresh=False):
 _IP_ROUTING_RIPE_BUDGET = 8.0
 
 
+def ipv4_mapped(address):
+    """4.1.82: whether an IPv6 address is an IPv4 one written as IPv6
+    (::ffff:192.0.2.1, RFC 4291 §2.5.5.2). IANA's Special-Purpose Address
+    Registry (RFC 6890) lists the block as not forwardable or reachable."""
+    try:
+        return getattr(ipaddress.ip_address(address), "ipv4_mapped", None) is not None
+    except ValueError:
+        return False
+
+
 def check_ip_routing(domain):
     """Resolve the first IPv4 and IPv6 addresses for the domain, then for each
     query RIPEstat for BGP prefix, ASN, RPKI validity, and IRR/RIS presence.
@@ -4105,6 +4163,9 @@ def check_ip_routing(domain):
     def _lookup(ip, afi):
         r = _empty_addr()
         r["address"] = ip
+        if ipv4_mapped(ip):                 # 4.1.82: never on the internet; nothing to ask
+            r["error"] = _UNROUTED
+            return r
 
         try:
             resp = _ripe_get(
@@ -11517,8 +11578,15 @@ def check_page_security_signals(html, page_url, audit_domain, page=None):
 
 # ── STARTTLS probe of MX hosts (--deep only — heaviest single check) ─────────
 
-_STARTTLS_STEP_TIMEOUT = 5
-_STARTTLS_BUDGET = 6.0
+# 4.1.82: 5 s to connect, then 10 s for each answer. Postfix's postscreen keeps
+# an unknown client waiting 6 s for its greeting (postscreen_greet_wait), so
+# those servers went untested at 5 s. The whole probe ends
+# before the audit does (AUDIT_WALL_DEADLINE_S). The one for a redirect target
+# starts later and ends sooner, so it keeps the old limits.
+_STARTTLS_CONNECT_TIMEOUT = 5
+_STARTTLS_STEP_TIMEOUT = 10
+_STARTTLS_BUDGET = 12.0
+_STARTTLS_LATE = (5, 6.0)           # the same two, for a follow-up
 _SMTP_PORT = 25                     # 3.5.79: a constant, so tests can use a local server
 
 # 3.5.7: smtplib reads a reply's lines with no limit on how many. A greeting
@@ -11545,9 +11613,15 @@ class _ReplyLineLimit:
         self._f.close()
 
 
-def _bounded_smtp(timeout):
-    """An smtplib.SMTP whose replies are capped at _SMTP_MAX_REPLY_LINES."""
+def _bounded_smtp(timeout, connect=None):
+    """An smtplib.SMTP whose replies are capped at _SMTP_MAX_REPLY_LINES.
+    `connect`: its own, shorter limit for connecting (4.1.82)."""
     class _SMTP(smtplib.SMTP):
+        def _get_socket(self, host, port, step):
+            sock = super()._get_socket(host, port, connect or step)
+            sock.settimeout(step)
+            return sock
+
         def getreply(self):
             if self.file is None:
                 self.file = _ReplyLineLimit(self.sock.makefile("rb"))
@@ -11652,7 +11726,7 @@ def mail_cert_name_hosts(starttls_mx):
             for host, res in ((starttls_mx or {}).get("results") or {}).items() if res.get("cert_names") is not None}
 
 
-def check_starttls_mx(mx_entries):
+def check_starttls_mx(mx_entries, late=False):
     """For each MX host, open TCP/25, EHLO, STARTTLS, and inspect the cert.
 
     This is the heaviest --deep check (typically 2-5 seconds per MX host),
@@ -11669,11 +11743,12 @@ def check_starttls_mx(mx_entries):
         return {"mx_count": 0, "results": {}}
     mx_entries = mx_entries[:MAX_SERVERS_ASKED]
 
-    # 3.4.4: each host gets 5s per step and the whole probe 6s, under the
-    # 7s follow-up deadline. Before, one mail server slow to greet (many
-    # delay their banner for unknown clients) ran this past the deadline
-    # and every host's result was lost; now that host alone is unprobed.
-    timeout = _STARTTLS_STEP_TIMEOUT
+    # 3.4.4: each step and the whole probe have a limit, under the deadline of
+    # the check itself (`late`: a follow-up's, 7 s). Before, one mail server
+    # slow to greet (many delay their banner for unknown clients) ran this past
+    # the deadline and every host's result was lost; now that host alone is
+    # unprobed.
+    timeout, budget = _STARTTLS_LATE if late else (_STARTTLS_STEP_TIMEOUT, _STARTTLS_BUDGET)
     results = {}
 
     def _probe(host):
@@ -11703,7 +11778,7 @@ def check_starttls_mx(mx_entries):
             if not verify:
                 ctx.verify_mode = ssl.CERT_NONE
             try:
-                with _bounded_smtp(timeout) as smtp:
+                with _bounded_smtp(timeout, _STARTTLS_CONNECT_TIMEOUT) as smtp:
                     # 3.5.4: connect() separately to keep the greeting,
                     # which often names the mail server software (Exim).
                     code, greeting = smtp.connect(host, _SMTP_PORT)
@@ -11758,6 +11833,8 @@ def check_starttls_mx(mx_entries):
                 out["cert_verify_reason"] = _CERT_VERIFY_REASONS.get(getattr(e, "verify_code", None), "other")
                 return None, str(e)
             except (socket.timeout, OSError, smtplib.SMTPException, ssl.SSLError) as e:
+                if isinstance(e, smtplib.SMTPServerDisconnected) and "timed out" in str(e):     # 4.1.82: it did connect
+                    return None, f"connected, but sent no {'answer' if out['session'] else 'greeting'} within {timeout} seconds"
                 return None, str(e)
             except Exception as e:      # noqa: BLE001 — 3.5.79: reported, not mistaken for a timeout
                 return None, f"probe failed: {type(e).__name__}: {e}"
@@ -11824,7 +11901,7 @@ def check_starttls_mx(mx_entries):
             hit = shared_get(f"starttls|{h.lower().rstrip('.')}")
             if hit is not None:
                 cached[h] = hit
-    got = _run_bounded({h: (_probe, (h,)) for h in hosts if h not in cached}, _STARTTLS_BUDGET, 4)
+    got = _run_bounded({h: (_probe, (h,)) for h in hosts if h not in cached}, budget, 4)
     for host in hosts:
         if host in cached:
             out, fetched_at = cached[host]
@@ -11844,7 +11921,7 @@ def check_starttls_mx(mx_entries):
             out = {"tls_version": None, "cert_subject": None, "cert_issuer": None,
                    "cert_expires": None, "cert_lifetime_days": None, "banner": None,
                    "error": (f"probe failed: {type(res).__name__}: {res}" if isinstance(res, Exception)
-                             else f"no answer within {_STARTTLS_BUDGET:.0f}s (mail servers often delay "
+                             else f"no answer within {budget:.0f}s (mail servers often delay "
                                   "or limit connections from unknown hosts)")}
         results[host] = out
 
@@ -11858,8 +11935,11 @@ def check_starttls_mx(mx_entries):
 # those. Up to three connections per host, one after the other, so a server that limits connections from
 # one address isn't asked for more at once than the STARTTLS check asks.
 
-_MX_WEAK_STEP_TIMEOUT = 2.8
-_MX_WEAK_BUDGET = 8.4
+# 4.1.82: 2.8 s to connect and 10 s for the rest, so that a server that greets
+# late is tested too. It usually keeps a client waiting only the first time.
+_MX_WEAK_CONNECT_TIMEOUT = 2.8
+_MX_WEAK_STEP_TIMEOUT = 10
+_MX_WEAK_BUDGET = 13.0
 _MX_WEAK_HOSTS = 3
 
 
@@ -11874,7 +11954,7 @@ def _smtp_legacy_version_probe(host, timeout=_MX_WEAK_STEP_TIMEOUT):
     if ctx is None:
         return "unprobed", None
     try:
-        with _bounded_smtp(timeout) as smtp:
+        with _bounded_smtp(timeout, _MX_WEAK_CONNECT_TIMEOUT) as smtp:
             code, _greeting = smtp.connect(host, _SMTP_PORT)
             smtp._host = host
             if code != 220:
@@ -11914,8 +11994,9 @@ def check_mx_weak_tls(mx_entries):
         transcript.note_tls(log, f"{host}:{_SMTP_PORT}", "TLS 1.0 and 1.1 only, after STARTTLS",
                             {"accepted": f"handshake completed: {version}", "refused": "handshake refused",
                              "unprobed": "not tested"}.get(legacy, "no answer to the TLS hello"))
+        results[host] = {"legacy": legacy, "legacy_version": version, "obsolete": "unreachable"}        # 4.1.82: kept too
         raw = tls_hello.cipher_probe(host, tls_hello.RC4_SUITES + tls_hello.DES3_SUITES, port=_SMTP_PORT,
-                                     timeout=_MX_WEAK_STEP_TIMEOUT,
+                                     timeout=_MX_WEAK_STEP_TIMEOUT, connect=_MX_WEAK_CONNECT_TIMEOUT,
                                      prelude=tls_hello.smtp_starttls_prelude(host))
         transcript.note_tls(log, f"{host}:{_SMTP_PORT}", "only RC4 and 3DES cipher suites, after STARTTLS",
                             raw.get("reply") or "no answer to the TLS hello")
@@ -11924,7 +12005,7 @@ def check_mx_weak_tls(mx_entries):
         results[host] = answered                    # kept even when the next question runs out of time
         if "refused" not in (legacy, raw.get("result")) and "accepted" not in (legacy, raw.get("result")):
             return
-        pq = tls_hello.pq_probe(host, port=_SMTP_PORT, timeout=_MX_WEAK_STEP_TIMEOUT,
+        pq = tls_hello.pq_probe(host, port=_SMTP_PORT, timeout=_MX_WEAK_STEP_TIMEOUT, connect=_MX_WEAK_CONNECT_TIMEOUT,
                                 prelude=tls_hello.smtp_starttls_prelude(host))
         transcript.note_tls(log, f"{host}:{_SMTP_PORT}", f"{TLS_OFFERS['pq']}, after STARTTLS",
                             pq.get("reply") or "no answer to the TLS hello")
@@ -14156,7 +14237,7 @@ def _collect_outcomes(results):
             _p("Compression", comp)
         # 3.5.73: requests the site dropped during the audit.
         rel = (results.get("connection_reliability") or {}).get("status")
-        if rel in ("ok", "some_dropped", "most_dropped", "too_few"):
+        if rel in ("ok", "some_dropped", "most_dropped", "stopped", "too_few"):
             _p("Connection reliability", rel)
     else:
         # TLS errored. Distinguish two cases:
@@ -14222,7 +14303,9 @@ def _collect_outcomes(results):
         # 4.1.22: nor does a header without a valid max-age, which browsers
         # must ignore (§6.1.1, §8.1).
         on, invalid = bool(hsts.get("present") and hsts.get("max_age")), hsts_ignored(hsts)
-        _p("HSTS present", "present" if on else
+        # 4.1.82: browsers that have the domain built in (the preload list) go
+        # to HTTPS without the header, so what it's for still works there.
+        _p("HSTS present", "present" if on else "missing_preloaded" if hsts.get("preloaded") else
            ("no_max_age" if invalid else "missing") + ("_login" if page_has_password(results) else ""))
         _p("HSTS includeSubDomains",
            "set" if hsts.get("includes_subdomains") else "unset")
@@ -15432,6 +15515,9 @@ def reliability_text(results, outcome):
     if outcome == "most_dropped":
         return (f"Your site dropped {k} of the audit's {n} HTTPS requests — many visitors may get an error instead "
                 "of your site")
+    if outcome == "stopped":
+        return (f"Your site answered {n - k} of the audit's {n} HTTPS requests, then stopped — it may have blocked the "
+                "audit or gone down; Vendor Audit can't tell which")
     return None
 
 

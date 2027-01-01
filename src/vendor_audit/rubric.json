@@ -1,5 +1,5 @@
 {
-  "rubric_version": "4.1.81",
+  "rubric_version": "4.1.82",
   "compatible_with": "vendor_audit 2.x",
   "_comment": "Written by tools/build_rubric.py from the check declarations in src/vendor_audit/checks/ (3.6.5): change those, then rebuild this file. Severity rubric. There are no points and nothing is added up. 'findings' maps each check label to its possible outcomes, and each outcome to [severity, text]. Severities: critical = broken or unsupported today; high = an important protection is missing or weak; medium = an expected practice is missing; low = a refinement; info = optional, or could not be determined (listed, never counted); pass = the practice is met. audit_checks.assess_results() decides WHICH outcome applies; this file decides how serious it is and how it reads. An outcome that is not listed produces no finding. One cause, one finding: DNSSEC and clickjacking protection are each a single check, and HSTS max-age and includeSubDomains are rated only when the header is set (a missing header is one finding). End-of-life findings carry a dynamic label ('EOL OS: ubuntu 18.04') and take their severity from 'eol_severity', by the product where it has its own.",
   "severities": [
@@ -637,7 +637,7 @@
       ],
       "unprobed": [
         "info",
-        "STARTTLS on your MX hosts couldn't be tested from this audit (outbound port 25 is often blocked)"
+        "STARTTLS on your mail servers couldn't be tested — they didn't answer Vendor Audit in time or turned it away, as many do with senders they don't know"
       ]
     },
     "DKIM (common selectors)": {
@@ -1093,6 +1093,10 @@
         "high",
         "No HSTS — an attacker on the network can intercept a visitor's first plain-HTTP request and keep them on an unencrypted copy of your site"
       ],
+      "missing_preloaded": [
+        "medium",
+        "No valid HSTS header — your domain is on the browsers' preload list, which protects visitors for now, but it can be taken off without the header"
+      ],
       "no_max_age_login": [
         "critical",
         "Your HSTS header has no valid max-age, so browsers ignore it, on a page that asks for a password — an attacker on the network can capture the passwords visitors type"
@@ -1236,6 +1240,10 @@
       "most_dropped": [
         "high",
         "Your site dropped half or more of the audit's HTTPS requests — many visitors may get an error instead of your site"
+      ],
+      "stopped": [
+        "info",
+        "Your site answered some of the audit's HTTPS requests, then stopped — it may have blocked the audit or gone down; Vendor Audit can't tell which"
       ],
       "too_few": [
         "info",

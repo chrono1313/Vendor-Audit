@@ -38,6 +38,15 @@ class ConnectionReliability:
                                "slow pages or errors until they reload"),
         "most_dropped": High("Your site dropped half or more of the audit's HTTPS requests — many "
                              "visitors may get an error instead of your site"),
+        "stopped": Info("Your site answered some of the audit's HTTPS requests, then stopped — it may have "
+                        "blocked the audit or gone down; Vendor Audit can't tell which",
+                        what="The audit's first HTTPS requests to your site were answered. Most were not, and "
+                             "every request after a certain point got no answer.",
+                        why="Some firewalls and bot filters stop answering an address that sends several requests "
+                            "within seconds, as an audit does. If that's what happened, your visitors aren't "
+                            "affected. If the site went down, they were.",
+                        fix="Check your server's, firewall's or CDN's logs around the time of the audit. If it was "
+                            "blocked, you can allow Vendor Audit and audit again for a full result."),
         "too_few": Info("Too few HTTPS requests to judge whether your site drops connections"),
     }
     what = ("How many of the audit's ordinary HTTPS requests to your site were reset or got no answer. The "

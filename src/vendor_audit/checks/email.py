@@ -869,8 +869,8 @@ class StarttlsMx:
                            "weaknesses (RFC 8996), so email sent to you is less well protected"),
         "no_starttls": High("An MX host doesn't offer STARTTLS — email sent to it travels unencrypted and "
                             "can be read or changed in transit"),
-        "unprobed": Info("STARTTLS on your MX hosts couldn't be tested from this audit (outbound port 25 "
-                         "is often blocked)"),
+        "unprobed": Info("STARTTLS on your mail servers couldn't be tested — they didn't answer Vendor Audit in "
+                         "time or turned it away, as many do with senders they don't know"),
     }
     what = ("STARTTLS (RFC 3207) upgrades the connection between mail servers to an encrypted (TLS) one. "
             "With a deep scan, Vendor Audit connects to each MX host on port 25 and records the TLS "

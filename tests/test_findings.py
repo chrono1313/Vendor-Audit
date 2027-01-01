@@ -92,7 +92,7 @@ _NO_FINDING = {
     ("DNSSEC TLD signed", "signed"),
     # Raw checks folded into one finding by _merge_outcomes.
     ("HSTS present", "present"), ("HSTS present", "missing"),
-    ("HSTS present", "no_max_age"), ("HSTS present", "no_max_age_login"), ("HSTS present", "missing_login"),
+    ("HSTS present", "no_max_age"), ("HSTS present", "no_max_age_login"), ("HSTS present", "missing_login"), ("HSTS present", "missing_preloaded"),
     ("HSTS includeSubDomains", "set"), ("HSTS includeSubDomains", "unset"),
     ("HSTS preloaded", "preloaded"), ("HSTS preloaded", "pending"),
     ("HSTS preloaded", "preload_directive"), ("HSTS preloaded", "not_preloaded"),

@@ -221,13 +221,13 @@ def read_messages(sock, deadline, stop=(12, 14), max_bytes=_MAX_MESSAGE):
                 return msgs
 
 
-def _exchange(host, port, hello, timeout, prelude=None, reader=None):
+def _exchange(host, port, hello, timeout, prelude=None, reader=None, connect=None):
     """("reply", kind, …) | ("refused",) | ("unreachable",) for one probe.
     3.5.90: `prelude(sock, deadline)` runs on the connection first (the
     SMTP dialogue up to STARTTLS), and `reader` replaces read_reply."""
     deadline = time.monotonic() + timeout
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
+        sock = socket.create_connection((host, port), timeout=connect or timeout)     # 4.1.82: connect
     except OSError:
         return ("unreachable",)
     try:
@@ -284,12 +284,12 @@ def _reply_words(got):
 _VERSION_NAMES = {0x0300: "SSLv3", 0x0301: "TLSv1.0", 0x0302: "TLSv1.1", 0x0303: "TLSv1.2", 0x0304: "TLSv1.3"}
 
 
-def cipher_probe(host, suites, port=443, timeout=1.5, prelude=None):
+def cipher_probe(host, suites, port=443, timeout=1.5, prelude=None, connect=None):
     """Does the server accept any of `suites`? One connection.
 
     {"result": "accepted" | "refused" | "unreachable", "suite": name or None,
      "version": "TLSv1.2" or None}"""
-    got = _exchange(host, port, client_hello(host, suites), timeout, prelude=prelude)
+    got = _exchange(host, port, client_hello(host, suites), timeout, prelude=prelude, connect=connect)
     out = {"result": "unreachable", "suite": None, "version": None, "reply": _reply_words(got)}
     if got[0] in ("refused", "unreachable"):
         out["result"] = got[0]
@@ -307,14 +307,14 @@ def cipher_probe(host, suites, port=443, timeout=1.5, prelude=None):
     return out
 
 
-def pq_probe(host, port=443, timeout=1.5, prelude=None):
+def pq_probe(host, port=443, timeout=1.5, prelude=None, connect=None):
     """Does the server offer a hybrid post-quantum key exchange in TLS 1.3?
     One connection; the ClientHello names only the PQ groups and sends no
     key share, so a server that supports one answers with a
     HelloRetryRequest naming it.
 
     {"result": "offered" | "not_offered" | "unreachable", "group": name or None}"""
-    got = _exchange(host, port, client_hello(host, TLS13_SUITES, tls13=True, groups=list(PQ_GROUPS)), timeout, prelude=prelude)
+    got = _exchange(host, port, client_hello(host, TLS13_SUITES, tls13=True, groups=list(PQ_GROUPS)), timeout, prelude=prelude, connect=connect)
     out = {"result": "unreachable", "group": None, "reply": _reply_words(got)}
     if got[0] == "refused" or (got[0] == "reply" and got[1] == "alert"):
         out["result"] = "not_offered"

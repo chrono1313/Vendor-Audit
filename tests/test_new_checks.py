@@ -2560,6 +2560,7 @@ def test_connection_reliability_3_5_73():
         except httpx.ReadTimeout:
             pass
     notes = ac.take_site_requests({"site.example"})
+    notes = {h: [x[:2] for x in n] for h, n in notes.items()}            # without when each started (4.1.82)
     check(notes == {"site.example": [("https://site.example/missing", None), ("https://site.example/", "no answer")]},
           f"notes: {notes}")
 
@@ -2584,7 +2585,7 @@ def test_connection_reliability_3_5_73():
             pass
     srv.close()
     got = ac.take_site_requests({"127.0.0.1"})["127.0.0.1"]
-    check([why for _l, why in got] in (["reset"], ["closed without answering"]), f"local reset: {got}")
+    check([x[1] for x in got] in (["reset"], ["closed without answering"]), f"local reset: {got}")
 
     # Ratings: hosts that never answered don't count; few requests aren't rated.
     def notes_for(answered, dropped, dead=0):
@@ -2629,7 +2630,7 @@ def test_connection_reliability_3_5_73():
     with mock.patch.object(ac, "_check_tls_once", side_effect=lambda *a: next(tries)), \
             mock.patch.object(ac.time, "sleep"):
         ac.check_tls("site.example")
-    check(ac.take_site_requests({"site.example"})["site.example"] ==
+    check([x[:2] for x in ac.take_site_requests({"site.example"})["site.example"]] ==
           [("TLS connection to site.example", "reset"), ("TLS connection to site.example", None)], "TLS tries noted")
 
     # The home page retry waits as long to connect as the TLS check.

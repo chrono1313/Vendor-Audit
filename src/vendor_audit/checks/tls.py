@@ -759,6 +759,17 @@ class Hsts:
                                       "includeSubDomains on your HTTPS responses."),
         "missing": High("No HSTS — an attacker on the network can intercept a visitor's first plain-HTTP "
                         "request and keep them on an unencrypted copy of your site"),
+        # 4.1.82
+        "missing_preloaded": Medium("No valid HSTS header — your domain is on the browsers' preload list, which "
+                                    "protects visitors for now, but it can be taken off without the header",
+                                    what="Your domain is on the HSTS preload list, which is built into browsers, but "
+                                         "your site doesn't send a Strict-Transport-Security header that browsers accept.",
+                                    why="Browsers with your domain on their list go straight to HTTPS. The list's own "
+                                        "rules (hstspreload.org) say a site must keep sending the header, and may be "
+                                        "removed if it stops. Each browser keeps its own copy, and a browser without your "
+                                        "domain on it has only the header to go by.",
+                                    fix="Send Strict-Transport-Security: max-age=63072000; includeSubDomains; preload on "
+                                        "your HTTPS responses."),
         # 4.1.22: a header browsers must ignore protects no one.
         "no_max_age_login": Critical("Your HSTS header has no valid max-age, so browsers ignore it, on a page "
                                      "that asks for a password — an attacker on the network can capture the "

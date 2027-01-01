@@ -19,14 +19,15 @@ in a file of its own that only systemd reads and hands over (LoadCredential=).
 Without a key, or a folder, nothing is saved. Rows are deleted after a year.
 
 Nothing here can slow a visitor down. An audit's result only goes in a queue in
-memory; one thread takes it out 30 seconds later, when its page has long been
-sent, and waits while other audits run. Whatever goes wrong is logged and costs
-one row.
+memory; one thread takes it out 5 seconds later, when its page has been sent,
+and waits up to a minute more while other audits run. Whatever goes wrong is
+logged and costs one row.
 
 deploy/vendor-audit-stats answers questions from the file. The public page,
 /statistics (stats_page.py, 4.1.81), is drawn from a snapshot in memory that the
-same thread makes: once MIN domains are there, and then each Monday (UTC). The
-snapshot is kept in the file's meta table, so a restart shows the same numbers.
+same thread makes: at the start, once an hour when there is something new, and
+when `vendor-audit-stats --sync` asks for it, by putting an empty file named
+stats.sync in the folder (4.1.82).
 """
 from __future__ import annotations
 
@@ -41,20 +42,23 @@ import sqlite3
 import threading
 import time
 import zlib
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from .. import __version__
 
 log = logging.getLogger("vendor_audit.web")
 
 NAME = "stats.sqlite"
+SYNC_NAME = "stats.sync"                # deploy/vendor-audit-stats --sync makes it; the thread removes it
 KEY_NAME = "stats.key"                  # the credential's name in the unit file
 KEY_RE = re.compile(r"vendor-audit-stats-key:([0-9a-f]{64})")
 MONTHS = 12                             # this month and the 11 before it
-WAIT_S = 30                             # from an audit's end to its row
-BUSY_S = 600                            # the longest a row waits for a quiet moment
+WAIT_S = 5                              # from an audit's end to its row
+BUSY_S = 60                             # the longest a row then waits for a quiet moment
 WAITING = 200                           # results in the queue; more are dropped
-CLEAN_S = 3600                          # how often to look for a new day
+PAGE_S = 3600                           # how often the public page takes in new rows
+RETRY_S = 60                            # how soon it is tried again after an error
+POLL_S = 5                              # how often to look for SYNC_NAME and a new day
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -111,11 +115,6 @@ def unpack(blob):
     return json.loads(zlib.decompress(blob))
 
 
-def monday(day):
-    """The Monday of a date's week."""
-    return day - timedelta(days=day.weekday())
-
-
 class KeyChanged(Exception):
     """The file was written with another key: its codes and new ones never match."""
 
@@ -165,20 +164,8 @@ class Store:
         """Deletes the rows that are over a year old."""
         return self.db.execute("DELETE FROM results WHERE month < ?", (oldest_month(month or month_of()),)).rowcount
 
-    def domains(self, month=None):
-        """How many organizations' own names there are."""
-        return self.db.execute("SELECT count(DISTINCT code) FROM results WHERE main=1 AND month >= ?",
-                               (oldest_month(month or month_of()),)).fetchone()[0]
-
-    def load_page(self):
-        """The public page's last snapshot, or None: there is none, or its questions have changed since."""
-        from . import stats_page
-        got = self.db.execute("SELECT value FROM meta WHERE name='page'").fetchone()
-        got = json.loads(got[0]) if got else {}
-        return stats_page.Snapshot(date.fromisoformat(got["made"]), got["lines"]) if got.get("shape") == stats_page.SHAPE else None
-
     def make_page(self, today):
-        """A new snapshot, from each domain's latest month."""
+        """The public page's snapshot, from each domain's latest month."""
         from . import stats_page
         rows = self.db.execute("SELECT ending, data, max(month) FROM results WHERE main=1 AND month >= ? GROUP BY code",
                                (oldest_month(today.strftime("%Y-%m")),)).fetchall()
@@ -187,8 +174,8 @@ class Store:
             lines.append(stats_page.answers(unpack(data), ending))
             if i % 20 == 19:
                 time.sleep(0.002)                           # lets a page being made go first
-        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('page', ?)", (
-            json.dumps({"made": today.isoformat(), "shape": stats_page.SHAPE, "lines": lines}, separators=(",", ":")),))
+        # For `--sync` to report. No time: that would say when the last audit was.
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('page', ?)", (json.dumps({"domains": len(lines), "min": stats_page.MIN}),))
         return stats_page.Snapshot(today, lines)
 
     def close(self):
@@ -200,6 +187,7 @@ class Writer:
 
     def __init__(self, where, key, busy=lambda: False, wait=None):
         self.where, self.key, self.busy = where, key, busy
+        self.sync = os.path.join(os.path.dirname(where), SYNC_NAME)
         self.wait = WAIT_S if wait is None else wait
         self.queue = queue.Queue(maxsize=WAITING)
         self.closing = threading.Event()
@@ -207,6 +195,8 @@ class Writer:
         self.off = False
         self.store = None
         self.page = None                                    # the public page's snapshot
+        self.page_due = 0.0                                 # when it may next take in new rows
+        self.new_rows = False
         self.thread = threading.Thread(target=self._run, name="statistics", daemon=True)
 
     def offer(self, domain, results, audit_domain=None):
@@ -230,51 +220,51 @@ class Writer:
 
     def _run(self):
         day = None
-        self._try(self._load_page)
-        self._try(self._new_page)
         while not (self.closing.is_set() and self.queue.empty()):
-            try:
-                item = self.queue.get(timeout=CLEAN_S)      # None: the service is stopping
-            except queue.Empty:
-                item = None
-            if item:
-                due, *audit = item
-                self._pause(due)
-                self._try(self._save, *audit)
-                item = audit = None                         # a result is large: don't hold it for an hour
             today = datetime.now(timezone.utc).date()
             if today != day and not self.closing.is_set():
                 day = today
                 self._try(self._clean)
-            if not self.closing.is_set():
-                self._try(self._new_page)
+                self.new_rows, self.page_due = True, 0.0    # a day's old rows are gone
+            self._update_page()
+            try:
+                item = self.queue.get(timeout=POLL_S)       # None: the service is stopping
+            except queue.Empty:
+                continue
+            if item:
+                due, *audit = item
+                self._pause(due)
+                self._try(self._save, *audit)
+                item = audit = None                         # a result is large: don't hold it while waiting
         if self.store:
             self.store.close()
 
     def _save(self, domain, results, audit_domain):
         self._store().save(domain, results, audit_domain)
+        self.new_rows = True
 
     def _clean(self):
         self._store().clean()
 
-    def _load_page(self):
-        self.page = self._store().load_page()
+    def _update_page(self):
+        """Makes the public page's snapshot when it is due or was asked for."""
+        if self.off or self.closing.is_set():
+            return
+        asked = os.path.exists(self.sync)
+        if asked or time.monotonic() >= self.page_due and (self.new_rows or not self.page):
+            self._pause(time.monotonic())
+            self.page_due = time.monotonic() + RETRY_S
+            if not self.closing.is_set():
+                self._try(self._new_page, asked)
 
-    def _new_page(self, today=None):
-        """Makes the public page's snapshot when one is due: none fits, there are enough
-        domains to start, or a new week (from Monday) has begun."""
-        from . import stats_page
-        today = today or datetime.now(timezone.utc).date()
-        page = self.page
-        if page and page.open and monday(page.made) == monday(today):
-            return
-        if page and not page.open and self._store().domains() < stats_page.MIN:
-            return
-        self._pause(time.monotonic())
-        if self.closing.is_set():
-            return
-        self.page = self._store().make_page(today)
-        if self.page.open:
+    def _new_page(self, asked=False, today=None):
+        page = self._store().make_page(today or datetime.now(timezone.utc).date())
+        page.fixed()                                        # worked out here, not while a visitor waits
+        opened = page.open and not (self.page and self.page.open)
+        self.page, self.new_rows, self.page_due = page, False, time.monotonic() + PAGE_S
+        if asked:
+            os.unlink(self.sync)                            # tells --sync that it's done
+        if asked or opened:
             log.info("statistics: the public page is updated")
 
     def _store(self):

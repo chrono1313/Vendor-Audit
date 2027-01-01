@@ -214,7 +214,7 @@ COLLECTORS = (
     Collector("redirect_target_dane", lambda au: _a.check_dane(au.audit_domain, _mx_entries("redirect_target_mx")(au)),
               needs=("redirect_target_mx",), when=lambda au: bool(_mx_entries("redirect_target_mx")(au)),
               deep_only=True, follow_up=True),
-    Collector("redirect_target_starttls_mx", lambda au: _a.check_starttls_mx(_mx_entries("redirect_target_mx")(au)),
+    Collector("redirect_target_starttls_mx", lambda au: _a.check_starttls_mx(_mx_entries("redirect_target_mx")(au), late=True),
               needs=("redirect_target_mx",), when=lambda au: bool(_mx_entries("redirect_target_mx")(au)),
               deep_only=True, follow_up=True),
     # ── End of life, from the headers, error page and mail banners ──
@@ -511,6 +511,9 @@ def run_audit(domain: str, *, ssl_active: bool = False) -> dict:
 
     results = au.results
     results["connection_reliability"] = audit_checks.connection_reliability(audit_checks.take_site_requests(watched))
+    clock = audit_checks.take_site_clock(watched)                                   # 4.1.82
+    if results.get("clock"):
+        results["clock"] = audit_checks.settle_clock(results["clock"], clock)
     results["transcript"] = transcript.take(domain, audit_domain, results)
     scan_elapsed = round(time.monotonic() - scan_t0, 3)
     results["_scan"] = {

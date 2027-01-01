@@ -943,6 +943,7 @@ async def statistics_page(request: Request, show: str = "", where: str = "", als
         context={"url": learn.SITE + stats_page.PATH, "min": stats_page.MIN, "version": audit.__version__,
                  "page": page.fixed() if page.open else None, "asked": page.ask(show, where, also) if page.open and show else None,
                  "show": show, "where": where, "also": also},
+        headers={"Cache-Control": "no-store"},  # 4.1.82: a CDN's copy would outlast an update
     )
 
 

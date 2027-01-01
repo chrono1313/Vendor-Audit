@@ -4,7 +4,6 @@ import json
 import os
 import re
 import sys
-import time
 from datetime import date
 
 import pytest
@@ -183,50 +182,6 @@ def test_every_part_of_the_page_is_wired():
 
 # ── when it is made ──────────────────────────────────────────────────────────
 
-def _fill(store, n, start=0, month="2027-01"):
-    results = example.results()
-    for i in range(start, start + n):
-        store.save(f"d{i}.com", results, month=month)
-
-
-def _writer(tmp_path):
-    return stats.Writer(str(tmp_path / "s"), KEY, wait=0)
-
-
-def test_it_opens_at_twenty_and_then_changes_on_mondays(tmp_path, monkeypatch):
-    monkeypatch.setattr(stats, "month_of", lambda when=None: "2027-01")
-    w = _writer(tmp_path)
-    w._new_page(MONDAY)
-    assert w.page is not None and not w.page.open
-    _fill(w._store(), 19)
-    w._new_page(MONDAY)
-    assert not w.page.open
-    _fill(w._store(), 1, 19)
-    w._new_page(date(2027, 1, 6))                                                   # a Wednesday: as soon as there are 20
-    first = w.page
-    assert first.open and first.made == date(2027, 1, 6) and len(first.lines) == 20
-    _fill(w._store(), 5, 20)
-    w._new_page(date(2027, 1, 10))
-    assert w.page is first                                                          # Sunday: the same numbers
-    w._new_page(date(2027, 1, 11))
-    assert len(w.page.lines) == 25 and w.page.made == date(2027, 1, 11)
-
-
-def test_a_restart_shows_the_same_numbers(tmp_path, monkeypatch):
-    monkeypatch.setattr(stats, "month_of", lambda when=None: "2027-01")
-    w = _writer(tmp_path)
-    _fill(w._store(), 21)
-    w._new_page(MONDAY)
-    _fill(w._store(), 5, 21)
-    w.store.close()
-    again = _writer(tmp_path)
-    again._load_page()
-    again._new_page(date(2027, 1, 8))
-    assert len(again.page.lines) == 21 and again.page.fixed() == w.page.fixed()
-    monkeypatch.setattr(sp, "SHAPE", [["other", []]])                               # a release with other questions
-    assert again._store().load_page() is None
-
-
 def test_each_domain_once_by_its_latest_month_and_only_its_own_name(tmp_path):
     store = stats.Store(str(tmp_path / "s"), KEY)
     old = example.results()
@@ -238,35 +193,8 @@ def test_each_domain_once_by_its_latest_month_and_only_its_own_name(tmp_path):
     store.save("mail.d1.com", example.results(), month="2027-01")
     store.save("gone.com", example.results(), month="2026-01")                      # over a year old
     page = store.make_page(date(2027, 1, 5))
-    assert len(page.lines) == 20 == store.domains("2027-01")
+    assert len(page.lines) == 20
     assert {line[sp._COLUMN["dmarc"]] for line in page.lines} == {1}                # Quarantine, the latest
-
-
-def test_the_snapshot_in_the_file_has_no_code_or_month(tmp_path):
-    store = stats.Store(str(tmp_path / "s"), KEY)
-    _fill(store, 3)
-    store.make_page(MONDAY)
-    saved = json.loads(store.db.execute("SELECT value FROM meta WHERE name='page'").fetchone()[0])
-    assert set(saved) == {"made", "shape", "lines"} and all(x is None or type(x) is int for line in saved["lines"] for x in line)
-
-
-def test_the_thread_makes_it_at_start_and_after_the_twentieth(tmp_path):
-    w = _writer(tmp_path)
-    w.thread.start()
-    for i in range(20):
-        w.offer(f"d{i}.com", example.results())
-    until = time.time() + 20
-    while not (w.page and w.page.open) and time.time() < until:
-        time.sleep(0.02)
-    w.stop()
-    assert w.page.open and len(w.page.lines) == 20
-    again = _writer(tmp_path)
-    again.thread.start()                                                            # no audit at all
-    until = time.time() + 10
-    while not again.page and time.time() < until:
-        time.sleep(0.02)
-    again.stop()
-    assert again.page.open
 
 
 # ── the page itself ──────────────────────────────────────────────────────────

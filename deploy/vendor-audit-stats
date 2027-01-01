@@ -6,11 +6,14 @@
   sudo vendor-audit-stats MTA-STS              a check's results
   sudo vendor-audit-stats dmarc_policy --where ending=.gov --where "spf_lookups>5"
   sudo vendor-audit-stats dmarc_policy --by month
+  sudo vendor-audit-stats --sync               bring the web page up to date now
 
 Each domain counts once, by its latest month in the period; with --by month,
 once in each month. Only an organization's own name counts, unless --all-names.
 
 It opens /var/lib/vendor-audit/stats.sqlite read-only and doesn't use the key.
+--sync (4.1.82) puts an empty file beside it, stats.sync. The web service looks
+for that every 5 seconds, updates /statistics from the database and removes it.
 src/vendor_audit/web/stats.py writes the file. Standard library only.
 """
 import argparse
@@ -20,11 +23,14 @@ import re
 import sqlite3
 import statistics
 import sys
+import time
 import zlib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 FILE = "/var/lib/vendor-audit/stats.sqlite"
+SYNC = "stats.sync"
+SYNC_WAIT_S = 90                 # the service may wait a minute for running audits
 NOT_CHECKED = "not_checked"
 COLUMNS = {"ending": "The domain's ending (.gov, .com)", "month": "The month of its latest audit", "deep": "A Deep audit is included",
            "version": "The Vendor Audit version"}
@@ -166,6 +172,31 @@ def summary(rows):
     return lines
 
 
+def sync(path, wait=SYNC_WAIT_S):
+    """Asks the web service to update the statistics page, and says what is on it."""
+    if not os.path.exists(path):
+        raise Problem(f"There are no statistics yet: {path} doesn't exist. deploy/INSTALL.md, \"Statistics\", turns them on.")
+    ask = os.path.join(os.path.dirname(os.path.abspath(path)), SYNC)
+    os.close(os.open(ask, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+    until = time.monotonic() + wait
+    while os.path.exists(ask):
+        if time.monotonic() > until:
+            try:
+                os.unlink(ask)
+            except FileNotFoundError:
+                break
+            raise Problem(f"The web service didn't answer within {wait} seconds, so the page wasn't updated. Check that it is running "
+                          "(sudo systemctl status vendor-audit), is version 4.1.82 or later, and logged \"statistics: on\".")
+        time.sleep(0.1)
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        page = json.loads(db.execute("SELECT value FROM meta WHERE name='page'").fetchone()[0])
+    finally:
+        db.close()
+    return f"The statistics page is up to date: {_domains(page['domains'])}." + (
+        f" Its numbers appear at {page['min']}." if page["domains"] < page["min"] else "")
+
+
 def main(argv=None, out=print, now=None):
     p = argparse.ArgumentParser(prog="vendor-audit-stats", description="Questions about the statistics Vendor Audit keeps.",
                                 epilog='Example: vendor-audit-stats MTA-STS --where ending=.gov --where "dmarc_policy=reject"')
@@ -175,8 +206,11 @@ def main(argv=None, out=print, now=None):
     p.add_argument("--months", type=int, default=12, metavar="N", help="the last N months, this one included (12)")
     p.add_argument("--all-names", action="store_true", help="count subdomains too")
     p.add_argument("--list", nargs="?", const="", metavar="WORD", help="what can be asked")
+    p.add_argument("--sync", action="store_true", help="update the web page, /statistics, from the database now")
     p.add_argument("--file", default=FILE, help=argparse.SUPPRESS)
     a = p.parse_args(argv)
+    if a.sync:
+        return out(sync(a.file))
     if a.months < 1:
         raise Problem("--months needs 1 or more")
     rows, about = load(a.file, a.months, a.all_names, (a.by or "").lower() == "month", now)

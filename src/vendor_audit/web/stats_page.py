@@ -2,16 +2,14 @@
 
 The page is drawn from a snapshot: for each domain, its answers to the
 questions below as small numbers, and nothing else (no code, no month). The
-statistics thread (stats.py) makes a new one each Monday (UTC) and keeps it in
-stats.sqlite, so a restart shows the same numbers. Opening the page reads memory
-only: never the file, and never an audit.
+statistics thread (stats.py) makes a new one about once an hour. Opening the page
+reads memory only: never the file, and never an audit.
 
 What keeps one domain from standing out:
   - nothing is shown for fewer than MIN domains, filters included;
   - percentages are to the nearest 5 under 100 domains, and to the nearest 1
     from there on, where a share of fewer than 5 domains only gets a limit;
-  - numbers of domains are to the nearest 10;
-  - numbers change once a week, so one audit can't be watched arriving.
+  - numbers of domains are to the nearest 10.
 """
 from __future__ import annotations
 
@@ -43,7 +41,7 @@ _TLS_RPT = _from({"present": "Yes", "bad_address multiple missing": "No"})
 _DANE = _from({"all_mx": "Yes", "some_mx no_mx": "No"})
 _HTTPS = _from({"https_only http_error": "Yes", "http_available https_downgrade redirecting_available": "No"})
 _TLS13 = _from({"negotiated": "Yes", "tls_1_2 older": "No"})
-_HSTS = _from({"ok ok_preloaded": "Yes", "missing missing_login no_max_age no_max_age_login": "No"})
+_HSTS = _from({"ok ok_preloaded": "Yes", "missing missing_login no_max_age no_max_age_login missing_preloaded": "No"})
 _SECURITY_TXT = _from({"present_with_expiry present_no_expiry expires_far expired": "Yes", "missing not_rfc9116 no_contact": "No"})
 _RPKI = _from({"valid": "Yes", "not-found invalid": "No"})
 _IPV6 = _from({"routed present unrouted": "Yes", "missing": "No"})
@@ -119,7 +117,6 @@ QUESTIONS = {
     "ending": ("Domain ending", (".com", ".gov", ".org", ".us", ".net", ".edu", "Something else"), None),     # a column of its own
 }
 _COLUMN = {key: i for i, key in enumerate(QUESTIONS)}
-SHAPE = [[key, list(answers)] for key, (_title, answers, _read) in QUESTIONS.items()]
 
 
 def answers(data, ending):

@@ -120,6 +120,7 @@ class ChangePassword:
 @dataclass
 class Clock:
     error: str | None = None
+    home_page_time: str | None = None
     outcome: str | None = None
     server_time: str | None = None
     skew_seconds: float | None = None
