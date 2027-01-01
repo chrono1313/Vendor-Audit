@@ -7303,7 +7303,7 @@ def check_cors(domain):
 
 def _cookie_expired(max_age, expires):
     """4.1.23: whether a Set-Cookie header deletes its cookie: Max-Age of 0 or
-    less, or, without Max-Age, an Expires date in the past (RFC 6265 §5.3)."""
+    less, or, without Max-Age, an Expires date in the past (RFC 10025 §5.7)."""
     if max_age is not None:
         return max_age <= 0
     if not expires:
@@ -7316,6 +7316,34 @@ def _cookie_expired(max_age, expires):
     return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc)
 
 
+COOKIE_MAX_BYTES = 4096             # name and value together (RFC 10025 §5.7 step 4)
+_COOKIE_ATTRIBUTES = {x.lower(): x for x in ("Expires", "Max-Age", "Domain", "Path", "Secure", "HttpOnly", "SameSite", "Partitioned", "Priority")}
+
+
+def cookie_prefix(name):
+    """"__Host-", "__Secure-" or None. 4.1.84: in any case, as browsers match
+    them (RFC 10025 §5.4)."""
+    low = (name or "").lower()
+    return "__Host-" if low.startswith("__host-") else "__Secure-" if low.startswith("__secure-") else None
+
+
+def _cookie_domain_refused(domain, host):
+    """4.1.84: whether a browser turns down a cookie from `host` for its Domain
+    attribute: another site's name, a name under the host's own, or a whole
+    public suffix such as co.uk (RFC 10025 §5.7 steps 9 and 10)."""
+    domain, host = (domain or "").lower(), (host or "").lower().rstrip(".")
+    if not domain or not host or domain == host or not domain.isascii():
+        return False
+    return not host.endswith("." + domain) or _org_domain(domain) is None
+
+
+def cookies_kept(cookies):
+    """4.1.84: the site's own cookies that browsers store. Not the CDN's or the
+    firewall's, nor one that is too large or for another domain: what its
+    attributes would have done doesn't matter."""
+    return [ck for ck in cookies or [] if not ck.get("infra") and not {"size", "domain"} & set(ck.get("rejected") or ())]
+
+
 def _parse_set_cookies(resp):
     """Extract every Set-Cookie header from an httpx.Response.
 
@@ -7326,6 +7354,10 @@ def _parse_set_cookies(resp):
     """
     cookies = []
     raw_headers = []
+    try:
+        host = resp.url.host
+    except (AttributeError, RuntimeError):      # a response without its request
+        host = None
     try:
         # httpx: headers.get_list returns a list of separate values for
         # repeated headers. Falls back to a comma-joined single string
@@ -7345,21 +7377,26 @@ def _parse_set_cookies(resp):
         parts = [p.strip() for p in header.split(";")]
         if not parts or "=" not in parts[0]:
             continue
-        name = parts[0].split("=", 1)[0].strip()
+        name, value = (x.strip() for x in parts[0].split("=", 1))
         if not name:
             continue
+        # Only measured: the value is never kept.
+        size = len((name + value).encode(getattr(resp.headers, "encoding", None) or "utf-8", "replace"))
 
         secure   = False
         httponly = False
         samesite = None
-        path     = "/"   # default per RFC 6265 §5.2.4
+        path     = "/"   # default per RFC 10025 §5.1.4
         path_set = False
         domain_attr = max_age = expires = None
+        seen = []
         for attr in parts[1:]:
             # 4.1.23: browsers go by the attribute's name, whatever follows it
             # ("Secure=true") and with spaces around the "=".
             low, _eq, val = attr.partition("=")
             low, val = low.strip().lower(), val.strip()
+            if low:
+                seen.append(low)
             if low == "secure":
                 secure = True
             elif low == "httponly":
@@ -7384,7 +7421,7 @@ def _parse_set_cookies(resp):
                 domain_attr = val.lstrip(".") or None
 
         # 4.1.23: one name, domain and path is one cookie, and the last header
-        # decides (RFC 6265 §5.3). One that has already expired deletes it, as
+        # decides (RFC 10025 §5.7). One that has already expired deletes it, as
         # sites do with an old session: the browser stores nothing to protect.
         cookies = [ck for ck in cookies if (ck["name"], ck["domain"], ck["path"]) != (name, domain_attr, path)]
         if _cookie_expired(max_age, expires):
@@ -7402,15 +7439,26 @@ def _parse_set_cookies(resp):
         elif samesite == "None" and not secure:
             issues.append("samesite_none_without_secure")
 
-        # ── 2.1.0: Cookie name prefix validation (RFC 6265bis §4.1.3) ────────
+        # ── 2.1.0: Cookie name prefix validation (RFC 10025 §4.1.3) ──────────
         # __Secure- requires Secure
         # __Host-   requires Secure + Path=/ + no Domain
-        if name.startswith("__Secure-") and not secure:
+        prefix = cookie_prefix(name)
+        if prefix == "__Secure-" and not secure:
             issues.append("invalid_secure_prefix")
-        if name.startswith("__Host-"):
+        if prefix == "__Host-":
             # 4.1.23: Path=/ has to be written out; the default isn't enough.
             if not secure or path != "/" or not path_set or domain_attr:
                 issues.append("invalid_host_prefix")
+
+        # 4.1.84: other reasons a browser stores nothing (RFC 10025 §5.7). A
+        # prefix that isn't met is the prefix check's finding.
+        rejected = []
+        if size > COOKIE_MAX_BYTES:
+            rejected.append("size")
+        if _cookie_domain_refused(domain_attr, host):
+            rejected.append("domain")
+        if samesite == "None" and not secure and not prefix:
+            rejected.append("samesite_none")
 
         cookies.append({
             "name":     name,
@@ -7421,6 +7469,9 @@ def _parse_set_cookies(resp):
             "domain":   domain_attr,
             "infra":    infra,
             "issues":   issues,
+            "rejected": rejected,
+            "size":     size if size > COOKIE_MAX_BYTES else None,
+            "repeated": [_COOKIE_ATTRIBUTES.get(a, a[:40]) for a in dict.fromkeys(seen) if seen.count(a) > 1],
         })
 
     return cookies
@@ -12773,10 +12824,10 @@ def charset_outcome(server):
 
 def cookie_domain_outcome(cookies):
     """"domain_scoped" when a cookie the site sets has a Domain attribute, so
-    every subdomain receives it (RFC 6265 §4.1.2.3; OWASP: "the Domain
+    every subdomain receives it (RFC 10025 §4.1.2.3; OWASP: "the Domain
     attribute should not be set"), "host_only" otherwise; None without
     cookies. Cookies set by CDNs and bot defences don't count."""
-    own = [c for c in cookies or [] if not c.get("infra")]
+    own = cookies_kept(cookies)
     if not own:
         return None
     return "domain_scoped" if any(c.get("domain") for c in own) else "host_only"
@@ -14377,7 +14428,11 @@ def _collect_outcomes(results):
     # Fixed 3-point budget (Secure / HttpOnly / SameSite). Worst-cookie-wins.
     # Infra cookies (CDN/WAF) excluded — operator can't control them.
     if not srv.get("error") and not no_web_presence:
-        cookies = [ck for ck in (srv.get("cookies") or []) if not ck.get("infra")]
+        own = [ck for ck in (srv.get("cookies") or []) if not ck.get("infra")]
+        if own:                                             # 4.1.84
+            _p("Cookies browsers reject", "rejected" if any(ck.get("rejected") for ck in own) else "accepted")
+            _p("Repeated cookie attributes", "repeated" if any(ck.get("repeated") for ck in own) else "none")
+        cookies = cookies_kept(own)
         if cookies:
             all_secure   = all(ck["secure"]   for ck in cookies)
             # 4.1.22: a CSRF cookie the site's own scripts read isn't counted.
@@ -14396,7 +14451,7 @@ def _collect_outcomes(results):
             def _ss_outcome(ck):
                 ss = ck["samesite"]
                 if ss in ("Strict", "Lax"):           return "strict_or_lax"
-                if ss == "None" and ck["secure"]:     return "none_with_secure"
+                if ss == "None":                      return "none_with_secure"     # without Secure: rejected, above
                 return "missing_or_bad"
             _ORDER = {"strict_or_lax": 2, "none_with_secure": 1, "missing_or_bad": 0}
             worst = min(cookies, key=lambda ck: _ORDER[_ss_outcome(ck)])
@@ -14812,13 +14867,13 @@ def _collect_outcomes(results):
     if not srv.get("error") and not no_web_presence:
         cookies = [ck for ck in (srv.get("cookies") or []) if not ck.get("infra")]
         prefixed = [ck for ck in cookies
-                    if ck["name"].startswith(("__Host-", "__Secure-"))]
+                    if cookie_prefix(ck["name"])]
         if prefixed:
             invalid = []
             for ck in prefixed:
-                if ck["name"].startswith("__Secure-") and not ck["secure"]:
+                if cookie_prefix(ck["name"]) == "__Secure-" and not ck["secure"]:
                     invalid.append(ck["name"])
-                elif ck["name"].startswith("__Host-"):
+                elif cookie_prefix(ck["name"]) == "__Host-":
                     if ("invalid_host_prefix" in (ck.get("issues") or ()) or not ck["secure"] or
                             ck.get("path", "/") != "/" or
                             ck.get("domain")):

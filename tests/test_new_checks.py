@@ -1901,7 +1901,7 @@ def test_batch_3_5_62():
     §4.7, §4.10.1), NS names that are CNAMEs (RFC 2181 §10.3), private
     addresses in DNS (RFC 6890), permanent HTTPS redirects (RFC 9110 §15.4),
     debugging headers, character encoding (WHATWG HTML §4.2.5.4), cookies
-    with a Domain attribute (RFC 6265), and ruf= authorization (RFC 9991 §5)."""
+    with a Domain attribute (RFC 10025), and ruf= authorization (RFC 9991 §5)."""
     from test_findings import sample
 
     # SPF syntax.

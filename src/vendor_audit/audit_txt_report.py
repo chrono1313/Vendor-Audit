@@ -723,6 +723,7 @@ EXPLANATIONS = {
             "The cookie attribute set has expanded significantly over the past decade. Secure prevents the cookie from ever being sent over a plain-HTTP connection, closing the leakage path even if HSTS hasn't yet been seen by the browser. HttpOnly prevents JavaScript from reading the cookie via document.cookie, blocking the most common XSS-to-session-theft chain. SameSite controls cross-site request inclusion, mitigating CSRF.",
             "SameSite has three values. Strict means the cookie is sent only on requests originating from the same site; this is the safest but breaks some cross-site flows like an OAuth callback. Lax sends the cookie on top-level cross-site GET navigations but not on POST or sub-resource requests; this is the modern default and balances security with usability. None requires the cookie to opt explicitly into cross-site contexts and forces Secure to be set.",
             "The __Host- and __Secure- name prefixes are commitments enforced by the browser. A cookie named __Host-session must have Secure, no Domain attribute, and Path=/ — the browser refuses to set the cookie if any of those are violated. This protects against subtle attacks where an attacker sets a same-named cookie from a sibling subdomain and the browser sends both to your application. For session cookies specifically, __Host- is the modern best practice.",
+            "Browsers don't store a cookie that breaks certain rules in RFC 10025, the cookie standard since December 2026: SameSite=None without Secure, a name and value over 4,096 bytes together, or a Domain that isn't the site's own. Nothing tells the visitor, so a login or a saved choice just doesn't last. The standard also allows each attribute only once per cookie. When one is repeated, browsers use the last.",
             "A Set-Cookie header does not stop a response being cached (RFC 9111). If the response that sets a session cookie is marked cacheable by shared caches (public, s-maxage, a max-age above zero, or a future Expires) and has no private or no-store, a CDN or corporate proxy can store it and hand the same cookie to the next visitor.",
             "Vendor Audit observes only the cookies set by the home page's response. Cookies set after authentication or by JavaScript don't appear in this view. A clean home page doesn't guarantee all of your cookies are well-configured — but a flagged home page cookie is a clear sign the application has at least one misconfigured cookie path.",
         ],
@@ -1893,7 +1894,7 @@ def _render_browser_security_headers_section(data):
             parts += ["", _raw_value(title, value)]
 
     cookies = srv.get("cookies") or []
-    parts += _block("Cookies (on the home page's response) (RFC 6265)", "cookies", [
+    parts += _block("Cookies (on the home page's response) (RFC 10025)", "cookies", [
         *_check_lines(_rows("cookies")),
         *(_cookie_lines(ck) for ck in cookies if ck.get("infra")),
         *([] if cookies else

@@ -207,7 +207,7 @@ PAGES = {
         "title": "Cookie security: Secure, HttpOnly, SameSite and __Host- prefixes",
         "h1": "Cookie security",
         "description": ("What the Secure, HttpOnly and SameSite cookie attributes protect against, the __Host- "
-                        "and __Secure- name prefixes, and the cookie checks Vendor Audit runs."),
+                        "and __Secure- name prefixes, why browsers reject some cookies, and the cookie checks Vendor Audit runs."),
         "related": ["hsts", "security-headers"],
     },
     "server-headers": {
@@ -348,10 +348,9 @@ _STANDARD_URLS = {
     "WHATWG Fetch": "https://fetch.spec.whatwg.org/",
     "CISA Known Exploited Vulnerabilities catalog": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
     "WHATWG HTML": "https://html.spec.whatwg.org/",
-    "RFC 6265bis": "https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/",
 }
 
-_RFC_RE = re.compile(r"RFC (\d{3,5})(?!\d|bis)((?: §[\d.]+)?)")
+_RFC_RE = re.compile(r"RFC (\d{3,5})(?!\d)((?: §[\d.]+)?)")
 
 
 def standard_html(text):

@@ -31,7 +31,8 @@ _HEADERS = {
     "Cache-Control on cookie responses": ("cache-control", "expires", "set-cookie"),
     "HTTP version": ("alt-svc",),
     **{c: ("set-cookie",) for c in ("Cookie Secure", "Cookie HttpOnly", "Cookie SameSite", "Cookie name prefixes",
-                                    "Cookie Domain scope", "Session cookie name")},
+                                    "Cookie Domain scope", "Session cookie name", "Cookies browsers reject",
+                                    "Repeated cookie attributes")},
     **{c: ("content-security-policy", "content-security-policy-report-only")
        for c in ("CSP script-src safety", "CSP object-src", "CSP base-uri", "CSP form-action", "CSP Trusted Types",
                  "CSP delivery", "CSP nonce reuse")},

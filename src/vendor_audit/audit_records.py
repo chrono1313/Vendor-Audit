@@ -962,6 +962,23 @@ def _cookie_attr(which):
     return build
 
 
+def _ev_cookies_rejected(G):
+    """4.1.84: each cookie browsers don't store, and the rule it breaks."""
+    from .audit_checks import COOKIE_MAX_BYTES
+    own = [c for c in G("server_header").get("cookies") or [] if not c.get("infra")]
+    why = {"size": lambda c: f"{c.get('size') or 0:,} bytes for its name and value; the most is {COOKIE_MAX_BYTES:,}",
+           "domain": lambda c: f"Domain={c.get('domain')} isn't a domain this site can set cookies for",
+           "samesite_none": lambda c: "SameSite=None without Secure"}
+    bad = [(c.get("name"), "; ".join(why[r](c) for r in c["rejected"] if r in why)) for c in own if c.get("rejected")]
+    return _kv(*bad) if bad else _kv(("Cookies browsers reject", f"none of {len(own)}" if own else None))
+
+
+def _ev_cookies_repeated(G):
+    own = [c for c in G("server_header").get("cookies") or [] if not c.get("infra")]
+    bad = [(c.get("name"), "more than one " + " and ".join(c["repeated"])) for c in own if c.get("repeated")]
+    return _kv(*bad) if bad else _kv(("Cookies that repeat an attribute", f"none of {len(own)}" if own else None))
+
+
 def _ev_cookies(G):
     cookies = G("server_header").get("cookies") or []
     if not cookies:
@@ -1927,6 +1944,8 @@ _EVIDENCE = {
     "SPF syntax": _ev_spf_syntax, "DMARC tags": _ev_dmarc_tags, "NS targets not CNAMEs": _ev_ns_cname,
     "Private addresses in DNS": _ev_private, "HTTPS redirect permanent": _ev_redirect_codes,
     "Debug headers": _ev_debug, "Character encoding": _ev_charset, "Cookie Domain scope": _ev_cookie_domain,
+    "Cookies browsers reject": _ev_cookies_rejected, "Repeated cookie attributes": _ev_cookies_repeated,      # 4.1.84
+
     "Privacy policy link": _ev_privacy, "Change-password URL": _ev_change_password,
     "DNSSEC signature expiry": _ev_dnssec_sigs, "DNSSEC RSA key size": _ev_dnssec_rsa,
     "DNSSEC CDS/CDNSKEY": _ev_cds,

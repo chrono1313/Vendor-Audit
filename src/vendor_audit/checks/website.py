@@ -450,14 +450,14 @@ class ExpectCtAbsent:
     fix = "Remove the Expect-CT header."
 
 
-@check("Cookie Secure", category="Website", topic="cookies", standard="RFC 6265", rank=75)
+@check("Cookie Secure", category="Website", topic="cookies", standard="RFC 10025", rank=75)
 class CookieSecure:
     outcomes = {
         "all_secure": Pass("All cookies set the Secure flag"),
         "some_insecure": Medium("Some cookies are missing the Secure flag — browsers can send them over "
                                 "plain HTTP, where anyone on the network can copy them"),
     }
-    what = "The Secure attribute tells browsers to send a cookie only over HTTPS (RFC 6265 §4.1.2.5)."
+    what = "The Secure attribute tells browsers to send a cookie only over HTTPS (RFC 10025 §4.1.2.5)."
     why = ("Without it, a browser sends the cookie on any plain-HTTP request to your site, for example "
            "when a visitor types your name before HSTS is cached, and anyone on the network can copy it. A "
            "copied session cookie lets them use the visitor's account.")
@@ -465,7 +465,7 @@ class CookieSecure:
            "session.cookie_secure in PHP or SESSION_COOKIE_SECURE in Django.")
 
 
-@check("Cookie HttpOnly", category="Website", topic="cookies", standard="RFC 6265", rank=76)
+@check("Cookie HttpOnly", category="Website", topic="cookies", standard="RFC 10025", rank=76)
 class CookieHttponly:
     outcomes = {
         "all_httponly": Pass("All cookies set HttpOnly"),
@@ -475,7 +475,7 @@ class CookieHttponly:
         "some_not": Medium("Some cookies are missing HttpOnly — a script injected into your page can read "
                            "them and steal visitors' sessions"),
     }
-    what = "HttpOnly hides a cookie from JavaScript on the page (RFC 6265 §4.1.2.6)."
+    what = "HttpOnly hides a cookie from JavaScript on the page (RFC 10025 §4.1.2.6)."
     why = ("Without it, a script injected into your page (cross-site scripting) can read the cookie and "
            "send it to an attacker, who can then use the visitor's session. Session and login cookies "
            "should always have it; only a cookie your own scripts must read can go without.")
@@ -483,7 +483,7 @@ class CookieHttponly:
            "Django's SESSION_COOKIE_HTTPONLY is on by default.")
 
 
-@check("Cookie SameSite", category="Website", topic="cookies", standard="RFC 6265bis", rank=77)
+@check("Cookie SameSite", category="Website", topic="cookies", standard="RFC 10025", rank=77)
 class CookieSamesite:
     outcomes = {
         "strict_or_lax": Pass("Cookies set SameSite=Lax or Strict"),
@@ -494,7 +494,7 @@ class CookieSamesite:
     }
     what = ("SameSite tells browsers whether to send a cookie on requests that start on other sites: "
             "Strict (never), Lax (only when a visitor follows a link) or None (always, and Secure is then "
-            "required) (RFC 6265bis).")
+            "required) (RFC 10025 §4.1.2.7).")
     why = ("Without a usable value, browsers that don't default to Lax send the cookie with requests "
            "another site triggers, so a page elsewhere can make a visitor's browser act on your site as "
            "them (cross-site request forgery).")
@@ -502,7 +502,7 @@ class CookieSamesite:
            "session; use None, with Secure, only for cookies that must work inside other sites.")
 
 
-@check("Cookie name prefixes", category="Website", topic="cookies", standard="RFC 6265bis", rank=78)
+@check("Cookie name prefixes", category="Website", topic="cookies", standard="RFC 10025", rank=78)
 class CookieNamePrefixes:
     outcomes = {
         "valid": Pass("Cookies use __Host-/__Secure- prefixes correctly"),
@@ -510,15 +510,47 @@ class CookieNamePrefixes:
                               "browsers refuse to set it, so whatever relies on it may not work"),
     }
     what = ("A cookie named __Host- must have Secure, Path=/ and no Domain; one named __Secure- must have "
-            "Secure (RFC 6265bis).")
+            "Secure, in any mix of capitals (RFC 10025 §4.1.3, §5.4).")
     why = ("Browsers refuse to set a prefixed cookie that breaks these rules, so whatever relies on it, "
            "such as a login, may not work. Set correctly, the prefix stops a sibling subdomain or a "
            "plain-HTTP page from overwriting the cookie.")
     fix = "Add the missing attributes, or rename the cookie without the prefix."
 
 
+@check("Cookies browsers reject", category="Website", topic="cookies", standard="RFC 10025 §5.7", rank=78)     # 4.1.84
+class CookiesBrowsersReject:
+    outcomes = {
+        "accepted": Pass("None of your cookies is too large, for another domain, or SameSite=None without Secure"),
+        "rejected": Low("Browsers reject one of your cookies — whatever relies on it, such as a login or a saved "
+                        "choice, may not work"),
+    }
+    what = ("Browsers don't store a cookie that breaks certain rules (RFC 10025 §5.7). Vendor Audit looks for three: "
+            "SameSite=None without Secure, a name and value over 4,096 bytes together, and a Domain the site can't "
+            "set cookies for.")
+    why = ("The browser drops the cookie without telling the visitor, so whatever relies on it, such as staying signed "
+           "in, a shopping cart or a language choice, may not work. Some browsers still keep a SameSite=None cookie "
+           "without Secure, so it can fail for some visitors and not others.")
+    fix = ("Add Secure to every SameSite=None cookie. Keep large data on your server and only an ID for it in the "
+           "cookie. Remove the Domain attribute, or set it to your own domain.")
+
+
+@check("Repeated cookie attributes", category="Website", topic="cookies", standard="RFC 10025 §4.1.1", rank=79)     # 4.1.84
+class RepeatedCookieAttributes:
+    outcomes = {
+        "none": Pass("No cookie repeats an attribute"),
+        "repeated": Info("A cookie repeats an attribute, such as SameSite — the standard forbids it, and browsers use "
+                         "only the last one"),
+    }
+    what = ("One Set-Cookie header may have each attribute only once (RFC 10025 §4.1.1).")
+    why = ("Two settings for the same thing usually mean that two parts of your setup, such as the application and the "
+           "web server, both add it. Browsers use the last one, which may not be the one you meant: SameSite=Strict "
+           "followed by SameSite=Lax is Lax.")
+    fix = ("Set cookie attributes in one place: in the application, or in the web server or proxy that adds them, not "
+           "both.")
+
+
 @check("Cookie Domain scope", category="Website", topic="cookies",
-       standard="RFC 6265 §4.1.2.3; OWASP Session Management Cheat Sheet", rank=79)
+       standard="RFC 10025 §4.1.2.3; OWASP Session Management Cheat Sheet", rank=79)
 class CookieDomainScope:
     outcomes = {
         "host_only": Pass("Your cookies are sent only to the host that set them"),
@@ -526,7 +558,7 @@ class CookieDomainScope:
                              "subdomain that's compromised or taken over can read or overwrite it"),
     }
     what = ("A cookie without a Domain attribute goes only to the host that set it. With "
-            "Domain=yourdomain.com, the browser sends it to every subdomain too (RFC 6265 §4.1.2.3).")
+            "Domain=yourdomain.com, the browser sends it to every subdomain too (RFC 10025 §4.1.2.3).")
     why = ("A cookie shared with all subdomains can be read or overwritten by any of them, so one "
            "compromised or taken-over subdomain (an old marketing site, a forgotten test server) can steal "
            "or replace your users' sessions. OWASP's Session Management Cheat Sheet: \"the Domain "

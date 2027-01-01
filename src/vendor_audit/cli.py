@@ -1243,7 +1243,7 @@ WHAT IS CHECKED
                  be HTTPS on the same host), Cert SAN coverage of www
                  variant, X-XSS-Protection deprecation warning, HSTS
                  max-age strength (≥6 months), Cookie name prefixes
-                 (__Host- / __Secure-) validated per RFC 6265bis,
+                 (__Host- / __Secure-) validated per RFC 10025,
                  Nameserver count (RFC 1034 ≥2 recommended),
                  HTTPS response-time estimate from the redirect GET.
 

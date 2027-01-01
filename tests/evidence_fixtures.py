@@ -319,6 +319,10 @@ FIXTURES = {
         ("HttpOnly", "some_not", _cookie("sid", httponly=False, issues=["missing_httponly"])),
         ("HttpOnly", "all_but_csrf", _cookie("XSRF-TOKEN", httponly=False)),                   # 4.1.22
         ("SameSite", "none_with_secure", _cookie("sid", samesite="None")))},
+    ("Cookies browsers reject", "rejected"): _merge("server_header", cookies=[
+        _cookie("cart", rejected=["size"], size=5012), _cookie("lang", rejected=["domain"], domain="another.example"),
+        _cookie("embed", secure=False, samesite="None", issues=["missing_secure", "samesite_none_without_secure"], rejected=["samesite_none"])]),
+    ("Repeated cookie attributes", "repeated"): _merge("server_header", cookies=[_cookie("sid", repeated=["Secure", "SameSite"])]),
     ("Cookie name prefixes", "invalid_prefix"): _merge("server_header", cookies=[
         _cookie("__Host-sid", path="/app", issues=["invalid_host_prefix"])]),
     ("Cross-Origin-Opener-Policy", "same_origin"): _merge("server_header", coop="same-origin"),
