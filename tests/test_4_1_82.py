@@ -122,7 +122,7 @@ def test_sync(writer, tmp_path, tool):
     assert _until(lambda: _rows(tmp_path, 5))
     said = []
     tool.main(["--sync", "--file", str(tmp_path / "s")], out=said.append)
-    assert said == ["The statistics page is up to date: 5 domains. Its numbers appear at 20."] and len(w.page.lines) == 5
+    assert said == ["The statistics page is up to date: 5 domains. Its numbers appear at 10."] and len(w.page.lines) == 5
     _offer(w, 5, 22)
     assert _until(lambda: _rows(tmp_path, 22))
     tool.main(["--sync", "--file", str(tmp_path / "s")], out=said.append)
@@ -150,7 +150,7 @@ def test_sync_never_follows_a_link(tmp_path, tool):
 def test_the_file_says_nothing_about_when(tmp_path):
     store = stats.Store(str(tmp_path / "s"), KEY)
     store.make_page(date(2027, 1, 4))
-    assert json.loads(store.db.execute("SELECT value FROM meta WHERE name='page'").fetchone()[0]) == {"domains": 0, "min": 20}
+    assert json.loads(store.db.execute("SELECT value FROM meta WHERE name='page'").fetchone()[0]) == {"domains": 0, "min": 10}
 
 
 def test_an_error_making_the_page_is_tried_again_later(tmp_path):

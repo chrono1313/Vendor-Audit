@@ -114,15 +114,15 @@ def test_a_line_is_only_small_numbers():
 # ── what is shown ────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("k, n, text", [
-    (0, 20, "0%"), (20, 20, "100%"), (1, 20, "5%"), (1, 45, "Under 5%"), (44, 45, "Over 95%"), (13, 40, "35%"), (1, 99, "Under 5%"),
-    (4, 100, "Under 5%"), (5, 100, "5%"), (4, 210, "Under 3%"), (1, 2000, "Under 1%"), (1999, 2000, "Over 99%"), (105, 210, "50%"),
+    (0, 20, "0%"), (20, 20, "100%"), (1, 20, "5%"), (1, 45, "<5%"), (44, 45, ">95%"), (13, 40, "35%"), (1, 99, "<5%"),
+    (4, 100, "<5%"), (5, 100, "5%"), (4, 210, "<3%"), (1, 2000, "<1%"), (1999, 2000, ">99%"), (1, 10, "10%"), (1, 13, "10%"), (105, 210, "50%"),
 ])
 def test_a_share(k, n, text):
     assert sp.share(k, n)[0] == text
 
 
 def test_the_bar_says_no_more_than_the_number():
-    for n in (20, 57, 99, 100, 333):
+    for n in (10, 20, 57, 99, 100, 333):
         widths = {}
         for k in range(n + 1):
             text, width = sp.share(k, n)
@@ -133,36 +133,6 @@ def test_numbers_of_domains():
     assert [sp.about(n) for n in (20, 24, 25, 212, 1234)] == ["about 20", "about 20", "about 30", "about 210", "about 1,230"]
 
 
-def test_nothing_for_fewer_than_twenty():
-    assert not _snapshot(19).open and _snapshot(20).open
-    s = _snapshot(30, reject=10)                                                    # 15 each of .gov and .com
-    assert s.ask("dmarc", "", "")["rows"] and s.ask("dmarc", "gov", "")["rows"] is None
-    assert "these" not in s.ask("dmarc", "gov", "")                                 # not even how many
-    assert s.fixed()["settings"][2]["rows"] is None and s.fixed()["settings"][2]["of"] is None       # nobody's email provider is known
-    filters = dict(s.fixed()["filters"])
-    assert ("gov", "End in .gov", False) in filters["Domain ending"] and ("good", "Are rated Good", True) in filters["IT maturity"]
-
-
-def test_a_question_with_filters():
-    s = _snapshot(80, reject=60)                                                    # the first 60, so 30 of 40 .gov
-    got = s.ask("dmarc", "gov", "good")
-    assert got["these"] == "about 40 domains that end in .gov and are rated Good" and got["all"] == "about 80 domains"
-    assert got["rows"][0] == ("Reject", "75%", 75, "75%") and got["rows"][2][:2] == ("None", "25%")
-    assert s.ask("dmarc", "gov", "gov")["these"] == "about 40 domains that end in .gov"
-    assert s.ask("dmarc", "gov", "com")["rows"] is None
-    plain = s.ask("dmarc")
-    assert plain["these"] == "about 80 domains" and plain["all"] is None
-
-
-@pytest.mark.parametrize("show", ["", "ending", "nothing", "<script>", "__class__"])
-def test_only_our_questions(show):
-    assert _snapshot(40).ask(show, "gov") is None
-
-
-def test_an_unknown_filter_is_ignored():
-    assert _snapshot(40).ask("dmarc", "<b>", "x" * 5000)["these"] == "about 40 domains"
-
-
 def test_most_common_first():
     lines = [sp.answers(_data({"IPv6": "routed" if i < 10 else "missing", "DNSSEC": "ok" if i < 30 else "not_enabled", "CAA records": "missing"}), ".com")
              for i in range(40)]
@@ -171,13 +141,10 @@ def test_most_common_first():
 
 
 def test_every_part_of_the_page_is_wired():
-    assert {k for _h, keys in sp.ASK for k in keys} == set(sp.QUESTIONS) - {"ending"}
     for _name, _of, base, items in sp.COMMON:
         assert base in sp.QUESTIONS
         for _title, _what, page, key, count in items:
             assert page in learn.PAGES and set(count) <= set(sp.QUESTIONS[key][1])
-    values = [v for _h, items in sp.FILTERS for v, *_ in items]
-    assert len(values) == len(set(values)) == len(sp._FILTER)
 
 
 # ── when it is made ──────────────────────────────────────────────────────────
@@ -223,10 +190,10 @@ def test_off_loading_and_too_few(site):
     assert c.get("/statistics").status_code == 404
     assert "/statistics" not in c.get("/").text + c.get("/privacy").text + c.get("/sitemap.xml").text
     assert site("loading").get("/statistics").status_code == 503
-    c = site(_snapshot(19))
-    page = c.get("/statistics?show=dmarc").text
-    assert "once 20 different domains have been audited" in page and "%" not in re.sub(r"<style>.*?</style>", "", page, flags=re.S).split("<h1>")[1]
-    assert 'content="noindex"' in page and "19" not in page.split("<h1>")[1].split("<footer>")[0]
+    c = site(_snapshot(9))
+    page = c.get("/statistics?dmarc=none").text
+    assert "once 10 different domains have been audited" in page and "%" not in re.sub(r"<style>.*?</style>", "", page, flags=re.S).split("<h1>")[1]
+    assert 'content="noindex"' in page and "9" not in page.split("<h1>")[1].split("<footer>")[0]
     assert "/statistics" not in c.get("/").text + c.get("/privacy").text + c.get("/sitemap.xml").text
 
 
@@ -239,19 +206,8 @@ def test_open(site):
     assert c.head("/statistics").status_code == 200
 
 
-def test_a_question_has_an_address(site):
-    c = site(_snapshot(60, reject=30))
-    page = c.get("/statistics?show=dmarc&where=gov&and=good").text
-    assert "about 30 domains that end in .gov and are rated Good" in page and 'content="noindex"' in page
-    for chosen in ('value="dmarc" selected', 'value="gov" selected', 'value="good" selected'):
-        assert page.count(chosen) == 1
-    assert "Too few domains to show" in c.get("/statistics?show=dmarc&where=gov&and=com").text
-    bad = c.get("/statistics", params={"show": "<script>alert(1)</script>", "where": '"><b>', "and": "x"})
-    assert bad.status_code == 200 and "alert(1)" not in bad.text and '"><b>' not in bad.text
-
-
 def test_the_page_keeps_the_sites_own_rules(site):
-    r = site(_snapshot(60, reject=30)).get("/statistics?show=dmarc&where=gov")
+    r = site(_snapshot(60, reject=30)).get("/statistics?ending=gov")
     body = r.text.split("<body>")[1]
     assert " style=" not in r.text and "<script" not in body.split("<main>")[1]     # the CSP allows neither
     assert r.text.count("<h1>") == 1 and re.search(r"style-src [^;]*sha256-", r.headers["content-security-policy"])
@@ -265,5 +221,5 @@ def test_the_page_keeps_the_sites_own_rules(site):
 def test_no_page_reads_the_file(site, monkeypatch):
     c = site(_snapshot(60))
     monkeypatch.setattr(stats.sqlite3, "connect", lambda *a, **k: pytest.fail("the page opened the file"))
-    for path in ("/", "/privacy", "/statistics", "/statistics?show=grade&where=gov", "/sitemap.xml"):
+    for path in ("/", "/privacy", "/statistics", "/statistics?ending=gov&maturity=good", "/sitemap.xml"):
         assert c.get(path).status_code == 200

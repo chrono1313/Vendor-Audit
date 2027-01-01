@@ -310,7 +310,7 @@ sudo journalctl --namespace=vendor-audit -u vendor-audit -n 50 --no-pager | grep
 
 An audit's row is written about 5 seconds after it ends, or up to a minute later
 while other audits run. The public page, `/statistics`, draws on the same file.
-Its numbers appear, and the home page links to it, once 20 domains are in the
+Its numbers appear, and the home page links to it, once 10 domains are in the
 file, and they update about once an hour. `sudo vendor-audit-stats --sync`
 updates them now. Without a key there is no such page.
 

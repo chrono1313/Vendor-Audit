@@ -16,7 +16,7 @@ from __future__ import annotations
 from .stats_facts import NOT_CHECKED, OWN
 
 PATH = "/statistics"
-MIN = 20                                # domains, for the page and for each answer on it
+MIN = 10                                # domains, for the page and for each chart on it (20 before 4.1.83)
 YES_NO = ("Yes", "No")
 
 
@@ -134,28 +134,23 @@ def answers(data, ending):
     return line
 
 
-# ── The filters ──────────────────────────────────────────────────────────────
-# (heading, ((value in the address, as it is listed, in a sentence, question, answer), …))
+# ── The filter ───────────────────────────────────────────────────────────────
+# 4.1.83: one choice of each kind, for the whole page; before, a form that
+# answered one question at a time, and took the same filter twice. By the name
+# in the address: (label, question, ((value in the address, answer, in a sentence), …))
+FILTERS = {
+    "ending": ("Domain ending", "ending", tuple((e[1:], e, f"end in {e}") for e in (".com", ".gov", ".org", ".us", ".net", ".edu"))),
+    "provider": ("Email provider", "email-provider", (
+        ("microsoft-365", "Microsoft 365", "use Microsoft 365"), ("google", "Google", "use Google"),
+        ("another", "Another provider", "use another email provider"), ("its-own", "Its own servers", "run their own mail servers"))),
+    "dmarc": ("DMARC policy", "dmarc", (
+        ("reject", "Reject", "have a DMARC policy of reject"), ("quarantine", "Quarantine", "have a DMARC policy of quarantine"),
+        ("none", "None", "have a DMARC policy of none"), ("broken", "Broken record", "have a broken DMARC record"),
+        ("no-record", "No record", "have no DMARC record"))),
+    "maturity": ("IT maturity", "maturity", tuple((w.lower(), w, f"are rated {w}") for w in ("Strong", "Good", "Mixed", "Weak", "Poor"))),
+}
 
-FILTERS = (
-    ("Domain ending", tuple((e[1:], f"End in {e}", f"end in {e}", "ending", e) for e in (".com", ".gov", ".org", ".us", ".net", ".edu"))),
-    ("Email provider", (("microsoft-365", "Use Microsoft 365", "use Microsoft 365", "email-provider", "Microsoft 365"),
-                        ("google", "Use Google", "use Google", "email-provider", "Google"))),
-    ("Settings", (("dmarc-reject", "Have a DMARC policy of reject", "have a DMARC policy of reject", "dmarc", "Reject"),
-                  ("mta-sts-enforced", "Enforce MTA-STS", "enforce MTA-STS", "mta-sts", "Enforced"),
-                  ("dnssec", "Have DNSSEC", "have DNSSEC", "dnssec", "Yes"))),
-    ("IT maturity", tuple((w.lower(), f"Are rated {w}", f"are rated {w}", "maturity", w) for w in ("Strong", "Good", "Mixed", "Weak", "Poor"))),
-)
-_FILTER = {value: (words, key, QUESTIONS[key][1].index(answer)) for _h, items in FILTERS for value, _l, words, key, answer in items}
-
-ASK = (
-    ("Email", ("dmarc", "spf", "mta-sts", "tls-rpt", "dane", "email-provider")),
-    ("Website", ("https-only", "tls-1-3", "hsts", "http-3", "csp", "security-txt")),
-    ("DNS and certificates", ("rpki", "ipv6", "caa", "dnssec", "certificate")),
-    ("Overall", ("grade", "maturity")),
-)
-
-# ── What is always on the page ───────────────────────────────────────────────
+# ── What is on the page ──────────────────────────────────────────────────────
 # (heading, the domains it is about, question that counts them, ((name, what it
 # is, Learn page, question, answers that count), …))
 COMMON = (
@@ -180,7 +175,8 @@ COMMON = (
         ("DNSSEC", "Its DNS answers can be verified", "dnssec", "dnssec", ("Yes",)))),
 )
 SETTINGS = (("dmarc", "domains that receive email"), ("spf", "domains that receive email"),
-            ("email-provider", "domains that receive email"), ("certificate", "domains with a certificate"))
+            ("mta-sts", "domains that receive email"), ("email-provider", "domains that receive email"),
+            ("csp", "domains with a website that could be checked"), ("certificate", "domains with a certificate"))
 RESULTS = (("grade", "domains. A+, A and A- count as A"), ("maturity", "domains"))
 
 
@@ -189,16 +185,27 @@ def about(n):
     return f"about {(n + 5) // 10 * 10:,}"
 
 
+def listed(words):
+    """"a", "a and b", "a, b and c"."""
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
 def share(k, n):
     """(text, width of the bar in percent) for k of n domains. The width says no more than the text."""
     if k in (0, n):
         return ("100%", 100) if k else ("0%", 0)
     if n >= 100 and k < 5:
         limit = -(-500 // n)
-        return f"Under {limit}%", limit / 2
+        return f"<{limit}%", limit / 2
     step = 1 if n >= 100 else 5
     p = int(100 * k / n / step + 0.5) * step
-    return (f"Under {step}%", step / 2) if p == 0 else (f"Over {100 - step}%", 100 - step / 2) if p == 100 else (f"{p}%", p)
+    return (f"<{step}%", step / 2) if p == 0 else (f">{100 - step}%", 100 - step / 2) if p == 100 else (f"{p}%", p)
+
+
+def _column(key, lines):
+    """The answers to one question, without the domains that have none."""
+    i = _COLUMN[key]
+    return [line[i] for line in lines if line[i] is not None]
 
 
 class Snapshot:
@@ -209,55 +216,61 @@ class Snapshot:
         self.open = len(lines) >= MIN
         self._fixed = None
 
-    def _column(self, key, lines=None):
-        i = _COLUMN[key]
-        return [line[i] for line in (self.lines if lines is None else lines) if line[i] is not None]
-
-    def _rows(self, key, lines=None):
-        """[(answer, text, width), …], or None for too few domains; and how many there are."""
-        got = self._column(key, lines)
-        if len(got) < MIN:
-            return None, len(got)
-        return [(name, *share(got.count(i), len(got))) for i, name in enumerate(QUESTIONS[key][1])], len(got)
-
-    def _block(self, key, of):
-        rows, n = self._rows(key)
-        return {"name": QUESTIONS[key][0], "of": f"Of {about(n)} {of}." if rows else None, "rows": rows}
-
-    def _common(self, name, of, base, items):
-        n, rows = len(self._column(base)), []
-        for title, what, page, key, count in items:
-            got, known = self._column(key), QUESTIONS[key][1]
-            k = sum(known[x] in count for x in got)
-            text, width = share(k, len(got)) if len(got) >= MIN else (None, 0)
-            rows.append((k / len(got) if text else -1, {"name": title, "what": what, "url": f"/learn/{page}", "text": text, "width": width}))
-        rows.sort(key=lambda r: -r[0])                      # most common first; equal ones keep the order above
-        return {"name": name, "of": f"Of {about(n)} {of}." if n >= MIN else None, "rows": [r for _k, r in rows] if n >= MIN else None}
-
     def fixed(self):
-        """All of the page but the visitor's own question. Made once."""
+        """The page with no filter. Made once."""
         if self._fixed is None:
-            filters = [(heading, [(value, label, sum(line[_COLUMN[key]] == QUESTIONS[key][1].index(answer) for line in self.lines) >= MIN)
-                                  for value, label, _words, key, answer in items]) for heading, items in FILTERS]
-            self._fixed = {
-                "total": about(len(self.lines)), "made": f"{self.made:%B} {self.made.day}, {self.made.year}",
-                "common": [self._common(*x) for x in COMMON],
-                "settings": [self._block(*x) for x in SETTINGS], "results": [self._block(*x) for x in RESULTS],
-                "asks": [(heading, [(key, QUESTIONS[key][0]) for key in keys]) for heading, keys in ASK], "filters": filters,
-            }
+            self._fixed = self.view()
         return self._fixed
 
-    def ask(self, show, *wanted):
-        """The answer to a visitor's question, or None when it isn't one of ours."""
-        if show not in _COLUMN or show == "ending":
-            return None
-        chosen = [_FILTER[w] for w in dict.fromkeys(wanted) if w in _FILTER]
-        lines = [line for line in self.lines if all(line[_COLUMN[key]] == i for _words, key, i in chosen)]
-        rows, n = self._rows(show, lines)
-        every, all_n = self._rows(show)
-        out = {"title": QUESTIONS[show][0], "rows": None}
-        if rows:
-            out["these"] = f"{about(n)} domains" + (" that " + " and ".join(words for words, _k, _i in chosen) if chosen else "")
-            out["all"] = f"{about(all_n)} domains" if chosen else None
-            out["rows"] = [(name, text, width, every[i][1]) for i, (name, text, width) in enumerate(rows)]
+    def view(self, **wanted):
+        """The page's contents for a filter, {name in FILTERS: value}. What isn't on its lists is ignored."""
+        chosen = {}
+        for name, (_label, key, options) in FILTERS.items():
+            for value, answer, words in options:
+                if value == wanted.get(name):
+                    chosen[name] = (value, words, _COLUMN[key], QUESTIONS[key][1].index(answer))
+        if not chosen and self._fixed is not None:
+            return self._fixed
+        lines = [line for line in self.lines if all(line[i] == n for _v, _w, i, n in chosen.values())]
+        enough = len(lines) >= MIN
+        return {
+            "total": about(len(self.lines)), "made": f"{self.made:%B} {self.made.day}, {self.made.year}",
+            "filters": [self._filter(name, chosen) for name in FILTERS], "filtered": bool(chosen), "enough": enough,
+            "these": f"{about(len(lines))} domains that {listed([words for _v, words, _i, _n in chosen.values()])}" if chosen and enough else None,
+            "common": [self._common(*x, lines) for x in COMMON] if enough else [],
+            "settings": [self._block(*x, lines) for x in SETTINGS] if enough else [],
+            "results": [self._block(*x, lines) for x in RESULTS] if enough else [],
+        }
+
+    def _filter(self, name, chosen):
+        """One of the filter's lists: each choice, and whether enough domains would be left with the other kinds as they are."""
+        label, key, options = FILTERS[name]
+        others = [(i, n) for other, (_v, _w, i, n) in chosen.items() if other != name]
+        got = _column(key, [line for line in self.lines if all(line[i] == n for i, n in others)])
+        picked = chosen[name][0] if name in chosen else ""
+        return {"name": name, "label": label, "picked": picked, "options": [
+            (value, answer, value == picked or got.count(QUESTIONS[key][1].index(answer)) >= MIN) for value, answer, _w in options]}
+
+    def _row(self, key, counts, lines):
+        """{text, width} for the domains shown, and the same for all of them."""
+        out = {}
+        for prefix, among in (("", lines), ("all_", self.lines)):
+            got = _column(key, among)
+            out[prefix + "text"], out[prefix + "width"] = share(sum(x in counts for x in got), len(got)) if len(got) >= MIN else (None, 0)
         return out
+
+    def _block(self, key, of, lines):
+        title, known, _read = QUESTIONS[key]
+        n = len(_column(key, lines))
+        return {"name": title, "of": f"Of {about(n)} {of}." if n >= MIN else None,
+                "rows": [{"name": name, **self._row(key, (i,), lines)} for i, name in enumerate(known)] if n >= MIN else None}
+
+    def _common(self, name, of, base, items, lines):
+        n, rows = len(_column(base, lines)), []
+        for title, what, page, key, count in items:
+            counts = [QUESTIONS[key][1].index(x) for x in count]
+            got = _column(key, self.lines)
+            order = sum(x in counts for x in got) / len(got) if len(got) >= MIN else -1
+            rows.append((order, {"name": title, "what": what, "url": f"/learn/{page}", **self._row(key, counts, lines)}))
+        rows.sort(key=lambda r: -r[0])                      # most common among all first, so that a filter moves nothing
+        return {"name": name, "of": f"Of {about(n)} {of}." if n >= MIN else None, "rows": [r for _k, r in rows] if n >= MIN else None}

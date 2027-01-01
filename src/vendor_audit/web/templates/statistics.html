@@ -6,7 +6,7 @@
 <title>Statistics | Vendor Audit</title>
 <meta name="description" content="How common SPF, DMARC, MTA-STS, HSTS, TLS 1.3, DNSSEC and other settings are among the domains audited with Vendor Audit.">
 <link rel="canonical" href="{{ url }}">
-{% if asked or not page %}<meta name="robots" content="noindex">
+{% if not page or page.filtered %}<meta name="robots" content="noindex">
 {% endif %}<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   /* Palette: the same as form.html and render_html.py's _DOC_HEAD. */
@@ -56,23 +56,26 @@
     column-gap: 1rem; align-items: center;
     padding: 0.5rem 0; border-top: 1px solid var(--border-soft);
   }
-  .bars.ask li { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 5.2rem 5.2rem; }
-  .bars.ask li.one { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 5.2rem; }
-  .bars.ask li.heads { border-top: none; padding-bottom: 0.1rem; color: var(--muted); font-size: 0.88rem; }
+  .both .bars li { grid-template-columns: minmax(0, 19rem) minmax(0, 1fr) 4.2rem 4.2rem; }
+  .bars li.heads { border-top: none; padding-bottom: 0.1rem; color: var(--muted); font-size: 0.88rem; }
   .what { display: block; color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
   .bars a { font-weight: 600; }
-  .bar { display: block; width: 100%; height: 12px; border-radius: 3px; background: var(--border-soft); }
+  .bar { display: block; width: 100%; height: 12px; border-radius: 3px; background: var(--border-soft); overflow: visible; }
   .bar rect { fill: var(--accent); }
+  .bar .mark { fill: var(--fg); }
   .n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .heads .n, .n.all { font-weight: 400; color: var(--muted); }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.5rem; }
   .two .bars li { grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) 4.6rem; }
+  .both .two .bars li { grid-template-columns: minmax(0, 8.6rem) minmax(0, 1fr) 3.6rem 3.6rem; column-gap: 0.7rem; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   form {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.9rem; align-items: end;
     background: var(--surface); border: 1px solid var(--border-soft);
-    border-radius: 8px; padding: 1rem; margin: 0 0 1.2rem;
+    border-radius: 8px; padding: 1rem; margin: 0 0 1.1rem;
   }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.9rem; align-items: end; }
+  .go { display: flex; flex-wrap: wrap; align-items: center; gap: 1.4rem; margin-top: 1rem; }
+  .showing { margin-bottom: 0.3rem; }
   label { display: block; font-weight: 600; }
   select, form button { font: inherit; min-height: 44px; border-radius: 5px; }
   select {
@@ -80,7 +83,7 @@
     border: 1px solid var(--border); background: var(--bg); color: var(--fg);
   }
   form button {
-    grid-column: 1 / -1; justify-self: start; min-width: 9rem;
+    min-width: 8rem;
     font-weight: 600; padding: 0.6rem 1.2rem;
     background: var(--accent); color: var(--on-accent, rgb(20, 22, 28));
     border: none; cursor: pointer;
@@ -95,12 +98,12 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (max-width: 640px) {
     .two { grid-template-columns: minmax(0, 1fr); }
-    .bars li, .two .bars li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.35rem; }
-    .bars.ask li { grid-template-columns: minmax(0, 1fr) 5rem 5rem; column-gap: 0.5rem; }
-    .bars.ask li.one { grid-template-columns: minmax(0, 1fr) auto; }
+    .bars li, .two .bars li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.45rem; }
+    .both .bars li, .both .two .bars li { grid-template-columns: minmax(0, 1fr) 3.8rem 3.8rem; column-gap: 0.5rem; }
+    .heads .gap { display: none; }
     .bar { grid-column: 1 / -1; grid-row: 2; }
   }
-  @media (forced-colors: active) { .bar { border: 1px solid CanvasText; } .bar rect { fill: Highlight; } }
+  @media (forced-colors: active) { .bar { border: 1px solid CanvasText; } .bar rect { fill: Highlight; } .bar .mark { fill: CanvasText; } }
 </style>
 {{ theme_head }}
 </head>
@@ -117,18 +120,20 @@
 </a>
 {# 4.1.81. Everything here comes from stats_page.py. The bars are SVG because
    the CSP allows no style attributes; the number beside each says the same. #}
-{% macro bar(width) %}<svg class="bar" aria-hidden="true"><rect width="{{ width }}%" height="100%" rx="2"/></svg>{% endmacro %}
-{% macro block(b) %}
+{% macro figures(r, both) %}<svg class="bar" aria-hidden="true"><rect width="{{ r.width }}%" height="100%" rx="2"/>{% if both and r.all_text %}<rect class="mark" x="{{ r.all_width }}%" y="-4" width="3" height="20" rx="1" transform="translate(-1.5)"/>{% endif %}</svg><span class="n">{{ r.text or "Too few" }}</span>{% if both %}<span class="n all"><span class="vh">All domains: </span>{{ r.all_text or "Too few" }}</span>{% endif %}{% endmacro %}
+{% macro heads(both) %}{% if both %}<li class="heads" aria-hidden="true"><span></span><span class="gap"></span><span class="n">These</span><span class="n">All</span></li>
+{% endif %}{% endmacro %}
+{% macro block(b, both) %}
 <section>
 <h3>{{ b.name }}</h3>
 {% if b.rows %}<p class="note">{{ b.of }}</p>
 <ul class="bars">
-{% for name, text, width in b.rows %}<li><span>{{ name }}</span>{{ bar(width) }}<span class="n">{{ text }}</span></li>
+{{ heads(both) }}{% for r in b.rows %}<li><span>{{ r.name }}</span>{{ figures(r, both) }}</li>
 {% endfor %}</ul>
 {% else %}<p class="note">{{ too_few }}</p>
 {% endif %}</section>
 {% endmacro %}
-{% set too_few = "Fewer than " ~ min ~ " domains so far." %}
+{% set too_few = "Fewer than " ~ min ~ " domains" ~ (" match here." if page and page.filtered else " so far.") %}
 
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> › Statistics</nav>
 <h1>Statistics</h1>
@@ -141,51 +146,48 @@
 <p>Based on <b>{{ page.total }} domains</b> audited in the last 12 months. Updated {{ page.made }}.</p>
 <p class="note">People chose to audit these domains, so this isn't a picture of the whole internet. No domain names are kept. <a href="/privacy">Privacy Policy</a></p>
 
+<h2 id="filter">Filter</h2>
+<form method="get" action="/statistics#filter">
+<div class="choices">
+{% for f in page.filters %}<label>{{ f.label }}
+<select name="{{ f.name }}">
+<option value="">Any</option>
+{% for value, text, enough in f.options %}<option value="{{ value }}"{% if value == f.picked %} selected{% endif %}{% if not enough %} disabled{% endif %}>{{ text }}{% if not enough %} (too few){% endif %}</option>
+{% endfor %}</select></label>
+{% endfor %}</div>
+<div class="go"><button type="submit">Filter</button>{% if page.filtered %}<a href="/statistics">Clear</a>{% endif %}</div>
+</form>
+{% if page.these %}
+<p class="showing">Showing <b>{{ page.these }}</b>.</p>
+<p class="note">The line on each bar marks all domains.</p>
+{% elif page.filtered %}
+<h3>Too few domains to show</h3>
+<p>Fewer than {{ min }} domains match. Numbers that small could point to a single domain, so they aren't shown. Change a filter, or clear them all.</p>
+{% endif %}
+{% if page.enough %}
+<div{% if page.filtered %} class="both"{% endif %}>
 <h2>What's common and what isn't</h2>
 {% for g in page.common %}
 <h3>{{ g.name }}</h3>
 {% if g.rows %}<p class="note">{{ g.of }}</p>
 <ul class="bars">
-{% for r in g.rows %}<li><span><a href="{{ r.url }}">{{ r.name }}</a><span class="what">{{ r.what }}</span></span>{{ bar(r.width) }}<span class="n">{{ r.text or "Too few" }}</span></li>
+{{ heads(page.filtered) }}{% for r in g.rows %}<li><span><a href="{{ r.url }}">{{ r.name }}</a><span class="what">{{ r.what }}</span></span>{{ figures(r, page.filtered) }}</li>
 {% endfor %}</ul>
 {% else %}<p class="note">{{ too_few }}</p>
 {% endif %}
 {% endfor %}
 
-<h2 id="ask">Ask your own question</h2>
-<form method="get" action="/statistics#ask">
-<label>Show
-<select name="show">
-{% for heading, items in page.asks %}<optgroup label="{{ heading }}">{% for value, name in items %}<option value="{{ value }}"{% if value == show %} selected{% endif %}>{{ name }}</option>{% endfor %}</optgroup>
-{% endfor %}</select></label>
-{% for name, label, nothing, picked in (("where", "For domains that", "(all domains)", where), ("and", "And", "(nothing else)", also)) %}<label>{{ label }}
-<select name="{{ name }}">
-<option value="">{{ nothing }}</option>
-{% for heading, items in page.filters %}<optgroup label="{{ heading }}">{% for value, text, enough in items %}<option value="{{ value }}"{% if value == picked %} selected{% endif %}{% if not enough %} disabled{% endif %}>{{ text }}{% if not enough %} (too few so far){% endif %}</option>{% endfor %}</optgroup>
-{% endfor %}</select></label>
-{% endfor %}<button type="submit">Show</button>
-</form>
-{% if asked and asked.rows %}
-<h3>{{ asked.title }}</h3>
-<p class="note">{% if asked.all %}These: {{ asked.these }}. All: {{ asked.all }}.{% else %}Of {{ asked.these }}.{% endif %}</p>
-<ul class="bars ask">
-{% if asked.all %}<li class="heads" aria-hidden="true"><span>Result</span><span></span><span class="n">These</span><span class="n">All</span></li>
-{% endif %}{% for name, text, width, all in asked.rows %}<li{% if not asked.all %} class="one"{% endif %}><span>{{ name }}</span>{{ bar(width) }}<span class="n">{{ text }}</span>{% if asked.all %}<span class="n all"><span class="vh">All domains: </span>{{ all }}</span>{% endif %}</li>
-{% endfor %}</ul>
-{% elif asked %}
-<h3>Too few domains to show</h3>
-<p>Fewer than {{ min }} domains match. Numbers that small could point to a single domain, so they aren't shown. Remove a filter or choose another.</p>
-{% endif %}
-
 <h2>Common settings</h2>
 <div class="two">
-{% for b in page.settings %}{{ block(b) }}{% endfor %}
+{% for b in page.settings %}{{ block(b, page.filtered) }}{% endfor %}
 </div>
 
 <h2>Results</h2>
 <div class="two">
-{% for b in page.results %}{{ block(b) }}{% endfor %}
+{% for b in page.results %}{{ block(b, page.filtered) }}{% endfor %}
 </div>
+</div>
+{% endif %}
 
 <h2>How it's counted</h2>
 <ul class="rules">

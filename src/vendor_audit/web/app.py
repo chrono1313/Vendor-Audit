@@ -927,12 +927,12 @@ async def privacy(request: Request):
     )
 
 
-# 4.1.81: the public statistics, from memory (web/stats.py). The question form
-# sends its answers in the address, so it works without a script and an answer
-# has a link of its own. Anything that isn't on the form's lists is ignored.
+# 4.1.81: the public statistics, from memory (web/stats.py). The filter (4.1.83)
+# sends its choices in the address, so it works without a script and a filtered
+# page has a link of its own. Anything that isn't on its lists is ignored.
 @app.get(stats_page.PATH, response_class=HTMLResponse)
 @limiter.limit(LIMIT_FORM)
-async def statistics_page(request: Request, show: str = "", where: str = "", also: str = Query("", alias="and")):
+async def statistics_page(request: Request, ending: str = "", provider: str = "", dmarc: str = "", maturity: str = ""):
     if not stats.on():
         raise HTTPException(status_code=404)
     page = stats.page()
@@ -941,8 +941,7 @@ async def statistics_page(request: Request, show: str = "", where: str = "", als
     return templates.TemplateResponse(
         request=request, name="statistics.html",
         context={"url": learn.SITE + stats_page.PATH, "min": stats_page.MIN, "version": audit.__version__,
-                 "page": page.fixed() if page.open else None, "asked": page.ask(show, where, also) if page.open and show else None,
-                 "show": show, "where": where, "also": also},
+                 "page": page.view(ending=ending, provider=provider, dmarc=dmarc, maturity=maturity) if page.open else None},
         headers={"Cache-Control": "no-store"},  # 4.1.82: a CDN's copy would outlast an update
     )
 
