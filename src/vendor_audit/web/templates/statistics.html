@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistics | Vendor Audit</title>
+<meta name="description" content="How common SPF, DMARC, MTA-STS, HSTS, TLS 1.3, DNSSEC and other settings are among the domains audited with Vendor Audit.">
+<link rel="canonical" href="{{ url }}">
+{% if asked or not page %}<meta name="robots" content="noindex">
+{% endif %}<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  /* Palette: the same as form.html and render_html.py's _DOC_HEAD. */
+  :root {
+    --bg: rgb(34, 34, 33);
+    --surface: rgb(44, 44, 42);
+    --surface-2: rgb(52, 52, 49);
+    --fg: #ededeb;
+    --muted: #bdbdba;
+    --muted-soft: #98968f;
+    --border: #57574f;
+    --border-soft: #3e3e3a;
+    --accent: #7eb6ff;
+    --accent-hover: #a3cbff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--fg);
+    background: var(--bg);
+    margin: 0;
+    padding: 1.5rem 1rem 3rem;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 860px; margin: 0 auto; }
+  a { color: var(--accent); }
+  a:hover { color: var(--accent-hover); }
+  .top {
+    display: flex; align-items: center; gap: 0.55rem; width: fit-content;
+    color: var(--fg); text-decoration: none; font-weight: 600;
+  }
+  .top svg { width: 28px; height: 28px; }
+  .crumbs { color: var(--muted-soft); font-size: 0.88rem; margin: 1.4rem 0 0.3rem; }
+  .crumbs a { color: var(--muted); }
+  h1 { font-size: 1.85rem; line-height: 1.25; margin: 0 0 0.7rem; }
+  .lede { color: var(--muted); font-size: 1.08rem; margin: 0 0 1.1rem; }
+  h2 {
+    font-size: 1.3rem; margin: 2.6rem 0 0.6rem;
+    padding-top: 1.3rem; border-top: 1px solid var(--border-soft);
+  }
+  h3 { font-size: 1.08rem; margin: 1.8rem 0 0.2rem; }
+  p { margin: 0 0 0.9rem; }
+  .note { color: var(--muted); font-size: 0.95rem; }
+  .bars { list-style: none; margin: 0; padding: 0; }
+  .bars li {
+    display: grid; grid-template-columns: minmax(0, 19rem) minmax(0, 1fr) 5.2rem;
+    column-gap: 1rem; align-items: center;
+    padding: 0.5rem 0; border-top: 1px solid var(--border-soft);
+  }
+  .bars.ask li { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 5.2rem 5.2rem; }
+  .bars.ask li.one { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 5.2rem; }
+  .bars.ask li.heads { border-top: none; padding-bottom: 0.1rem; color: var(--muted); font-size: 0.88rem; }
+  .what { display: block; color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
+  .bars a { font-weight: 600; }
+  .bar { display: block; width: 100%; height: 12px; border-radius: 3px; background: var(--border-soft); }
+  .bar rect { fill: var(--accent); }
+  .n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .heads .n, .n.all { font-weight: 400; color: var(--muted); }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.5rem; }
+  .two .bars li { grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) 4.6rem; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  form {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.9rem; align-items: end;
+    background: var(--surface); border: 1px solid var(--border-soft);
+    border-radius: 8px; padding: 1rem; margin: 0 0 1.2rem;
+  }
+  label { display: block; font-weight: 600; }
+  select, form button { font: inherit; min-height: 44px; border-radius: 5px; }
+  select {
+    display: block; width: 100%; padding: 0.5rem 0.6rem; font-weight: 400;
+    border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+  }
+  form button {
+    grid-column: 1 / -1; justify-self: start; min-width: 9rem;
+    font-weight: 600; padding: 0.6rem 1.2rem;
+    background: var(--accent); color: var(--on-accent, rgb(20, 22, 28));
+    border: none; cursor: pointer;
+  }
+  form button:hover { background: var(--accent-hover); }
+  .rules { margin: 0; padding-left: 1.2rem; }
+  footer {
+    color: var(--muted-soft); font-size: 0.85rem; margin-top: 3rem;
+    padding-top: 1rem; border-top: 1px solid var(--border-soft);
+  }
+  footer a { color: var(--muted); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  @media (max-width: 640px) {
+    .two { grid-template-columns: minmax(0, 1fr); }
+    .bars li, .two .bars li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.35rem; }
+    .bars.ask li { grid-template-columns: minmax(0, 1fr) 5rem 5rem; column-gap: 0.5rem; }
+    .bars.ask li.one { grid-template-columns: minmax(0, 1fr) auto; }
+    .bar { grid-column: 1 / -1; grid-row: 2; }
+  }
+  @media (forced-colors: active) { .bar { border: 1px solid CanvasText; } .bar rect { fill: Highlight; } }
+</style>
+{{ theme_head }}
+</head>
+<body><!--email_off-->
+{{ theme_toggle }}
+<main>
+<a class="top" href="/">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" aria-hidden="true">
+    <circle cx="40" cy="40" r="28" fill="none" stroke="currentColor" stroke-width="5"/>
+    <line x1="60" y1="60" x2="82" y2="82" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="32" cy="38" r="4" fill="#7eb6ff"/><circle cx="46" cy="34" r="4" fill="#7eb6ff"/><circle cx="50" cy="48" r="4" fill="#7eb6ff"/>
+  </svg>
+  Vendor Audit
+</a>
+{# 4.1.81. Everything here comes from stats_page.py. The bars are SVG because
+   the CSP allows no style attributes; the number beside each says the same. #}
+{% macro bar(width) %}<svg class="bar" aria-hidden="true"><rect width="{{ width }}%" height="100%" rx="2"/></svg>{% endmacro %}
+{% macro block(b) %}
+<section>
+<h3>{{ b.name }}</h3>
+{% if b.rows %}<p class="note">{{ b.of }}</p>
+<ul class="bars">
+{% for name, text, width in b.rows %}<li><span>{{ name }}</span>{{ bar(width) }}<span class="n">{{ text }}</span></li>
+{% endfor %}</ul>
+{% else %}<p class="note">{{ too_few }}</p>
+{% endif %}</section>
+{% endmacro %}
+{% set too_few = "Fewer than " ~ min ~ " domains so far." %}
+
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> › Statistics</nav>
+<h1>Statistics</h1>
+<p class="lede">What the domains audited here have set up, and what they don't.</p>
+{% if not page %}
+<h2>Not enough domains yet</h2>
+<p>Statistics will show here once {{ min }} different domains have been audited.</p>
+<p>No domain names are kept. <a href="/privacy">Privacy Policy</a></p>
+{% else %}
+<p>Based on <b>{{ page.total }} domains</b> audited in the last 12 months. Updated {{ page.made }}.</p>
+<p class="note">People chose to audit these domains, so this isn't a picture of the whole internet. No domain names are kept. <a href="/privacy">Privacy Policy</a></p>
+
+<h2>What's common and what isn't</h2>
+{% for g in page.common %}
+<h3>{{ g.name }}</h3>
+{% if g.rows %}<p class="note">{{ g.of }}</p>
+<ul class="bars">
+{% for r in g.rows %}<li><span><a href="{{ r.url }}">{{ r.name }}</a><span class="what">{{ r.what }}</span></span>{{ bar(r.width) }}<span class="n">{{ r.text or "Too few" }}</span></li>
+{% endfor %}</ul>
+{% else %}<p class="note">{{ too_few }}</p>
+{% endif %}
+{% endfor %}
+
+<h2 id="ask">Ask your own question</h2>
+<form method="get" action="/statistics#ask">
+<label>Show
+<select name="show">
+{% for heading, items in page.asks %}<optgroup label="{{ heading }}">{% for value, name in items %}<option value="{{ value }}"{% if value == show %} selected{% endif %}>{{ name }}</option>{% endfor %}</optgroup>
+{% endfor %}</select></label>
+{% for name, label, nothing, picked in (("where", "For domains that", "(all domains)", where), ("and", "And", "(nothing else)", also)) %}<label>{{ label }}
+<select name="{{ name }}">
+<option value="">{{ nothing }}</option>
+{% for heading, items in page.filters %}<optgroup label="{{ heading }}">{% for value, text, enough in items %}<option value="{{ value }}"{% if value == picked %} selected{% endif %}{% if not enough %} disabled{% endif %}>{{ text }}{% if not enough %} (too few so far){% endif %}</option>{% endfor %}</optgroup>
+{% endfor %}</select></label>
+{% endfor %}<button type="submit">Show</button>
+</form>
+{% if asked and asked.rows %}
+<h3>{{ asked.title }}</h3>
+<p class="note">{% if asked.all %}These: {{ asked.these }}. All: {{ asked.all }}.{% else %}Of {{ asked.these }}.{% endif %}</p>
+<ul class="bars ask">
+{% if asked.all %}<li class="heads" aria-hidden="true"><span>Result</span><span></span><span class="n">These</span><span class="n">All</span></li>
+{% endif %}{% for name, text, width, all in asked.rows %}<li{% if not asked.all %} class="one"{% endif %}><span>{{ name }}</span>{{ bar(width) }}<span class="n">{{ text }}</span>{% if asked.all %}<span class="n all"><span class="vh">All domains: </span>{{ all }}</span>{% endif %}</li>
+{% endfor %}</ul>
+{% elif asked %}
+<h3>Too few domains to show</h3>
+<p>Fewer than {{ min }} domains match. Numbers that small could point to a single domain, so they aren't shown. Remove a filter or choose another.</p>
+{% endif %}
+
+<h2>Common settings</h2>
+<div class="two">
+{% for b in page.settings %}{{ block(b) }}{% endfor %}
+</div>
+
+<h2>Results</h2>
+<div class="two">
+{% for b in page.results %}{{ block(b) }}{% endfor %}
+</div>
+
+<h2>How it's counted</h2>
+<ul class="rules">
+<li>Each domain counts once, by its latest audit in the last 12 months. Names under it, such as mail.example.com, don't count.</li>
+<li>A domain isn't counted where a question doesn't apply or couldn't be checked.</li>
+<li>Percentages are rounded, to the nearest 5% for fewer than 100 domains. The number of domains is rounded to the nearest 10.</li>
+<li>Nothing is shown for fewer than {{ min }} domains.</li>
+<li>The numbers change once a week.</li>
+</ul>
+{% endif %}
+<footer>
+  Vendor Audit v{{ version }} · a passive check of a domain's best-practice alignment ·
+  <a href="https://github.com/chrono1313/Vendor-Audit">source on GitHub</a>
+</footer>
+</main>
+<!--/email_off--></body>
+</html>

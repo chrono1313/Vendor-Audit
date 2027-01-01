@@ -83,7 +83,7 @@
 <p>A result is kept for up to {{ hours }} hours, so it opens faster the next time. Anyone who audits the same domain in that time can get the same result. It never says who asked for it.</p>
 
 <h2>Statistics</h2>
-<p>Results are kept for up to one year without the domain's name or any IP address. A code takes the place of the name, so each domain is counted once. They're used to define IT maturity and to retire checks for standards nobody uses. Only totals are published.</p>
+<p>Results are kept for up to one year without the domain's name or any IP address. A code takes the place of the name, so each domain is counted once. They're used to define IT maturity and to retire checks for standards nobody uses. Only {% if statistics %}<a href="/statistics">totals</a>{% else %}totals{% endif %} are published.</p>
 
 <h2>Who else sees something</h2>
 <p><b>Cloudflare</b> carries all traffic to this site, so it sees your IP address and the pages you open. Its Web Analytics counts visits to each page. Cloudflare says this uses no cookies and doesn't fingerprint visitors. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a> also applies.</p>

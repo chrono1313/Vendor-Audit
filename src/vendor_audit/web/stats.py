@@ -20,10 +20,13 @@ Without a key, or a folder, nothing is saved. Rows are deleted after a year.
 
 Nothing here can slow a visitor down. An audit's result only goes in a queue in
 memory; one thread takes it out 30 seconds later, when its page has long been
-sent, and waits while other audits run. No page reads the file. Whatever goes
-wrong is logged and costs one row.
+sent, and waits while other audits run. Whatever goes wrong is logged and costs
+one row.
 
-deploy/vendor-audit-stats answers questions from the file.
+deploy/vendor-audit-stats answers questions from the file. The public page,
+/statistics (stats_page.py, 4.1.81), is drawn from a snapshot in memory that the
+same thread makes: once MIN domains are there, and then each Monday (UTC). The
+snapshot is kept in the file's meta table, so a restart shows the same numbers.
 """
 from __future__ import annotations
 
@@ -38,7 +41,7 @@ import sqlite3
 import threading
 import time
 import zlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from .. import __version__
 
@@ -108,6 +111,11 @@ def unpack(blob):
     return json.loads(zlib.decompress(blob))
 
 
+def monday(day):
+    """The Monday of a date's week."""
+    return day - timedelta(days=day.weekday())
+
+
 class KeyChanged(Exception):
     """The file was written with another key: its codes and new ones never match."""
 
@@ -157,6 +165,32 @@ class Store:
         """Deletes the rows that are over a year old."""
         return self.db.execute("DELETE FROM results WHERE month < ?", (oldest_month(month or month_of()),)).rowcount
 
+    def domains(self, month=None):
+        """How many organizations' own names there are."""
+        return self.db.execute("SELECT count(DISTINCT code) FROM results WHERE main=1 AND month >= ?",
+                               (oldest_month(month or month_of()),)).fetchone()[0]
+
+    def load_page(self):
+        """The public page's last snapshot, or None: there is none, or its questions have changed since."""
+        from . import stats_page
+        got = self.db.execute("SELECT value FROM meta WHERE name='page'").fetchone()
+        got = json.loads(got[0]) if got else {}
+        return stats_page.Snapshot(date.fromisoformat(got["made"]), got["lines"]) if got.get("shape") == stats_page.SHAPE else None
+
+    def make_page(self, today):
+        """A new snapshot, from each domain's latest month."""
+        from . import stats_page
+        rows = self.db.execute("SELECT ending, data, max(month) FROM results WHERE main=1 AND month >= ? GROUP BY code",
+                               (oldest_month(today.strftime("%Y-%m")),)).fetchall()
+        lines = []
+        for i, (ending, data, _month) in enumerate(rows):
+            lines.append(stats_page.answers(unpack(data), ending))
+            if i % 20 == 19:
+                time.sleep(0.002)                           # lets a page being made go first
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('page', ?)", (
+            json.dumps({"made": today.isoformat(), "shape": stats_page.SHAPE, "lines": lines}, separators=(",", ":")),))
+        return stats_page.Snapshot(today, lines)
+
     def close(self):
         self.db.close()
 
@@ -172,6 +206,7 @@ class Writer:
         self.dropped = 0
         self.off = False
         self.store = None
+        self.page = None                                    # the public page's snapshot
         self.thread = threading.Thread(target=self._run, name="statistics", daemon=True)
 
     def offer(self, domain, results, audit_domain=None):
@@ -195,6 +230,8 @@ class Writer:
 
     def _run(self):
         day = None
+        self._try(self._load_page)
+        self._try(self._new_page)
         while not (self.closing.is_set() and self.queue.empty()):
             try:
                 item = self.queue.get(timeout=CLEAN_S)      # None: the service is stopping
@@ -204,10 +241,13 @@ class Writer:
                 due, *audit = item
                 self._pause(due)
                 self._try(self._save, *audit)
+                item = audit = None                         # a result is large: don't hold it for an hour
             today = datetime.now(timezone.utc).date()
             if today != day and not self.closing.is_set():
                 day = today
                 self._try(self._clean)
+            if not self.closing.is_set():
+                self._try(self._new_page)
         if self.store:
             self.store.close()
 
@@ -216,6 +256,26 @@ class Writer:
 
     def _clean(self):
         self._store().clean()
+
+    def _load_page(self):
+        self.page = self._store().load_page()
+
+    def _new_page(self, today=None):
+        """Makes the public page's snapshot when one is due: none fits, there are enough
+        domains to start, or a new week (from Monday) has begun."""
+        from . import stats_page
+        today = today or datetime.now(timezone.utc).date()
+        page = self.page
+        if page and page.open and monday(page.made) == monday(today):
+            return
+        if page and not page.open and self._store().domains() < stats_page.MIN:
+            return
+        self._pause(time.monotonic())
+        if self.closing.is_set():
+            return
+        self.page = self._store().make_page(today)
+        if self.page.open:
+            log.info("statistics: the public page is updated")
 
     def _store(self):
         if self.store is None:
@@ -231,7 +291,8 @@ class Writer:
             self.off = True
             log.warning("statistics: off. The key isn't the one %s was started with; see deploy/INSTALL.md, \"Statistics\"", self.where)
         except Exception as exc:                            # a statistic is never worth an error
-            log.warning("statistics: a row wasn't saved: %s: %s", type(exc).__name__, exc)
+            log.warning("statistics: %s: %s: %s", "a row wasn't saved" if do == self._save else "the file couldn't be read or changed",
+                        type(exc).__name__, exc)
             if isinstance(exc, sqlite3.Error) and self.store:
                 store, self.store = self.store, None        # opened again next time
                 try:
@@ -269,6 +330,24 @@ def stop():
     writer, _writer = _writer, None
     if writer:
         writer.stop()
+
+
+def on():
+    """Whether statistics are kept here."""
+    writer = _writer
+    return bool(writer and not writer.off)
+
+
+def page():
+    """The public page's snapshot (stats_page.Snapshot), or None: off, or not read from the file yet."""
+    writer = _writer
+    return writer.page if writer and not writer.off else None
+
+
+def public():
+    """Whether the public page has numbers on it, so that other pages can link to it."""
+    got = page()
+    return bool(got and got.open)
 
 
 def offer(domain, results, audit_domain=None):

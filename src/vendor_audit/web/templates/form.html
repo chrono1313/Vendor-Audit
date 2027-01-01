@@ -283,7 +283,7 @@
   <p>Passively: it reads what the domain publishes and makes a few ordinary web requests. No port scans, no brute force. The source is on <a href="https://github.com/chrono1313/Vendor-Audit">GitHub</a>, with a CLI for bulk audits.</p>
 </section>
 
-<p class="privacy"><a href="/privacy">Privacy Policy</a></p>
+<p class="privacy">{% if statistics %}<a href="/statistics">Statistics</a> · {% endif %}<a href="/privacy">Privacy Policy</a></p>
 
 <footer>
   Vendor Audit v{{ version }}

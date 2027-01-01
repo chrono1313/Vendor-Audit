@@ -340,12 +340,14 @@ def test_a_page_comes_as_fast_whatever_the_database_does(tmp_path, monkeypatch, 
 
 
 def test_no_page_reads_the_file():
+    """on, page and public look at memory (4.1.81; tests/test_4_1_81.py)."""
     web = _read("src", "vendor_audit", "web", "app.py")
-    assert set(re.findall(r"\bstats\.(\w+)", web)) == {"start", "stop", "offer", "py"}
+    assert set(re.findall(r"\bstats\.(\w+)", web)) == {"start", "stop", "offer", "on", "page", "public", "py"}
 
 
 def test_the_privacy_page_says_so():
     text = re.sub(r"\s+", " ", _read("src", "vendor_audit", "web", "templates", "privacy.html"))
+    text = re.sub(r"{%.*?%}|</?a\b[^>]*>", "", text).replace("totalstotals", "totals")      # the link to them, 4.1.81
     assert ("Results are kept for up to one year without the domain's name or any IP address. A code takes the place of the name, "
             "so each domain is counted once. They're used to define IT maturity and to retire checks for standards nobody uses. "
             "Only totals are published.") in text

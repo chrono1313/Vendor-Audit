@@ -15,6 +15,8 @@ The web layer wraps the audit library in a small HTTP service:
                                  (web/example.py), plus .md and .html
   GET  /learn/<page>           — explainer page for one topic
   GET  /privacy                — what is logged, and who else sees something
+  GET  /statistics             — how common each setting is among the domains
+                                 audited here (web/stats_page.py)
   GET  /sitemap.xml            — the front page and the explainer pages
 
 The application is meant to bind to 127.0.0.1 only and sit behind cloudflared
@@ -80,7 +82,7 @@ from .. import progress as audit_progress
 from ..report import Report
 from markupsafe import Markup
 
-from . import counter, example, learn, render_html, stats, theme
+from . import counter, example, learn, render_html, stats, stats_page, theme
 from .validate import ValidationError, validate_domain_input
 
 log = logging.getLogger("vendor_audit.web")
@@ -870,7 +872,8 @@ async def form_page(request: Request):
         request=request,
         name="form.html",
         context={"version": audit.__version__, "counts": audit_checks.check_counts(),
-                 "site": learn.SITE, "figures": front_page_figures(), "audits_run": counter.line()},
+                 "site": learn.SITE, "figures": front_page_figures(), "audits_run": counter.line(),
+                 "statistics": stats.public()},
     )
 
 
@@ -890,7 +893,7 @@ async def learn_index(request: Request):
 
 @app.get("/sitemap.xml", include_in_schema=False)
 async def sitemap():
-    return Response(content=learn.sitemap_xml(), media_type="application/xml")
+    return Response(content=learn.sitemap_xml([stats_page.PATH] if stats.public() else []), media_type="application/xml")
 
 
 # 3.5.69: every check, its standard and every result with its rating.
@@ -919,7 +922,27 @@ async def it_maturity(request: Request):
 async def privacy(request: Request):
     return templates.TemplateResponse(
         request=request, name="privacy.html",
-        context={"url": learn.SITE + learn.PRIVACY_PATH, "hours": HTML_CACHE_TTL_S // 3600, "version": audit.__version__},
+        context={"url": learn.SITE + learn.PRIVACY_PATH, "hours": HTML_CACHE_TTL_S // 3600, "version": audit.__version__,
+                 "statistics": stats.public()},
+    )
+
+
+# 4.1.81: the public statistics, from memory (web/stats.py). The question form
+# sends its answers in the address, so it works without a script and an answer
+# has a link of its own. Anything that isn't on the form's lists is ignored.
+@app.get(stats_page.PATH, response_class=HTMLResponse)
+@limiter.limit(LIMIT_FORM)
+async def statistics_page(request: Request, show: str = "", where: str = "", also: str = Query("", alias="and")):
+    if not stats.on():
+        raise HTTPException(status_code=404)
+    page = stats.page()
+    if page is None:                            # the first moments after a start
+        raise HTTPException(status_code=503, detail="The statistics are still loading. Try again in a few seconds.")
+    return templates.TemplateResponse(
+        request=request, name="statistics.html",
+        context={"url": learn.SITE + stats_page.PATH, "min": stats_page.MIN, "version": audit.__version__,
+                 "page": page.fixed() if page.open else None, "asked": page.ask(show, where, also) if page.open and show else None,
+                 "show": show, "where": where, "also": also},
     )
 
 

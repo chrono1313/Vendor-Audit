@@ -308,6 +308,10 @@ sudo journalctl --namespace=vendor-audit -u vendor-audit -n 50 --no-pager | grep
 - A new key can't be matched with old rows. To replace it, stop the service,
   delete both files, make a new key and start the service.
 
+The public page, `/statistics`, draws on the same file. Its numbers appear, and
+the home page links to it, once 20 domains are in the file. From then on they
+change each Monday (UTC). Without a key there is no such page.
+
 Ask questions with:
 
 ```bash
