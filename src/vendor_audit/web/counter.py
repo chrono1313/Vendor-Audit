@@ -4,8 +4,7 @@ One small file holds one number:
 
     {"audits": 928}
 
-No domain, address or time of an audit is in it. It is the only thing the web
-service keeps on disk. The file is in the folder systemd gives the service
+No domain, address or time of an audit is in it. The file is in the folder systemd gives the service
 (StateDirectory= in deploy/vendor-audit.service); without a folder, nothing is
 counted and the front page has no line about it.
 """

@@ -70,7 +70,7 @@
 </a>
 
 {# 4.1.73. Every statement here is a fact about the code or the server: change
-   this page with AUDIT_LOG_REQUEST, AUDIT_LOG_DOWNLOAD, HTML_CACHE_TTL_S, the services an audit
+   this page with AUDIT_LOG_REQUEST, AUDIT_LOG_DOWNLOAD, HTML_CACHE_TTL_S, stats.py, the services an audit
    asks (audit_checks._note_request) or deploy/journald@vendor-audit.conf. #}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> › Privacy</nav>
 <h1>Privacy</h1>
@@ -82,6 +82,9 @@
 <h2>Results</h2>
 <p>A result is kept for up to {{ hours }} hours, so it opens faster the next time. Anyone who audits the same domain in that time can get the same result. It never says who asked for it.</p>
 
+<h2>Statistics</h2>
+<p>Results are kept for up to one year without the domain's name or any IP address. A code takes the place of the name, so each domain is counted once. They're used to define IT maturity and to retire checks for standards nobody uses. Only totals are published.</p>
+
 <h2>Who else sees something</h2>
 <p><b>Cloudflare</b> carries all traffic to this site, so it sees your IP address and the pages you open. Its Web Analytics counts visits to each page. Cloudflare says this uses no cookies and doesn't fingerprint visitors. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a> also applies.</p>
 <p><b>The domain you audit</b> gets requests from Vendor Audit's server. They don't include your IP address.</p>
@@ -92,7 +95,7 @@
 
 <h2>Questions</h2>
 <p>Open an issue on <a href="https://github.com/chrono1313/Vendor-Audit/issues">GitHub</a>. Issues are public.</p>
-<p class="date">In effect since December 29, 2026.</p>
+<p class="date">In effect since December 31, 2026.</p>
 
 <footer>
   Vendor Audit v{{ version }} · a passive check of a domain's best-practice alignment ·

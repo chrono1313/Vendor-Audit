@@ -281,6 +281,49 @@ all again. Answers are used for 4 hours, or up to 24 when RIPEstat is slow or
 down. It has no domain names and no visitors' addresses. Deleting it is safe
 while the service is stopped.
 
+## Statistics
+
+`/var/lib/vendor-audit/stats.sqlite` holds each domain's check results by
+month, for up to a year, so that questions such as "how many domains have
+MTA-STS?" can be answered. A code stands in for the domain's name; there are no
+names, IP addresses or times in it. The privacy page says so.
+
+The code is made with a secret key. Make it once, on this server. This writes a
+random key straight to its file without showing it:
+
+```bash
+sudo sh -c 'umask 077; set -C; echo "vendor-audit-stats-key:$(openssl rand -hex 32)" > /etc/vendor-audit/stats.key'
+sudo ls -l /etc/vendor-audit/stats.key         # expect: -rw------- 1 root root 88
+sudo systemctl restart vendor-audit
+sudo journalctl --namespace=vendor-audit -u vendor-audit -n 50 --no-pager | grep statistics
+# expect: statistics: on
+```
+
+(`set -C` refuses to replace a key that is already there.)
+
+- The key never goes in the repo, in `web.env` (which is in the repo) or in a
+  chat. Without it nothing is saved, and the site works the same.
+- Anyone with both the key and the file can test whether a domain is in it, so
+  keep them out of the same backup.
+- A new key can't be matched with old rows. To replace it, stop the service,
+  delete both files, make a new key and start the service.
+
+Ask questions with:
+
+```bash
+sudo install -m 0755 /opt/vendor-audit/deploy/vendor-audit-stats /usr/local/bin/
+
+sudo vendor-audit-stats                              # what is there
+sudo vendor-audit-stats --list                       # everything that can be asked
+sudo vendor-audit-stats --list ttl                   # what has to do with TTLs
+sudo vendor-audit-stats MTA-STS                      # a check's results
+sudo vendor-audit-stats dmarc_policy --where ending=.gov
+sudo vendor-audit-stats MTA-STS --where "email_provider=Microsoft 365" --where dmarc_policy=reject
+sudo vendor-audit-stats certificate_days --where "certificate_days<=47"
+sudo vendor-audit-stats dmarc_policy --by month      # how it changes
+sudo vendor-audit-stats dmarc_policy --months 6
+```
+
 ## The audit log
 
 Each audit a visitor asks for is logged with their IP address and the

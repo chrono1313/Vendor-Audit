@@ -100,8 +100,8 @@ LogNamespace=vendor-audit
 # ─────────────────────────────────────────────────────────────────────────
 
 # Make / and /usr read-only. The service has zero need to write outside
-# its own private temp dir, except for two files in StateDirectory below:
-# how many audits it has run, and RIPEstat's answers. ReadWritePaths is
+# its own private temp dir, except for three files in StateDirectory below:
+# how many audits it has run, RIPEstat's answers, and the statistics. ReadWritePaths is
 # empty: no logs to disk (journald handles that, in the service's own
 # 30-day namespace).
 ProtectSystem=strict
@@ -109,12 +109,21 @@ ProtectSystem=strict
 # /var/lib/vendor-audit, owned by the service user and the one place it can
 # write that outlives a restart. It holds audit-count.json, the number on
 # the front page, and vendor-audit-ripe-cache.sqlite (4.1.64), what RIPEstat
-# said about network blocks and numbers, for up to a day. No domain names and
-# no visitors' addresses.
+# said about network blocks and numbers, for up to a day, and stats.sqlite
+# (4.1.80), results by month with a code in place of each domain's name. No
+# domain names and no visitors' addresses.
 # Without this line the site works the same, shows no count, and asks
 # RIPEstat everything again after a restart.
 StateDirectory=vendor-audit
 StateDirectoryMode=0700
+
+# 4.1.80: the secret key behind those codes. It is made on this server, stays
+# in a file only root can read, and never goes in the repo, web.env or the
+# log. systemd hands the service a copy in memory. Without the file the site
+# works the same and keeps no statistics: SetCredential= is what it gets then,
+# and makes a missing file no error. INSTALL.md, "Statistics", makes the key.
+LoadCredential=stats.key:/etc/vendor-audit/stats.key
+SetCredential=stats.key:none
 
 # Make /home, /root, /run/user inaccessible. The service user has no home
 # anyway, but defense in depth: if a future config bug runs the service

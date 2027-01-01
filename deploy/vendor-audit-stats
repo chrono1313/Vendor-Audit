@@ -1,0 +1,218 @@
+#!/usr/bin/python3 -I
+"""vendor-audit-stats — questions about the statistics Vendor Audit keeps (4.1.80).
+
+  sudo vendor-audit-stats                      what is there
+  sudo vendor-audit-stats --list [WORD]        what can be asked
+  sudo vendor-audit-stats MTA-STS              a check's results
+  sudo vendor-audit-stats dmarc_policy --where ending=.gov --where "spf_lookups>5"
+  sudo vendor-audit-stats dmarc_policy --by month
+
+Each domain counts once, by its latest month in the period; with --by month,
+once in each month. Only an organization's own name counts, unless --all-names.
+
+It opens /var/lib/vendor-audit/stats.sqlite read-only and doesn't use the key.
+src/vendor_audit/web/stats.py writes the file. Standard library only.
+"""
+import argparse
+import json
+import os
+import re
+import sqlite3
+import statistics
+import sys
+import zlib
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+
+FILE = "/var/lib/vendor-audit/stats.sqlite"
+NOT_CHECKED = "not_checked"
+COLUMNS = {"ending": "The domain's ending (.gov, .com)", "month": "The month of its latest audit", "deep": "A Deep audit is included",
+           "version": "The Vendor Audit version"}
+_WHERE = re.compile(r"\s*(.+?)\s*(!=|>=|<=|=|>|<)\s*(.*?)\s*")
+
+
+class Problem(Exception):
+    """Something to tell the person, in one line."""
+
+
+def months_back(n, now=None):
+    now = now or datetime.now(timezone.utc)
+    first = now.year * 12 + now.month - 1 - (n - 1)
+    return f"{first // 12:04d}-{first % 12 + 1:02d}"
+
+
+def load(path, months=12, all_names=False, every_month=False, now=None):
+    """([one dict of answers per domain, or per domain and month], what each fact is)."""
+    if not os.path.exists(path):
+        raise Problem(f"There are no statistics yet: {path} doesn't exist. deploy/INSTALL.md, \"Statistics\", turns them on.")
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        about = dict(db.execute("SELECT name, value FROM meta"))
+        rows = db.execute("SELECT code, month, ending, main, deep, version, data FROM results WHERE month >= ? ORDER BY code, month",
+                          (months_back(months, now),)).fetchall()
+    finally:
+        db.close()
+    latest = {}
+    for code, month, ending, main, deep, version, data in rows:
+        if main or all_names:
+            latest[(code, month) if every_month else code] = (month, ending, deep, version, data)
+    out = []
+    for month, ending, deep, version, data in latest.values():
+        data = json.loads(zlib.decompress(data))
+        out.append({"month": month, "ending": ending, "deep": bool(deep), "version": version, **data["checks"], **data["facts"]})
+    return out, json.loads(about.get("facts") or "{}")
+
+
+def questions(rows):
+    return sorted({name for r in rows for name in r}, key=str.lower)
+
+
+def find(name, names):
+    """The question `name` means: by its whole name, or by a part only one has."""
+    same = [n for n in names if n.lower() == name.lower()]
+    if same:
+        return same[0]
+    near = [n for n in names if name.lower() in n.lower()]
+    if len(near) == 1:
+        return near[0]
+    if near:
+        raise Problem(f'"{name}" could be: {", ".join(near[:12])}{", …" if len(near) > 12 else ""}')
+    raise Problem(f'Nothing is called "{name}". See: vendor-audit-stats --list')
+
+
+def words(value):
+    return "yes" if value is True else "no" if value is False else str(value)
+
+
+def condition(text, names):
+    """A --where as (question, function of an answer)."""
+    m = _WHERE.fullmatch(text)
+    if not m:
+        raise Problem(f'--where needs a question, a sign and an answer, such as "dmarc_policy=reject": {text}')
+    name, sign, want = find(m[1], names), m[2], m[3]
+    if sign in ("=", "!="):
+        def test(value):
+            same = want.lower() in [words(v).lower() for v in (value if isinstance(value, list) else [value])]
+            return same if sign == "=" else not same
+        return name, test
+    try:
+        number = float(want)
+    except ValueError:
+        raise Problem(f"{sign} needs a number: {text}") from None
+    return name, lambda v: type(v) is int and {">": v > number, ">=": v >= number, "<": v < number, "<=": v <= number}[sign]
+
+
+def percent(n, of):
+    return f"{100 * n / of:.0f}%" if of and (n == 0 or n * 200 >= of) else "<1%"
+
+
+def table(rows, heads=()):
+    rows = [tuple(map(str, r)) for r in ([heads] if heads else []) + rows]
+    wide = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    return "\n".join("  " + "  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(r, wide))).rstrip() for r in rows)
+
+
+def _domains(n):
+    return f"{n:,} domain{'' if n == 1 else 's'}"
+
+
+def answer(rows, name):
+    """The lines that answer one question."""
+    seen = [r[name] for r in rows if name in r]
+    known = [v for v in seen if v != NOT_CHECKED]
+    left_out = [f"{n:,} {why}" for n, why in ((len(rows) - len(seen), "where it doesn't apply or wasn't read"),
+                                             (len(seen) - len(known), "where it couldn't be checked")) if n]
+    lines = [f"{name}: {_domains(len(known))}" + (f" (not counting {' and '.join(left_out)})" if left_out else "")]
+    if not known:
+        return lines
+    several = any(isinstance(v, list) for v in known)
+    counts = Counter(words(x) for v in known for x in (v if isinstance(v, list) else [v]))
+    numbers = [v for v in known if type(v) is int]
+    if len(numbers) == len(known):
+        lines.append(f"  lowest {min(numbers):,}, middle {statistics.median_low(numbers):,}, highest {max(numbers):,}")
+    lines.append(table([(k, f"{n:,}", percent(n, len(known))) for k, n in counts.most_common(25)]))
+    if len(counts) > 25:
+        lines.append(f"  and {len(counts) - 25:,} more answers")
+    if several:
+        lines.append("  A domain can have more than one, so these can add up to over 100%.")
+    return lines
+
+
+def split(rows, name, by):
+    """A question's answers side by side, for each month or each answer to another."""
+    groups, tops = defaultdict(list), Counter()
+    for r in rows:
+        if name in r and by in r and r[name] != NOT_CHECKED:
+            for g in (r[by] if isinstance(r[by], list) else [r[by]]):
+                groups[words(g)].append(r[name])
+            tops.update(map(words, r[name] if isinstance(r[name], list) else [r[name]]))
+    if not groups:
+        return [f"No domain has an answer to both {name} and {by}."]
+    top = [k for k, _n in tops.most_common(6)]
+    order = sorted(groups) if by == "month" else sorted(groups, key=lambda g: (-len(groups[g]), g))[:25]
+    out = []
+    for g in order:
+        got = Counter(words(x) for v in groups[g] for x in (v if isinstance(v, list) else [v]))
+        out.append((g, f"{len(groups[g]):,}", *(percent(got[k], len(groups[g])) for k in top)))
+    return [f"{name}, by {by}:", table(out, (by, "domains", *top))]
+
+
+def summary(rows):
+    lines = [f"{_domains(len(rows))}, audited from {min(r['month'] for r in rows)} to {max(r['month'] for r in rows)}, "
+             f"{sum(r['deep'] for r in rows):,} with a Deep audit"]
+    for name in ("ending", "grade", "maturity"):
+        if any(name in r for r in rows):
+            lines += ["", *answer(rows, name)]
+    return lines
+
+
+def main(argv=None, out=print, now=None):
+    p = argparse.ArgumentParser(prog="vendor-audit-stats", description="Questions about the statistics Vendor Audit keeps.",
+                                epilog='Example: vendor-audit-stats MTA-STS --where ending=.gov --where "dmarc_policy=reject"')
+    p.add_argument("question", nargs="?", help='a check ("MTA-STS") or a fact ("dmarc_policy"); a part of its name will do')
+    p.add_argument("--where", action="append", default=[], metavar="Q=A", help="only domains with this answer; also != > >= < <=")
+    p.add_argument("--by", metavar="Q", help='side by side for each "month", "ending" or answer to another question')
+    p.add_argument("--months", type=int, default=12, metavar="N", help="the last N months, this one included (12)")
+    p.add_argument("--all-names", action="store_true", help="count subdomains too")
+    p.add_argument("--list", nargs="?", const="", metavar="WORD", help="what can be asked")
+    p.add_argument("--file", default=FILE, help=argparse.SUPPRESS)
+    a = p.parse_args(argv)
+    if a.months < 1:
+        raise Problem("--months needs 1 or more")
+    rows, about = load(a.file, a.months, a.all_names, (a.by or "").lower() == "month", now)
+    if not rows:
+        raise Problem("No domains in this period yet.")
+    names = questions(rows)
+    if a.list is not None:
+        found = [(n, about[n][1] if n in about else COLUMNS.get(n, "check")) for n in names]
+        found = [x for x in found if a.list.lower() in " ".join(x).lower()]
+        width = max((len(n) for n, _w in found), default=0)
+        for n, what in found:
+            out(f"  {n.ljust(width)}  {what}")
+        return out(f"{len(found)} of {len(names)}") if found else out(f'Nothing has to do with "{a.list}".')
+    for text in a.where:
+        name, test = condition(text, names)
+        rows = [r for r in rows if name in r and r[name] != NOT_CHECKED and test(r[name])]
+    if a.where:
+        out(f"Where {' and '.join(a.where)}: {_domains(len(rows))}")
+    if not rows:
+        return None
+    if not a.question:
+        lines = summary(rows)
+    elif a.by:
+        lines = split(rows, find(a.question, names), find(a.by, names))
+    else:
+        lines = answer(rows, find(a.question, names))
+    out("\n".join(lines))
+    return None
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Problem as e:
+        sys.exit(str(e))
+    except (sqlite3.Error, PermissionError) as e:
+        sys.exit(f"{FILE} can't be read ({e}). Run this with sudo.")
+    except BrokenPipeError:
+        sys.exit(0)

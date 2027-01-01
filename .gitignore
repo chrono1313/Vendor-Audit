@@ -5,3 +5,9 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+# Never in the repo: the statistics key and any database (4.1.80)
+*.key
+*.sqlite
+*.sqlite-*
+*.db
+*.env.local

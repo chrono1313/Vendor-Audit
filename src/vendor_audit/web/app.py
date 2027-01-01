@@ -40,8 +40,9 @@ This is intentional: a single uvicorn worker is the deployment target, and
 we don't need cross-instance coordination. If we ever go multi-worker we'll
 plug in a Redis backend and update this comment.
 
-No shared state between requests. The app keeps one number on disk, how many
-audits it has run (counter.py), and nothing else. Audit results aren't
+No shared state between requests. The app keeps two things on disk: how many
+audits it has run (counter.py), and, when it has a key, statistics with no
+domain names or addresses (stats.py, 4.1.80). Audit results aren't
 cached (the handoff explicitly defers caching). Refreshing the result page
 re-runs the audit; that's fine for v1 traffic.
 """
@@ -79,7 +80,7 @@ from .. import progress as audit_progress
 from ..report import Report
 from markupsafe import Markup
 
-from . import counter, example, learn, render_html, theme
+from . import counter, example, learn, render_html, stats, theme
 from .validate import ValidationError, validate_domain_input
 
 log = logging.getLogger("vendor_audit.web")
@@ -427,9 +428,11 @@ async def lifespan(app: FastAPI):
     # (RIPEstat allows 8 from one IP address). "spawn" is what the pool used
     # already: max_tasks_per_child rules out "fork".
     app.state.pool = _new_pool()
+    stats.start(busy=lambda: bool(_inflight))              # 4.1.80: rows are written while no audit runs
     try:
         yield
     finally:
+        await asyncio.to_thread(stats.stop)
         log.info("shutting down process pool")
         app.state.pool.shutdown(wait=False, cancel_futures=True)
 
@@ -1669,6 +1672,8 @@ async def _run_audit_shared(pool: ProcessPoolExecutor, domain: str,
             # 4.1.55: an audit that gave a result, counted once however many asked for it.
             if not t.cancelled() and not t.exception() and t.result().get("ok"):
                 asyncio.get_running_loop().run_in_executor(None, counter.add)
+                # 4.1.80: into a queue in memory; a row is written once the page is long sent.
+                stats.offer(domain, t.result()["results"], t.result().get("audit_domain"))
         task.add_done_callback(_done)
     # shield: a visitor who closes the tab cancels their own request, not
     # the audit other requests are waiting for.
